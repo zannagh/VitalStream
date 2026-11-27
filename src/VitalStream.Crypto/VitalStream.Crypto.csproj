@@ -4,4 +4,16 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NSec.Cryptography" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="TypeGroups/vs1-type-groups.json" LogicalName="VitalStream.Crypto.vs1-type-groups.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="VitalStream.Crypto.Tests" />
+  </ItemGroup>
+
 </Project>

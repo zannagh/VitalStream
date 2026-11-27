@@ -10,6 +10,7 @@
   </Folder>
   <Folder Name="/test/">
     <Project Path="test/VitalStream.Core.Tests/VitalStream.Core.Tests.csproj" />
+    <Project Path="test/VitalStream.Crypto.Tests/VitalStream.Crypto.Tests.csproj" />
     <Project Path="test/VitalStream.Web.Tests/VitalStream.Web.Tests.csproj" />
   </Folder>
   <Project Path="src/VitalStream.Authentication/VitalStream.Authentication.csproj" />
