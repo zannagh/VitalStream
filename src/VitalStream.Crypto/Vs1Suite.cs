@@ -33,4 +33,16 @@ public static class Vs1Suite
 
     /// <summary>Label of the data-key commitment: HKDF info for the commitment key and the HMAC message.</summary>
     public const string CommitmentLabel = "commit";
+
+    /// <summary>AAD label of a key wrap stored in <c>key_wraps</c>.</summary>
+    public const string WrapLabel = "wrap";
+
+    /// <summary>AAD label of a private key (identity key or group key) sealed under the root key.</summary>
+    public const string RootSealLabel = "rk-seal";
+
+    /// <summary>HKDF <c>info</c> label for the recovery-code key-encryption key.</summary>
+    public const string RecoveryLabel = "recovery";
+
+    /// <summary>HPKE <c>info</c> label for a payload sealed to a device key.</summary>
+    public const string DeviceLabel = "device";
 }
