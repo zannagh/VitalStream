@@ -59,10 +59,33 @@ public sealed class ChangeFeedTests
     }
 
     [PostgresFact]
+    public async Task RawInsertWithItsOwnPosition_IsOverwritten()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        await using var context = accounts.Database.CreateContext(accounts.Alice.User.Id);
+        var before = await ReadSeqAsync(context);
+        var uuid = Guid.NewGuid();
+        const long chosen = 900_000_000;
+
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO samples (user_id, uuid, type, "group", start_us, end_us, source_id, payload_version, data_key_id,
+                nonce, ciphertext, uploaded_by_device, uploaded_at, change_seq)
+            SELECT user_id, {uuid}, type, "group", start_us, end_us, source_id, payload_version, data_key_id,
+                nonce, ciphertext, uploaded_by_device, uploaded_at, {chosen}
+            FROM samples WHERE user_id = {accounts.Alice.User.Id}
+            """);
+
+        var stored = await context.Samples.Where(s => s.Uuid == uuid).Select(s => s.ChangeSeq).SingleAsync();
+        Assert.NotEqual(chosen, stored);
+        Assert.InRange(stored, before + 1, chosen - 1);
+    }
+
+    [PostgresFact]
     public async Task ASecondWriterOfTheSameUser_WaitsForTheFirstToCommit()
     {
         using var accounts = await TwoAccounts.CreateAsync();
-        await using var first = accounts.Database.CreateContext(accounts.Alice.User.Id);
+        await using var first = accounts.Database.CreateContextWithoutRetries(accounts.Alice.User.Id);
         await using var transaction = await first.Database.BeginTransactionAsync();
         var earlier = accounts.Alice.NewSample(Guid.NewGuid());
         first.Samples.Add(earlier);
@@ -82,7 +105,7 @@ public sealed class ChangeFeedTests
 
     private static async Task<long> InsertWithoutWaitingAsync(TwoAccounts accounts, SyntheticAccount account)
     {
-        await using var context = accounts.Database.CreateContext(account.User.Id);
+        await using var context = accounts.Database.CreateContextWithoutRetries(account.User.Id);
         await using var transaction = await context.Database.BeginTransactionAsync();
         await context.Database.ExecuteSqlAsync($"SET LOCAL lock_timeout = '500ms'");
         var sample = account.NewSample(Guid.NewGuid());
