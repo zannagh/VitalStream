@@ -20,13 +20,16 @@ RUN dotnet restore src/VitalStream.Web/VitalStream.Web.csproj --locked-mode
 
 COPY src/ src/
 RUN dotnet publish src/VitalStream.Web/VitalStream.Web.csproj -c Release --no-restore -o /app \
-    -p:UseAppHost=false -p:Version="$VERSION"
+    -p:UseAppHost=false -p:Version="$VERSION" \
+    && mkdir /state
 
 # Chiseled: no shell and no package manager. "extra" adds ICU and time zone data.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
 WORKDIR /app
 # Owned by root, so the application user cannot change its own code.
 COPY --from=build /app ./
+# The data volume's mount point, for the setup token. A new named volume takes over its owner, the application user.
+COPY --from=build --chown=$APP_UID:$APP_UID /state /var/lib/vitalstream
 
 # No diagnostics pipe, debugger or crash dumps: a memory dump would contain whatever the process had decrypted.
 ENV ASPNETCORE_ENVIRONMENT=Production \

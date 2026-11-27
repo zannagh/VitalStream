@@ -19,8 +19,11 @@ user="$(docker image inspect --format '{{.Config.User}}' "$image")"
 declared="$(docker image inspect --format '{{range $port, $_ := .Config.ExposedPorts}}{{$port}} {{end}}' "$image")"
 [[ "$declared" == "8080/tcp " ]] || fail "the image declares the ports '$declared', expected 8080 only"
 
-# Without settings the container must refuse to start.
-docker run -d --name "$name" "$image" >/dev/null
+# The host needs a connection string to start. Nothing below reaches the database, so it points nowhere.
+database="Host=127.0.0.1;Port=1;Username=vitalstream"
+
+# Without a public origin the container must refuse to start.
+docker run -d --name "$name" -e "ConnectionStrings__VitalStream=$database" "$image" >/dev/null
 state() {
     docker container inspect --format "{{.State.$1}}" "$name"
 }
@@ -37,6 +40,7 @@ bridge="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Subne
 docker run -d --name "$name" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test \
+    -e "ConnectionStrings__VitalStream=$database" \
     -e "VitalStream__Hosting__TrustedProxies__0=$bridge" \
     -p 127.0.0.1::8080 -p 127.0.0.1::8081 "$image" >/dev/null
 

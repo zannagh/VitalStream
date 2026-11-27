@@ -34,6 +34,7 @@ public static class VitalStreamDataExtensions
         services.AddDbContextFactory<VitalStreamDbContext>(
             options => options.UseVitalStreamPostgres(connectionString),
             ServiceLifetime.Scoped);
+        services.TryAddScoped<BoundContextFactory>();
 
         return services;
     }
