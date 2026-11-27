@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path=".stylecop.json" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="GitVersion.yml" />
+    <File Path="global.json" />
+    <File Path="nuget.config" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/VitalStream.Web.Tests/VitalStream.Web.Tests.csproj" />
+  </Folder>
+  <Project Path="src/VitalStream.Authentication/VitalStream.Authentication.csproj" />
+  <Project Path="src/VitalStream.Contracts/VitalStream.Contracts.csproj" />
+  <Project Path="src/VitalStream.Core/VitalStream.Core.csproj" />
+  <Project Path="src/VitalStream.Crypto/VitalStream.Crypto.csproj" />
+  <Project Path="src/VitalStream.Web/VitalStream.Web.csproj" />
+</Solution>
