@@ -132,6 +132,6 @@ csharp_style_pattern_matching_over_as_with_null_check = true:suggestion
 csharp_style_prefer_switch_expression = true:suggestion
 csharp_style_prefer_not_pattern = true:suggestion
 
-# EF Core writes these files; analyzers do not apply to them.
+# EF Core generates these files, so analyzers do not apply to them. The folder also holds hand-written SQL migrations.
 [src/VitalStream.Core/Migrations/*.cs]
 generated_code = true
