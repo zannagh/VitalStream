@@ -17,6 +17,10 @@ public sealed class Vs1SuiteTests
             Vs1Suite.CredentialVerifierLabel,
             Vs1Suite.IdentityRotationLabel,
             Vs1Suite.CommitmentLabel,
+            Vs1Suite.WrapLabel,
+            Vs1Suite.RootSealLabel,
+            Vs1Suite.RecoveryLabel,
+            Vs1Suite.DeviceLabel,
         ];
 
         Assert.Equal(labels.Length, labels.Distinct(StringComparer.Ordinal).Count());
