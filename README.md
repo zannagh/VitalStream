@@ -15,6 +15,7 @@ health data yet.
 | `src/VitalStream.Authentication` | Sign-in, sessions and API credentials |
 | `src/VitalStream.Web` | Web host |
 | `test/` | xunit tests |
+| `test/vectors` | Test vectors shared with other implementations: VS1 encodings and the RFC 9180 suite vector |
 
 ## Build and test
 
