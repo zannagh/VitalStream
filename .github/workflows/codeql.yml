@@ -1,5 +1,7 @@
 name: "CodeQL"
 
+# This workflow runs on pull requests: do not give it secrets, and never switch it to pull_request_target,
+# which would run pull request code with the base repository's token and secrets.
 on:
   pull_request:
   push:

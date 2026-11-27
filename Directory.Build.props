@@ -13,6 +13,11 @@
     <!-- Possibility to build with .NET 10.0.1xx SDKs, which had incomplete prune package data -->
     <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
     <SatelliteResourceLanguages>en-US;en</SatelliteResourceLanguages>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <!-- Known vulnerabilities in direct and transitive packages are reported at restore (and fail it as warnings). -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
   </PropertyGroup>
 
   <!-- Analyzers: style rules from .editorconfig and .stylecop.json run in the build, and every warning fails it. -->
@@ -38,8 +43,7 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <DebugSymbols>False</DebugSymbols>
-    <DebugType>None</DebugType>
+    <DebugType>embedded</DebugType>
     <PublishReferencesDocumentationFiles>False</PublishReferencesDocumentationFiles>
   </PropertyGroup>
 
