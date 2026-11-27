@@ -315,8 +315,7 @@ namespace VitalStream.Core.Migrations
                     write_credential_id = table.Column<Guid>(type: "uuid", nullable: true),
                     uploaded_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     delete_requested_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    change_seq = table.Column<long>(type: "bigint", nullable: false)
+                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -441,11 +440,6 @@ namespace VitalStream.Core.Migrations
                 table: "samples",
                 column: "deleted_at",
                 filter: "deleted_at IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_samples_user_id_change_seq",
-                table: "samples",
-                columns: new[] { "user_id", "change_seq" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_samples_user_id_data_key_id_group",

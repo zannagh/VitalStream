@@ -521,11 +521,6 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("uuid");
 
-                    b.Property<long>("ChangeSeq")
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("bigint")
-                        .HasColumnName("change_seq");
-
                     b.Property<byte[]>("Ciphertext")
                         .HasColumnType("bytea")
                         .HasColumnName("ciphertext");
@@ -588,8 +583,6 @@ namespace VitalStream.Core.Migrations
 
                     b.HasIndex("DeletedAt")
                         .HasFilter("deleted_at IS NOT NULL");
-
-                    b.HasIndex("UserId", "ChangeSeq");
 
                     b.HasIndex("UserId", "WriteCredentialId");
 
