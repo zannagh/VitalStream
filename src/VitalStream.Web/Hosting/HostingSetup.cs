@@ -1,6 +1,8 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
 using VitalStream.Web.Configuration;
 
@@ -13,11 +15,12 @@ public static class HostingSetup
 
     public static void AddVitalStreamHosting(this WebApplicationBuilder builder)
     {
-        builder.WebHost.ConfigureKestrel(kestrel =>
-        {
-            kestrel.AddServerHeader = false;
-            kestrel.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
-        });
+        builder.Services.AddOptions<KestrelServerOptions>()
+            .Configure<IOptions<HostingOptions>>((kestrel, hosting) => ApplyServerLimits(kestrel, hosting.Value));
+
+        // Set both: the host takes the registered one, and other framework code reads the static one.
+        DistributedContextPropagator.Current = new IgnoreIncomingTraceContext();
+        builder.Services.AddSingleton(DistributedContextPropagator.Current);
 
         builder.Services.AddSingleton<IValidateOptions<HostingOptions>, HostingOptionsValidator>();
         builder.Services.AddOptions<HostingOptions>()
@@ -45,5 +48,13 @@ public static class HostingSetup
         var options = new ForwardedHeadersOptions();
         TrustedProxySetup.Apply(options, proxies);
         app.UseForwardedHeaders(options);
+    }
+
+    private static void ApplyServerLimits(KestrelServerOptions kestrel, HostingOptions hosting)
+    {
+        kestrel.AddServerHeader = false;
+        kestrel.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
+        kestrel.Limits.MaxConcurrentConnections = hosting.MaxConcurrentConnections;
+        kestrel.Limits.MaxConcurrentUpgradedConnections = hosting.MaxConcurrentUpgradedConnections;
     }
 }

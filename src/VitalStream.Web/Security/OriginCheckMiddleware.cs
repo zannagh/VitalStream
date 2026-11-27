@@ -36,8 +36,7 @@ public sealed class OriginCheckMiddleware(RequestDelegate next, IOptions<Hosting
 
     private static bool IsSafeMethod(string method)
     {
-        return HttpMethods.IsGet(method) || HttpMethods.IsHead(method) ||
-               HttpMethods.IsOptions(method) || HttpMethods.IsTrace(method);
+        return HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
     }
 
     // HTTP/2 WebSockets use CONNECT, which is not a safe method, so they need no special case.

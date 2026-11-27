@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Hosting;
 
 namespace VitalStream.Web.Tests;
 
-/// <summary>The test server has no network peer; this sets one, ahead of the application pipeline.</summary>
-internal sealed class RemoteAddressStartupFilter(string address) : IStartupFilter
+/// <summary>The test server has no network connection; this describes one, ahead of the application pipeline.</summary>
+internal sealed class ConnectionStartupFilter(string? remoteAddress = null, int localPort = 0) : IStartupFilter
 {
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
@@ -16,7 +16,8 @@ internal sealed class RemoteAddressStartupFilter(string address) : IStartupFilte
         {
             app.Use((context, nextMiddleware) =>
             {
-                context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+                context.Connection.RemoteIpAddress = remoteAddress is null ? null : IPAddress.Parse(remoteAddress);
+                context.Connection.LocalPort = localPort;
                 return nextMiddleware(context);
             });
             next(app);

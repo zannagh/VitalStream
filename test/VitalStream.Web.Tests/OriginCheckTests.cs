@@ -72,6 +72,7 @@ public sealed class OriginCheckTests
             "POST",
             "/anything",
             "http://localhost",
+            environment: "Development",
             settings: ("VitalStream:Hosting:PublicOrigin", string.Empty));
 
         Assert.Equal(HttpStatusCode.Forbidden, status);
@@ -82,9 +83,10 @@ public sealed class OriginCheckTests
         string path,
         string? origin,
         string? upgrade = null,
+        string environment = "Production",
         params (string Key, string Value)[] settings)
     {
-        await using var factory = TestHost.Create(settings: settings);
+        await using var factory = TestHost.Create(environment, settings);
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(new HttpMethod(method), new Uri(path, UriKind.Relative));
         if (origin is not null)

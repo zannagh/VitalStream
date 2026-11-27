@@ -12,6 +12,12 @@ public sealed class SecurityHeadersTests
         "connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; " +
         "frame-ancestors 'none'";
 
+    private const string ExpectedPermissions =
+        "accelerometer=(), autoplay=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), " +
+        "fullscreen=(), geolocation=(), gyroscope=(), hid=(), idle-detection=(), local-fonts=(), magnetometer=(), " +
+        "microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
+        "publickey-credentials-get=(self), screen-wake-lock=(), serial=(), usb=(), web-share=(), xr-spatial-tracking=()";
+
     [Theory]
     [InlineData("/alive", HttpStatusCode.OK)]
     [InlineData("/does-not-exist", HttpStatusCode.NotFound)]
@@ -29,7 +35,7 @@ public sealed class SecurityHeadersTests
         AssertHeader(response, "Referrer-Policy", "same-origin");
         AssertHeader(response, "Cross-Origin-Opener-Policy", "same-origin");
         AssertHeader(response, "Cross-Origin-Resource-Policy", "same-origin");
-        AssertHeader(response, "Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()");
+        AssertHeader(response, "Permissions-Policy", ExpectedPermissions);
         Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
@@ -48,9 +54,9 @@ public sealed class SecurityHeadersTests
     }
 
     [Theory]
-    [InlineData("https://vitalstream.test", true)]
-    [InlineData("http://localhost", false)]
-    public async Task StrictTransportSecurity_IsSentOnHttpsOnly(string baseAddress, bool expected)
+    [InlineData("https://vitalstream.test", "max-age=31536000; includeSubDomains")]
+    [InlineData("http://vitalstream.test", null)]
+    public async Task StrictTransportSecurity_IsSentOnHttpsOnly(string baseAddress, string? expected)
     {
         await using var factory = TestHost.Create();
         using var client = factory.CreateClient();
@@ -58,7 +64,8 @@ public sealed class SecurityHeadersTests
 
         using var response = await client.GetAsync(new Uri("/alive", UriKind.Relative));
 
-        Assert.Equal(expected, response.Headers.Contains("Strict-Transport-Security"));
+        var sent = response.Headers.TryGetValues("Strict-Transport-Security", out var values);
+        Assert.Equal(expected, sent ? Assert.Single(values!) : null);
     }
 
     private static void AssertHeader(HttpResponseMessage response, string name, string expected)
