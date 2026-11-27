@@ -7,12 +7,13 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace VitalStream.Web.Tests;
 
 /// <summary>
 /// Plants a synthetic marker in every place a request or the code can put data, with all log levels on, and checks
-/// that it never shows up in a log line or a response. New request paths belong in this test.
+/// that it never shows up in a log line, a span or a response. New request paths belong in this test.
 /// </summary>
 public sealed class LogCanaryTests
 {
@@ -20,16 +21,18 @@ public sealed class LogCanaryTests
 
     private readonly LogCapture logs = new();
 
+    private readonly SpanCapture spans = new();
+
     [Theory]
     [InlineData("Development")]
     [InlineData("Production")]
-    public async Task Marker_NeverReachesLogsOrResponses(string environment)
+    public async Task Marker_NeverReachesLogsSpansOrResponses(string environment)
     {
         await using var factory = CreateFactory(environment);
         using var client = factory.CreateClient();
         var responses = new StringBuilder();
 
-        foreach (var path in new[] { "/probe/throw", "/probe/bad-request", "/probe/log" })
+        foreach (var path in new[] { "/probe/throw", "/probe/bad-request", "/probe/log", "/probe/trace" })
         {
             responses.AppendLine(await SendAsync(client, path, TestHost.OriginFor(environment)));
         }
@@ -44,6 +47,7 @@ public sealed class LogCanaryTests
         Assert.Contains("System.FormatException", logs.Text, StringComparison.Ordinal);
         Assert.Contains("VitalStream.Probe", logs.Text, StringComparison.Ordinal);
         Assert.Contains("\"StatusCode\":500", logs.Text, StringComparison.Ordinal);
+        Assert.Contains("http.response.status_code=500", spans.Text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -112,12 +116,14 @@ public sealed class LogCanaryTests
             {
                 logs.Register(services);
                 services.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, ProbeStartupFilter>();
+                services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(spans));
             }));
     }
 
     private void AssertClean(string responses)
     {
         Assert.DoesNotContain(Marker, logs.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Marker, spans.Text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(Marker, responses, StringComparison.OrdinalIgnoreCase);
     }
 }

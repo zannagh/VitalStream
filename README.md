@@ -103,6 +103,9 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Hosting:MaxConcurrentConnections` | `256` | Open connections on each public listener, WebSockets included. The health port has no limit |
 | `VitalStream:Hosting:MaxConcurrentUpgradedConnections` | `64` | Open WebSocket connections |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite. Nothing reads it yet |
+| `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
+| `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
+| `VitalStream:Telemetry:TraceSampleRatio` | `1` | Share of requests that are traced, from 0 to 1 |
 
 Outside Development the host does not start without a public origin, or when it listens on plain HTTP and no trusted
 proxy is set. It answers plain HTTP requests with 403, and requests whose `Host` is not that of the public origin with
@@ -120,13 +123,33 @@ public host name must serve HTTPS too.
 For example, listen on both ports with `ASPNETCORE_HTTP_PORTS="8080;8081"` and publish only 8080. Point every probe at
 the health port: when the public port is full, a probe sent there fails and a healthy container gets restarted.
 
+## Container
+
+```bash
+docker build -f docker/Dockerfile -t vitalstream .
+docker run --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  -e VitalStream__Hosting__PublicOrigin=https://health.example.org \
+  -e VitalStream__Hosting__TrustedProxies__0=172.18.0.2 \
+  -p 127.0.0.1:8080:8080 vitalstream
+```
+
+Replace both example values. The proxy address is the one the container sees connections come from, which for a proxy
+on the Docker host is usually the network's gateway.
+
+The image runs as a non-root user, contains no shell and no secrets, and switches off .NET diagnostics and crash
+dumps. It listens on 8080 (public) and 8081 (health), and declares only 8080; never publish 8081. It has no
+`HEALTHCHECK`: let your platform probe `/alive` and `/health` on 8081. Also give the container no swap and no core
+dumps where your platform allows it.
+
 ## Security rules for new code
 
 * **Logs:** only the template and a few listed fields are written; see `Logging/AllowedLogFields.cs`. Exception
   messages, scopes and all other values are dropped. Keep templates constant (the build enforces it) and never add a
   field that can hold health data, a secret or client-chosen text.
-* **Canary:** `LogCanaryTests` plants a marker and fails if it shows up in a log or a response. Add every
+* **Canary:** `LogCanaryTests` plants a marker and fails if it shows up in a log, a trace or a response. Add every
   new way of getting data in to it.
+* **Traces:** only the tags listed in `Telemetry/SpanAllowListProcessor.cs` are kept, and a span with events or
+  links is not exported. Review span names and the processor before adding an activity source.
 * **Content-Security-Policy:** no `unsafe-*` and no foreign sources. A Blazor UI therefore needs a reconnect dialog
   with its own stylesheet (the .NET 10 template's `ReconnectModal`), no inline import map without a nonce, and
   `frame-ancestors` set to `'none'` on its render mode.
@@ -143,7 +166,8 @@ the health port: when the public port is full, a probe sent there fails and a he
 ## CI
 
 The `Main` workflow restores, builds and tests every pull request and every push to `main`, with the version taken
-from [GitVersion](https://gitversion.net/). The `CodeQL` workflow scans the C# code once the repository is public.
+from [GitVersion](https://gitversion.net/). It also builds the container image and smoke-tests it with a read-only
+filesystem. The `CodeQL` workflow scans the C# code once the repository is public.
 For a private repository with GitHub code security, set the repository variable `CODEQL_ENABLED` to `true`.
 
 ## License
