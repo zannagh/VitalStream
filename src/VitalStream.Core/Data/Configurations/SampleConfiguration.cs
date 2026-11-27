@@ -14,6 +14,8 @@ public sealed class SampleConfiguration : IEntityTypeConfiguration<Sample>
         // The foreign keys include user_id, so the database itself rejects a reference to another user's row.
         builder.ToTable("samples", table => table.HasCheckConstraint("ck_samples_time_range", "end_us >= start_us"));
         builder.HasKey(e => new { e.UserId, e.Uuid });
+        builder.Property(e => e.ChangeSeq).ValueGeneratedOnAddOrUpdate();
+        builder.HasIndex(e => new { e.UserId, e.ChangeSeq });
 
         // An overlap query is "start < to and end > from". The end index spares it from reading all history before "to".
         builder.HasIndex(e => new { e.UserId, e.Type, e.StartUs });
