@@ -1,0 +1,157 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Formats.Cbor;
+using Fido2NetLib;
+using Fido2NetLib.Objects;
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Passkeys;
+
+/// <summary>
+/// WebAuthn registration and sign-in. Challenges come from the server and are checked by the library together with the
+/// origin, the RP id hash, user verification (required) and the signature counter. Every failure looks the same to the
+/// caller: null.
+/// </summary>
+public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts, TimeProvider time)
+{
+    private static readonly AuthenticatorSelection Selection = new()
+    {
+        ResidentKey = ResidentKeyRequirement.Required,
+        UserVerification = UserVerificationRequirement.Required,
+    };
+
+    /// <summary>Options for creating a discoverable passkey for a new account.</summary>
+    public CredentialCreateOptions CreationOptions(Guid userId, string name)
+    {
+        return fido2.RequestNewCredential(new RequestNewCredentialParams
+        {
+            User = new Fido2User { Id = userId.ToByteArray(), Name = name, DisplayName = name },
+            AuthenticatorSelection = Selection,
+            AttestationPreference = AttestationConveyancePreference.None,
+        });
+    }
+
+    /// <summary>The verified passkey, not yet saved, or null.</summary>
+    public async Task<Passkey?> VerifyRegistrationAsync(
+        RegistrationCeremony ceremony,
+        AuthenticatorAttestationRawResponse response,
+        CancellationToken cancellationToken)
+    {
+        RegisteredPublicKeyCredential credential;
+        try
+        {
+            credential = await fido2.MakeNewCredentialAsync(
+                new MakeNewCredentialParams
+                {
+                    AttestationResponse = response,
+                    OriginalOptions = ceremony.Options,
+                    IsCredentialIdUniqueToUserCallback = (args, token) => IsUnusedAsync(args.CredentialId, token),
+                },
+                cancellationToken);
+        }
+        catch (Exception exception) when (IsVerificationFailure(exception))
+        {
+            return null;
+        }
+
+        return new Passkey
+        {
+            Id = Guid.NewGuid(),
+            UserId = ceremony.UserId,
+            CredentialId = credential.Id,
+            PublicKey = credential.PublicKey,
+            SignCount = credential.SignCount,
+            CreatedAt = time.GetUtcNow(),
+        };
+    }
+
+    /// <summary>Options for signing in with any discoverable passkey of this relying party.</summary>
+    public AssertionOptions LoginOptions()
+    {
+        return fido2.GetAssertionOptions(new GetAssertionOptionsParams
+        {
+            UserVerification = UserVerificationRequirement.Required,
+        });
+    }
+
+    /// <summary>The account the passkey belongs to, or null. A successful sign-in advances the stored counter.</summary>
+    public async Task<Guid?> VerifyLoginAsync(
+        LoginCeremony ceremony,
+        AuthenticatorAssertionRawResponse response,
+        CancellationToken cancellationToken)
+    {
+        // Discoverable credentials always return the user handle; without it the library would skip the owner check.
+        if (response.RawId is not { Length: > 0 } || response.Response?.UserHandle is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var passkey = await FindAsync(response.RawId, cancellationToken);
+        if (passkey is null)
+        {
+            return null;
+        }
+
+        var verified = await VerifyAssertionAsync(ceremony, response, passkey, cancellationToken);
+        if (verified is null)
+        {
+            return null;
+        }
+
+        // Compare-and-set: of two sign-ins racing with one counter value, only one wins.
+        await using var context = contexts.For(passkey.UserId);
+        var updated = await context.Passkeys
+            .Where(p => p.Id == passkey.Id && p.SignCount == passkey.SignCount)
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.SignCount, (long)verified.SignCount), cancellationToken);
+        return updated == 1 ? passkey.UserId : null;
+    }
+
+    private static bool IsVerificationFailure(Exception exception)
+    {
+        return exception is Fido2VerificationException or CborContentException or FormatException or ArgumentException;
+    }
+
+    private async Task<VerifyAssertionResult?> VerifyAssertionAsync(
+        LoginCeremony ceremony,
+        AuthenticatorAssertionRawResponse response,
+        Passkey passkey,
+        CancellationToken cancellationToken)
+    {
+        var owner = passkey.UserId.ToByteArray();
+        try
+        {
+            return await fido2.MakeAssertionAsync(
+                new MakeAssertionParams
+                {
+                    AssertionResponse = response,
+                    OriginalOptions = ceremony.Options,
+                    StoredPublicKey = passkey.PublicKey,
+                    StoredSignatureCounter = (uint)passkey.SignCount,
+                    IsUserHandleOwnerOfCredentialIdCallback = (args, _) =>
+                        Task.FromResult(args.UserHandle.AsSpan().SequenceEqual(owner)),
+                },
+                cancellationToken);
+        }
+        catch (Exception exception) when (IsVerificationFailure(exception))
+        {
+            return null;
+        }
+    }
+
+    // Looking a credential up by its id is a read across users: nobody is signed in yet.
+    private async Task<Passkey?> FindAsync(byte[] credentialId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(null);
+        return await context.Passkeys.IgnoreQueryFilters().AsNoTracking()
+            .SingleOrDefaultAsync(p => p.CredentialId == credentialId, cancellationToken);
+    }
+
+    private async Task<bool> IsUnusedAsync(byte[] credentialId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(null);
+        return !await context.Passkeys.IgnoreQueryFilters().AnyAsync(p => p.CredentialId == credentialId, cancellationToken);
+    }
+}

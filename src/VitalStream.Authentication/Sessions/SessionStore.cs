@@ -28,6 +28,20 @@ public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time
     }
 
     /// <summary>
+    /// Signs <paramref name="userId"/> in: a fresh session, never the one the browser came with, which is ended (so a
+    /// planted cookie cannot become a signed-in session).
+    /// </summary>
+    public async Task<IssuedSession> RotateAsync(Guid userId, string? presentedToken, CancellationToken cancellationToken)
+    {
+        await EndAsync(presentedToken, cancellationToken);
+        var issued = Create(userId);
+        await using var context = contexts.For(userId);
+        context.Sessions.Add(issued.Session);
+        await context.SaveChangesAsync(cancellationToken);
+        return issued;
+    }
+
+    /// <summary>
     /// The live session behind a cookie value, or null. An expired or idle session is deleted. Looking the hash up is
     /// a read across users, since nobody is signed in yet.
     /// </summary>

@@ -2,14 +2,17 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication;
+using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
+using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
 
 namespace VitalStream.Web.Identity;
 
-/// <summary>Database, sessions and the <c>/auth</c> endpoints.</summary>
+/// <summary>Database, sessions, passkeys and the <c>/auth</c> endpoints.</summary>
 public static class IdentitySetup
 {
     public static void AddVitalStreamIdentity(this WebApplicationBuilder builder)
@@ -17,6 +20,9 @@ public static class IdentitySetup
         builder.Services.AddVitalStreamData(builder.Configuration);
         builder.Services.AddVitalStreamAuthentication();
         builder.Services.AddSingleton<IdentityLimiters>();
+        builder.Services.AddOptions<PasskeyOptions>()
+            .Configure<IOptions<HostingOptions>>((passkeys, hosting) =>
+                passkeys.Origin = WebOrigin.TryNormalize(hosting.Value.PublicOrigin, out var origin) ? origin : null);
 
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
 
@@ -29,9 +35,13 @@ public static class IdentitySetup
         });
     }
 
-    /// <summary>The limit on session lookups, the session, then antiforgery.</summary>
+    /// <summary>
+    /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery.
+    /// </summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
         app.UseMiddleware<SessionLookupLimitMiddleware>();
         app.UseMiddleware<SessionMiddleware>();
         app.UseAntiforgery();
@@ -41,6 +51,8 @@ public static class IdentitySetup
     {
         var limiters = app.Services.GetRequiredService<IdentityLimiters>();
         var auth = app.MapGroup("/auth").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
+        auth.MapRegistration();
+        auth.MapLogin();
         auth.MapAccount();
     }
 }

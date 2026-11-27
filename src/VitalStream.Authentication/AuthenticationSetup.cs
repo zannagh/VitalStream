@@ -1,15 +1,18 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Fido2NetLib;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication;
 
-/// <summary>Registers sessions and the instance claim.</summary>
+/// <summary>Registers sessions, passkeys and account creation.</summary>
 public static class AuthenticationSetup
 {
     /// <summary>
@@ -24,9 +27,27 @@ public static class AuthenticationSetup
         services.AddScoped<SessionStore>();
         services.AddHostedService<ExpiredRowPurge>();
 
+        services.AddSingleton<CeremonyStore>();
+        services.AddSingleton<IFido2>(provider => CreateFido2(provider.GetRequiredService<IOptions<PasskeyOptions>>().Value));
+        services.AddScoped<PasskeyCeremonies>();
+
+        services.AddScoped<AccountCreator>();
         services.AddScoped<SetupTokens>();
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);
         services.AddHostedService<SetupTokenIssuer>();
         return services;
+    }
+
+    // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.
+    private static Fido2 CreateFido2(PasskeyOptions options)
+    {
+        var origin = options.Origin is null ? null : new Uri(options.Origin);
+        return new Fido2(new Fido2Configuration
+        {
+            RPID = origin?.Host ?? "invalid",
+            RPName = "VitalStream",
+            Origins = origin is null ? new HashSet<string>() : new HashSet<string>(StringComparer.Ordinal) { options.Origin! },
+            Timeout = (uint)CeremonyStore.Lifetime.TotalMilliseconds,
+        });
     }
 }

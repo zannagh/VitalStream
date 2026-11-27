@@ -9,6 +9,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Fido2" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\VitalStream.Core\VitalStream.Core.csproj" />
   </ItemGroup>
 
