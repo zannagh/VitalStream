@@ -1,5 +1,7 @@
 name: Main
 
+# This workflow runs on pull requests: do not give it secrets, and never switch it to pull_request_target,
+# which would run pull request code with the base repository's token and secrets.
 on:
   pull_request:
   push:
@@ -34,7 +36,7 @@ jobs:
       - name: Setup GitVersion
         uses: gittools/actions/gitversion/setup@d0139503a9321f76b4a417dfdc8aebcec24decdd # v4.2.0
         with:
-          versionSpec: '6.x'
+          versionSpec: '6.8.2'
 
       - name: Determine Version
         id: version

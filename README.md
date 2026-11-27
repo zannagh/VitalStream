@@ -18,7 +18,7 @@ health data yet.
 
 ## Build and test
 
-You need the .NET 10 SDK (see `global.json`).
+You need a .NET `10.0.1xx` SDK (see `global.json`).
 
 ```bash
 dotnet restore --locked-mode
