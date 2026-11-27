@@ -15,10 +15,15 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// </summary>
     public const int SessionLookupsPerMinute = 300;
 
+    /// <summary>Sign-up starts per client and hour, invited or not.</summary>
+    public const int SignUpsPerHour = 10;
+
     /// <summary>Client keys each limiter tracks at most.</summary>
     public const int MaxClients = 50_000;
 
     public ClientLimiter Auth { get; } = new(AuthRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
+
+    public ClientLimiter SignUps { get; } = new(SignUpsPerHour, TimeSpan.FromHours(1), MaxClients, time);
 
     public ClientLimiter SessionLookups { get; } = new(SessionLookupsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 }

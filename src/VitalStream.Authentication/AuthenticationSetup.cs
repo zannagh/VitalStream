@@ -37,6 +37,7 @@ public static class AuthenticationSetup
         services.AddScoped<PasskeyCeremonies>();
 
         services.AddScoped<AccountCreator>();
+        services.AddScoped<Invites>();
         services.AddScoped<SetupTokens>();
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);
         services.AddHostedService<SetupTokenIssuer>();
