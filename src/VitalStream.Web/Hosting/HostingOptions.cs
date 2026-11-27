@@ -17,7 +17,7 @@ public sealed class HostingOptions
     /// </summary>
     public int HealthPort { get; set; } = 8081;
 
-    /// <summary>Open connections, health probes included.</summary>
+    /// <summary>Open connections on each listener other than the health port, WebSockets included.</summary>
     public long MaxConcurrentConnections { get; set; } = 256;
 
     /// <summary>Open upgraded connections, which are mostly WebSockets of open browser tabs.</summary>

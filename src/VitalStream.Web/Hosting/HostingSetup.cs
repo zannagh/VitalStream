@@ -54,7 +54,19 @@ public static class HostingSetup
     {
         kestrel.AddServerHeader = false;
         kestrel.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
-        kestrel.Limits.MaxConcurrentConnections = hosting.MaxConcurrentConnections;
         kestrel.Limits.MaxConcurrentUpgradedConnections = hosting.MaxConcurrentUpgradedConnections;
+        kestrel.ConfigureEndpointDefaults(listener => LimitUnlessHealthPort(listener, hosting));
+    }
+
+    // The health port stays unlimited: probes that cannot connect get a healthy container restarted.
+    private static void LimitUnlessHealthPort(ListenOptions listener, HostingOptions hosting)
+    {
+        if (listener.IPEndPoint?.Port == hosting.HealthPort)
+        {
+            return;
+        }
+
+        var quota = new ConnectionQuota(hosting.MaxConcurrentConnections);
+        listener.Use(next => connection => quota.RunAsync(connection, next));
     }
 }
