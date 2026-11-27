@@ -1,10 +1,27 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Web.Hosting;
+using VitalStream.Web.Logging;
+using VitalStream.Web.Security;
+
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddHealthChecks();
+builder.AddVitalStreamLogging();
+builder.AddVitalStreamHosting();
 
 var app = builder.Build();
-app.MapHealthChecks("/healthz");
+
+// Order matters: the headers cover every response, the request log sees the final status, and the exception
+// boundary keeps exceptions from everything below it out of responses.
+app.UseVitalStreamForwardedHeaders();
+app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseMiddleware<RequestLogMiddleware>();
+app.UseMiddleware<ExceptionBoundaryMiddleware>();
+app.UseMiddleware<TraceRefusalMiddleware>();
+app.UseMiddleware<HostCheckMiddleware>();
+app.UseMiddleware<InternalPortMiddleware>();
+app.UseMiddleware<RequireHttpsMiddleware>();
+app.UseMiddleware<OriginCheckMiddleware>();
+app.MapVitalStreamHealthEndpoints();
 
 await app.RunAsync();

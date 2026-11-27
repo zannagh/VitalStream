@@ -1,0 +1,44 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace VitalStream.Web.Logging;
+
+/// <summary>
+/// The only values that may reach a log. A value is written only if its logger category, its name and its content
+/// all match. Before adding an entry, make sure it can never carry health data, a secret or client-chosen text.
+/// </summary>
+public static class AllowedLogFields
+{
+    private const string LifetimeCategory = "Microsoft.Hosting.Lifetime";
+
+    private static readonly Dictionary<(string Category, string Name), Func<object, bool>> Rules = new()
+    {
+        [(RequestLogMiddleware.Category, "RequestMethod")] = value => value is string text && IsKnownMethod(text),
+        [(RequestLogMiddleware.Category, "RouteTemplate")] = value => value is string,
+        [(RequestLogMiddleware.Category, "StatusCode")] = value => value is int and >= 100 and <= 599,
+        [(RequestLogMiddleware.Category, "ElapsedMilliseconds")] = value => value is long and >= 0,
+        [(LifetimeCategory, "address")] = value => value is string text && IsListenAddress(text),
+        [(LifetimeCategory, "EnvName")] = value => value is string,
+        [(LifetimeCategory, "envName")] = value => value is string,
+    };
+
+    public static bool IsAllowed(string category, string name, [NotNullWhen(true)] object? value)
+    {
+        return value is not null && Rules.TryGetValue((category, name), out var rule) && rule(value);
+    }
+
+    public static bool IsKnownMethod(string method)
+    {
+        return method is "GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or "OPTIONS" or "TRACE" or
+            "CONNECT" or RequestLogMiddleware.OtherMethod;
+    }
+
+    private static bool IsListenAddress(string text)
+    {
+        return Uri.TryCreate(text, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+               uri.UserInfo.Length == 0 && uri.PathAndQuery == "/" && uri.Fragment.Length == 0;
+    }
+}
