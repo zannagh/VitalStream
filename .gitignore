@@ -424,3 +424,21 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# VitalStream: secrets and local settings
+.env
+.env.*
+!.env.example
+!.env.template
+.secrets.md
+secrets.*
+appsettings.json
+appsettings.*.json
+!appsettings.template.json
+*.p8
+*.p12
+*.pem
+*.key
+*.pfx
+id_rsa*
+id_ed25519*

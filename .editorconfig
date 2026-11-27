@@ -1,0 +1,133 @@
+# editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{csproj,props,targets,slnx,config,xml,yml,yaml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.sh]
+end_of_line = lf
+
+[*.{cmd,bat}]
+end_of_line = crlf
+
+[*.cs]
+max_line_length = 130
+resharper_csharp_max_line_length = 130
+
+# ---- Enforced: the build treats warnings as errors ----
+
+# File header
+file_header_template = Copyright (c) 2026 zannagh.\nLicensed under the MIT License. See LICENSE in the project root for license information.
+dotnet_diagnostic.IDE0073.severity = warning
+
+# Unused usings
+dotnet_diagnostic.IDE0005.severity = warning
+
+# Braces always
+csharp_prefer_braces = true:warning
+dotnet_diagnostic.IDE0011.severity = warning
+
+# No "this." qualification
+dotnet_style_qualification_for_field = false:warning
+dotnet_style_qualification_for_property = false:warning
+dotnet_style_qualification_for_method = false:warning
+dotnet_style_qualification_for_event = false:warning
+dotnet_diagnostic.IDE0003.severity = warning
+# IDE0003 does not reliably fail a command-line build, so StyleCop's opt-in rule enforces it as well.
+dotnet_diagnostic.SX1101.severity = warning
+
+# One top-level type per file, named after the file
+dotnet_diagnostic.SA1402.severity = warning
+dotnet_diagnostic.SA1649.severity = warning
+
+# Naming: private fields are plain camelCase (no "_" or "s_" prefix); constants and static readonly fields are PascalCase.
+# The first matching rule wins, so the specific ones come first.
+dotnet_diagnostic.IDE1006.severity = warning
+
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+dotnet_naming_style.camel_case.capitalization = camel_case
+
+dotnet_naming_symbols.constant_fields.applicable_kinds = field
+dotnet_naming_symbols.constant_fields.required_modifiers = const
+dotnet_naming_rule.constant_fields_pascal_case.symbols = constant_fields
+dotnet_naming_rule.constant_fields_pascal_case.style = pascal_case
+dotnet_naming_rule.constant_fields_pascal_case.severity = warning
+
+dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.static_readonly_fields.required_modifiers = static, readonly
+dotnet_naming_rule.static_readonly_fields_pascal_case.symbols = static_readonly_fields
+dotnet_naming_rule.static_readonly_fields_pascal_case.style = pascal_case
+dotnet_naming_rule.static_readonly_fields_pascal_case.severity = warning
+
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_rule.private_fields_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_camel_case.style = camel_case
+dotnet_naming_rule.private_fields_camel_case.severity = warning
+
+# ---- StyleCop rules that conflict with these conventions or are too noisy ----
+
+# Prefix local calls with this
+dotnet_diagnostic.SA1101.severity = none
+# Parameters on the same line or separate lines
+dotnet_diagnostic.SA1117.severity = none
+# Regions
+dotnet_diagnostic.SA1124.severity = none
+# Using directives inside the namespace
+dotnet_diagnostic.SA1200.severity = none
+# Member ordering
+dotnet_diagnostic.SA1201.severity = none
+dotnet_diagnostic.SA1204.severity = none
+# Underscore on fields (the naming rules above cover it)
+dotnet_diagnostic.SA1309.severity = none
+# Trailing commas
+dotnet_diagnostic.SA1413.severity = none
+# Trailing whitespace (editor dependent)
+dotnet_diagnostic.SA1028.severity = none
+# Missing XML comments
+dotnet_diagnostic.CS1591.severity = none
+
+# ---- Suggested, not enforced ----
+
+dotnet_diagnostic.SA1116.severity = suggestion
+dotnet_diagnostic.SA1407.severity = suggestion
+dotnet_diagnostic.SA1600.severity = suggestion
+dotnet_diagnostic.SA1602.severity = suggestion
+dotnet_diagnostic.SA1611.severity = suggestion
+dotnet_diagnostic.SA1615.severity = suggestion
+dotnet_diagnostic.SA1623.severity = suggestion
+dotnet_diagnostic.SA1624.severity = suggestion
+
+# ---- Layout and language preferences ----
+
+csharp_new_line_before_open_brace = all
+csharp_new_line_before_else = true
+csharp_new_line_before_catch = true
+csharp_new_line_before_finally = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
+csharp_using_directive_placement = outside_namespace:suggestion
+csharp_style_namespace_declarations = file_scoped:suggestion
+dotnet_sort_system_directives_first = true
+dotnet_style_predefined_type_for_locals_parameters_members = true:suggestion
+dotnet_style_predefined_type_for_member_access = true:suggestion
+dotnet_style_readonly_field = true:suggestion
+dotnet_style_object_initializer = true:suggestion
+dotnet_style_collection_initializer = true:suggestion
+dotnet_style_coalesce_expression = true:suggestion
+dotnet_style_null_propagation = true:suggestion
+csharp_style_pattern_matching_over_is_with_cast_check = true:suggestion
+csharp_style_pattern_matching_over_as_with_null_check = true:suggestion
+csharp_style_prefer_switch_expression = true:suggestion
+csharp_style_prefer_not_pattern = true:suggestion
