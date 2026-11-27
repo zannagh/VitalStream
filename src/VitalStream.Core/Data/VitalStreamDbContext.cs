@@ -9,8 +9,20 @@ namespace VitalStream.Core.Data;
 /// <summary>
 /// The VitalStream database. Each context is bound to the user who was signed in when it was created: queries return only
 /// that user's rows and saves can only change them. Code that must look across users before anyone is signed in (finding a
-/// credential or token by its hash) or on behalf of all users (purge jobs) says so with <c>IgnoreQueryFilters()</c>.
+/// credential or token by its hash) says so with <c>IgnoreQueryFilters()</c>.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Jobs that work across users, such as purges, use bulk <c>ExecuteDelete</c> or <c>ExecuteUpdate</c> on a query with
+/// <c>IgnoreQueryFilters()</c>, or an explicit system context if one is added. They must not load other users' rows and call
+/// <c>SaveChanges</c>: the save guard refuses that.
+/// </para>
+/// <para>
+/// The save guard only sees <c>SaveChanges</c>. <c>ExecuteUpdate</c>, <c>ExecuteDelete</c> and <c>ExecuteSql</c> bypass it,
+/// and the query filters do not apply to <c>ExecuteSql</c> at all. Database triggers are the backstop against changing a
+/// row's owner; nothing in the database stops bulk or raw SQL from reading, changing or deleting another user's rows.
+/// </para>
+/// </remarks>
 public partial class VitalStreamDbContext : DbContext
 {
     public VitalStreamDbContext(DbContextOptions<VitalStreamDbContext> options, ICurrentUser currentUser)

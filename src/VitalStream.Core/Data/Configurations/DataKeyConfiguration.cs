@@ -13,7 +13,9 @@ public sealed class DataKeyConfiguration : IEntityTypeConfiguration<DataKey>
     {
         builder.ToTable("data_keys");
         builder.HasKey(e => e.Id);
-        builder.HasAlternateKey(e => new { e.UserId, e.Id });
+
+        // The group is part of the key that samples refer to, so all samples of a batch share the data key's group.
+        builder.HasAlternateKey(e => new { e.UserId, e.Id, e.Group });
         builder.HasOne<GroupKey>().WithMany()
             .HasForeignKey(e => new { e.UserId, e.Group, e.GroupEpoch })
             .OnDelete(DeleteBehavior.NoAction);

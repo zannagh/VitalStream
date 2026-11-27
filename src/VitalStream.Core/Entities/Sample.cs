@@ -13,6 +13,9 @@ public sealed class Sample
 
     public required string Type { get; set; }
 
+    /// <summary>The type's group. The database requires it to equal the group of the batch's data key.</summary>
+    public TypeGroup Group { get; set; }
+
     /// <summary>Start time in microseconds since the Unix epoch, UTC. Bound into the payload's AAD.</summary>
     public long StartUs { get; set; }
 
@@ -40,4 +43,10 @@ public sealed class Sample
     public DateTimeOffset? DeleteRequestedAt { get; set; }
 
     public DateTimeOffset? DeletedAt { get; set; }
+
+    /// <summary>
+    /// Position in the change feed. The database assigns a new, higher number when the sample is inserted, deleted or
+    /// restored; values set by the application are ignored. Per user, numbers become visible in increasing order.
+    /// </summary>
+    public long ChangeSeq { get; private set; }
 }

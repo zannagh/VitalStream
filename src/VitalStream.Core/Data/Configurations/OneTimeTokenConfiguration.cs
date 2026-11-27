@@ -14,5 +14,8 @@ public sealed class OneTimeTokenConfiguration : IEntityTypeConfiguration<OneTime
         builder.ToTable("one_time_tokens", table =>
             table.HasCheckConstraint("ck_one_time_tokens_owner", "(purpose = 'Setup') = (user_id IS NULL)"));
         builder.HasKey(e => e.IdHash);
+
+        // Only one setup token can exist, so two instances starting at once cannot both issue one.
+        builder.HasIndex(e => e.Purpose).IsUnique().HasFilter("purpose = 'Setup'");
     }
 }

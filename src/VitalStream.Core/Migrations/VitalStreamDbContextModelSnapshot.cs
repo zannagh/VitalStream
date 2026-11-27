@@ -175,6 +175,12 @@ namespace VitalStream.Core.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PendingTokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
                     b.ToTable("devices", (string)null);
 
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
@@ -310,6 +316,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("IdHash");
+
+                    b.HasIndex("Purpose")
+                        .IsUnique()
+                        .HasFilter("purpose = 'Setup'");
 
                     b.HasIndex("UserId");
 
@@ -511,6 +521,11 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("uuid");
 
+                    b.Property<long>("ChangeSeq")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasColumnName("change_seq");
+
                     b.Property<byte[]>("Ciphertext")
                         .HasColumnType("bytea")
                         .HasColumnName("ciphertext");
@@ -530,6 +545,11 @@ namespace VitalStream.Core.Migrations
                     b.Property<long>("EndUs")
                         .HasColumnType("bigint")
                         .HasColumnName("end_us");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("group");
 
                     b.Property<byte[]>("Nonce")
                         .HasColumnType("bytea")
@@ -566,9 +586,16 @@ namespace VitalStream.Core.Migrations
 
                     b.HasKey("UserId", "Uuid");
 
-                    b.HasIndex("UserId", "DataKeyId");
+                    b.HasIndex("DeletedAt")
+                        .HasFilter("deleted_at IS NOT NULL");
+
+                    b.HasIndex("UserId", "ChangeSeq");
 
                     b.HasIndex("UserId", "WriteCredentialId");
+
+                    b.HasIndex("UserId", "DataKeyId", "Group");
+
+                    b.HasIndex("UserId", "Type", "EndUs");
 
                     b.HasIndex("UserId", "Type", "StartUs");
 
@@ -812,13 +839,6 @@ namespace VitalStream.Core.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.HasOne("VitalStream.Core.Entities.DataKey", null)
-                        .WithMany()
-                        .HasForeignKey("UserId", "DataKeyId")
-                        .HasPrincipalKey("UserId", "Id")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
                     b.HasOne("VitalStream.Core.Entities.Device", null)
                         .WithMany()
                         .HasForeignKey("UserId", "UploadedByDevice")
@@ -831,6 +851,13 @@ namespace VitalStream.Core.Migrations
                         .HasForeignKey("UserId", "WriteCredentialId")
                         .HasPrincipalKey("UserId", "Id")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("VitalStream.Core.Entities.DataKey", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "DataKeyId", "Group")
+                        .HasPrincipalKey("UserId", "Id", "Group")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("VitalStream.Core.Entities.UploadBatch", b =>
