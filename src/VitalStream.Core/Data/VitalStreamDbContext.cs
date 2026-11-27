@@ -1,0 +1,91 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Core.Data;
+
+/// <summary>
+/// The VitalStream database. Each context is bound to the user who was signed in when it was created: queries return only
+/// that user's rows and saves can only change them. Code that must look across users before anyone is signed in (finding a
+/// credential or token by its hash) says so with <c>IgnoreQueryFilters()</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Jobs that work across users, such as purges, use bulk <c>ExecuteDelete</c> or <c>ExecuteUpdate</c> on a query with
+/// <c>IgnoreQueryFilters()</c>, or an explicit system context if one is added. They must not load other users' rows and call
+/// <c>SaveChanges</c>: the save guard refuses that.
+/// </para>
+/// <para>
+/// The save guard only sees <c>SaveChanges</c>. <c>ExecuteUpdate</c>, <c>ExecuteDelete</c> and <c>ExecuteSql</c> bypass it,
+/// and the query filters do not apply to <c>ExecuteSql</c> at all. Nothing in the database stops bulk or raw SQL from
+/// changing a row's owner, or from reading, changing or deleting another user's rows.
+/// </para>
+/// </remarks>
+public partial class VitalStreamDbContext : DbContext
+{
+    public VitalStreamDbContext(DbContextOptions<VitalStreamDbContext> options, ICurrentUser currentUser)
+        : base(options)
+    {
+        CurrentUserId = currentUser.UserId;
+    }
+
+    /// <summary>Gets the user this context is bound to, or null.</summary>
+    public Guid? CurrentUserId { get; }
+
+    public DbSet<User> Users => Set<User>();
+
+    public DbSet<GroupKey> GroupKeys => Set<GroupKey>();
+
+    public DbSet<KeyWrap> KeyWraps => Set<KeyWrap>();
+
+    public DbSet<Passkey> Passkeys => Set<Passkey>();
+
+    public DbSet<OneTimeToken> OneTimeTokens => Set<OneTimeToken>();
+
+    public DbSet<Device> Devices => Set<Device>();
+
+    public DbSet<ApiCredential> ApiCredentials => Set<ApiCredential>();
+
+    public DbSet<DataKey> DataKeys => Set<DataKey>();
+
+    public DbSet<Sample> Samples => Set<Sample>();
+
+    public DbSet<UploadBatch> UploadBatches => Set<UploadBatch>();
+
+    public DbSet<QueuedWrite> WriteQueue => Set<QueuedWrite>();
+
+    public DbSet<PendingDelete> PendingDeletes => Set<PendingDelete>();
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ChangeTracker.EnsureOwnedChanges(CurrentUserId);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        ChangeTracker.EnsureOwnedChanges(CurrentUserId);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // Enums are stored as their names, so rows stay readable and reordering a member cannot change their meaning.
+        configurationBuilder.Properties<TypeGroup>().HaveConversion<string>();
+        configurationBuilder.Properties<KeyWrapKind>().HaveConversion<string>();
+        configurationBuilder.Properties<TokenPurpose>().HaveConversion<string>();
+        configurationBuilder.Properties<WriteOperation>().HaveConversion<string>();
+        configurationBuilder.Properties<WriteTier>().HaveConversion<string>();
+        configurationBuilder.Properties<ConfirmationMode>().HaveConversion<string>();
+        configurationBuilder.Properties<WriteStatus>().HaveConversion<string>();
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(VitalStreamDbContext).Assembly);
+        ApplyOwnership(modelBuilder);
+        modelBuilder.UseSnakeCaseColumns();
+    }
+}
