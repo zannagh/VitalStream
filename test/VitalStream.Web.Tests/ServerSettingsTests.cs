@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using VitalStream.Web.Configuration;
+using VitalStream.Web.Hosting;
 
 namespace VitalStream.Web.Tests;
 
@@ -55,9 +56,12 @@ public sealed class ServerSettingsTests
             ];
         await using var factory = TestHost.Create(settings: settings);
 
+        var hosting = factory.Services.GetRequiredService<IOptions<HostingOptions>>().Value;
         var limits = factory.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value.Limits;
 
-        Assert.Equal(expectedTotal, limits.MaxConcurrentConnections);
+        // The total is applied per public listener, not by Kestrel; ConnectionLimitTests shows it working.
+        Assert.Equal(expectedTotal, hosting.MaxConcurrentConnections);
+        Assert.Null(limits.MaxConcurrentConnections);
         Assert.Equal(expectedUpgraded, limits.MaxConcurrentUpgradedConnections);
     }
 

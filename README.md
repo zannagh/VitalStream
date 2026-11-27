@@ -100,7 +100,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Hosting:PublicOrigin` | none, required | The URL users open, such as `https://health.example.org`. Must be https and have no path. Requests for any other host name are refused. In Development it is optional and must be http; without it, state-changing requests are refused |
 | `VitalStream:Hosting:TrustedProxies:0`, `:1`, … | none | The IP addresses of the reverse proxies that terminate TLS. Their `X-Forwarded-Proto` and `X-Forwarded-For` are believed, nobody else's. If an address is not stable, a private CIDR range of at most /16 (IPv4) or /48 (IPv6) is accepted |
 | `VitalStream:Hosting:HealthPort` | `8081` | The only port on which `/health` exists. The host must also listen on it. Never publish it |
-| `VitalStream:Hosting:MaxConcurrentConnections` | `256` | Open connections, health probes included |
+| `VitalStream:Hosting:MaxConcurrentConnections` | `256` | Open connections on each public listener, WebSockets included. The health port has no limit |
 | `VitalStream:Hosting:MaxConcurrentUpgradedConnections` | `64` | Open WebSocket connections |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite. Nothing reads it yet |
 
@@ -113,11 +113,12 @@ public host name must serve HTTPS too.
 
 | Endpoint | Meaning |
 | --- | --- |
-| `/alive` | The process answers. Public. Use it for liveness probes and outside uptime monitoring |
+| `/alive` | The process answers. Public. Use it for outside uptime monitoring, and on the health port for liveness probes |
 | `/health` | All health checks pass. Health port only. Use it for readiness probes |
 | `/healthz` | Same as `/health` |
 
-For example, listen on both ports with `ASPNETCORE_HTTP_PORTS="8080;8081"` and publish only 8080.
+For example, listen on both ports with `ASPNETCORE_HTTP_PORTS="8080;8081"` and publish only 8080. Point every probe at
+the health port: when the public port is full, a probe sent there fails and a healthy container gets restarted.
 
 ## Security rules for new code
 
