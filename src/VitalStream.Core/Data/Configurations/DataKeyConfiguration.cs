@@ -1,0 +1,21 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Core.Data.Configurations;
+
+public sealed class DataKeyConfiguration : IEntityTypeConfiguration<DataKey>
+{
+    public void Configure(EntityTypeBuilder<DataKey> builder)
+    {
+        builder.ToTable("data_keys");
+        builder.HasKey(e => e.Id);
+        builder.HasAlternateKey(e => new { e.UserId, e.Id });
+        builder.HasOne<GroupKey>().WithMany()
+            .HasForeignKey(e => new { e.UserId, e.Group, e.GroupEpoch })
+            .OnDelete(DeleteBehavior.NoAction);
+    }
+}

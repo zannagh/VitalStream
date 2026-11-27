@@ -1,0 +1,101 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Security.Cryptography;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Core.Tests;
+
+/// <summary>
+/// One account with exactly one row in every table. Everything is made up; the "encrypted" fields are random bytes.
+/// </summary>
+public sealed class SyntheticAccount
+{
+    private static readonly DateTimeOffset Now = new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    public SyntheticAccount(Guid? sampleUuid = null)
+    {
+        var id = Guid.NewGuid();
+        User = new User { Id = id, Name = "synthetic", CreatedAt = Now };
+        GroupKey = new GroupKey { UserId = id, Group = TypeGroup.Activity, PublicKey = Bytes(), WrappedPrivateKey = Bytes() };
+        Credential = new ApiCredential
+        {
+            Id = Guid.NewGuid(), UserId = id, Name = "synthetic consumer", Verifier = Bytes(),
+            Scopes = ["read:activity"], CreatedAt = Now, ExpiresAt = Now.AddDays(90),
+        };
+        Device = new Device
+        {
+            Id = Guid.NewGuid(), UserId = id, Model = "TestPhone", OsVersion = "0.0", PublicKey = Bytes(),
+            TokenHash = Bytes(), CreatedAt = Now, ExpiresAt = Now.AddDays(30),
+        };
+        DataKey = new DataKey
+        {
+            Id = Guid.NewGuid(), UserId = id, Group = TypeGroup.Activity,
+            HpkeEnc = Bytes(), WrappedDek = Bytes(), CommitTag = Bytes(),
+        };
+        Sample = NewSample(sampleUuid ?? Guid.NewGuid());
+    }
+
+    public User User { get; }
+
+    public GroupKey GroupKey { get; }
+
+    public ApiCredential Credential { get; }
+
+    public Device Device { get; }
+
+    public DataKey DataKey { get; }
+
+    public Sample Sample { get; }
+
+    public static byte[] Bytes() => RandomNumberGenerator.GetBytes(32);
+
+    public Sample NewSample(Guid uuid) => new()
+    {
+        UserId = User.Id, Uuid = uuid, Type = "SyntheticType", StartUs = 1000, EndUs = 2000, SourceId = Guid.NewGuid(),
+        PayloadVersion = 1, DataKeyId = DataKey.Id, Nonce = Bytes(), Ciphertext = Bytes(),
+        UploadedByDevice = Device.Id, UploadedAt = Now,
+    };
+
+    public async Task SaveAsync(PostgresTestDatabase database)
+    {
+        await using var context = database.CreateContext(User.Id);
+        context.AddRange(User, GroupKey, Credential, Device, DataKey, Sample);
+        context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete());
+        await context.SaveChangesAsync();
+    }
+
+    private KeyWrap NewKeyWrap() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, Kind = KeyWrapKind.Credential, Group = TypeGroup.Activity, GroupEpoch = 0,
+        CredentialId = Credential.Id, Kdf = "{}", Nonce = Bytes(), Ciphertext = Bytes(),
+    };
+
+    private Passkey NewPasskey() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, CredentialId = Bytes(), PublicKey = Bytes(), CreatedAt = Now,
+    };
+
+    private OneTimeToken NewToken() => new()
+    {
+        IdHash = Bytes(), Purpose = TokenPurpose.Pairing, UserId = User.Id, ExpiresAt = Now.AddMinutes(10),
+    };
+
+    private UploadBatch NewBatch() => new()
+    {
+        DeviceId = Device.Id, BatchId = Guid.NewGuid(), UserId = User.Id, ContentHash = Bytes(),
+        ResultCounts = "{}", CreatedAt = Now,
+    };
+
+    private QueuedWrite NewWrite() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, DeviceId = Device.Id, CredentialId = Credential.Id,
+        IdempotencyKey = "synthetic-key", Type = "SyntheticType", HpkeEnc = Bytes(), PayloadCiphertext = Bytes(),
+        PayloadHash = Bytes(), Signature = Bytes(), CreatedAt = Now, ExpiresAt = Now.AddDays(14),
+    };
+
+    private PendingDelete NewPendingDelete() => new()
+    {
+        DeviceId = Device.Id, SampleUuid = Sample.Uuid, UserId = User.Id, RequestedAt = Now,
+    };
+}
