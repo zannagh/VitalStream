@@ -1,0 +1,58 @@
+name: "CodeQL"
+
+# This workflow runs on pull requests: do not give it secrets, and never switch it to pull_request_target,
+# which would run pull request code with the base repository's token and secrets.
+on:
+  pull_request:
+  push:
+    branches: [ "main" ]
+  schedule:
+    - cron: '34 5 * * 0'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze
+    # Code scanning is only available on public repositories, or on private ones with GitHub's paid code security
+    # product; anywhere else the upload fails. The job is skipped until the repository is public, or until the
+    # repository variable CODEQL_ENABLED is set to "true".
+    if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: csharp
+          build-mode: manual
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: "global.json"
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      # CodeQL traces the compiler, so it must really run: no build server, no incremental skip.
+      - name: Build
+        run: dotnet build -c Release --no-restore --no-incremental -p:UseSharedCompilation=false
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
