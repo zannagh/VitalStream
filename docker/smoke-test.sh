@@ -15,6 +15,10 @@ fail() {
 user="$(docker image inspect --format '{{.Config.User}}' "$image")"
 [[ "$user" =~ ^[1-9][0-9]*$ ]] || fail "image user is '$user', expected a non-root numeric id"
 
+# "docker run -P" publishes every declared port, so the internal health port must not be declared.
+declared="$(docker image inspect --format '{{range $port, $_ := .Config.ExposedPorts}}{{$port}} {{end}}' "$image")"
+[[ "$declared" == "8080/tcp " ]] || fail "the image declares the ports '$declared', expected 8080 only"
+
 # Without settings the container must refuse to start.
 docker run -d --name "$name" "$image" >/dev/null
 state() {

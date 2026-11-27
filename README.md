@@ -105,7 +105,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite. Nothing reads it yet |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
-| `VitalStream:Telemetry:TraceSampleRatio` | `1` | Share of requests that are traced |
+| `VitalStream:Telemetry:TraceSampleRatio` | `1` | Share of requests that are traced, from 0 to 1 |
 
 Outside Development the host does not start without a public origin, or when it listens on plain HTTP and no trusted
 proxy is set. It answers plain HTTP requests with 403, and requests whose `Host` is not that of the public origin with
@@ -136,9 +136,10 @@ docker run --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privile
 Replace both example values. The proxy address is the one the container sees connections come from, which for a proxy
 on the Docker host is usually the network's gateway.
 
-The image runs as a non-root user, listens on port 8080 (public) and 8081 (health, never publish it), contains no shell and no secrets, and switches off .NET
-diagnostics and crash dumps. It has no `HEALTHCHECK`; probe `/alive` from outside. Also give the container no swap
-and no core dumps where your platform allows it.
+The image runs as a non-root user, contains no shell and no secrets, and switches off .NET diagnostics and crash
+dumps. It listens on 8080 (public) and 8081 (health), and declares only 8080; never publish 8081. It has no
+`HEALTHCHECK`: let your platform probe `/alive` and `/health` on 8081. Also give the container no swap and no core
+dumps where your platform allows it.
 
 ## Security rules for new code
 
