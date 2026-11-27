@@ -7,4 +7,7 @@ namespace VitalStream.Crypto.DataKeys;
 /// <param name="EncapsulatedKey">HPKE <c>enc</c>, 32 bytes.</param>
 /// <param name="WrappedKey">HPKE ciphertext of the 32-byte data key plus tag, 48 bytes.</param>
 /// <param name="CommitTag"><c>HMAC-SHA256(data key, "VS1/commit")</c>, 32 bytes.</param>
-public sealed record SealedDataKey(byte[] EncapsulatedKey, byte[] WrappedKey, byte[] CommitTag);
+public sealed record SealedDataKey(byte[] EncapsulatedKey, byte[] WrappedKey, byte[] CommitTag)
+{
+    public override string ToString() => nameof(SealedDataKey);
+}

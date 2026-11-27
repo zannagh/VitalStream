@@ -23,11 +23,24 @@ public sealed class PayloadPaddingTests
     }
 
     [Theory]
-    [InlineData("0000")]
-    [InlineData("8001")]
-    [InlineData("")]
-    public void MissingOrMisplacedMarker_IsRejected(string paddedHex)
+    [InlineData(64, -1, 0)]
+    [InlineData(64, 10, 1)]
+    [InlineData(128, 10, 0)]
+    [InlineData(65, 64, 0)]
+    [InlineData(0, -1, 0)]
+    public void MissingMisplacedOrUnbucketedMarker_IsRejected(int length, int markerAt, int trailingByte)
     {
-        Assert.Throws<CryptographicException>(() => PayloadPadding.UnpaddedLength(Convert.FromHexString(paddedHex)));
+        var padded = new byte[length];
+        if (markerAt >= 0)
+        {
+            padded[markerAt] = 0x80;
+        }
+
+        if (length > 0)
+        {
+            padded[^1] |= (byte)trailingByte;
+        }
+
+        Assert.Throws<CryptographicException>(() => PayloadPadding.UnpaddedLength(padded));
     }
 }

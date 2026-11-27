@@ -31,6 +31,6 @@ public static class Vs1Suite
     /// <summary>Label of the old identity key's signature over a new identity key.</summary>
     public const string IdentityRotationLabel = "ik-rotate";
 
-    /// <summary>HMAC message of the data-key commitment tag.</summary>
-    public const string CommitmentMessage = "VS1/commit";
+    /// <summary>Label of the data-key commitment: HKDF info for the commitment key and the HMAC message.</summary>
+    public const string CommitmentLabel = "commit";
 }
