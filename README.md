@@ -67,6 +67,9 @@ tests fail without either. `samples.change_seq`, the change feed position, is as
 samples wait for each other until commit, so that a reader never sees a number appear below one it has already seen. A
 database role for the app therefore also needs `USAGE` on the `samples_change_seq` sequence.
 
+Type group names are stored exactly as the crypto suite's `vs1-type-groups.json` spells them. Use `TypeGroupNames` to
+convert between a name and the `TypeGroup` enum.
+
 Payloads and key material are stored as opaque bytes. Types, times and counts are stored in plaintext.
 
 ## Run

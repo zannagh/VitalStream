@@ -73,13 +73,15 @@ public partial class VitalStreamDbContext : DbContext
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // Enums are stored as their names, so rows stay readable and reordering a member cannot change their meaning.
-        configurationBuilder.Properties<TypeGroup>().HaveConversion<string>();
         configurationBuilder.Properties<KeyWrapKind>().HaveConversion<string>();
         configurationBuilder.Properties<TokenPurpose>().HaveConversion<string>();
         configurationBuilder.Properties<WriteOperation>().HaveConversion<string>();
         configurationBuilder.Properties<WriteTier>().HaveConversion<string>();
         configurationBuilder.Properties<ConfirmationMode>().HaveConversion<string>();
         configurationBuilder.Properties<WriteStatus>().HaveConversion<string>();
+
+        // Groups are the exception: their stored names come from the crypto suite.
+        configurationBuilder.Properties<TypeGroup>().HaveConversion<TypeGroupConverter>();
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
