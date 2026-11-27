@@ -3,7 +3,10 @@
 
 namespace VitalStream.Core.Entities;
 
-/// <summary>A single-use setup token, invite code or pairing code. Only its hash is stored.</summary>
+/// <summary>
+/// A single-use setup token, invite code or pairing code. Only its hash is stored. There is at most one setup token row,
+/// used or not, so issuing a new one means replacing it.
+/// </summary>
 public sealed class OneTimeToken
 {
     public required byte[] IdHash { get; set; }

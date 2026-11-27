@@ -14,5 +14,9 @@ public sealed class DeviceConfiguration : IEntityTypeConfiguration<Device>
         builder.ToTable("devices");
         builder.HasKey(e => e.Id);
         builder.HasAlternateKey(e => new { e.UserId, e.Id });
+
+        // A device is looked up by token hash before anyone is signed in, so a hash must name one device across all users.
+        builder.HasIndex(e => e.TokenHash).IsUnique();
+        builder.HasIndex(e => e.PendingTokenHash).IsUnique();
     }
 }

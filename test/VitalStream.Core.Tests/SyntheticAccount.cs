@@ -52,7 +52,7 @@ public sealed class SyntheticAccount
 
     public Sample NewSample(Guid uuid) => new()
     {
-        UserId = User.Id, Uuid = uuid, Type = "SyntheticType", StartUs = 1000, EndUs = 2000, SourceId = Guid.NewGuid(),
+        UserId = User.Id, Uuid = uuid, Type = "SyntheticType", Group = DataKey.Group, StartUs = 1000, EndUs = 2000, SourceId = Guid.NewGuid(),
         PayloadVersion = 1, DataKeyId = DataKey.Id, Nonce = Bytes(), Ciphertext = Bytes(),
         UploadedByDevice = Device.Id, UploadedAt = Now,
     };

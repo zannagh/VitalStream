@@ -32,6 +32,10 @@ public sealed class QueuedWrite
     /// <summary>The sealed payload. Opaque here.</summary>
     public required byte[] PayloadCiphertext { get; set; }
 
+    /// <summary>
+    /// Hash of the sealed bytes, never of the plaintext: health values have so little entropy that a hash of the plaintext
+    /// could be guessed from a copy of the database.
+    /// </summary>
     public required byte[] PayloadHash { get; set; }
 
     public required byte[] Signature { get; set; }

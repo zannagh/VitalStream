@@ -53,8 +53,17 @@ dotnet ef migrations add <Name> --project src/VitalStream.Core --output-dir Migr
 
 Every row belongs to one user. A database context is bound to the signed-in user (`ICurrentUser`): queries only return
 that user's rows, saves can only change them, and with nobody signed in nothing is visible. Code that has to look across
-users, such as finding a credential by its hash, must say so with `IgnoreQueryFilters()`. A new entity needs an
-`OwnedBy` line in `VitalStreamDbContext.Ownership.cs`; the tests fail without it.
+users, such as finding a credential by its hash, must say so with `IgnoreQueryFilters()`. Purge jobs use bulk
+`ExecuteDelete` or `ExecuteUpdate` (or an explicit system context, if one is added), not `SaveChanges`.
+
+The save guard only covers `SaveChanges`. `ExecuteUpdate`, `ExecuteDelete` and `ExecuteSql` bypass it, and query filters
+do not apply to `ExecuteSql`. A database trigger on every user-owned table rejects changing a row's owner. It does not
+stop bulk or raw SQL from reading, changing or deleting another user's rows.
+
+A new entity needs an `OwnedBy` line in `VitalStreamDbContext.Ownership.cs` and, in a migration, an owner trigger; the
+tests fail without either. `samples.change_seq`, the change feed position, is assigned by a trigger. Writers of one user's
+samples wait for each other until commit, so that a reader never sees a number appear below one it has already seen. A
+database role for the app therefore also needs `USAGE` on the `samples_change_seq` sequence.
 
 Payloads and key material are stored as opaque bytes. Types, times and counts are stored in plaintext.
 

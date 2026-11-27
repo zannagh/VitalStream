@@ -47,6 +47,21 @@ public sealed class UserIsolationWriteTests
     }
 
     [PostgresFact]
+    public async Task TakingOverAnAttachedRowByChangingItsOwner_IsRefusedBeforeAnySql()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        await using var context = accounts.Database.CreateContext(accounts.Alice.User.Id);
+        var theirs = await context.Passkeys.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(p => p.UserId == accounts.Bob.User.Id);
+        context.Attach(theirs);
+        theirs.UserId = accounts.Alice.User.Id;
+
+        // The UPDATE would say "WHERE user_id = Bob" and match: only the guard's look at the original owner stops this in
+        // the app. The exception type proves it was the guard and not the database trigger behind it.
+        await Assert.ThrowsAsync<CrossUserWriteException>(() => context.SaveChangesAsync());
+    }
+
+    [PostgresFact]
     public async Task ClaimingAnotherUsersRowByForgingTheOwner_ChangesNothing()
     {
         using var accounts = await TwoAccounts.CreateAsync();

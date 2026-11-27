@@ -241,7 +241,7 @@ namespace VitalStream.Core.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_data_keys", x => x.id);
-                    table.UniqueConstraint("AK_data_keys_user_id_id", x => new { x.user_id, x.id });
+                    table.UniqueConstraint("AK_data_keys_user_id_id_group", x => new { x.user_id, x.id, x.group });
                     table.ForeignKey(
                         name: "FK_data_keys_group_keys_user_id_group_group_epoch",
                         columns: x => new { x.user_id, x.group, x.group_epoch },
@@ -303,6 +303,7 @@ namespace VitalStream.Core.Migrations
                     user_id = table.Column<Guid>(type: "uuid", nullable: false),
                     uuid = table.Column<Guid>(type: "uuid", nullable: false),
                     type = table.Column<string>(type: "text", nullable: false),
+                    group = table.Column<string>(type: "text", nullable: false),
                     start_us = table.Column<long>(type: "bigint", nullable: false),
                     end_us = table.Column<long>(type: "bigint", nullable: false),
                     source_id = table.Column<Guid>(type: "uuid", nullable: false),
@@ -314,7 +315,8 @@ namespace VitalStream.Core.Migrations
                     write_credential_id = table.Column<Guid>(type: "uuid", nullable: true),
                     uploaded_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     delete_requested_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                    deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    change_seq = table.Column<long>(type: "bigint", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -326,10 +328,10 @@ namespace VitalStream.Core.Migrations
                         principalTable: "api_credentials",
                         principalColumns: new[] { "user_id", "id" });
                     table.ForeignKey(
-                        name: "FK_samples_data_keys_user_id_data_key_id",
-                        columns: x => new { x.user_id, x.data_key_id },
+                        name: "FK_samples_data_keys_user_id_data_key_id_group",
+                        columns: x => new { x.user_id, x.data_key_id, x.group },
                         principalTable: "data_keys",
-                        principalColumns: new[] { "user_id", "id" });
+                        principalColumns: new[] { "user_id", "id", "group" });
                     table.ForeignKey(
                         name: "FK_samples_devices_user_id_uploaded_by_device",
                         columns: x => new { x.user_id, x.uploaded_by_device },
@@ -380,6 +382,18 @@ namespace VitalStream.Core.Migrations
                 columns: new[] { "user_id", "group", "group_epoch" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_devices_pending_token_hash",
+                table: "devices",
+                column: "pending_token_hash",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_devices_token_hash",
+                table: "devices",
+                column: "token_hash",
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_key_wraps_user_id_credential_id",
                 table: "key_wraps",
                 columns: new[] { "user_id", "credential_id" });
@@ -388,6 +402,13 @@ namespace VitalStream.Core.Migrations
                 name: "IX_key_wraps_user_id_group_group_epoch",
                 table: "key_wraps",
                 columns: new[] { "user_id", "group", "group_epoch" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_one_time_tokens_purpose",
+                table: "one_time_tokens",
+                column: "purpose",
+                unique: true,
+                filter: "purpose = 'Setup'");
 
             migrationBuilder.CreateIndex(
                 name: "IX_one_time_tokens_user_id",
@@ -416,9 +437,25 @@ namespace VitalStream.Core.Migrations
                 columns: new[] { "user_id", "sample_uuid" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_samples_user_id_data_key_id",
+                name: "IX_samples_deleted_at",
                 table: "samples",
-                columns: new[] { "user_id", "data_key_id" });
+                column: "deleted_at",
+                filter: "deleted_at IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_samples_user_id_change_seq",
+                table: "samples",
+                columns: new[] { "user_id", "change_seq" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_samples_user_id_data_key_id_group",
+                table: "samples",
+                columns: new[] { "user_id", "data_key_id", "group" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_samples_user_id_type_end_us",
+                table: "samples",
+                columns: new[] { "user_id", "type", "end_us" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_samples_user_id_type_start_us",

@@ -41,6 +41,16 @@ public sealed class SchemaConstraintTests
     }
 
     [PostgresFact]
+    public async Task SampleOfAnotherGroupThanItsDataKey_IsRejectedByTheDatabase()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        var sample = accounts.Alice.NewSample(Guid.NewGuid());
+        sample.Group = TypeGroup.Sleep;
+
+        await AssertRejectedAsync(accounts, sample, PostgresErrorCodes.ForeignKeyViolation);
+    }
+
+    [PostgresFact]
     public async Task CredentialWrapOfTheRootKey_IsRejectedByTheDatabase()
     {
         using var accounts = await TwoAccounts.CreateAsync();
