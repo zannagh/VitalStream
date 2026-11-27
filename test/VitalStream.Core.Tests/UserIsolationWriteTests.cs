@@ -57,7 +57,7 @@ public sealed class UserIsolationWriteTests
         theirs.UserId = accounts.Alice.User.Id;
 
         // The UPDATE would say "WHERE user_id = Bob" and match: only the guard's look at the original owner stops this in
-        // the app. The exception type proves that the guard stopped it, before any SQL ran.
+        // the app. The exception type proves it was the guard and not the database trigger behind it.
         await Assert.ThrowsAsync<CrossUserWriteException>(() => context.SaveChangesAsync());
     }
 

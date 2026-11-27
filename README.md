@@ -59,10 +59,13 @@ users, such as finding a credential by its hash, must say so with `IgnoreQueryFi
 `ExecuteDelete` or `ExecuteUpdate` (or an explicit system context, if one is added), not `SaveChanges`.
 
 The save guard only covers `SaveChanges`. `ExecuteUpdate`, `ExecuteDelete` and `ExecuteSql` bypass it, and query filters
-do not apply to `ExecuteSql`. Nothing in the database stops bulk or raw SQL from changing a row's owner, or from reading,
-changing or deleting another user's rows.
+do not apply to `ExecuteSql`. A database trigger on every user-owned table rejects changing a row's owner. It does not
+stop bulk or raw SQL from reading, changing or deleting another user's rows.
 
-A new entity needs an `OwnedBy` line in `VitalStreamDbContext.Ownership.cs`; the tests fail without it.
+A new entity needs an `OwnedBy` line in `VitalStreamDbContext.Ownership.cs` and, in a migration, an owner trigger; the
+tests fail without either. `samples.change_seq`, the change feed position, is assigned by a trigger. Writers of one user's
+samples wait for each other until commit, so that a reader never sees a number appear below one it has already seen. A
+database role for the app therefore also needs `USAGE` on the `samples_change_seq` sequence.
 
 Payloads and key material are stored as opaque bytes. Types, times and counts are stored in plaintext.
 
