@@ -5,7 +5,8 @@ namespace VitalStream.Crypto.Wraps;
 
 /// <summary>
 /// Crockford base32 for lengths that are a multiple of 5 bytes: most significant bit first, no padding. Decoding
-/// ignores hyphens and spaces, accepts lower case and reads I and L as 1, O as 0.
+/// ignores hyphens and spaces, accepts lower case and reads I and L as 1, O as 0. Only ASCII is accepted, so no
+/// other script's letter can case-map onto a digit.
 /// </summary>
 internal static class CrockfordBase32
 {
@@ -44,7 +45,7 @@ internal static class CrockfordBase32
                 continue;
             }
 
-            var digit = Digit(char.ToUpperInvariant(c));
+            var digit = char.IsAscii(c) ? Digit(char.ToUpperInvariant(c)) : -1;
             if (digit < 0 || position == output.Length)
             {
                 return false;

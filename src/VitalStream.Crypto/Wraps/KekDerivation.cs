@@ -20,6 +20,8 @@ internal static class KekDerivation
 {
     public const int SaltSize = 16;
 
+    public const int MinCredentialSecretSize = 32;
+
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     public static void FromPassphrase(
@@ -30,7 +32,7 @@ internal static class KekDerivation
         Guid wrapId,
         Span<byte> kek)
     {
-        ArgumentException.ThrowIfNullOrEmpty(passphrase);
+        ArgumentNullException.ThrowIfNull(passphrase);
         ArgumentNullException.ThrowIfNull(pepper);
         parameters.EnsureAllowed();
         Span<byte> stretched = stackalloc byte[WrapAead.KeySize];
@@ -53,7 +55,7 @@ internal static class KekDerivation
 
     public static void FromCredential(ReadOnlySpan<byte> secret, Guid credentialId, Span<byte> output, string label)
     {
-        if (secret.Length < 32)
+        if (secret.Length < MinCredentialSecretSize)
         {
             throw new ArgumentException("A credential secret has at least 256 bits.", nameof(secret));
         }
@@ -61,7 +63,10 @@ internal static class KekDerivation
         HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, output, [], Info(label, credentialId));
     }
 
-    /// <summary>Argon2id (RFC 9106, version 0x13) through libsodium <c>crypto_pwhash</c>, over the NFC UTF-8 passphrase.</summary>
+    /// <summary>
+    /// Argon2id (RFC 9106, version 0x13) through libsodium <c>crypto_pwhash</c>, over the NFC UTF-8 passphrase. An
+    /// empty passphrase or one with unpaired surrogates fails like a wrong one, with <see cref="CryptographicException"/>.
+    /// </summary>
     internal static void Argon2id(string passphrase, ReadOnlySpan<byte> salt, KdfParameters parameters, Span<byte> output)
     {
         if (salt.Length != SaltSize)
@@ -69,7 +74,7 @@ internal static class KekDerivation
             throw new CryptographicException(WrapAead.Failed);
         }
 
-        var password = StrictUtf8.GetBytes(passphrase.Normalize(NormalizationForm.FormC));
+        var password = PassphraseBytes(passphrase);
         try
         {
             var argon2 = new Argon2Parameters
@@ -83,6 +88,20 @@ internal static class KekDerivation
         finally
         {
             CryptographicOperations.ZeroMemory(password);
+        }
+    }
+
+    private static byte[] PassphraseBytes(string passphrase)
+    {
+        try
+        {
+            var bytes = StrictUtf8.GetBytes(passphrase.Normalize(NormalizationForm.FormC));
+            return bytes.Length > 0 ? bytes : throw new CryptographicException(WrapAead.Failed);
+        }
+        catch (ArgumentException)
+        {
+            // Normalize and the strict encoder both reject unpaired surrogates with an ArgumentException subtype.
+            throw new CryptographicException(WrapAead.Failed);
         }
     }
 

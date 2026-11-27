@@ -159,6 +159,8 @@ public sealed class WrapVectorTests
         var baseName = wrap switch
         {
             "identity_seal" or "group_seal" => null,
+            "device" => "device_seal",
+            "passphrase_as_recovery" => "passphrase_wrap",
             _ => wrap + "_wrap",
         };
         var source = baseName is null ? Vectors.GetProperty("root_seals")[wrap == "identity_seal" ? 0 : 1] : Vectors.GetProperty(baseName);
