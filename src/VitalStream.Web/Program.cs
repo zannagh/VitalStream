@@ -4,10 +4,14 @@
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Logging;
 using VitalStream.Web.Security;
+using VitalStream.Web.Telemetry;
+
+CrashExit.Register();
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddVitalStreamLogging();
 builder.AddVitalStreamHosting();
+builder.AddVitalStreamTelemetry();
 
 var app = builder.Build();
 

@@ -5,6 +5,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\VitalStream.Authentication\VitalStream.Authentication.csproj" />
     <ProjectReference Include="..\VitalStream.Contracts\VitalStream.Contracts.csproj" />
     <ProjectReference Include="..\VitalStream.Core\VitalStream.Core.csproj" />
