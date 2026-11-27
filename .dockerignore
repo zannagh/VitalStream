@@ -1,0 +1,27 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/.vs/
+**/.idea/
+**/logs/
+**/TestResults/
+test/
+.git/
+.claude/
+.worktrees/
+
+# Secrets and local settings never enter the build context
+**/.env
+**/.env.*
+**/*.env
+**/.secrets.md
+**/secrets.*
+**/appsettings.json
+**/appsettings.*.json
+**/*.p8
+**/*.p12
+**/*.pem
+**/*.key
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*

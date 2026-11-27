@@ -1,0 +1,58 @@
+name: Main
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # GitVersion needs the full history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: "global.json"
+
+      - name: Setup GitVersion
+        uses: gittools/actions/gitversion/setup@d0139503a9321f76b4a417dfdc8aebcec24decdd # v4.2.0
+        with:
+          versionSpec: '6.x'
+
+      - name: Determine Version
+        id: version
+        uses: gittools/actions/gitversion/execute@d0139503a9321f76b4a417dfdc8aebcec24decdd # v4.2.0
+
+      - name: Restore
+        run: dotnet restore --locked-mode
+
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.semVer }}
+          ASSEMBLY_VERSION: ${{ steps.version.outputs.assemblySemVer }}
+          FILE_VERSION: ${{ steps.version.outputs.assemblySemFileVer }}
+        run: >-
+          dotnet build -c Release --no-restore
+          -p:Version="$VERSION"
+          -p:AssemblyVersion="$ASSEMBLY_VERSION"
+          -p:FileVersion="$FILE_VERSION"
+
+      - name: Test
+        run: dotnet test -c Release --no-build
