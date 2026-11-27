@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
+using Microsoft.Extensions.Options;
 using VitalStream.Web.Telemetry;
 
 namespace VitalStream.Web.Tests;
@@ -81,6 +82,31 @@ public sealed class TelemetryTests
         var failure = Record.Exception(() => factory.CreateClient());
 
         Assert.Equal(starts, failure is null);
+    }
+
+    [Theory]
+    [InlineData("-0.1")]
+    [InlineData("1.1")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    public async Task SampleRatioOutsideZeroToOne_StopsTheHostAsARefusedSetting(string ratio)
+    {
+        await using var factory = TestHost.Create(settings: ("VitalStream:Telemetry:TraceSampleRatio", ratio));
+
+        var failure = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains("TraceSampleRatio", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("0.25")]
+    [InlineData("1")]
+    public async Task SampleRatioFromZeroToOne_IsAccepted(string ratio)
+    {
+        await using var factory = TestHost.Create(settings: ("VitalStream:Telemetry:TraceSampleRatio", ratio));
+
+        Assert.Null(Record.Exception(() => factory.CreateClient()));
     }
 
     [Theory]

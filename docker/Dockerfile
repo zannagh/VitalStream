@@ -36,6 +36,6 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
 
 # A numeric user, so that orchestrators can verify the container does not run as root.
 USER $APP_UID
-# Publish 8080 only. 8081 is the internal health port, where /health answers.
-EXPOSE 8080 8081
+# Only the public port is declared, so that "docker run -P" never publishes 8081, the internal health port.
+EXPOSE 8080
 ENTRYPOINT ["dotnet", "VitalStream.Web.dll"]

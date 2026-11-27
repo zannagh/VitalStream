@@ -24,6 +24,12 @@ public static class TelemetrySetup
         var options = builder.Configuration.GetSection(TelemetryOptions.SectionName).Get<TelemetryOptions>() ?? new();
         var endpoint = ParseEndpoint(options);
 
+        // Written so that NaN is refused too.
+        if (options.TraceSampleRatio is not (>= 0 and <= 1))
+        {
+            throw Refused("VitalStream:Telemetry:TraceSampleRatio must be between 0 and 1.");
+        }
+
         // Read no trace headers or baggage: the instrumentation would otherwise adopt the caller's trace.
         Sdk.SetDefaultTextMapPropagator(new CompositeTextMapPropagator([]));
 
