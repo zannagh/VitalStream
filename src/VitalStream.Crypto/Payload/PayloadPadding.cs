@@ -7,7 +7,7 @@ namespace VitalStream.Crypto.Payload;
 
 /// <summary>
 /// ISO/IEC 7816-4 padding to 64-byte buckets: one 0x80 byte, then zeros up to the next multiple of 64. Every
-/// payload gets at least one padding byte, so the padding is always removable.
+/// payload gets at least one padding byte, so the marker always sits in the last bucket.
 /// </summary>
 internal static class PayloadPadding
 {
@@ -24,10 +24,18 @@ internal static class PayloadPadding
         padded[(payload.Length + 1)..].Clear();
     }
 
-    /// <summary>Returns the payload length. Called only on authenticated plaintext, so it is no padding oracle.</summary>
+    /// <summary>
+    /// Returns the payload length. Accepts only whole buckets with the marker in the last one, so every padded
+    /// form has exactly one valid encoding. Called only on authenticated plaintext, so it is no padding oracle.
+    /// </summary>
     public static int UnpaddedLength(ReadOnlySpan<byte> padded)
     {
-        for (var i = padded.Length - 1; i >= 0; i--)
+        if (padded.Length == 0 || padded.Length % BucketSize != 0)
+        {
+            throw new CryptographicException("The sample payload padding is invalid.");
+        }
+
+        for (var i = padded.Length - 1; i >= padded.Length - BucketSize; i--)
         {
             if (padded[i] == Marker)
             {

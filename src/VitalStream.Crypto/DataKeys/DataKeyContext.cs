@@ -16,7 +16,10 @@ public sealed record DataKeyContext(Guid UserId, string Group, long GroupEpoch)
         .Add(Vs1Suite.Name)
         .Add(Vs1Suite.DataKeyLabel)
         .Add(UserId)
-        .Add(Group)
+        .AddAscii(Group)
         .Add(GroupEpoch)
         .ToArray();
+
+    /// <summary>Prints no user id or group, so the context can never leak into logs.</summary>
+    public override string ToString() => nameof(DataKeyContext);
 }

@@ -13,7 +13,7 @@ namespace VitalStream.Crypto.Encoding;
 /// lists never encode to the same bytes.
 /// </summary>
 /// <remarks>
-/// Field encodings: strings are strict UTF-8 (no normalization; invalid UTF-16 is rejected), UUIDs are their 16
+/// Field encodings: identifiers such as types and groups are printable ASCII without spaces, other strings are strict UTF-8 (no normalization; invalid UTF-16 is rejected), UUIDs are their 16
 /// bytes in RFC 9562 network order, integers are signed 64-bit big-endian.
 /// </remarks>
 public sealed class CanonicalWriter
@@ -43,6 +43,18 @@ public sealed class CanonicalWriter
     {
         ArgumentNullException.ThrowIfNull(value);
         return Add(StrictUtf8.GetBytes(value));
+    }
+
+    /// <summary>Adds a non-empty identifier of printable ASCII (0x21 to 0x7E), such as a sample type or a group.</summary>
+    public CanonicalWriter AddAscii(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length == 0 || value.Any(c => c < '!' || c > '~'))
+        {
+            throw new ArgumentException("An identifier field must be non-empty printable ASCII without spaces.", nameof(value));
+        }
+
+        return Add(value);
     }
 
     public CanonicalWriter Add(Guid value)

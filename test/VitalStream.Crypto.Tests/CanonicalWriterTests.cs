@@ -42,6 +42,22 @@ public sealed class CanonicalWriterTests
         Assert.Throws<ArgumentException>(() => writer.Add(new byte[CanonicalWriter.MaxFieldLength + 1]));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("vit\u00e4ls")]
+    [InlineData("two words")]
+    [InlineData("tab\there")]
+    public void AsciiIdentifier_RejectsEmptyNonAsciiAndWhitespace(string value)
+    {
+        Assert.Throws<ArgumentException>(() => new CanonicalWriter().AddAscii(value));
+    }
+
+    [Fact]
+    public void AsciiIdentifier_EncodesLikeAString()
+    {
+        Assert.Equal(new CanonicalWriter().Add("vitals").ToArray(), new CanonicalWriter().AddAscii("vitals").ToArray());
+    }
+
     [Fact]
     public void InvalidUtf16_IsRejectedInsteadOfReplaced()
     {

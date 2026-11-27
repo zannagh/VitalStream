@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using System.Text.Json;
 using NSec.Cryptography;
 using VitalStream.Crypto.DataKeys;
@@ -32,16 +33,26 @@ public sealed class Vs1VectorTests
     }
 
     [Fact]
-    public void SamplePayload_SealsAndOpensAsPublished()
+    public void SamplePayloadCases_SealOpenOrFailAsPublished()
     {
-        var aad = ReadSampleAad(Sample.GetProperty("aad"));
-        using var dataKey = DataKey.FromBytes(Sample.Hex("data_key"));
-        var payload = System.Text.Encoding.UTF8.GetBytes(Sample.Text("payload_utf8"));
-
+        using var dataKey = DataKey.FromBytes(Sample.Hex("data_key"), ReadContext(Sample.GetProperty("context")));
         Assert.Equal(Sample.Hex("data_key_commit_tag"), dataKey.CommitTag.ToArray());
-        Assert.Equal(Sample.Hex("aad_encoded"), aad.ToBytes(dataKey.CommitTag));
-        Assert.Equal(Sample.Hex("sealed"), SamplePayloadCipher.Seal(dataKey, aad, payload, Sample.Hex("nonce")));
-        Assert.Equal(payload, SamplePayloadCipher.Open(dataKey, aad, Sample.Hex("sealed")));
+
+        foreach (var testCase in Sample.GetProperty("cases").EnumerateArray())
+        {
+            var aad = ReadSampleAad(testCase.GetProperty("aad"));
+            var sealedBox = testCase.Hex("sealed");
+            if (testCase.Text("expect") == "fail")
+            {
+                Assert.Throws<CryptographicException>(() => SamplePayloadCipher.Open(dataKey, aad, sealedBox));
+                continue;
+            }
+
+            var payload = System.Text.Encoding.UTF8.GetBytes(testCase.Text("payload_utf8"));
+            Assert.Equal(testCase.Hex("aad_encoded"), aad.ToBytes(dataKey.Context.Group, dataKey.CommitTag));
+            Assert.Equal(sealedBox, SamplePayloadCipher.Seal(dataKey, aad, payload, testCase.Hex("nonce")));
+            Assert.Equal(payload, SamplePayloadCipher.Open(dataKey, aad, sealedBox));
+        }
     }
 
     [Fact]
@@ -67,10 +78,12 @@ public sealed class Vs1VectorTests
         var sealedKey = new SealedDataKey(DataKeyVector.Hex("enc"), DataKeyVector.Hex("wrapped_key"), DataKeyVector.Hex("commit_tag"));
         using var groupKey = ImportX25519(DataKeyVector.Hex("group_private_key"));
 
-        using var dataKey = DataKeySealer.Open(groupKey, context, sealedKey);
-        var payload = SamplePayloadCipher.Open(dataKey, ReadSampleAad(Sample.GetProperty("aad")), Sample.Hex("sealed"));
+        var first = Sample.GetProperty("cases")[0];
 
-        Assert.Equal(Sample.Text("payload_utf8"), System.Text.Encoding.UTF8.GetString(payload));
+        using var dataKey = DataKeySealer.Open(groupKey, context, sealedKey);
+        var payload = SamplePayloadCipher.Open(dataKey, ReadSampleAad(first.GetProperty("aad")), first.Hex("sealed"));
+
+        Assert.Equal(first.Text("payload_utf8"), System.Text.Encoding.UTF8.GetString(payload));
     }
 
     private static void AddField(CanonicalWriter writer, JsonProperty field)

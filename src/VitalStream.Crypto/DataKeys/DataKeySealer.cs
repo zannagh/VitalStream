@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using NSec.Cryptography;
 using VitalStream.Crypto.Hpke;
+using VitalStream.Crypto.TypeGroups;
 
 namespace VitalStream.Crypto.DataKeys;
 
@@ -20,12 +21,13 @@ public static class DataKeySealer
     /// <summary>Creates a random data key and seals it to <paramref name="groupKey"/>.</summary>
     public static (DataKey DataKey, SealedDataKey Sealed) Create(PublicKey groupKey, DataKeyContext context)
     {
+        RequireKnownGroup(context);
         Span<byte> dataKey = stackalloc byte[DataKeySize];
         RandomNumberGenerator.Fill(dataKey);
         try
         {
             var sealedKey = Seal(groupKey, context, dataKey, ephemeral: null);
-            return (DataKey.FromBytes(dataKey), sealedKey);
+            return (DataKey.FromBytes(dataKey, context), sealedKey);
         }
         finally
         {
@@ -37,8 +39,12 @@ public static class DataKeySealer
     /// <exception cref="CryptographicException">The sealed key does not open under this group key and context, or its commitment tag does not match.</exception>
     public static DataKey Open(Key groupKey, DataKeyContext context, SealedDataKey sealedKey)
     {
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(groupKey);
         ArgumentNullException.ThrowIfNull(sealedKey);
+        ArgumentNullException.ThrowIfNull(sealedKey.EncapsulatedKey);
+        ArgumentNullException.ThrowIfNull(sealedKey.WrappedKey);
+        ArgumentNullException.ThrowIfNull(sealedKey.CommitTag);
+        RequireKnownGroup(context);
         if (sealedKey.WrappedKey.Length != DataKeySize + Vs1Hpke.TagSize || sealedKey.CommitTag.Length != KeyCommitment.TagSize)
         {
             throw new CryptographicException(OpenFailed);
@@ -53,7 +59,7 @@ public static class DataKeySealer
                 throw new CryptographicException(OpenFailed);
             }
 
-            return DataKey.FromBytes(dataKey);
+            return DataKey.FromBytes(dataKey, context);
         }
         finally
         {
@@ -64,11 +70,20 @@ public static class DataKeySealer
     /// <summary>Seals given key bytes; a null <paramref name="ephemeral"/> draws a fresh one. Test vectors pass their own.</summary>
     internal static SealedDataKey Seal(PublicKey groupKey, DataKeyContext context, ReadOnlySpan<byte> dataKey, Key? ephemeral)
     {
-        ArgumentNullException.ThrowIfNull(context);
+        RequireKnownGroup(context);
         var info = context.ToHpkeInfo();
         var sealedBox = ephemeral is null
             ? Vs1Hpke.Seal(groupKey, info, [], dataKey)
             : Vs1Hpke.Seal(groupKey, info, [], dataKey, ephemeral);
         return new SealedDataKey(sealedBox.EncapsulatedKey, sealedBox.Ciphertext, KeyCommitment.Compute(dataKey));
+    }
+
+    private static void RequireKnownGroup(DataKeyContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.Group is null || !Vs1TypeGroups.Groups.Contains(context.Group))
+        {
+            throw new ArgumentException("The data key context names an unknown group.", nameof(context));
+        }
     }
 }

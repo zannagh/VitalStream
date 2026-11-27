@@ -12,7 +12,7 @@ public sealed class DataKeySealerTests : IDisposable
 {
     private static readonly DataKeyContext Context = new(Guid.Parse("00000000-0000-4000-8000-000000000001"), "vitals", 1);
 
-    private static readonly SampleAad Aad = new(Context.UserId, Guid.NewGuid(), "synthetic.type", 0, 1, Guid.NewGuid(), 1);
+    private static readonly SampleAad Aad = new(Context.UserId, Guid.NewGuid(), "HKQuantityTypeIdentifierHeartRate", 0, 1, Guid.NewGuid(), 1);
 
     private readonly Key groupKey = Key.Create(KeyAgreementAlgorithm.X25519);
 
@@ -51,6 +51,7 @@ public sealed class DataKeySealerTests : IDisposable
 
         AssertOpenFails(groupKey, Context with { UserId = Guid.Parse("00000000-0000-4000-8000-000000000002") }, sealedKey);
         AssertOpenFails(groupKey, Context with { Group = "sleep" }, sealedKey);
+        Assert.Throws<ArgumentException>(() => DataKeySealer.Open(groupKey, Context with { Group = "synthetic" }, sealedKey));
         AssertOpenFails(groupKey, Context with { GroupEpoch = 2 }, sealedKey);
         AssertOpenFails(otherGroupKey, Context, sealedKey);
     }
@@ -68,6 +69,27 @@ public sealed class DataKeySealerTests : IDisposable
         AssertOpenFails(groupKey, Context, sealedKey with { CommitTag = flipped });
         AssertOpenFails(groupKey, Context, sealedKey with { CommitTag = sealedKey.CommitTag[..16] });
         AssertOpenFails(groupKey, Context, sealedKey with { WrappedKey = sealedKey.WrappedKey[..^1] });
+    }
+
+    [Fact]
+    public void Create_RefusesAnUnknownGroup()
+    {
+        Assert.Throws<ArgumentException>(() => DataKeySealer.Create(groupKey.PublicKey, Context with { Group = "synthetic" }));
+    }
+
+    [Fact]
+    public void Open_NullInputsThrowArgumentNullException()
+    {
+        var (dataKey, sealedKey) = DataKeySealer.Create(groupKey.PublicKey, Context);
+        dataKey.Dispose();
+
+        Assert.Throws<ArgumentNullException>(() => DataKeySealer.Open(null!, Context, sealedKey));
+        Assert.Throws<ArgumentNullException>(() => DataKeySealer.Open(groupKey, null!, sealedKey));
+        Assert.Throws<ArgumentNullException>(() => DataKeySealer.Open(groupKey, Context, null!));
+        Assert.Throws<ArgumentNullException>(() => DataKeySealer.Open(groupKey, Context, sealedKey with { EncapsulatedKey = null! }));
+        Assert.Throws<ArgumentNullException>(() => DataKeySealer.Open(groupKey, Context, sealedKey with { WrappedKey = null! }));
+        Assert.Throws<ArgumentNullException>(() => DataKeySealer.Open(groupKey, Context, sealedKey with { CommitTag = null! }));
+        Assert.Equal(nameof(SealedDataKey), sealedKey.ToString());
     }
 
     [Fact]
