@@ -17,6 +17,11 @@ public sealed class DataKey : IDisposable
     /// Most seals one data key instance allows. Nonces are random 96-bit values; at this count the chance of a
     /// repeat stays below 2^-57. A batch holds at most 500 samples.
     /// </summary>
+    /// <remarks>
+    /// The count is per <see cref="DataKey"/> object, not per key value: the same data key opened again with
+    /// <see cref="DataKeySealer.Open"/> is a new object with a fresh count. The cap holds for a key value only
+    /// while one object seals with it, as the uploader does for its own batch.
+    /// </remarks>
     public const long MaxSeals = 1L << 20;
 
     private readonly byte[] commitTag;
