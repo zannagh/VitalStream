@@ -1,0 +1,33 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+namespace VitalStream.Core.Entities;
+
+/// <summary>An account. Its <see cref="Id"/> is the owner id of every other user-scoped row.</summary>
+public sealed class User
+{
+    public Guid Id { get; set; }
+
+    public required string Name { get; set; }
+
+    public bool IsOwner { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public int KeyEpoch { get; set; }
+
+    /// <summary>Public half of the identity key; null until account setup has created the keys.</summary>
+    public byte[]? IdentityPublicKey { get; set; }
+
+    /// <summary>Private half of the identity key, wrapped under the root key. Opaque here.</summary>
+    public byte[]? WrappedIdentityKey { get; set; }
+
+    /// <summary>The signed key manifest. Opaque here.</summary>
+    public byte[]? Manifest { get; set; }
+
+    public long ManifestCounter { get; set; }
+
+    public DateTimeOffset? ResetDueAt { get; set; }
+
+    public DateTimeOffset? DeleteDueAt { get; set; }
+}

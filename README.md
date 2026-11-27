@@ -2,8 +2,8 @@
 
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
-**Status:** early skeleton. The web host only answers `GET /healthz`. It does not collect, store or serve any
-health data yet.
+**Status:** early skeleton with a database schema. The web host only answers `GET /healthz` and does not use the database
+yet. It does not collect, store or serve any health data.
 
 ## Layout
 
@@ -25,6 +25,40 @@ dotnet restore --locked-mode
 dotnet build -c Release
 dotnet test -c Release --no-build
 ```
+
+### Postgres tests
+
+Tests that need a database are skipped, with the reason, unless `VITALSTREAM_TEST_PG` holds the connection string of a
+PostgreSQL 17 server whose user may create databases. They only create and drop databases named `vitalstream_test_*`.
+A throwaway server that accepts local connections without a password:
+
+```bash
+docker run -d --rm --name vitalstream-testpg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17
+VITALSTREAM_TEST_PG="Host=127.0.0.1;Port=55432;Username=postgres" dotnet test -c Release
+docker stop vitalstream-testpg
+```
+
+## Database
+
+`VitalStream.Core` uses an external PostgreSQL server. `AddVitalStreamData` reads the connection string from
+`ConnectionStrings:VitalStream` (environment variable `ConnectionStrings__VitalStream`, for example from an existing
+Kubernetes secret). There is no default, and the web host does not use the database yet.
+
+Migrations are not applied at startup, so that the app can run with a database role that cannot change the schema. To add
+one after changing the model, with the `dotnet-ef` tool:
+
+```bash
+dotnet ef migrations add <Name> --project src/VitalStream.Core --output-dir Migrations
+```
+
+Every row belongs to one user. A database context is bound to the signed-in user (`ICurrentUser`): queries only return
+that user's rows, saves can only change them, and with nobody signed in nothing is visible. Code that has to look across
+users, such as finding a credential by its hash, must say so with `IgnoreQueryFilters()`. A new entity needs an
+`OwnedBy` line in `VitalStreamDbContext.Ownership.cs`; the tests fail without it.
+
+Payloads and key material are stored as opaque bytes. Types, times and counts are stored in plaintext.
+
+## Run
 
 Run the host locally (macOS uses port 5000 for AirPlay, so pick another one):
 
