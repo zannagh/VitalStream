@@ -12,7 +12,7 @@ public sealed class DataKeySealerTests : IDisposable
 {
     private static readonly DataKeyContext Context = new(Guid.Parse("00000000-0000-4000-8000-000000000001"), "vitals", 1);
 
-    private static readonly SampleAad Aad = new(Context.UserId, Guid.NewGuid(), "synthetic.type", 0, 1, "synthetic-source", 1);
+    private static readonly SampleAad Aad = new(Context.UserId, Guid.NewGuid(), "synthetic.type", 0, 1, Guid.NewGuid(), 1);
 
     private readonly Key groupKey = Key.Create(KeyAgreementAlgorithm.X25519);
 
@@ -28,6 +28,18 @@ public sealed class DataKeySealerTests : IDisposable
         using var opened = DataKeySealer.Open(groupKey, Context, sealedKey);
 
         Assert.Equal("synthetic"u8.ToArray(), SamplePayloadCipher.Open(opened, Aad, sealedBox));
+    }
+
+    [Fact]
+    public void OpenedDataKey_CarriesTheStoredCommitTag()
+    {
+        var (dataKey, sealedKey) = DataKeySealer.Create(groupKey.PublicKey, Context);
+        using var created = dataKey;
+
+        using var opened = DataKeySealer.Open(groupKey, Context, sealedKey);
+
+        Assert.Equal(sealedKey.CommitTag, created.CommitTag.ToArray());
+        Assert.Equal(sealedKey.CommitTag, opened.CommitTag.ToArray());
     }
 
     [Fact]

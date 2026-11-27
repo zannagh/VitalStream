@@ -10,6 +10,7 @@ public sealed class Vs1SuiteTests
     {
         string[] labels =
         [
+            Vs1Suite.SampleLabel,
             Vs1Suite.DataKeyLabel,
             Vs1Suite.PassphraseLabel,
             Vs1Suite.CredentialKeyLabel,
