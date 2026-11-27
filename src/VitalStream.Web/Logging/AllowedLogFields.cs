@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics.CodeAnalysis;
+using VitalStream.Web.Hosting;
 
 namespace VitalStream.Web.Logging;
 
@@ -19,6 +20,8 @@ public static class AllowedLogFields
         [(RequestLogMiddleware.Category, "RouteTemplate")] = value => value is string,
         [(RequestLogMiddleware.Category, "StatusCode")] = value => value is int and >= 100 and <= 599,
         [(RequestLogMiddleware.Category, "ElapsedMilliseconds")] = value => value is long and >= 0,
+        [(CrashReport.Category, "ThrownType")] = value => value is string,
+        [(CrashReport.Category, "ValidationFailures")] = value => value is string,
         [(LifetimeCategory, "address")] = value => value is string text && IsListenAddress(text),
         [(LifetimeCategory, "EnvName")] = value => value is string,
         [(LifetimeCategory, "envName")] = value => value is string,

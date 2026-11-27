@@ -83,7 +83,7 @@ public sealed class StartupValidationTests
         await using var factory = TestHost.Create("Production", TestHost.AnyPort);
         factory.UseKestrel();
 
-        var failure = Assert.Throws<InvalidOperationException>(factory.StartServer);
+        var failure = Assert.Throws<OptionsValidationException>(factory.StartServer);
 
         Assert.Contains("without TLS", failure.Message, StringComparison.Ordinal);
     }
