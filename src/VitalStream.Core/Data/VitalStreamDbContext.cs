@@ -18,6 +18,15 @@ namespace VitalStream.Core.Data;
 /// <c>SaveChanges</c>: the save guard refuses that.
 /// </para>
 /// <para>
+/// Such a job handles one user per transaction, which includes filtering each bulk statement to one user. The change feed
+/// trigger holds a lock per user until commit, so a transaction that changes several users' samples can deadlock.
+/// </para>
+/// <para>
+/// Transient errors, deadlocks among them, are retried. A transaction the caller opens has to run inside
+/// <c>Database.CreateExecutionStrategy().ExecuteAsync</c>, which repeats the whole block. The block must therefore be safe
+/// to repeat, also after a commit whose reply was lost, and should create its own context for each attempt.
+/// </para>
+/// <para>
 /// The save guard only sees <c>SaveChanges</c>. <c>ExecuteUpdate</c>, <c>ExecuteDelete</c> and <c>ExecuteSql</c> bypass it,
 /// and the query filters do not apply to <c>ExecuteSql</c> at all. Database triggers are the backstop against changing a
 /// row's owner; nothing in the database stops bulk or raw SQL from reading, changing or deleting another user's rows.

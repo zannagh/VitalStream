@@ -14,19 +14,32 @@ namespace VitalStream.Core.Migrations
     public partial class DatabaseGuards : Migration
     {
         private const string RejectOwnerChangeFunction = """
-            CREATE FUNCTION vitalstream_reject_owner_change() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE FUNCTION vitalstream_reject_owner_change() RETURNS trigger LANGUAGE plpgsql
+                SET search_path = pg_catalog, public, pg_temp AS $$
             BEGIN
                 RAISE EXCEPTION 'The owner of a row in % cannot be changed.', TG_TABLE_NAME
                     USING ERRCODE = 'restrict_violation';
             END $$;
             """;
 
+        // Numbers existing samples in upload order. It must run before the trigger exists: on an update that neither
+        // deletes nor restores, the trigger keeps the old number.
+        private const string CreateAndBackfillChangeSequence = """
+            CREATE SEQUENCE samples_change_seq AS bigint;
+
+            UPDATE samples SET change_seq = numbered.seq
+            FROM (
+                SELECT ordered.user_id, ordered.uuid, nextval('public.samples_change_seq') AS seq
+                FROM (SELECT user_id, uuid FROM samples ORDER BY uploaded_at, user_id, uuid) AS ordered
+            ) AS numbered
+            WHERE samples.user_id = numbered.user_id AND samples.uuid = numbered.uuid;
+            """;
+
         // The lock is held until commit, so one user's numbers become visible in increasing order. Without it, a reader
         // could see a higher number first and then skip the lower one forever.
         private const string StampSampleChange = """
-            CREATE SEQUENCE samples_change_seq AS bigint;
-
-            CREATE FUNCTION vitalstream_stamp_sample_change() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE FUNCTION vitalstream_stamp_sample_change() RETURNS trigger LANGUAGE plpgsql
+                SET search_path = pg_catalog, public, pg_temp AS $$
             BEGIN
                 IF TG_OP = 'UPDATE' THEN
                     IF (OLD.deleted_at IS NULL) = (NEW.deleted_at IS NULL) THEN
@@ -35,7 +48,7 @@ namespace VitalStream.Core.Migrations
                     END IF;
                 END IF;
                 PERFORM pg_advisory_xact_lock(hashtextextended('vitalstream.samples:' || NEW.user_id::text, 0));
-                NEW.change_seq := nextval('samples_change_seq');
+                NEW.change_seq := nextval('public.samples_change_seq');
                 RETURN NEW;
             END $$;
 
@@ -85,6 +98,7 @@ namespace VitalStream.Core.Migrations
                 table: "samples",
                 columns: new[] { "user_id", "change_seq" });
 
+            migrationBuilder.Sql(CreateAndBackfillChangeSequence);
             migrationBuilder.Sql(StampSampleChange);
         }
 

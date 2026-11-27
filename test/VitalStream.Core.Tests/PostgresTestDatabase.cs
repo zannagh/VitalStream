@@ -57,6 +57,16 @@ public sealed class PostgresTestDatabase : IDisposable
         return new VitalStreamDbContext(options.Options, new TestCurrentUser(userId));
     }
 
+    /// <summary>
+    /// A context without retries, for tests that open their own transaction or expect a lock timeout, which would otherwise
+    /// be retried as a transient error.
+    /// </summary>
+    public VitalStreamDbContext CreateContextWithoutRetries(Guid? userId)
+    {
+        var options = new DbContextOptionsBuilder<VitalStreamDbContext>().UseNpgsql(ConnectionString);
+        return new VitalStreamDbContext(options.Options, new TestCurrentUser(userId));
+    }
+
     public void Dispose() => Drop(name);
 
     private static string MigratedTemplate()
