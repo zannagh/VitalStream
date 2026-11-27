@@ -1,0 +1,101 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Sessions;
+
+/// <summary>Issues, resumes and revokes server-side sessions.</summary>
+public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time)
+{
+    /// <summary>A new session for <paramref name="userId"/>, not yet saved: the caller adds it to its own transaction.</summary>
+    public IssuedSession Create(Guid userId)
+    {
+        var token = SecretTokens.New(SessionPolicy.TokenBytes);
+        var now = time.GetUtcNow();
+        var session = new Session
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            IdHash = SecretTokens.Hash(token),
+            CreatedAt = now,
+            LastSeenAt = now,
+            ExpiresAt = now + SessionPolicy.Lifetime,
+        };
+        return new IssuedSession(session, token);
+    }
+
+    /// <summary>
+    /// The live session behind a cookie value, or null. An expired or idle session is deleted. Looking the hash up is
+    /// a read across users, since nobody is signed in yet.
+    /// </summary>
+    public async Task<Session?> ResumeAsync(string token, CancellationToken cancellationToken)
+    {
+        if (!SecretTokens.IsPlausible(token))
+        {
+            return null;
+        }
+
+        var hash = SecretTokens.Hash(token);
+        await using var context = contexts.For(null);
+        var sessions = context.Sessions.IgnoreQueryFilters();
+        var session = await sessions.AsNoTracking().SingleOrDefaultAsync(s => s.IdHash == hash, cancellationToken);
+        if (session is null)
+        {
+            return null;
+        }
+
+        var now = time.GetUtcNow();
+        if (now >= session.ExpiresAt || now >= session.LastSeenAt + SessionPolicy.IdleTimeout)
+        {
+            await sessions.Where(s => s.Id == session.Id).ExecuteDeleteAsync(cancellationToken);
+            return null;
+        }
+
+        if (now - session.LastSeenAt >= SessionPolicy.TouchInterval)
+        {
+            await sessions.Where(s => s.Id == session.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.LastSeenAt, now), cancellationToken);
+        }
+
+        return session;
+    }
+
+    /// <summary>
+    /// Ends the session behind a cookie value, whoever it belongs to: whoever holds the cookie may end it. Used at
+    /// sign-out, and at sign-in for the session the browser came with.
+    /// </summary>
+    public async Task EndAsync(string? token, CancellationToken cancellationToken)
+    {
+        if (!SecretTokens.IsPlausible(token))
+        {
+            return;
+        }
+
+        var hash = SecretTokens.Hash(token);
+        await using var context = contexts.For(null);
+        await context.Sessions.IgnoreQueryFilters().Where(s => s.IdHash == hash).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>Ends one of <paramref name="userId"/>'s sessions. False if that user has no such session.</summary>
+    public async Task<bool> RevokeAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        var deleted = await context.Sessions.Where(s => s.Id == sessionId).ExecuteDeleteAsync(cancellationToken);
+        return deleted > 0;
+    }
+
+    /// <summary>The user's live sessions, newest first.</summary>
+    public async Task<List<Session>> ListAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var idleSince = now - SessionPolicy.IdleTimeout;
+        await using var context = contexts.For(userId);
+        return await context.Sessions.AsNoTracking()
+            .Where(s => s.ExpiresAt > now && s.LastSeenAt > idleSince)
+            .OrderByDescending(s => s.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+}

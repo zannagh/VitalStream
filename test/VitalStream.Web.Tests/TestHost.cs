@@ -14,6 +14,12 @@ internal static class TestHost
     /// <summary>Development refuses an https origin, so it gets this one.</summary>
     public const string DevelopmentOrigin = "http://vitalstream.test";
 
+    /// <summary>
+    /// A database that refuses connections at once. The host needs a connection string to start, and requests that never
+    /// reach the database do not care; tests that do use <c>PostgresHost</c>.
+    /// </summary>
+    public const string UnreachableDatabase = "Host=127.0.0.1;Port=1;Username=vitalstream_test;Timeout=1";
+
     /// <summary>For tests on a real server: any free port. Without it the host may try the default port.</summary>
     public static readonly (string Key, string Value) AnyPort = ("urls", "http://127.0.0.1:0");
 
@@ -31,6 +37,7 @@ internal static class TestHost
         {
             builder.UseEnvironment(environment);
             builder.UseSetting("VitalStream:Hosting:PublicOrigin", OriginFor(environment));
+            builder.UseSetting("ConnectionStrings:VitalStream", UnreachableDatabase);
             foreach (var (key, value) in settings)
             {
                 builder.UseSetting(key, value);
