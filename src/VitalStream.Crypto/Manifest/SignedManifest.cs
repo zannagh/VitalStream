@@ -37,9 +37,14 @@ internal static class SignedManifest
         byte[]? previousKey = previous.IsEmpty ? null : previous.ToArray();
         var previousSignature = reader.ReadField();
         byte[]? previousSig = previousSignature.IsEmpty ? null : previousSignature.ToArray();
+        var forCause = reader.ReadInt64();
         reader.EnsureEnd();
+        if (forCause is not (0 or 1))
+        {
+            throw new CryptographicException("The encoding is malformed.");
+        }
 
-        var manifest = new KeyManifest(userId, keyEpoch, counter, identity, queueSigning, groups, previousKey, previousSig);
+        var manifest = new KeyManifest(userId, keyEpoch, counter, identity, queueSigning, groups, previousKey, previousSig, forCause == 1);
         if (!manifest.ToBody().AsSpan().SequenceEqual(body))
         {
             throw new CryptographicException("The encoding is malformed.");

@@ -5,9 +5,9 @@ namespace VitalStream.Crypto.Manifest;
 
 /// <summary>An accepted manifest and the pin to store in place of the old one.</summary>
 /// <param name="Manifest">The verified manifest. Its queue-signing key is the one to check write-queue items against.</param>
-/// <param name="Pin">The new pin.</param>
-/// <param name="IdentityRotated">True when the identity key changed through a valid cross-signature; the phone tells the user.</param>
-public sealed record ManifestCheck(KeyManifest Manifest, ManifestPin Pin, bool IdentityRotated)
+/// <param name="Pin">The new pin; for <see cref="ManifestOutcome.NeedsConfirmation"/>, store it only after the owner confirms.</param>
+/// <param name="Outcome">What the phone does next.</param>
+public sealed record ManifestCheck(KeyManifest Manifest, ManifestPin Pin, ManifestOutcome Outcome)
 {
     public override string ToString() => nameof(ManifestCheck);
 }
