@@ -132,7 +132,14 @@ the health port: when the public port is full, a probe sent there fails and a he
 for 24 hours) to `VitalStream:Setup:TokenFile`, readable by the service user only, and logs only the file's path. Each
 start replaces it, an expired one is replaced within 5 minutes, one whose file could not be written within 30 seconds, until the instance is claimed; then the file is
 deleted. Whoever presents it creates the owner account, so keep
-the file private and claim the instance soon after the first start.
+the file private and claim the instance soon after the first start. Open the public origin in a browser, enter the
+token and a name, and create a passkey: that passkey is how the owner signs in from then on.
+
+**Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). The relying party id is the host name of the public
+origin, and only that exact origin is accepted, so a passkey made for one host name does not work on another: choose the
+host name before claiming. Passkeys must be discoverable and verify the user (biometrics or device PIN). Challenges are
+issued by the server, kept for 5 minutes and accepted once. The sign-in page is a static file with its script in
+`wwwroot/js`, within the content security policy.
 
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
 domain), a random 256-bit value. The server stores only its SHA-256 hash. A session ends after 12 hours, or after 60
@@ -141,6 +148,9 @@ issues a new session and ends the one the browser came with.
 
 | Endpoint | Meaning |
 | --- | --- |
+| `POST /auth/claim` | Starts creating the owner account with the setup token; returns passkey creation options |
+| `POST /auth/register` | Finishes creating an account with the new passkey and signs it in |
+| `POST /auth/login/start`, `POST /auth/login` | Passkey sign-in |
 | `GET /auth/me` | The signed-in account, or 401 |
 | `GET /auth/sessions` | The account's live sessions, by handle |
 | `DELETE /auth/sessions/{id}` | Ends one of the account's sessions; another account's is not found (404) |
