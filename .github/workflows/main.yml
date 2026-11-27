@@ -21,6 +21,21 @@ jobs:
     name: Build & Test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      # Throwaway server for the Postgres tests. It only lives as long as the job and holds synthetic data, so it
+      # accepts connections without a password instead of having one written down here.
+      postgres:
+        image: postgres:17@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        # A random mapped port; the test step reads it from the job context.
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,4 +72,7 @@ jobs:
           -p:FileVersion="$FILE_VERSION"
 
       - name: Test
+        # The job context (the service's mapped port) is only available at step level.
+        env:
+          VITALSTREAM_TEST_PG: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Username=postgres
         run: dotnet test -c Release --no-build
