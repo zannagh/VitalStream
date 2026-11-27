@@ -34,9 +34,11 @@ docker run -d --name "$name" \
     --read-only --cap-drop ALL --security-opt no-new-privileges \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test \
     -e "VitalStream__Hosting__TrustedProxies__0=$bridge" \
-    -p 127.0.0.1::8080 "$image" >/dev/null
+    -p 127.0.0.1::8080 -p 127.0.0.1::8081 "$image" >/dev/null
 
+# 8081 is published here only so that the test can reach it.
 base="http://$(docker port "$name" 8080/tcp | head -n 1)"
+internal="http://$(docker port "$name" 8081/tcp | head -n 1)"
 for _ in $(seq 1 30); do
     curl --silent --fail "$base/alive" >/dev/null && break
     sleep 1
@@ -46,10 +48,19 @@ status() {
     curl --silent --output /dev/null --write-out '%{http_code}' "$@"
 }
 
+# A request as the public host name, which anything but a health probe needs.
+as_host() {
+    status -H 'Host: vitalstream.test' "$@"
+}
+
 [[ "$(status "$base/alive")" == 200 ]] || fail "/alive is not healthy"
-[[ "$(status "$base/health")" == 200 ]] || fail "/health is not healthy"
-[[ "$(status "$base/page")" == 403 ]] || fail "plain HTTP was not refused"
-[[ "$(status -H 'X-Forwarded-Proto: https' "$base/page")" == 404 ]] || fail "the trusted proxy was not believed"
-[[ "$(status -X POST -H 'X-Forwarded-Proto: https' "$base/page")" == 403 ]] || fail "a POST without Origin passed"
+[[ "$(status "$internal/health")" == 200 ]] || fail "/health is not healthy on the health port"
+[[ "$(status "$base/health")" == 404 ]] || fail "/health answers on the public port"
+[[ "$(status -H 'Host: vitalstream.test:8081' "$base/health")" == 404 ]] || fail "a Host header opened /health"
+[[ "$(status "$base/page")" == 400 ]] || fail "a foreign host name was accepted"
+[[ "$(as_host "$base/page")" == 403 ]] || fail "plain HTTP was not refused"
+[[ "$(as_host -H 'X-Forwarded-Proto: https' "$base/page")" == 404 ]] || fail "the trusted proxy was not believed"
+[[ "$(as_host -X POST -H 'X-Forwarded-Proto: https' "$base/page")" == 403 ]] || fail "a POST without Origin passed"
+[[ "$(as_host -X TRACE "$base/page")" == 405 ]] || fail "TRACE was not refused"
 
 echo "smoke test passed"

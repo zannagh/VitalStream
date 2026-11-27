@@ -4,6 +4,7 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Trace;
 
 namespace VitalStream.Web.Tests;
 
@@ -19,11 +20,13 @@ public sealed class TraceContextTests
     public async Task IncomingTraceContextAndBaggage_AreIgnored(string header, string value)
     {
         var logs = new LogCapture();
+        var spans = new SpanCapture();
         await using var factory = TestHost.Create()
             .WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             {
                 logs.Register(services);
                 services.AddSingleton<IStartupFilter, ProbeStartupFilter>();
+                services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(spans));
             }));
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/probe/ambient", UriKind.Relative));
@@ -41,5 +44,12 @@ public sealed class TraceContextTests
         Assert.DoesNotContain("caller", ambient, StringComparison.Ordinal);
         Assert.Contains("\"traceId\":", logs.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(CallerTraceId, logs.Text, StringComparison.Ordinal);
+
+        // The span of this very request: it exists, and it has no parent.
+        var ownTrace = ambient[..("trace=".Length + CallerTraceId.Length)];
+        var span = await spans.WaitForAsync(ownTrace);
+        Assert.Contains("parent=0000000000000000", span, StringComparison.Ordinal);
+        Assert.DoesNotContain(CallerTraceId, spans.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(CallerSpanId, spans.Text, StringComparison.Ordinal);
     }
 }

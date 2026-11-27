@@ -15,8 +15,8 @@ public static class CrashExit
     {
         AppDomain.CurrentDomain.UnhandledException += (_, arguments) =>
         {
-            // The same text the runtime would print; this replaces its abort, so it has to be written here.
-            Console.Error.WriteLine($"Unhandled exception. {arguments.ExceptionObject}");
+            // Exiting here also stops the runtime from printing the exception, messages included.
+            Console.Error.WriteLine(CrashReport.Format(arguments.ExceptionObject));
             Environment.Exit(ExitCode);
         };
     }

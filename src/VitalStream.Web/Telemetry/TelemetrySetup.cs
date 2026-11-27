@@ -1,6 +1,9 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Extensions.Options;
+using OpenTelemetry;
+using OpenTelemetry.Context.Propagation;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -19,7 +22,10 @@ public static class TelemetrySetup
     public static void AddVitalStreamTelemetry(this WebApplicationBuilder builder)
     {
         var options = builder.Configuration.GetSection(TelemetryOptions.SectionName).Get<TelemetryOptions>() ?? new();
-        var endpoint = ParseEndpoint(options.OtlpEndpoint);
+        var endpoint = ParseEndpoint(options);
+
+        // Read no trace headers or baggage: the instrumentation would otherwise adopt the caller's trace.
+        Sdk.SetDefaultTextMapPropagator(new CompositeTextMapPropagator([]));
 
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService("vitalstream"))
@@ -27,17 +33,29 @@ public static class TelemetrySetup
             .WithMetrics(metrics => ConfigureMetrics(metrics, endpoint));
     }
 
-    private static Uri? ParseEndpoint(string? value)
+    private static Uri? ParseEndpoint(TelemetryOptions options)
     {
-        if (string.IsNullOrEmpty(value))
+        if (string.IsNullOrEmpty(options.OtlpEndpoint))
         {
             return null;
         }
 
-        return Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(options.OtlpEndpoint, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            throw Refused("VitalStream:Telemetry:OtlpEndpoint must be an http(s) URL.");
+        }
+
+        return uri.Scheme == Uri.UriSchemeHttps || options.OtlpEndpointIsInCluster
             ? uri
-            : throw new InvalidOperationException("VitalStream:Telemetry:OtlpEndpoint must be an http(s) URL.");
+            : throw Refused(
+                "VitalStream:Telemetry:OtlpEndpoint must use https, unless OtlpEndpointIsInCluster says that the " +
+                "traffic stays inside the cluster.");
+    }
+
+    private static OptionsValidationException Refused(string message)
+    {
+        return new OptionsValidationException(Options.DefaultName, typeof(TelemetryOptions), [message]);
     }
 
     private static void ConfigureTracing(TracerProviderBuilder tracing, double sampleRatio, Uri? endpoint)
