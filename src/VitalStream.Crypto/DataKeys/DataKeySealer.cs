@@ -9,7 +9,7 @@ namespace VitalStream.Crypto.DataKeys;
 
 /// <summary>
 /// Creates per-batch data keys, seals them to a group's X25519 key with HPKE and opens them again. A data key is
-/// only handed out as a non-exportable NSec key after its commitment tag matched.
+/// only handed out after its commitment tag matched.
 /// </summary>
 public static class DataKeySealer
 {
@@ -18,14 +18,14 @@ public static class DataKeySealer
     private const string OpenFailed = "The data key could not be opened.";
 
     /// <summary>Creates a random data key and seals it to <paramref name="groupKey"/>.</summary>
-    public static (Key DataKey, SealedDataKey Sealed) Create(PublicKey groupKey, DataKeyContext context)
+    public static (DataKey DataKey, SealedDataKey Sealed) Create(PublicKey groupKey, DataKeyContext context)
     {
         Span<byte> dataKey = stackalloc byte[DataKeySize];
         RandomNumberGenerator.Fill(dataKey);
         try
         {
             var sealedKey = Seal(groupKey, context, dataKey, ephemeral: null);
-            return (ImportDataKey(dataKey), sealedKey);
+            return (DataKey.FromBytes(dataKey), sealedKey);
         }
         finally
         {
@@ -35,7 +35,7 @@ public static class DataKeySealer
 
     /// <summary>Opens a sealed data key and checks its commitment tag.</summary>
     /// <exception cref="CryptographicException">The sealed key does not open under this group key and context, or its commitment tag does not match.</exception>
-    public static Key Open(Key groupKey, DataKeyContext context, SealedDataKey sealedKey)
+    public static DataKey Open(Key groupKey, DataKeyContext context, SealedDataKey sealedKey)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(sealedKey);
@@ -53,7 +53,7 @@ public static class DataKeySealer
                 throw new CryptographicException(OpenFailed);
             }
 
-            return ImportDataKey(dataKey);
+            return DataKey.FromBytes(dataKey);
         }
         finally
         {
@@ -71,7 +71,4 @@ public static class DataKeySealer
             : Vs1Hpke.Seal(groupKey, info, [], dataKey, ephemeral);
         return new SealedDataKey(sealedBox.EncapsulatedKey, sealedBox.Ciphertext, KeyCommitment.Compute(dataKey));
     }
-
-    private static Key ImportDataKey(ReadOnlySpan<byte> dataKey) =>
-        Key.Import(AeadAlgorithm.ChaCha20Poly1305, dataKey, KeyBlobFormat.RawSymmetricKey);
 }

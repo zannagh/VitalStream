@@ -14,7 +14,7 @@ public sealed class Vs1VectorTests
 {
     private static readonly JsonElement Canon = VectorFile.Load("vs1/canon.json");
     private static readonly JsonElement Sample = VectorFile.Load("vs1/sample-payload.json");
-    private static readonly JsonElement DataKey = VectorFile.Load("vs1/data-key.json");
+    private static readonly JsonElement DataKeyVector = VectorFile.Load("vs1/data-key.json");
 
     [Fact]
     public void CanonCases_EncodeAsPublished()
@@ -35,10 +35,11 @@ public sealed class Vs1VectorTests
     public void SamplePayload_SealsAndOpensAsPublished()
     {
         var aad = ReadSampleAad(Sample.GetProperty("aad"));
-        using var dataKey = Key.Import(AeadAlgorithm.ChaCha20Poly1305, Sample.Hex("data_key"), KeyBlobFormat.RawSymmetricKey);
+        using var dataKey = DataKey.FromBytes(Sample.Hex("data_key"));
         var payload = System.Text.Encoding.UTF8.GetBytes(Sample.Text("payload_utf8"));
 
-        Assert.Equal(Sample.Hex("aad_encoded"), aad.ToBytes());
+        Assert.Equal(Sample.Hex("data_key_commit_tag"), dataKey.CommitTag.ToArray());
+        Assert.Equal(Sample.Hex("aad_encoded"), aad.ToBytes(dataKey.CommitTag));
         Assert.Equal(Sample.Hex("sealed"), SamplePayloadCipher.Seal(dataKey, aad, payload, Sample.Hex("nonce")));
         Assert.Equal(payload, SamplePayloadCipher.Open(dataKey, aad, Sample.Hex("sealed")));
     }
@@ -46,25 +47,25 @@ public sealed class Vs1VectorTests
     [Fact]
     public void DataKey_SealsAsPublished()
     {
-        var context = ReadContext(DataKey.GetProperty("context"));
-        using var groupKey = ImportX25519(DataKey.Hex("group_private_key"));
-        using var ephemeral = ImportX25519(DataKey.Hex("ephemeral_private_key"));
+        var context = ReadContext(DataKeyVector.GetProperty("context"));
+        using var groupKey = ImportX25519(DataKeyVector.Hex("group_private_key"));
+        using var ephemeral = ImportX25519(DataKeyVector.Hex("ephemeral_private_key"));
 
-        var sealedKey = DataKeySealer.Seal(groupKey.PublicKey, context, DataKey.Hex("data_key"), ephemeral);
+        var sealedKey = DataKeySealer.Seal(groupKey.PublicKey, context, DataKeyVector.Hex("data_key"), ephemeral);
 
-        Assert.Equal(DataKey.Hex("group_public_key"), groupKey.PublicKey.Export(KeyBlobFormat.RawPublicKey));
-        Assert.Equal(DataKey.Hex("info"), context.ToHpkeInfo());
-        Assert.Equal(DataKey.Hex("enc"), sealedKey.EncapsulatedKey);
-        Assert.Equal(DataKey.Hex("wrapped_key"), sealedKey.WrappedKey);
-        Assert.Equal(DataKey.Hex("commit_tag"), sealedKey.CommitTag);
+        Assert.Equal(DataKeyVector.Hex("group_public_key"), groupKey.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+        Assert.Equal(DataKeyVector.Hex("info"), context.ToHpkeInfo());
+        Assert.Equal(DataKeyVector.Hex("enc"), sealedKey.EncapsulatedKey);
+        Assert.Equal(DataKeyVector.Hex("wrapped_key"), sealedKey.WrappedKey);
+        Assert.Equal(DataKeyVector.Hex("commit_tag"), sealedKey.CommitTag);
     }
 
     [Fact]
     public void DataKey_OpensAndDecryptsThePublishedSample()
     {
-        var context = ReadContext(DataKey.GetProperty("context"));
-        var sealedKey = new SealedDataKey(DataKey.Hex("enc"), DataKey.Hex("wrapped_key"), DataKey.Hex("commit_tag"));
-        using var groupKey = ImportX25519(DataKey.Hex("group_private_key"));
+        var context = ReadContext(DataKeyVector.GetProperty("context"));
+        var sealedKey = new SealedDataKey(DataKeyVector.Hex("enc"), DataKeyVector.Hex("wrapped_key"), DataKeyVector.Hex("commit_tag"));
+        using var groupKey = ImportX25519(DataKeyVector.Hex("group_private_key"));
 
         using var dataKey = DataKeySealer.Open(groupKey, context, sealedKey);
         var payload = SamplePayloadCipher.Open(dataKey, ReadSampleAad(Sample.GetProperty("aad")), Sample.Hex("sealed"));
@@ -91,7 +92,7 @@ public sealed class Vs1VectorTests
         aad.Text("type"),
         ReadInt64(aad, "start_us"),
         ReadInt64(aad, "end_us"),
-        aad.Text("source_id"),
+        Guid.Parse(aad.Text("source_id")),
         (int)ReadInt64(aad, "payload_version"));
 
     private static DataKeyContext ReadContext(JsonElement context) => new(

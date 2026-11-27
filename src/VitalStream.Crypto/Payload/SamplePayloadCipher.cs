@@ -3,13 +3,14 @@
 
 using System.Security.Cryptography;
 using NSec.Cryptography;
+using VitalStream.Crypto.DataKeys;
 
 namespace VitalStream.Crypto.Payload;
 
 /// <summary>
-/// Encrypts sample payloads with ChaCha20-Poly1305 under a data key, bound to the sample's plaintext columns.
-/// The sealed box is <c>nonce (12) || ciphertext || tag (16)</c>, the same layout as CryptoKit's
-/// <c>ChaChaPoly.SealedBox.combined</c>. Nonces are random; a data key covers one upload batch only.
+/// Encrypts sample payloads with ChaCha20-Poly1305 under a data key, bound to the sample's plaintext columns and
+/// the data key's commitment tag. The sealed box is <c>nonce (12) || ciphertext || tag (16)</c>, the same layout as
+/// CryptoKit's <c>ChaChaPoly.SealedBox.combined</c>. Nonces are random; a data key covers one upload batch only.
 /// </summary>
 public static class SamplePayloadCipher
 {
@@ -19,14 +20,14 @@ public static class SamplePayloadCipher
 
     private static readonly AeadAlgorithm Aead = AeadAlgorithm.ChaCha20Poly1305;
 
-    public static byte[] Seal(Key dataKey, SampleAad aad, ReadOnlySpan<byte> payload)
+    public static byte[] Seal(DataKey dataKey, SampleAad aad, ReadOnlySpan<byte> payload)
     {
         Span<byte> nonce = stackalloc byte[NonceSize];
         RandomNumberGenerator.Fill(nonce);
         return Seal(dataKey, aad, payload, nonce);
     }
 
-    public static byte[] Open(Key dataKey, SampleAad aad, ReadOnlySpan<byte> sealedBox)
+    public static byte[] Open(DataKey dataKey, SampleAad aad, ReadOnlySpan<byte> sealedBox)
     {
         Validate(dataKey, aad);
         if (sealedBox.Length < NonceSize + PayloadPadding.BucketSize + TagSize)
@@ -37,7 +38,7 @@ public static class SamplePayloadCipher
         var padded = new byte[sealedBox.Length - NonceSize - TagSize];
         try
         {
-            if (!Aead.Decrypt(dataKey, sealedBox[..NonceSize], aad.ToBytes(), sealedBox[NonceSize..], padded))
+            if (!Aead.Decrypt(dataKey.Key, sealedBox[..NonceSize], aad.ToBytes(dataKey.CommitTag), sealedBox[NonceSize..], padded))
             {
                 throw new CryptographicException("The sample payload failed authentication.");
             }
@@ -51,7 +52,7 @@ public static class SamplePayloadCipher
     }
 
     /// <summary>Seals with a caller-chosen nonce. Only test vectors use this; a nonce must never repeat under one key.</summary>
-    internal static byte[] Seal(Key dataKey, SampleAad aad, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> nonce)
+    internal static byte[] Seal(DataKey dataKey, SampleAad aad, ReadOnlySpan<byte> payload, ReadOnlySpan<byte> nonce)
     {
         Validate(dataKey, aad);
         var padded = new byte[PayloadPadding.PaddedLength(payload.Length)];
@@ -60,7 +61,7 @@ public static class SamplePayloadCipher
             PayloadPadding.Pad(payload, padded);
             var sealedBox = new byte[NonceSize + padded.Length + TagSize];
             nonce.CopyTo(sealedBox);
-            Aead.Encrypt(dataKey, nonce, aad.ToBytes(), padded, sealedBox.AsSpan(NonceSize));
+            Aead.Encrypt(dataKey.Key, nonce, aad.ToBytes(dataKey.CommitTag), padded, sealedBox.AsSpan(NonceSize));
             return sealedBox;
         }
         finally
@@ -69,13 +70,9 @@ public static class SamplePayloadCipher
         }
     }
 
-    private static void Validate(Key dataKey, SampleAad aad)
+    private static void Validate(DataKey dataKey, SampleAad aad)
     {
         ArgumentNullException.ThrowIfNull(dataKey);
         ArgumentNullException.ThrowIfNull(aad);
-        if (dataKey.Algorithm != Aead)
-        {
-            throw new ArgumentException("The data key is not a ChaCha20-Poly1305 key.", nameof(dataKey));
-        }
     }
 }

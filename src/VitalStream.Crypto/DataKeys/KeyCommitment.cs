@@ -7,9 +7,8 @@ namespace VitalStream.Crypto.DataKeys;
 
 /// <summary>
 /// Commitment tag <c>HMAC-SHA256(key, "VS1/commit")</c>. ChaCha20-Poly1305 does not commit to its key; checking
-/// the tag pins each stored data key to exactly one key value. It does not bind a sample ciphertext to its data key:
-/// the sample AAD does not carry the tag, so a sender who makes two data keys could still craft one sample
-/// ciphertext that opens under both.
+/// the tag pins each stored data key to exactly one key value, and every sample's AAD carries the tag of the key
+/// that sealed it.
 /// </summary>
 internal static class KeyCommitment
 {

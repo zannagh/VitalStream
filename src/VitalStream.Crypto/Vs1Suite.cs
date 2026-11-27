@@ -13,6 +13,9 @@ public static class Vs1Suite
     /// <summary>The suite name, the first field of every VS1 canonical encoding.</summary>
     public const string Name = "VS1";
 
+    /// <summary>AAD label of a sample payload.</summary>
+    public const string SampleLabel = "sample";
+
     /// <summary>HPKE <c>info</c> label for sealing a data key to a group key.</summary>
     public const string DataKeyLabel = "dek";
 
