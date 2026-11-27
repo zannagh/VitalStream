@@ -12,8 +12,8 @@ using VitalStream.Core.Data;
 namespace VitalStream.Core.Migrations
 {
     [DbContext(typeof(VitalStreamDbContext))]
-    [Migration("20261127165502_DatabaseGuards")]
-    partial class DatabaseGuards
+    [Migration("20261127175112_InitialCreate")]
+    partial class InitialCreate
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -524,11 +524,6 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("uuid");
 
-                    b.Property<long>("ChangeSeq")
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("bigint")
-                        .HasColumnName("change_seq");
-
                     b.Property<byte[]>("Ciphertext")
                         .HasColumnType("bytea")
                         .HasColumnName("ciphertext");
@@ -591,8 +586,6 @@ namespace VitalStream.Core.Migrations
 
                     b.HasIndex("DeletedAt")
                         .HasFilter("deleted_at IS NOT NULL");
-
-                    b.HasIndex("UserId", "ChangeSeq");
 
                     b.HasIndex("UserId", "WriteCredentialId");
 
