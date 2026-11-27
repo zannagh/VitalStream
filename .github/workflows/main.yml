@@ -76,3 +76,19 @@ jobs:
         env:
           VITALSTREAM_TEST_PG: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Username=postgres
         run: dotnet test -c Release --no-build
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Built and checked only; nothing is published.
+      - name: Build image
+        run: docker build -f docker/Dockerfile -t vitalstream:ci .
+
+      - name: Smoke test with a read-only filesystem
+        run: docker/smoke-test.sh vitalstream:ci

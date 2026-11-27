@@ -11,7 +11,7 @@ namespace VitalStream.Web.Tests;
 
 /// <summary>
 /// Adds test-only behaviour behind the whole application pipeline: whatever the host did not handle itself arrives
-/// here. Each path pushes the request body into one place that must not reach a log or an error body.
+/// here. Each path pushes the request body into one place that must not reach a log, a span or an error body.
 /// </summary>
 internal sealed class ProbeStartupFilter : IStartupFilter
 {
@@ -48,6 +48,11 @@ internal sealed class ProbeStartupFilter : IStartupFilter
                 break;
             case "/probe/log":
                 ProbeLogging.WriteEverywhere(loggers, body);
+                break;
+            case "/probe/trace":
+                Activity.Current?.SetTag("db.statement", body);
+                Activity.Current?.SetTag("url.query", body);
+                Activity.Current?.SetStatus(ActivityStatusCode.Error, body);
                 break;
         }
     }

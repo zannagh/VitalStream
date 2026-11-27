@@ -1,0 +1,85 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using OpenTelemetry.Exporter;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
+using VitalStream.Web.Hosting;
+
+namespace VitalStream.Web.Telemetry;
+
+/// <summary>OpenTelemetry traces and metrics with fixed limits. Logs are not exported.</summary>
+public static class TelemetrySetup
+{
+    private const int MetricCardinalityLimit = 200;
+
+    private const int ExportTimeoutMilliseconds = 10_000;
+
+    public static void AddVitalStreamTelemetry(this WebApplicationBuilder builder)
+    {
+        var options = builder.Configuration.GetSection(TelemetryOptions.SectionName).Get<TelemetryOptions>() ?? new();
+        var endpoint = ParseEndpoint(options.OtlpEndpoint);
+
+        builder.Services.AddOpenTelemetry()
+            .ConfigureResource(resource => resource.AddService("vitalstream"))
+            .WithTracing(tracing => ConfigureTracing(tracing, options.TraceSampleRatio, endpoint))
+            .WithMetrics(metrics => ConfigureMetrics(metrics, endpoint));
+    }
+
+    private static Uri? ParseEndpoint(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? uri
+            : throw new InvalidOperationException("VitalStream:Telemetry:OtlpEndpoint must be an http(s) URL.");
+    }
+
+    private static void ConfigureTracing(TracerProviderBuilder tracing, double sampleRatio, Uri? endpoint)
+    {
+        // Not parent-based: a caller must not be able to force sampling by sending its own trace header.
+        tracing.SetSampler(new TraceIdRatioBasedSampler(sampleRatio));
+        tracing.AddAspNetCoreInstrumentation(instrumentation =>
+        {
+            instrumentation.RecordException = false;
+            instrumentation.Filter = context => !HealthEndpoints.IsHealthPath(context.Request.Path);
+        });
+
+        // Must stay before the exporter: processors run in the order they are added.
+        tracing.AddProcessor(new SpanAllowListProcessor());
+        if (endpoint is null)
+        {
+            return;
+        }
+
+        tracing.AddOtlpExporter(exporter =>
+        {
+            ConfigureExporter(exporter, endpoint);
+            exporter.BatchExportProcessorOptions.MaxQueueSize = 2048;
+            exporter.BatchExportProcessorOptions.MaxExportBatchSize = 512;
+            exporter.BatchExportProcessorOptions.ExporterTimeoutMilliseconds = ExportTimeoutMilliseconds;
+        });
+    }
+
+    private static void ConfigureMetrics(MeterProviderBuilder metrics, Uri? endpoint)
+    {
+        metrics.AddMeter("Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel", "System.Runtime");
+        metrics.AddView(_ => new MetricStreamConfiguration { CardinalityLimit = MetricCardinalityLimit });
+        if (endpoint is not null)
+        {
+            metrics.AddOtlpExporter(exporter => ConfigureExporter(exporter, endpoint));
+        }
+    }
+
+    private static void ConfigureExporter(OtlpExporterOptions exporter, Uri endpoint)
+    {
+        exporter.Endpoint = endpoint;
+        exporter.Protocol = OtlpExportProtocol.Grpc;
+        exporter.TimeoutMilliseconds = ExportTimeoutMilliseconds;
+    }
+}
