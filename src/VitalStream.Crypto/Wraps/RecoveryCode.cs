@@ -17,9 +17,18 @@ public sealed class RecoveryCode : IDisposable
 
     private readonly byte[] bytes;
 
+    private bool disposed;
+
     private RecoveryCode(byte[] bytes) => this.bytes = bytes;
 
-    internal ReadOnlySpan<byte> Bytes => bytes;
+    internal ReadOnlySpan<byte> Bytes
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return bytes;
+        }
+    }
 
     public static RecoveryCode Create() => new(RandomNumberGenerator.GetBytes(Size));
 
@@ -41,11 +50,15 @@ public sealed class RecoveryCode : IDisposable
     /// <summary>Formats the code for the one-time display at setup. Never log the result.</summary>
     public string Format()
     {
-        var text = CrockfordBase32.Encode(bytes);
+        var text = CrockfordBase32.Encode(Bytes);
         return string.Join('-', Enumerable.Range(0, text.Length / GroupLength).Select(i => text.Substring(i * GroupLength, GroupLength)));
     }
 
-    public void Dispose() => CryptographicOperations.ZeroMemory(bytes);
+    public void Dispose()
+    {
+        disposed = true;
+        CryptographicOperations.ZeroMemory(bytes);
+    }
 
     public override string ToString() => nameof(RecoveryCode);
 

@@ -7,9 +7,11 @@ using VitalStream.Crypto.Encoding;
 namespace VitalStream.Crypto.Wraps;
 
 /// <summary>
-/// Argon2id parameters of a passphrase wrap, stored in <c>key_wraps.kdf</c> and bound into the wrap's AAD. The floor
-/// equals the default, so a stored wrap can never ask for less work than a new wrap gets; the ceiling stops a
-/// database writer from making an unlock allocate unbounded memory or time.
+/// Argon2id parameters of a passphrase wrap, stored in <c>key_wraps.kdf</c> and bound into the wrap's AAD. New wraps
+/// use <see cref="Default"/>. Unwrapping accepts anything from <see cref="Floor"/> to <see cref="Ceiling"/>: the floor
+/// stops a database writer from downgrading a wrap, the ceiling stops one from making an unlock allocate unbounded
+/// memory or time. A wrap that opens with parameters below the default reports <see cref="NeedsRewrap"/>, so raising
+/// the default upgrades wraps at the next unlock instead of locking anyone out.
 /// </summary>
 /// <param name="MemoryKib">Memory in KiB (1024 bytes).</param>
 /// <param name="Iterations">Number of passes.</param>
@@ -22,8 +24,11 @@ public sealed record KdfParameters(long MemoryKib, long Iterations, int Parallel
     /// <summary>KDF name of the recovery and credential wraps, which derive their KEK from a random secret.</summary>
     public const string HkdfSha256 = "hkdf-sha256";
 
-    /// <summary>Gets the parameters of every new passphrase wrap and, at the same time, the floor: 128 MiB, 3 passes, 1 lane.</summary>
+    /// <summary>Gets the parameters of every new passphrase wrap: 128 MiB, 3 passes, 1 lane.</summary>
     public static KdfParameters Default { get; } = new(128 * 1024, 3, 1);
+
+    /// <summary>Gets the smallest parameters an unwrap accepts: 64 MiB, 3 passes, 1 lane.</summary>
+    public static KdfParameters Floor { get; } = new(64 * 1024, 3, 1);
 
     /// <summary>
     /// Gets the largest parameters an unwrap accepts: 256 MiB, 6 passes, 1 lane. Room for one step up from the
@@ -38,13 +43,20 @@ public sealed record KdfParameters(long MemoryKib, long Iterations, int Parallel
     /// <exception cref="CryptographicException">The parameters are outside the allowed range.</exception>
     public void EnsureAllowed()
     {
-        if (MemoryKib < Default.MemoryKib || MemoryKib > Ceiling.MemoryKib
-            || Iterations < Default.Iterations || Iterations > Ceiling.Iterations
+        if (MemoryKib < Floor.MemoryKib || MemoryKib > Ceiling.MemoryKib
+            || Iterations < Floor.Iterations || Iterations > Ceiling.Iterations
             || Parallelism != 1)
         {
             throw new CryptographicException("The wrap's KDF parameters are outside the allowed range.");
         }
     }
+
+    /// <summary>
+    /// Gets a value indicating whether a wrap with these parameters asks for less work than <see cref="Default"/>. After
+    /// it opened, the caller wraps the root key again with <see cref="RootKeyWraps.WrapWithPassphrase(Keys.RootKey, WrapHeader, string, Pepper)"/>
+    /// and replaces the row (as it does when the wrap's pepper id is not the current pepper's).
+    /// </summary>
+    public bool NeedsRewrap => MemoryKib < Default.MemoryKib || Iterations < Default.Iterations;
 
     /// <summary>Encodes the KDF field of a passphrase wrap's AAD: <c>canon("argon2id", memory_kib, iterations, parallelism)</c>.</summary>
     internal byte[] ToField() => new CanonicalWriter()

@@ -25,9 +25,14 @@ public static class CredentialWraps
         return verifier;
     }
 
-    /// <summary>Compares the presented secret's verifier with the stored one in constant time.</summary>
+    /// <summary>Compares the presented secret's verifier with the stored one in constant time; false for a secret that is too short.</summary>
     public static bool VerifierMatches(ReadOnlySpan<byte> secret, Guid credentialId, ReadOnlySpan<byte> storedVerifier)
     {
+        if (secret.Length < KekDerivation.MinCredentialSecretSize)
+        {
+            return false;
+        }
+
         Span<byte> verifier = stackalloc byte[VerifierSize];
         KekDerivation.FromCredential(secret, credentialId, verifier, Vs1Suite.CredentialVerifierLabel);
         return CryptographicOperations.FixedTimeEquals(verifier, storedVerifier);

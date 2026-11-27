@@ -16,6 +16,8 @@ public sealed class Pepper : IDisposable
 
     private readonly byte[] bytes;
 
+    private bool disposed;
+
     private Pepper(string id, byte[] bytes)
     {
         Id = id;
@@ -25,7 +27,14 @@ public sealed class Pepper : IDisposable
     /// <summary>Gets the pepper id, printable ASCII. Not secret.</summary>
     public string Id { get; }
 
-    internal ReadOnlySpan<byte> Bytes => bytes;
+    internal ReadOnlySpan<byte> Bytes
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return bytes;
+        }
+    }
 
     /// <summary>Copies the pepper; the caller zeroes its own copy.</summary>
     public static Pepper FromBytes(string id, ReadOnlySpan<byte> value)
@@ -60,9 +69,13 @@ public sealed class Pepper : IDisposable
     }
 
     /// <summary>Copies the pepper out once, to write it to the instance's secret store.</summary>
-    public byte[] Export() => bytes.ToArray();
+    public byte[] Export() => Bytes.ToArray();
 
-    public void Dispose() => CryptographicOperations.ZeroMemory(bytes);
+    public void Dispose()
+    {
+        disposed = true;
+        CryptographicOperations.ZeroMemory(bytes);
+    }
 
     public override string ToString() => nameof(Pepper);
 }

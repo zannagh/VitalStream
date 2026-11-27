@@ -14,14 +14,60 @@ public sealed class WrapTests
     private static readonly WrapHeader Header = new(Guid.Parse("00000000-0000-4000-8000-000000000001"), Guid.NewGuid(), 1);
 
     [Fact]
-    public void KdfFloor_IsTheDefault_SoNewWrapsAreNeverBelowWhatUnwrapAccepts()
+    public void KdfRange_AcceptsFloorToCeiling_AndRefusesEverythingOutside()
     {
+        KdfParameters.Floor.EnsureAllowed();
         KdfParameters.Default.EnsureAllowed();
         KdfParameters.Ceiling.EnsureAllowed();
-        Assert.Throws<CryptographicException>(() => (KdfParameters.Default with { MemoryKib = KdfParameters.Default.MemoryKib - 1 }).EnsureAllowed());
-        Assert.Throws<CryptographicException>(() => (KdfParameters.Default with { Iterations = KdfParameters.Default.Iterations - 1 }).EnsureAllowed());
+        Assert.Throws<CryptographicException>(() => (KdfParameters.Floor with { MemoryKib = KdfParameters.Floor.MemoryKib - 1 }).EnsureAllowed());
+        Assert.Throws<CryptographicException>(() => (KdfParameters.Floor with { Iterations = KdfParameters.Floor.Iterations - 1 }).EnsureAllowed());
         Assert.Throws<CryptographicException>(() => (KdfParameters.Ceiling with { MemoryKib = KdfParameters.Ceiling.MemoryKib + 1 }).EnsureAllowed());
         Assert.Throws<CryptographicException>(() => (KdfParameters.Ceiling with { Iterations = KdfParameters.Ceiling.Iterations + 1 }).EnsureAllowed());
+        Assert.Throws<CryptographicException>(() => (KdfParameters.Default with { Parallelism = 2 }).EnsureAllowed());
+    }
+
+    [Fact]
+    public void KdfFloor_IsBelowTheDefault_AndWrapsBetweenThemOpenButAskForARewrap()
+    {
+        using var pepper = Pepper.Create("p1");
+        using var rootKey = RootKey.Create();
+
+        var wrapped = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor, new byte[16], nonce: null);
+        using var opened = RootKeyWraps.UnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, wrapped);
+
+        Assert.Equal(Export(rootKey), Export(opened));
+        Assert.True(KdfParameters.Floor.NeedsRewrap);
+        Assert.True((KdfParameters.Default with { Iterations = 2 }).NeedsRewrap);
+        Assert.False(KdfParameters.Default.NeedsRewrap);
+        Assert.False(KdfParameters.Ceiling.NeedsRewrap);
+    }
+
+    [Fact]
+    public void Passphrase_EmptyOrWithUnpairedSurrogates_FailsWithTheSameExceptionAsAWrongOne()
+    {
+        // Built in code: attribute strings would turn lone surrogates into U+FFFD before the test sees them.
+        string[] passphrases = [string.Empty, "synthetic " + (char)0xD800 + " passphrase", "synthetic passphrase " + (char)0xDC00];
+        var output = new byte[32];
+
+        foreach (var passphrase in passphrases)
+        {
+            Assert.Throws<CryptographicException>(() => KekDerivation.Argon2id(passphrase, new byte[16], KdfParameters.Floor, output));
+        }
+    }
+
+    [Fact]
+    public void DisposedSecrets_RefuseUseInsteadOfActingAsZeroBytes()
+    {
+        var pepper = Pepper.Create("p1");
+        var code = RecoveryCode.Create();
+        using var rootKey = RootKey.Create();
+        pepper.Dispose();
+        code.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => pepper.Export());
+        Assert.Throws<ObjectDisposedException>(() => code.Format());
+        Assert.Throws<ObjectDisposedException>(() => RootKeyWraps.WrapWithRecoveryCode(rootKey, Header, code));
+        Assert.Throws<ObjectDisposedException>(() => RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor, new byte[16], nonce: null));
     }
 
     [Fact]
@@ -79,6 +125,7 @@ public sealed class WrapTests
 
         Assert.False(CredentialWraps.VerifierMatches(RandomNumberGenerator.GetBytes(32), id, verifier));
         Assert.False(CredentialWraps.VerifierMatches(secret, Guid.NewGuid(), verifier));
+        Assert.False(CredentialWraps.VerifierMatches(secret[..16], id, verifier));
         Assert.Throws<ArgumentException>(() => CredentialWraps.ComputeVerifier(new byte[16], id));
     }
 

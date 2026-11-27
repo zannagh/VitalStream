@@ -4,6 +4,8 @@
 using System.Globalization;
 using System.Text.Json;
 using NSec.Cryptography;
+using VitalStream.Crypto.Devices;
+using VitalStream.Crypto.Hpke;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Wraps;
 
@@ -57,7 +59,7 @@ internal sealed class WrapVectorInputs
                 }
 
                 break;
-            case "recovery":
+            case "recovery" or "passphrase_as_recovery":
                 using (var code = RecoveryCode.FromBytes(Hex("code")))
                 {
                     RootKeyWraps.UnwrapWithRecoveryCode(Header, code, Wrapped(withSalt: false)).Dispose();
@@ -66,6 +68,13 @@ internal sealed class WrapVectorInputs
                 break;
             case "credential":
                 CredentialWraps.UnwrapGroupKey(Header, Hex("secret"), Guid("credential_id"), Text("group"), Long("group_epoch"), Wrapped(withSalt: false)).Dispose();
+                break;
+            case "device":
+                using (var deviceKey = Key.Import(KeyAgreementAlgorithm.X25519, Hex("device_private_key"), KeyBlobFormat.RawPrivateKey))
+                {
+                    DeviceSeal.Open(deviceKey, new DeviceSealContext(Guid("user_id"), Guid("device_id"), Guid("item_id")), new HpkeSealed(Hex("enc"), Hex("ciphertext")));
+                }
+
                 break;
             default:
                 OpenSeal();
