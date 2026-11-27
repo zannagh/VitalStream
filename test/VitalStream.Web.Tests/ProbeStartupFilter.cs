@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -42,9 +43,18 @@ internal sealed class ProbeStartupFilter : IStartupFilter
                 throw failure;
             case "/probe/bad-request":
                 throw new BadHttpRequestException(body, StatusCodes.Status400BadRequest);
+            case "/probe/ambient":
+                await context.Response.WriteAsync(DescribeAmbientTrace(Activity.Current));
+                break;
             case "/probe/log":
                 ProbeLogging.WriteEverywhere(loggers, body);
                 break;
         }
+    }
+
+    private static string DescribeAmbientTrace(Activity? activity)
+    {
+        var baggage = string.Join(',', activity?.Baggage.Select(item => $"{item.Key}={item.Value}") ?? []);
+        return $"trace={activity?.TraceId} parent={activity?.ParentId} state={activity?.TraceStateString} {baggage}";
     }
 }

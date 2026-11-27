@@ -12,6 +12,18 @@ public sealed class HostingOptions
     public string? PublicOrigin { get; set; }
 
     /// <summary>
+    /// Port on which <c>/health</c> and <c>/healthz</c> answer; on any other port they do not exist. The host must
+    /// also listen on it, and it must not be published to the internet.
+    /// </summary>
+    public int HealthPort { get; set; } = 8081;
+
+    /// <summary>Open connections, health probes included.</summary>
+    public long MaxConcurrentConnections { get; set; } = 256;
+
+    /// <summary>Open upgraded connections, which are mostly WebSockets of open browser tabs.</summary>
+    public long MaxConcurrentUpgradedConnections { get; set; } = 64;
+
+    /// <summary>
     /// IP addresses or CIDR ranges of reverse proxies that terminate TLS. Only their forwarded headers are believed.
     /// </summary>
     public IList<string> TrustedProxies { get; } = [];

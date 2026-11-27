@@ -17,11 +17,64 @@ public sealed class StartupValidationTests
     [InlineData("VitalStream:Hosting:TrustedProxies:0", "::/0")]
     [InlineData("VitalStream:Hosting:TrustedProxies:0", "0.0.0.0")]
     [InlineData("ForwardedHeaders_Enabled", "true")]
+    [InlineData("VitalStream:Hosting:HealthPort", "0")]
+    [InlineData("VitalStream:Hosting:HealthPort", "70000")]
+    [InlineData("VitalStream:Hosting:MaxConcurrentConnections", "0")]
+    [InlineData("VitalStream:Hosting:MaxConcurrentUpgradedConnections", "-1")]
     public async Task Production_RefusesUnsafeSettings(string key, string value)
     {
         await using var factory = TestHost.Create("Production", (key, value));
 
         Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+    }
+
+    [Fact]
+    public async Task Development_RefusesAnHttpsPublicOrigin()
+    {
+        await using var factory = TestHost.Create(
+            "Development",
+            ("VitalStream:Hosting:PublicOrigin", TestHost.PublicOrigin));
+
+        var failure = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+
+        Assert.Contains("Development", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("10.1.2.3")]
+    [InlineData("203.0.113.7")]
+    [InlineData("203.0.113.7/32")]
+    [InlineData("::1")]
+    [InlineData("10.1.0.0/16")]
+    [InlineData("172.17.0.0/16")]
+    [InlineData("192.168.215.0/24")]
+    [InlineData("100.64.0.0/16")]
+    [InlineData("127.0.0.0/16")]
+    [InlineData("fd00:1:2::/48")]
+    public void TrustedProxy_MayBeAnAddressOrASmallPrivateRange(string entry)
+    {
+        Assert.True(TrustedProxySetup.IsValidEntry(entry));
+    }
+
+    [Theory]
+    [InlineData("10.0.0.0/8")]
+    [InlineData("10.0.0.0/15")]
+    [InlineData("172.16.0.0/12")]
+    [InlineData("fd00::/47")]
+    [InlineData("203.0.113.0/24")]
+    [InlineData("172.32.0.0/16")]
+    [InlineData("2001:db8:1::/48")]
+    [InlineData("::/48")]
+    [InlineData("::ffff:0:0/96")]
+    [InlineData("::ffff:0.0.0.0/96")]
+    [InlineData("::ffff:10.1.0.0/112")]
+    [InlineData("::ffff:10.1.2.3")]
+    [InlineData("0.0.0.0/0")]
+    [InlineData("::")]
+    [InlineData("proxy.internal")]
+    public void TrustedProxy_MayNotBeBroadPublicOrIPv4Mapped(string entry)
+    {
+        Assert.False(TrustedProxySetup.IsValidEntry(entry));
     }
 
     [Fact]

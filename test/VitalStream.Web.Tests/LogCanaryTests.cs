@@ -27,15 +27,14 @@ public sealed class LogCanaryTests
     {
         await using var factory = CreateFactory(environment);
         using var client = factory.CreateClient();
-        client.BaseAddress = new Uri("https://vitalstream.test");
         var responses = new StringBuilder();
 
         foreach (var path in new[] { "/probe/throw", "/probe/bad-request", "/probe/log" })
         {
-            responses.AppendLine(await SendAsync(client, path, TestHost.PublicOrigin));
+            responses.AppendLine(await SendAsync(client, path, TestHost.OriginFor(environment)));
         }
 
-        responses.AppendLine(await SendAsync(client, $"/{Marker}/{Marker}", TestHost.PublicOrigin));
+        responses.AppendLine(await SendAsync(client, $"/{Marker}/{Marker}", TestHost.OriginFor(environment)));
         responses.AppendLine(await SendAsync(client, "/rejected", $"https://{Marker}.test"));
 
         AssertClean(responses.ToString());
@@ -49,11 +48,11 @@ public sealed class LogCanaryTests
 
     [Theory]
     [InlineData("GET /" + Marker + " NOT-HTTP/" + Marker + "\r\n\r\n")]
-    [InlineData("GET / HTTP/1.1\r\nHost: x\r\nBad Header " + Marker + "\r\n\r\n")]
-    [InlineData("POST /probe/log HTTP/1.1\r\nHost: x\r\nContent-Length: " + Marker + "\r\n\r\n")]
+    [InlineData("GET / HTTP/1.1\r\nHost: vitalstream.test\r\nBad Header " + Marker + "\r\n\r\n")]
+    [InlineData("POST /probe/log HTTP/1.1\r\nHost: vitalstream.test\r\nContent-Length: " + Marker + "\r\n\r\n")]
     [InlineData("GET /?v=" + Marker + " HTTP/1.1\r\nHost: " + Marker + "/..\r\nConnection: close\r\n\r\n")]
-    [InlineData("POST /probe/log HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nOrigin: " +
-        TestHost.PublicOrigin + "\r\nConnection: close\r\n\r\n" + Marker + "\r\n")]
+    [InlineData("POST /probe/log HTTP/1.1\r\nHost: vitalstream.test\r\nTransfer-Encoding: chunked\r\nOrigin: " +
+        TestHost.DevelopmentOrigin + "\r\nConnection: close\r\n\r\n" + Marker + "\r\n")]
     public async Task MalformedRequestOnRealServer_LeavesNoMarker(string request)
     {
         await using var factory = CreateFactory("Development");

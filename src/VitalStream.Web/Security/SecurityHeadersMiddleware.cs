@@ -13,7 +13,15 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         "connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; " +
         "frame-ancestors 'none'";
 
-    private const string StrictTransportSecurity = "max-age=31536000";
+    // Passkey features stay available to this origin for sign-in; everything else is off.
+    private const string PermissionsPolicy =
+        "accelerometer=(), autoplay=(), browsing-topics=(), camera=(), display-capture=(), encrypted-media=(), " +
+        "fullscreen=(), geolocation=(), gyroscope=(), hid=(), idle-detection=(), local-fonts=(), magnetometer=(), " +
+        "microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
+        "publickey-credentials-get=(self), screen-wake-lock=(), serial=(), usb=(), web-share=(), xr-spatial-tracking=()";
+
+    // Covers the hosts below the public host name only, not its siblings.
+    private const string StrictTransportSecurity = "max-age=31536000; includeSubDomains";
 
     public Task InvokeAsync(HttpContext context)
     {
@@ -33,7 +41,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         headers["Referrer-Policy"] = "same-origin";
         headers["Cross-Origin-Opener-Policy"] = "same-origin";
         headers["Cross-Origin-Resource-Policy"] = "same-origin";
-        headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=(), payment=(), usb=()";
+        headers["Permissions-Policy"] = PermissionsPolicy;
         if (headers.CacheControl.Count == 0)
         {
             headers.CacheControl = "no-store";
