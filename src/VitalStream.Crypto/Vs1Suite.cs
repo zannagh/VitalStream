@@ -45,4 +45,10 @@ public static class Vs1Suite
 
     /// <summary>HPKE <c>info</c> label for a payload sealed to a device key.</summary>
     public const string DeviceLabel = "device";
+
+    /// <summary>First field of a key manifest's signed body.</summary>
+    public const string ManifestLabel = "manifest";
+
+    /// <summary>Label of a public-key fingerprint, followed by the key's role.</summary>
+    public const string FingerprintLabel = "fingerprint";
 }
