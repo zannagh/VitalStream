@@ -1,8 +1,10 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Core.Entities;
+using VitalStream.Web.Configuration;
 
 namespace VitalStream.Web.Identity;
 
@@ -10,12 +12,16 @@ namespace VitalStream.Web.Identity;
 public static class RegistrationGate
 {
     /// <summary>
-    /// Only the setup token for now. Further grants (invites, open sign-up, other login providers) are added here and get
-    /// a start endpoint of their own.
+    /// The setup token and invites, which are redeemed when the account is saved, and uninvited sign-up only while the
+    /// public sign-up flag is on. Further grants (other login providers) are added here with a start endpoint of their own.
     /// </summary>
     public static bool Allows(HttpContext http, RegistrationCeremony ceremony)
     {
-        _ = http;
-        return ceremony.Grant == TokenPurpose.Setup && ceremony.GrantHash is not null;
+        return ceremony.Grant switch
+        {
+            TokenPurpose.Setup or TokenPurpose.Invite => ceremony.GrantHash is not null,
+            null => http.RequestServices.GetRequiredService<IOptions<SignUpOptions>>().Value.PublicEnabled,
+            _ => false,
+        };
     }
 }
