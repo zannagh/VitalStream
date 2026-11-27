@@ -21,6 +21,8 @@ public sealed class Vs1SuiteTests
             Vs1Suite.RootSealLabel,
             Vs1Suite.RecoveryLabel,
             Vs1Suite.DeviceLabel,
+            Vs1Suite.ManifestLabel,
+            Vs1Suite.FingerprintLabel,
         ];
 
         Assert.Equal(labels.Length, labels.Distinct(StringComparer.Ordinal).Count());
