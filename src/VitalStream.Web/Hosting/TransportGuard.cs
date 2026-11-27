@@ -23,8 +23,11 @@ public sealed class TransportGuard(IServer server, IHostEnvironment environment,
         var addresses = server.Features.Get<IServerAddressesFeature>()?.Addresses ?? [];
         if (!environment.IsDevelopment() && !IsAcceptable(addresses, options.Value.TrustedProxies.Count > 0))
         {
-            throw new InvalidOperationException(
-                "Refusing to run without TLS: configure an https endpoint or VitalStream:Hosting:TrustedProxies.");
+            // This type, so that the crash report prints the message.
+            throw new OptionsValidationException(
+                Options.DefaultName,
+                typeof(HostingOptions),
+                ["Refusing to run without TLS: configure an https endpoint or VitalStream:Hosting:TrustedProxies."]);
         }
 
         return Task.CompletedTask;

@@ -79,6 +79,7 @@ jobs:
 
   image:
     name: Container image
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

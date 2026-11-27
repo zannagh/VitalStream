@@ -66,6 +66,24 @@ public sealed class TelemetryTests
     }
 
     [Theory]
+    [InlineData("https://collector.test:4317", false, true)]
+    [InlineData("http://collector.monitoring:4317", false, false)]
+    [InlineData("http://collector.monitoring:4317", true, true)]
+    public async Task PlaintextCollector_NeedsTheInClusterMark(string endpoint, bool inCluster, bool starts)
+    {
+        await using var factory = TestHost.Create(
+            settings:
+            [
+                ("VitalStream:Telemetry:OtlpEndpoint", endpoint),
+                ("VitalStream:Telemetry:OtlpEndpointIsInCluster", inCluster ? "true" : "false"),
+            ]);
+
+        var failure = Record.Exception(() => factory.CreateClient());
+
+        Assert.Equal(starts, failure is null);
+    }
+
+    [Theory]
     [InlineData("collector:4317")]
     [InlineData("file:///tmp/collector")]
     public async Task InvalidCollectorAddress_StopsTheHost(string endpoint)

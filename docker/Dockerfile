@@ -30,11 +30,12 @@ COPY --from=build /app ./
 
 # No diagnostics pipe, debugger or crash dumps: a memory dump would contain whatever the process had decrypted.
 ENV ASPNETCORE_ENVIRONMENT=Production \
-    ASPNETCORE_HTTP_PORTS=8080 \
+    ASPNETCORE_HTTP_PORTS="8080;8081" \
     DOTNET_EnableDiagnostics=0 \
     DOTNET_DbgEnableMiniDump=0
 
 # A numeric user, so that orchestrators can verify the container does not run as root.
 USER $APP_UID
-EXPOSE 8080
+# Publish 8080 only. 8081 is the internal health port, where /health answers.
+EXPOSE 8080 8081
 ENTRYPOINT ["dotnet", "VitalStream.Web.dll"]

@@ -14,6 +14,12 @@ public sealed class TelemetryOptions
     /// </summary>
     public string? OtlpEndpoint { get; set; }
 
+    /// <summary>
+    /// Allows a plain http collector address. Set it only when the collector is reached inside the cluster or on
+    /// the same host. The host cannot check this.
+    /// </summary>
+    public bool OtlpEndpointIsInCluster { get; set; }
+
     /// <summary>Share of requests that are traced, from 0 to 1.</summary>
     public double TraceSampleRatio { get; set; } = 1;
 }

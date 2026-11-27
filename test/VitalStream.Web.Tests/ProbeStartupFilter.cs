@@ -60,6 +60,8 @@ internal sealed class ProbeStartupFilter : IStartupFilter
     private static string DescribeAmbientTrace(Activity? activity)
     {
         var baggage = string.Join(',', activity?.Baggage.Select(item => $"{item.Key}={item.Value}") ?? []);
-        return $"trace={activity?.TraceId} parent={activity?.ParentId} state={activity?.TraceStateString} {baggage}";
+        var telemetry = string.Join(',', OpenTelemetry.Baggage.Current.GetBaggage().Select(i => $"{i.Key}={i.Value}"));
+        return $"trace={activity?.TraceId} parent={activity?.ParentId} state={activity?.TraceStateString} " +
+               $"{baggage} {telemetry}";
     }
 }
