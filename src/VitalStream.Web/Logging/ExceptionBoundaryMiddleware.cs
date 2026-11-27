@@ -1,0 +1,50 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+namespace VitalStream.Web.Logging;
+
+/// <summary>
+/// Turns every unhandled exception into a status code with an empty body. It runs inside the framework's developer
+/// exception page, so that page never sees an exception and cannot echo it, whatever the environment.
+/// </summary>
+public sealed partial class ExceptionBoundaryMiddleware(
+    RequestDelegate next,
+    ILogger<ExceptionBoundaryMiddleware> logger)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        try
+        {
+            await next(context);
+        }
+        catch (BadHttpRequestException exception)
+        {
+            LogBadRequest(exception);
+            Respond(context, exception.StatusCode);
+        }
+        catch (Exception exception)
+        {
+            LogUnhandled(exception);
+            Respond(context, StatusCodes.Status500InternalServerError);
+        }
+    }
+
+    private static void Respond(HttpContext context, int statusCode)
+    {
+        if (context.Response.HasStarted)
+        {
+            // The status is already sent; cutting the connection tells the client the response is incomplete.
+            context.Abort();
+            return;
+        }
+
+        context.Response.Clear();
+        context.Response.StatusCode = statusCode;
+    }
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "The request was malformed or too large")]
+    private partial void LogBadRequest(Exception exception);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Error, Message = "Unhandled exception while handling a request")]
+    private partial void LogUnhandled(Exception exception);
+}

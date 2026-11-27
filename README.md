@@ -2,8 +2,8 @@
 
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
-**Status:** early skeleton with a database schema. The web host only answers `GET /healthz` and does not use the database
-yet. It does not collect, store or serve any health data.
+**Status:** early. The web host has its security baseline and health endpoints, and there is a database schema that
+the host does not use yet. It does not collect, store or serve any health data.
 
 ## Layout
 
@@ -83,12 +83,55 @@ Payloads and key material are stored as opaque bytes. Types, times and counts ar
 
 ## Run
 
-Run the host locally (macOS uses port 5000 for AirPlay, so pick another one):
+Run the host locally (macOS uses port 5000 for AirPlay, so pick another one). Without
+`ASPNETCORE_ENVIRONMENT=Development` it insists on the production settings below.
 
 ```bash
-dotnet run --project src/VitalStream.Web --urls http://localhost:5080
-curl http://localhost:5080/healthz
+ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/VitalStream.Web --urls http://localhost:5080
+curl http://localhost:5080/alive
 ```
+
+## Configuration
+
+Set these as environment variables, with `__` in place of `:` (`VitalStream__Hosting__PublicOrigin`).
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `VitalStream:Hosting:PublicOrigin` | none, required | The URL users open, such as `https://health.example.org`. Must be https and have no path. Requests for any other host name are refused. In Development it is optional and must be http; without it, state-changing requests are refused |
+| `VitalStream:Hosting:TrustedProxies:0`, `:1`, … | none | The IP addresses of the reverse proxies that terminate TLS. Their `X-Forwarded-Proto` and `X-Forwarded-For` are believed, nobody else's. If an address is not stable, a private CIDR range of at most /16 (IPv4) or /48 (IPv6) is accepted |
+| `VitalStream:Hosting:HealthPort` | `8081` | The only port on which `/health` exists. The host must also listen on it. Never publish it |
+| `VitalStream:Hosting:MaxConcurrentConnections` | `256` | Open connections on each public listener, WebSockets included. The health port has no limit |
+| `VitalStream:Hosting:MaxConcurrentUpgradedConnections` | `64` | Open WebSocket connections |
+| `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite. Nothing reads it yet |
+
+Outside Development the host does not start without a public origin, or when it listens on plain HTTP and no trusted
+proxy is set. It answers plain HTTP requests with 403, and requests whose `Host` is not that of the public origin with
+400, except for the health endpoints. Your proxy must therefore pass the original `Host` on. List your proxy's own IP
+addresses: anything a trusted entry covers can claim that a request arrived over TLS. `TRACE` gets 405. Incoming
+trace and baggage headers are ignored. HTTPS responses carry HSTS with `includeSubDomains`, so every host below the
+public host name must serve HTTPS too.
+
+| Endpoint | Meaning |
+| --- | --- |
+| `/alive` | The process answers. Public. Use it for outside uptime monitoring, and on the health port for liveness probes |
+| `/health` | All health checks pass. Health port only. Use it for readiness probes |
+| `/healthz` | Same as `/health` |
+
+For example, listen on both ports with `ASPNETCORE_HTTP_PORTS="8080;8081"` and publish only 8080. Point every probe at
+the health port: when the public port is full, a probe sent there fails and a healthy container gets restarted.
+
+## Security rules for new code
+
+* **Logs:** only the template and a few listed fields are written; see `Logging/AllowedLogFields.cs`. Exception
+  messages, scopes and all other values are dropped. Keep templates constant (the build enforces it) and never add a
+  field that can hold health data, a secret or client-chosen text.
+* **Canary:** `LogCanaryTests` plants a marker and fails if it shows up in a log or a response. Add every
+  new way of getting data in to it.
+* **Content-Security-Policy:** no `unsafe-*` and no foreign sources. A Blazor UI therefore needs a reconnect dialog
+  with its own stylesheet (the .NET 10 template's `ReconnectModal`), no inline import map without a nonce, and
+  `frame-ancestors` set to `'none'` on its render mode.
+* **Origin check:** state changes and WebSocket handshakes need the instance's own `Origin`. Endpoints for
+  non-browser clients with bearer tokens will need an explicit exemption, and must then ignore cookies.
 
 ## Conventions
 
