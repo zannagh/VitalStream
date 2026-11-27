@@ -31,7 +31,8 @@ dotnet test -c Release --no-build
 ### Postgres tests
 
 Tests that need a database are skipped, with the reason, unless `VITALSTREAM_TEST_PG` holds the connection string of a
-PostgreSQL 17 server whose user may create databases. They only create and drop databases named `vitalstream_test_*`.
+PostgreSQL 17 server whose user may create databases and roles (a superuser, as in the container below). They only create
+and drop databases and roles named `vitalstream_test_*`.
 A throwaway server that accepts local connections without a password:
 
 ```bash
@@ -56,13 +57,27 @@ dotnet ef migrations add <Name> --project src/VitalStream.Core --output-dir Migr
 Every row belongs to one user. A database context is bound to the signed-in user (`ICurrentUser`): queries only return
 that user's rows, saves can only change them, and with nobody signed in nothing is visible. Code that has to look across
 users, such as finding a credential by its hash, must say so with `IgnoreQueryFilters()`. Purge jobs use bulk
-`ExecuteDelete` or `ExecuteUpdate` (or an explicit system context, if one is added), not `SaveChanges`.
+`ExecuteDelete` or `ExecuteUpdate` (or an explicit system context, if one is added), not `SaveChanges`. They handle one
+user per transaction, filtering each bulk statement to one user: the change feed locks per user until commit, so a
+transaction spanning several users can deadlock.
+
+Transient errors, deadlocks among them, are retried. A transaction you open yourself has to run inside
+`Database.CreateExecutionStrategy().ExecuteAsync`, which repeats the whole block. Make the block safe to repeat, also after
+a commit whose reply was lost, and create a new context for each attempt.
 
 The save guard only covers `SaveChanges`. `ExecuteUpdate`, `ExecuteDelete` and `ExecuteSql` bypass it, and query filters
-do not apply to `ExecuteSql`. Nothing in the database stops bulk or raw SQL from changing a row's owner, or from reading,
-changing or deleting another user's rows.
+do not apply to `ExecuteSql`. A database trigger on every user-owned table rejects changing a row's owner. It does not
+stop bulk or raw SQL from reading, changing or deleting another user's rows.
 
-A new entity needs an `OwnedBy` line in `VitalStreamDbContext.Ownership.cs`; the tests fail without it.
+A new entity needs an `OwnedBy` line in `VitalStreamDbContext.Ownership.cs` and, in a migration, an owner trigger; the
+tests fail without either. `samples.change_seq`, the change feed position, is assigned by a trigger. Writers of one user's
+samples wait for each other until commit, so that a reader never sees a number appear below one it has already seen. A
+database role for the app needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the tables and only `USAGE` on the
+`samples_change_seq` sequence. It must not own them or be a superuser: it then cannot disable the triggers or reset the
+sequence.
+
+Type group names are stored exactly as the crypto suite's `vs1-type-groups.json` spells them. Use `TypeGroupNames` to
+convert between a name and the `TypeGroup` enum.
 
 Payloads and key material are stored as opaque bytes. Types, times and counts are stored in plaintext.
 

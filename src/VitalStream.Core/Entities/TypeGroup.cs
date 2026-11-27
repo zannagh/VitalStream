@@ -3,7 +3,10 @@
 
 namespace VitalStream.Core.Entities;
 
-/// <summary>Sample type groups. Each has its own key pair, and read scopes are granted per group.</summary>
+/// <summary>
+/// Sample type groups. Each has its own key pair, and read scopes are granted per group. Their names, as stored and as bound
+/// into the encryption, come from the crypto suite's type group map (see <c>TypeGroupNames</c>).
+/// </summary>
 public enum TypeGroup
 {
     Activity,

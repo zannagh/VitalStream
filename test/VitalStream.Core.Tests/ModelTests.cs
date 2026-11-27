@@ -54,6 +54,14 @@ public sealed class ModelTests
     }
 
     [Fact]
+    public void TransientErrors_AreRetried()
+    {
+        using var context = CreateContext(UnusedServer);
+
+        Assert.True(context.Database.CreateExecutionStrategy().RetriesOnFailure);
+    }
+
+    [Fact]
     public void Registration_WithoutAConnectionString_Fails()
     {
         var configuration = new ConfigurationBuilder().Build();

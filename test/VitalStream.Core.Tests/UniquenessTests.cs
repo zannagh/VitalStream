@@ -45,7 +45,7 @@ public sealed class UniquenessTests
     }
 
     [PostgresFact]
-    public async Task OverlapAndPurgeQueries_HaveTheirIndexes()
+    public async Task OverlapAndChangeFeedQueries_HaveTheirIndexes()
     {
         using var accounts = await TwoAccounts.CreateAsync();
         await using var context = accounts.Database.CreateContext(null);
@@ -55,6 +55,7 @@ public sealed class UniquenessTests
             .ToListAsync();
 
         Assert.Contains("IX_samples_user_id_type_end_us", indexes);
+        Assert.Contains("IX_samples_user_id_change_seq", indexes);
         Assert.Contains("IX_samples_deleted_at", indexes);
     }
 
