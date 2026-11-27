@@ -29,18 +29,53 @@ public sealed class ManifestTests : IDisposable
     public void FullRotation_IsFollowedByAPinnedPhone_AndAResetIsNot()
     {
         var first = ManifestSigner.Sign(Manifest(identity, 1, 1), identity);
-        var pin = ManifestVerifier.VerifyFirstUse(first, UserId, Fingerprint(SigningKeys.IdentityRole, identity), Fingerprint(SigningKeys.QueueSigningRole, queueSigning)).Pin;
+        var pin = ManifestVerifier.VerifyFirstUse(first, UserId, Fingerprint(SigningKeys.IdentityRole, identity), Fingerprint(SigningKeys.QueueSigningRole, queueSigning), DateTimeOffset.UtcNow).Pin;
         using var rotatedKey = SigningKeys.Create();
-        var crossSignature = ManifestSigner.CrossSign(identity, UserId, SigningKeys.PublicKeyBytes(rotatedKey), 2);
-        var rotated = ManifestSigner.Sign(Manifest(rotatedKey, 2, 2) with { PreviousIdentityPublicKey = SigningKeys.PublicKeyBytes(identity), PreviousIdentitySignature = crossSignature }, rotatedKey);
+        var rotated = ManifestSigner.Sign(Rotation(identity, rotatedKey, forCause: false), rotatedKey);
+        var forCause = ManifestSigner.Sign(Rotation(identity, rotatedKey, forCause: true), rotatedKey);
         using var resetKey = SigningKeys.Create();
         var reset = ManifestSigner.Sign(Manifest(resetKey, 2, 2), resetKey);
 
-        var check = ManifestVerifier.Verify(rotated, pin);
+        var check = ManifestVerifier.Verify(rotated, pin, DateTimeOffset.UtcNow);
 
-        Assert.True(check.IdentityRotated);
+        Assert.Equal(ManifestOutcome.IdentityRotated, check.Outcome);
         Assert.Equal(SigningKeys.PublicKeyBytes(rotatedKey), check.Pin.IdentityPublicKey);
-        Assert.Throws<CryptographicException>(() => ManifestVerifier.Verify(reset, pin));
+        Assert.Equal(ManifestOutcome.NeedsConfirmation, ManifestVerifier.Verify(forCause, pin, DateTimeOffset.UtcNow).Outcome);
+        Assert.Throws<CryptographicException>(() => ManifestVerifier.Verify(reset, pin, DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void Sign_RefusesAnInvalidCrossSignature()
+    {
+        using var rotatedKey = SigningKeys.Create();
+        var flagChanged = Rotation(identity, rotatedKey, forCause: false) with
+        {
+            PreviousIdentitySignature = ManifestSigner.CrossSign(identity, UserId, SigningKeys.PublicKeyBytes(rotatedKey), 2, forCause: true),
+        };
+
+        Assert.Throws<CryptographicException>(() => ManifestSigner.Sign(flagChanged, rotatedKey));
+    }
+
+    [Fact]
+    public void NextCounter_FollowsTheClock_AndAlwaysIncreases()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_767_225_600);
+
+        Assert.Equal(1_767_225_600, ManifestSigner.NextCounter(5, now));
+        Assert.Equal(1_767_225_601, ManifestSigner.NextCounter(1_767_225_600, now));
+        Assert.Throws<OverflowException>(() => ManifestSigner.NextCounter(long.MaxValue, now));
+    }
+
+    [Fact]
+    public void GeneratedKeys_PassThePublicKeyRules()
+    {
+        for (var i = 0; i < 32; i++)
+        {
+            using var ed = SigningKeys.Create();
+            using var x = GroupKeys.Create();
+            Assert.True(PublicKeyRules.IsAcceptableEd25519(SigningKeys.PublicKeyBytes(ed)));
+            Assert.True(PublicKeyRules.IsAcceptableX25519(GroupKeys.PublicKeyBytes(x)));
+        }
     }
 
     [Fact]
@@ -78,13 +113,20 @@ public sealed class ManifestTests : IDisposable
     {
         var manifest = Manifest(identity, 1, 1);
         var pin = new ManifestPin(UserId, [1], 1, 1, [2]);
-        object[] values = [manifest, manifest.Groups[0], pin, new ManifestCheck(manifest, pin, false)];
+        object[] values = [manifest, manifest.Groups[0], pin, new ManifestCheck(manifest, pin, ManifestOutcome.Accepted)];
 
         foreach (var value in values)
         {
             Assert.Equal(value.GetType().Name, value.ToString());
         }
     }
+
+    private KeyManifest Rotation(Key oldKey, Key newKey, bool forCause) => Manifest(newKey, 2, 2) with
+    {
+        PreviousIdentityPublicKey = SigningKeys.PublicKeyBytes(oldKey),
+        PreviousIdentitySignature = ManifestSigner.CrossSign(oldKey, UserId, SigningKeys.PublicKeyBytes(newKey), 2, forCause),
+        ForCause = forCause,
+    };
 
     private static byte[] Fingerprint(string role, Key key) => SigningKeys.Fingerprint(role, SigningKeys.PublicKeyBytes(key));
 
