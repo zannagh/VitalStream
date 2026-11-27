@@ -1,0 +1,98 @@
+{
+  "description": "VS1 sample type to key group. Every HealthKit type identifier belongs to exactly one group, and a sample can only be sealed or opened with a data key of that group. Types not listed are rejected. Server and iOS read this file as the single source of truth.",
+  "groups": {
+    "activity": [
+      "HKQuantityTypeIdentifierStepCount", "HKQuantityTypeIdentifierDistanceWalkingRunning",
+      "HKQuantityTypeIdentifierDistanceCycling", "HKQuantityTypeIdentifierDistanceSwimming",
+      "HKQuantityTypeIdentifierDistanceWheelchair", "HKQuantityTypeIdentifierDistanceDownhillSnowSports",
+      "HKQuantityTypeIdentifierDistanceRowing", "HKQuantityTypeIdentifierDistancePaddleSports",
+      "HKQuantityTypeIdentifierDistanceCrossCountrySkiing", "HKQuantityTypeIdentifierDistanceSkatingSports",
+      "HKQuantityTypeIdentifierBasalEnergyBurned", "HKQuantityTypeIdentifierActiveEnergyBurned",
+      "HKQuantityTypeIdentifierFlightsClimbed", "HKQuantityTypeIdentifierPushCount",
+      "HKQuantityTypeIdentifierSwimmingStrokeCount", "HKQuantityTypeIdentifierNikeFuel",
+      "HKQuantityTypeIdentifierAppleExerciseTime", "HKQuantityTypeIdentifierAppleMoveTime",
+      "HKQuantityTypeIdentifierAppleStandTime", "HKQuantityTypeIdentifierPhysicalEffort",
+      "HKQuantityTypeIdentifierCyclingPower", "HKQuantityTypeIdentifierCyclingSpeed",
+      "HKQuantityTypeIdentifierCyclingCadence", "HKQuantityTypeIdentifierCyclingFunctionalThresholdPower",
+      "HKQuantityTypeIdentifierRunningPower", "HKQuantityTypeIdentifierRunningSpeed",
+      "HKQuantityTypeIdentifierRunningStrideLength", "HKQuantityTypeIdentifierRunningVerticalOscillation",
+      "HKQuantityTypeIdentifierRunningGroundContactTime", "HKQuantityTypeIdentifierWalkingSpeed",
+      "HKQuantityTypeIdentifierWalkingStepLength", "HKQuantityTypeIdentifierWalkingAsymmetryPercentage",
+      "HKQuantityTypeIdentifierWalkingDoubleSupportPercentage", "HKQuantityTypeIdentifierStairAscentSpeed",
+      "HKQuantityTypeIdentifierStairDescentSpeed", "HKQuantityTypeIdentifierSixMinuteWalkTestDistance",
+      "HKQuantityTypeIdentifierAppleWalkingSteadiness", "HKCategoryTypeIdentifierAppleStandHour",
+      "HKCategoryTypeIdentifierAppleWalkingSteadinessEvent"
+    ],
+    "body": [
+      "HKQuantityTypeIdentifierBodyMass", "HKQuantityTypeIdentifierBodyMassIndex",
+      "HKQuantityTypeIdentifierBodyFatPercentage", "HKQuantityTypeIdentifierLeanBodyMass",
+      "HKQuantityTypeIdentifierHeight", "HKQuantityTypeIdentifierWaistCircumference"
+    ],
+    "vitals": [
+      "HKQuantityTypeIdentifierHeartRate", "HKQuantityTypeIdentifierRestingHeartRate",
+      "HKQuantityTypeIdentifierWalkingHeartRateAverage", "HKQuantityTypeIdentifierHeartRateVariabilitySDNN",
+      "HKQuantityTypeIdentifierHeartRateRecoveryOneMinute", "HKQuantityTypeIdentifierAtrialFibrillationBurden",
+      "HKQuantityTypeIdentifierOxygenSaturation", "HKQuantityTypeIdentifierBodyTemperature",
+      "HKQuantityTypeIdentifierBloodPressureSystolic", "HKQuantityTypeIdentifierBloodPressureDiastolic",
+      "HKCorrelationTypeIdentifierBloodPressure", "HKQuantityTypeIdentifierRespiratoryRate",
+      "HKQuantityTypeIdentifierVO2Max", "HKQuantityTypeIdentifierPeripheralPerfusionIndex",
+      "HKQuantityTypeIdentifierBloodGlucose", "HKQuantityTypeIdentifierInsulinDelivery",
+      "HKQuantityTypeIdentifierBloodAlcoholContent", "HKQuantityTypeIdentifierNumberOfTimesFallen",
+      "HKQuantityTypeIdentifierElectrodermalActivity", "HKQuantityTypeIdentifierInhalerUsage",
+      "HKQuantityTypeIdentifierForcedVitalCapacity", "HKQuantityTypeIdentifierForcedExpiratoryVolume1",
+      "HKQuantityTypeIdentifierPeakExpiratoryFlowRate", "HKQuantityTypeIdentifierEnvironmentalAudioExposure",
+      "HKQuantityTypeIdentifierHeadphoneAudioExposure", "HKQuantityTypeIdentifierEnvironmentalSoundReduction",
+      "HKQuantityTypeIdentifierUVExposure", "HKQuantityTypeIdentifierTimeInDaylight",
+      "HKQuantityTypeIdentifierUnderwaterDepth", "HKQuantityTypeIdentifierWaterTemperature",
+      "HKCategoryTypeIdentifierHighHeartRateEvent", "HKCategoryTypeIdentifierLowHeartRateEvent",
+      "HKCategoryTypeIdentifierIrregularHeartRhythmEvent", "HKCategoryTypeIdentifierLowCardioFitnessEvent",
+      "HKCategoryTypeIdentifierAudioExposureEvent", "HKCategoryTypeIdentifierHeadphoneAudioExposureEvent",
+      "HKCategoryTypeIdentifierEnvironmentalAudioExposureEvent", "HKDataTypeIdentifierHeartbeatSeries"
+    ],
+    "sleep": [
+      "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
+      "HKQuantityTypeIdentifierAppleSleepingBreathingDisturbances"
+    ],
+    "nutrition": [
+      "HKQuantityTypeIdentifierDietaryEnergyConsumed", "HKQuantityTypeIdentifierDietaryProtein",
+      "HKQuantityTypeIdentifierDietaryCarbohydrates", "HKQuantityTypeIdentifierDietaryFiber",
+      "HKQuantityTypeIdentifierDietarySugar", "HKQuantityTypeIdentifierDietaryFatTotal",
+      "HKQuantityTypeIdentifierDietaryFatSaturated", "HKQuantityTypeIdentifierDietaryFatMonounsaturated",
+      "HKQuantityTypeIdentifierDietaryFatPolyunsaturated", "HKQuantityTypeIdentifierDietaryCholesterol",
+      "HKQuantityTypeIdentifierDietarySodium", "HKQuantityTypeIdentifierDietaryPotassium",
+      "HKQuantityTypeIdentifierDietaryCalcium", "HKQuantityTypeIdentifierDietaryIron",
+      "HKQuantityTypeIdentifierDietaryMagnesium", "HKQuantityTypeIdentifierDietaryPhosphorus",
+      "HKQuantityTypeIdentifierDietaryZinc", "HKQuantityTypeIdentifierDietaryCopper",
+      "HKQuantityTypeIdentifierDietaryManganese", "HKQuantityTypeIdentifierDietarySelenium",
+      "HKQuantityTypeIdentifierDietaryChromium", "HKQuantityTypeIdentifierDietaryMolybdenum",
+      "HKQuantityTypeIdentifierDietaryChloride", "HKQuantityTypeIdentifierDietaryIodine",
+      "HKQuantityTypeIdentifierDietaryVitaminA", "HKQuantityTypeIdentifierDietaryVitaminB6",
+      "HKQuantityTypeIdentifierDietaryVitaminB12", "HKQuantityTypeIdentifierDietaryVitaminC",
+      "HKQuantityTypeIdentifierDietaryVitaminD", "HKQuantityTypeIdentifierDietaryVitaminE",
+      "HKQuantityTypeIdentifierDietaryVitaminK", "HKQuantityTypeIdentifierDietaryThiamin",
+      "HKQuantityTypeIdentifierDietaryRiboflavin", "HKQuantityTypeIdentifierDietaryNiacin",
+      "HKQuantityTypeIdentifierDietaryFolate", "HKQuantityTypeIdentifierDietaryBiotin",
+      "HKQuantityTypeIdentifierDietaryPantothenicAcid", "HKQuantityTypeIdentifierDietaryCaffeine",
+      "HKQuantityTypeIdentifierDietaryWater", "HKQuantityTypeIdentifierNumberOfAlcoholicBeverages",
+      "HKCorrelationTypeIdentifierFood"
+    ],
+    "mindfulness": [
+      "HKCategoryTypeIdentifierMindfulSession"
+    ],
+    "reproductive": [
+      "HKCategoryTypeIdentifierMenstrualFlow", "HKCategoryTypeIdentifierIntermenstrualBleeding",
+      "HKCategoryTypeIdentifierCervicalMucusQuality", "HKCategoryTypeIdentifierOvulationTestResult",
+      "HKCategoryTypeIdentifierSexualActivity", "HKCategoryTypeIdentifierContraceptive",
+      "HKCategoryTypeIdentifierPregnancy", "HKCategoryTypeIdentifierLactation",
+      "HKCategoryTypeIdentifierPregnancyTestResult", "HKCategoryTypeIdentifierProgesteroneTestResult",
+      "HKCategoryTypeIdentifierInfrequentMenstrualCycles", "HKCategoryTypeIdentifierIrregularMenstrualCycles",
+      "HKCategoryTypeIdentifierPersistentIntermenstrualBleeding", "HKCategoryTypeIdentifierProlongedMenstrualPeriods",
+      "HKCategoryTypeIdentifierBleedingDuringPregnancy", "HKCategoryTypeIdentifierBleedingAfterPregnancy",
+      "HKQuantityTypeIdentifierBasalBodyTemperature"
+    ],
+    "workouts": [
+      "HKWorkoutTypeIdentifier", "HKWorkoutRoute"
+    ],
+    "clinical": []
+  }
+}
