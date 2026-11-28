@@ -24,9 +24,6 @@ public sealed class SampleConfiguration : IEntityTypeConfiguration<Sample>
         // For the purge jobs, which look for old deletions across all users.
         builder.HasIndex(e => e.DeletedAt).HasFilter("deleted_at IS NOT NULL");
         builder.HasIndex(e => new { e.UserId, e.UploadedByDevice, e.UploadedAt });
-
-        // For the account's daily upload budget.
-        builder.HasIndex(e => new { e.UserId, e.UploadedAt });
         builder.HasOne<DataKey>().WithMany()
             .HasForeignKey(e => new { e.UserId, e.DataKeyId, e.Group })
             .HasPrincipalKey(e => new { e.UserId, e.Id, e.Group })

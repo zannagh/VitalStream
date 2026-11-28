@@ -22,6 +22,7 @@ public static class UploadEndpoints
         DeviceCaller caller,
         BatchUploads uploads,
         HttpContext http,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         if (caller.NeedsReconfirm)
@@ -40,7 +41,7 @@ public static class UploadEndpoints
             UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [])),
             UploadOutcome.NotAllowed => Results.StatusCode(StatusCodes.Status403Forbidden),
             UploadOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
-            UploadOutcome.OverDailyBudget => RetryLater(http, StatusCodes.Status429TooManyRequests, TimeSpan.FromHours(1)),
+            UploadOutcome.OverDailyBudget => RetryLater(http, StatusCodes.Status429TooManyRequests, UploadBudget.UntilTomorrow(time.GetUtcNow())),
             UploadOutcome.StorageFull => RetryLater(http, StatusCodes.Status413PayloadTooLarge, TimeSpan.FromDays(1)),
             _ => Results.Conflict(),
         };
@@ -48,7 +49,7 @@ public static class UploadEndpoints
 
     private static IResult RetryLater(HttpContext http, int status, TimeSpan after)
     {
-        http.Response.Headers.RetryAfter = ((int)after.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        http.Response.Headers.RetryAfter = ((int)Math.Ceiling(after.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Results.StatusCode(status);
     }
 
