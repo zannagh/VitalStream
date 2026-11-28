@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
@@ -24,6 +25,7 @@ public sealed partial class PassphraseUnlock(
     InstanceKeys instance,
     KeyVault vault,
     KeyManifestUpdates manifests,
+    TimeProvider time,
     ILogger<PassphraseUnlock> logger)
 {
     /// <summary>
@@ -108,6 +110,17 @@ public sealed partial class PassphraseUnlock(
         if (!vault.Store(sessionId, userId, keys, ticket))
         {
             return UnlockOutcome.LockedMeanwhile;
+        }
+
+        // Signed out while Argon2id ran: sign-out ends the row before it locks, so a gone row means the lock may already
+        // have passed, and the ended session must not keep the keys.
+        await using (var context = contexts.For(userId))
+        {
+            if (!await SessionLiveness.IsLiveAsync(context, sessionId, time.GetUtcNow(), cancellationToken))
+            {
+                vault.Lock(sessionId);
+                return UnlockOutcome.LockedMeanwhile;
+            }
         }
 
         await manifests.RefreshQueueSigningKeyAsync(userId, sessionId, cancellationToken);

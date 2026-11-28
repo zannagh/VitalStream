@@ -11,8 +11,9 @@ namespace VitalStream.Authentication.Accounts;
 /// <summary>
 /// The delayed reset for an account whose passphrase and recovery code are both lost. It needs no passphrase (that is
 /// its point), only a fresh sign-in and an explicit confirmation, and is carried out <see cref="Delay"/> later by the
-/// <see cref="ResetWorker"/>. Until then any live session of the account can cancel it (and, later, any paired device),
-/// and every step leaves a notice. Each change is one transaction inside the execution strategy, safe to repeat.
+/// <see cref="ResetWorker"/>. Until then an unlocked session of the account can cancel it (and, later, an enrolled
+/// device), never a session that only signed in; a full rotation or recovery also cancels it. Every step leaves a
+/// notice. Each change is one transaction inside the execution strategy, safe to repeat.
 /// </summary>
 public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time)
 {

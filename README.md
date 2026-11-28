@@ -268,7 +268,11 @@ is another unlock). A sign-in alone is not enough.
 whose passkey sign-in is at most 10 minutes old. The recovery code opens the root key and the same full rotation follows,
 cross-signed by the previous identity key, so phones follow it on their own and the account gets a notice. A wrong code
 counts like a wrong passphrase (5 per account and 15 minutes) and leaves a notice. Whoever holds the recovery code and a passkey of the
-account can therefore re-key it, with only the notice to show for it.
+account can therefore re-key it, with only the notice to show for it. Since a recovery also cancels a pending reset,
+such a person can keep cancelling the owner's resets by recovering again, and the owner, without the code, cannot wipe
+the account while that passkey exists. There is no remedy in v1: removing someone else's passkey needs the owner to be
+able to act on the account, which after their recovery they cannot without the new code. Keep the recovery code as
+safe as the passphrase.
 
 Rotation and recovery both answer with a new recovery code, shown once, and change nothing until
 `POST /account/keys/confirm` receives its last group (5 tries, 15 minutes, only from the session that started it, which
