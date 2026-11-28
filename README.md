@@ -146,8 +146,8 @@ restart only drops ceremonies in progress.
 
 **New accounts.** With `VitalStream:SignUp:PublicEnabled` off (the default), an account needs an invite code from the
 owner: 128 random bits, valid for 7 days, usable once, stored only as a hash and shown to the owner once. With it on,
-anyone can create an account without a code, at most 10 sign-up starts per client address and hour and 50 uninvited
-sign-ups per hour for the whole instance. Only the owner (the account that claimed the instance) can create invites.
+anyone can create an account without a code: at most 10 uninvited sign-up starts per client and hour, and 50 finished
+uninvited sign-ups per hour for the whole instance. Invited sign-ups never count against either. Only the owner (the account that claimed the instance) can create invites.
 
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
 domain), a random 256-bit value. The server stores only its SHA-256 hash. A session ends after 12 hours, or after 60

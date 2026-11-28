@@ -16,14 +16,15 @@ namespace VitalStream.Web.Identity;
 
 /// <summary>
 /// Invites and sign-up. With public sign-up off (the default) an account needs an invite from the owner; with it on,
-/// anyone may start one, within a per-client and an instance-wide limit. The ceremony finishes at <c>/auth/register</c>.
+/// anyone may start one, within a per-client limit on starts and an instance-wide cap on finished sign-ups. Invited
+/// sign-ups and the owner's invites never draw from either. The ceremony finishes at <c>/auth/register</c>.
 /// </summary>
 public static class SignUpEndpoints
 {
-    public static void MapSignUp(this RouteGroupBuilder auth, IdentityLimiters limiters)
+    public static void MapSignUp(this RouteGroupBuilder auth)
     {
         auth.MapPost("/invites", CreateInviteAsync);
-        auth.MapPost("/signup", StartAsync).AddEndpointFilter(new ClientBudgetFilter(limiters.SignUps, exemptSignedInReads: false));
+        auth.MapPost("/signup", StartAsync);
     }
 
     private static async Task<IResult> CreateInviteAsync(
@@ -50,7 +51,7 @@ public static class SignUpEndpoints
         HttpContext http,
         SignUpStart body,
         IOptions<SignUpOptions> signUp,
-        OpenSignUpLimiter openLimiter,
+        IdentityLimiters limiters,
         CeremonySealer ceremonies,
         PasskeyCeremonies passkeys,
         AccountCreator accounts,
@@ -68,8 +69,8 @@ public static class SignUpEndpoints
                 return Results.BadRequest();
             }
 
-            using var lease = openLimiter.Limiter.AttemptAcquire();
-            return lease.IsAcquired
+            // Only uninvited starts draw from the per-client sign-up budget; the instance-wide cap is charged at finish.
+            return limiters.SignUps.TryAcquire(ClientKey.For(http.Connection.RemoteIpAddress))
                 ? RegistrationEndpoints.Start(http, ceremonies, passkeys, name, grant: null, grantHash: null)
                 : Results.StatusCode(StatusCodes.Status429TooManyRequests);
         }
