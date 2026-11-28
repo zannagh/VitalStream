@@ -20,6 +20,13 @@ public static class TypeGroupNames
 
     public static string NameOf(TypeGroup group) => ByGroup[group];
 
+    /// <summary>The group with exactly this name (ordinal), or false.</summary>
+    public static bool TryParse(string? name, out TypeGroup group)
+    {
+        group = default;
+        return name is not null && ByName.TryGetValue(name, out group);
+    }
+
     /// <summary>The group with exactly this name; the comparison is ordinal.</summary>
     public static TypeGroup Parse(string name) => ByName.TryGetValue(name, out var group)
         ? group
