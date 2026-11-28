@@ -35,13 +35,9 @@ public static class IdentitySetup
         });
     }
 
-    /// <summary>
-    /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery.
-    /// </summary>
+    /// <summary>The limit on session lookups, the session, then antiforgery.</summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
-        app.UseDefaultFiles();
-        app.UseStaticFiles();
         app.UseMiddleware<SessionLookupLimitMiddleware>();
         app.UseMiddleware<SessionMiddleware>();
         app.UseAntiforgery();
