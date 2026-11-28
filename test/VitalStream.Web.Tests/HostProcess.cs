@@ -23,6 +23,8 @@ internal static class HostProcess
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
         start.Environment["ConnectionStrings__VitalStream"] = TestHost.UnreachableDatabase;
+        start.Environment["VitalStream__Keys__File"] = TestKeyFile.Path;
+        start.Environment["VitalStream__Keys__AllowUnlockedMemory"] = "true";
         foreach (var (name, value) in environment)
         {
             start.Environment[name] = value;
