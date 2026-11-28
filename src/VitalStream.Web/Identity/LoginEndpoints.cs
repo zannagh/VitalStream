@@ -16,24 +16,24 @@ public static class LoginEndpoints
         auth.MapPost("/login", FinishAsync);
     }
 
-    private static IResult Start(CeremonyStore ceremonies, PasskeyCeremonies passkeys)
+    private static IResult Start(HttpContext http, CeremonySealer ceremonies, PasskeyCeremonies passkeys)
     {
         var options = passkeys.LoginOptions();
-        var handle = ceremonies.Begin(new LoginCeremony(options));
-        return handle is null
-            ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
-            : Results.Ok(new CeremonyStarted<AssertionOptions>(handle, options));
+        var sealedCeremony = ceremonies.SealLogin(new LoginCeremony(options));
+        CeremonyCookie.Write(http.Response, sealedCeremony);
+        return Results.Ok(new CeremonyStarted<AssertionOptions>(sealedCeremony.Handle, options));
     }
 
     private static async Task<IResult> FinishAsync(
         HttpContext http,
         LoginFinish body,
-        CeremonyStore ceremonies,
+        CeremonySealer ceremonies,
         PasskeyCeremonies passkeys,
         SessionStore sessions,
         CancellationToken cancellationToken)
     {
-        var ceremony = ceremonies.Take<LoginCeremony>(body.Ceremony);
+        var ceremony = ceremonies.OpenLogin(body.Ceremony, CeremonyCookie.Read(http.Request));
+        CeremonyCookie.Clear(http.Response);
         if (ceremony is null || body.Credential is null)
         {
             return Results.BadRequest();

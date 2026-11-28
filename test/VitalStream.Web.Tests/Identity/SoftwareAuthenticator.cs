@@ -36,6 +36,9 @@ internal sealed class SoftwareAuthenticator : IDisposable
 
     public string RpId { get; set; } = "vitalstream.test";
 
+    /// <summary>Gets or sets a COSE key to attest in place of the real one, for malformed-key tests.</summary>
+    public byte[]? AttestedKeyOverride { get; set; }
+
     public static string Encode(byte[] bytes) => Base64Url.EncodeToString(bytes);
 
     /// <summary>The credential public key as COSE, as the server stores it.</summary>
@@ -138,6 +141,6 @@ internal sealed class SoftwareAuthenticator : IDisposable
 
         var length = new byte[2];
         BinaryPrimitives.WriteUInt16BigEndian(length, (ushort)CredentialId.Length);
-        return [.. data, .. new byte[16], .. length, .. CredentialId, .. CosePublicKey()];
+        return [.. data, .. new byte[16], .. length, .. CredentialId, .. AttestedKeyOverride ?? CosePublicKey()];
     }
 }

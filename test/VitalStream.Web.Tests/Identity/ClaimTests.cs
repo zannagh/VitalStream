@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Passkeys;
 using VitalStream.Core.Tests;
 
 namespace VitalStream.Web.Tests.Identity;
@@ -30,6 +31,9 @@ public sealed class ClaimTests
         Assert.Contains("samesite=lax", cookie, StringComparison.Ordinal);
         Assert.Contains("path=/", cookie, StringComparison.Ordinal);
         Assert.DoesNotContain("domain=", cookie, StringComparison.Ordinal);
+
+        Assert.False(File.Exists(host.TokenFile));
+        Assert.Null(browser.Cookie(CeremonyCookie.Name));
 
         using var me = await browser.GetAsync("/auth/me");
         var account = await me.Content.ReadFromJsonAsync<JsonElement>();

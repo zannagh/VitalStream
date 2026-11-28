@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Formats.Cbor;
+using System.Security.Cryptography;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +41,12 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
         AuthenticatorAttestationRawResponse response,
         CancellationToken cancellationToken)
     {
+        if (response.Response is null)
+        {
+            return null;
+        }
+
+        // The library's uniqueness callback is not used: a database error inside it would be taken for a bad passkey.
         RegisteredPublicKeyCredential credential;
         try
         {
@@ -48,11 +55,16 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
                 {
                     AttestationResponse = response,
                     OriginalOptions = ceremony.Options,
-                    IsCredentialIdUniqueToUserCallback = (args, token) => IsUnusedAsync(args.CredentialId, token),
+                    IsCredentialIdUniqueToUserCallback = (_, _) => Task.FromResult(true),
                 },
                 cancellationToken);
         }
         catch (Exception exception) when (IsVerificationFailure(exception))
+        {
+            return null;
+        }
+
+        if (!await IsUnusedAsync(credential.Id, cancellationToken))
         {
             return null;
         }
@@ -109,9 +121,13 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
         return updated == 1 ? passkey.UserId : null;
     }
 
+    // What malformed or hostile input makes the library throw, including key maps with missing or mistyped entries. No
+    // database access happens inside the library calls, so an InvalidOperationException here cannot be a database failure.
     private static bool IsVerificationFailure(Exception exception)
     {
-        return exception is Fido2VerificationException or CborContentException or FormatException or ArgumentException;
+        return exception is Fido2VerificationException or CborContentException or FormatException or ArgumentException or
+            CryptographicException or NotSupportedException or InvalidOperationException or KeyNotFoundException or
+            InvalidCastException;
     }
 
     private async Task<VerifyAssertionResult?> VerifyAssertionAsync(

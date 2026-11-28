@@ -138,13 +138,17 @@ token and a name, and create a passkey: that passkey is how the owner signs in f
 **Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). The relying party id is the host name of the public
 origin, and only that exact origin is accepted, so a passkey made for one host name does not work on another: choose the
 host name before claiming. Passkeys must be discoverable and verify the user (biometrics or device PIN). Challenges are
-issued by the server, kept for 5 minutes and accepted once. The sign-in page is a static file with its script in
+issued by the server and nothing is kept for a ceremony in progress: its state is sealed with a key that lives only in
+the process, into a handle the page holds, and bound to a random value in the cookie `__Host-vs_ceremony` (HttpOnly,
+Secure, SameSite=Strict, 2 minutes). A ceremony is accepted once, within 2 minutes, from the browser that started it; a
+restart only drops ceremonies in progress. The sign-in page is a static file with its script in
 `wwwroot/js`, within the content security policy.
 
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
 domain), a random 256-bit value. The server stores only its SHA-256 hash. A session ends after 12 hours, or after 60
 minutes without a request, or when it is ended at `POST /auth/logout` or `DELETE /auth/sessions/{id}`. Sign-in always
-issues a new session and ends the one the browser came with.
+issues a new session and ends the one the browser came with. An account keeps at most 20 sessions; a new sign-in beyond
+that ends the oldest.
 
 | Endpoint | Meaning |
 | --- | --- |
