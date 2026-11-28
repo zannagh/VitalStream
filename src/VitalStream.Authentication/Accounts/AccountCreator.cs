@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -27,7 +28,10 @@ public sealed class AccountCreator(BoundContextFactory contexts, SessionStore se
             .AnyAsync(t => t.IdHash == hash && t.Purpose == purpose && t.UsedAt == null && t.ExpiresAt > now, cancellationToken);
     }
 
-    /// <summary>The new account's session, or null when the setup token or invite is no longer redeemable.</summary>
+    /// <summary>
+    /// The new account's session, or null when the setup token or invite is no longer redeemable or the credential id is
+    /// already taken.
+    /// </summary>
     /// <remarks>
     /// The block is repeated on transient errors. If a commit went through but its reply was lost, the account already
     /// exists on the next attempt, and the session saved with it is returned.
@@ -40,9 +44,20 @@ public sealed class AccountCreator(BoundContextFactory contexts, SessionStore se
         var issued = sessions.Create(ceremony.UserId);
         var now = time.GetUtcNow();
         await using var outer = contexts.For(ceremony.UserId);
-        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(
-            token => CreateOnceAsync(ceremony, passkey, issued, now, token),
-            cancellationToken);
+        try
+        {
+            return await outer.Database.CreateExecutionStrategy().ExecuteAsync(
+                token => CreateOnceAsync(ceremony, passkey, issued, now, token),
+                cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+                                                  {
+                                                      SqlState: PostgresErrorCodes.UniqueViolation,
+                                                  })
+        {
+            // Another registration saved the same credential id first (the earlier check and the insert raced).
+            return null;
+        }
     }
 
     // A bulk update on the token row, so that of two finishes racing for one token only one sees it unused. It bypasses

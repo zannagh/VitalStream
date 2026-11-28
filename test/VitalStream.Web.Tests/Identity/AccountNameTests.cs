@@ -12,6 +12,7 @@ public sealed class AccountNameTests
     [InlineData("  padded  ", "padded")]
     [InlineData("Re\u0301ne\u0301", "R\u00e9n\u00e9")]
     [InlineData("\u5c71\u7530", "\u5c71\u7530")]
+    [InlineData("x\u0300\u0301\u0302", "x\u0300\u0301\u0302")]
     public void Name_IsTrimmedAndNormalizedToNfc(string input, string expected)
     {
         Assert.True(AccountNames.TryNormalize(input, out var name));
@@ -29,6 +30,14 @@ public sealed class AccountNameTests
     [InlineData("line\u2028separator")]
     [InlineData("private\ue000use")]
     [InlineData("lone\ud800surrogate")]
+    [InlineData("no\u00a0break")]
+    [InlineData("ideographic\u3000space")]
+    [InlineData("em\u2003space")]
+    [InlineData("thin\u2009space")]
+    [InlineData("hangul\u3164filler")]
+    [InlineData("halfwidth\uffa0filler")]
+    [InlineData("braille\u2800blank")]
+    [InlineData("x\u0300\u0301\u0302\u0303")]
     public void InvisibleOrLayoutCharacters_AreRefused(string? input)
     {
         Assert.False(AccountNames.TryNormalize(input, out _));
