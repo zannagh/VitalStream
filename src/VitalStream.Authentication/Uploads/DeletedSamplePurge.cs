@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication.Uploads;
@@ -45,6 +46,9 @@ public sealed partial class DeletedSamplePurge(IServiceScopeFactory scopes, Time
             {
                 await using var attempt = contexts.For(userId);
                 await using var transaction = await attempt.Database.BeginTransactionAsync(cancellationToken);
+
+                // First, like uploads: the stored-totals trigger updates the account row, so the order must be the same.
+                await AccountLock.TakeAsync(attempt, userId, cancellationToken);
                 await attempt.Samples.Where(s => s.DeletedAt <= payloadsBefore && s.Ciphertext != null).ExecuteUpdateAsync(
                     u => u.SetProperty(s => s.Ciphertext, (byte[]?)null).SetProperty(s => s.Nonce, (byte[]?)null),
                     cancellationToken);
