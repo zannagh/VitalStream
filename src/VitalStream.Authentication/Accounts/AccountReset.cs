@@ -1,0 +1,97 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Notices;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Accounts;
+
+/// <summary>
+/// The delayed reset for an account whose passphrase and recovery code are both lost. It needs no passphrase (that is
+/// its point), only a fresh sign-in and an explicit confirmation, and is carried out <see cref="Delay"/> later by the
+/// <see cref="ResetWorker"/>. Until then any live session of the account can cancel it (and, later, any paired device),
+/// and every step leaves a notice. Each change is one transaction inside the execution strategy, safe to repeat.
+/// </summary>
+public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time)
+{
+    public static readonly TimeSpan Delay = TimeSpan.FromHours(72);
+
+    /// <summary>
+    /// Schedules the reset, or returns the time of one already scheduled. Null when the account has no keys to reset.
+    /// The conditional update decides atomically, so two requests schedule one reset and write one notice.
+    /// </summary>
+    public Task<DateTimeOffset?> RequestAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var due = time.GetUtcNow() + Delay;
+        return ChangeAsync(
+            userId,
+            context => context.Database.SqlQuery<DateTimeOffset>(
+                $"""
+                UPDATE users SET reset_due_at = {due}
+                WHERE id = {userId} AND reset_due_at IS NULL AND identity_public_key IS NOT NULL
+                RETURNING reset_due_at AS "Value"
+                """),
+            NoticeKind.ResetRequested,
+            async context => await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Cancels a scheduled reset; true when this call (or a repeat of it) cancelled one. A reset already carried out, or
+    /// claimed by the worker first, cannot be cancelled.
+    /// </summary>
+    public async Task<bool> CancelAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var cancelled = false;
+        await ChangeAsync(
+            userId,
+            context => context.Database.SqlQuery<DateTimeOffset>(
+                $"""
+                UPDATE users SET reset_due_at = NULL
+                WHERE id = {userId} AND reset_due_at IS NOT NULL AND identity_public_key IS NOT NULL
+                RETURNING now() AS "Value"
+                """),
+            NoticeKind.ResetCancelled,
+            _ => Task.FromResult<DateTimeOffset?>(null),
+            cancellationToken,
+            changed => cancelled |= changed);
+        return cancelled;
+    }
+
+    public async Task<DateTimeOffset?> DueAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        return await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
+    }
+
+    // One attempt: the conditional update, and the notice in the same transaction when it changed the row; otherwise the
+    // current state. A repeat after a lost commit reply finds the row already changed and writes no second notice.
+    private async Task<DateTimeOffset?> ChangeAsync(
+        Guid userId,
+        Func<VitalStreamDbContext, IQueryable<DateTimeOffset>> update,
+        NoticeKind notice,
+        Func<VitalStreamDbContext, Task<DateTimeOffset?>> unchanged,
+        CancellationToken cancellationToken,
+        Action<bool>? changedOnce = null)
+    {
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            var changed = await update(context).ToListAsync(cancellationToken);
+            changedOnce?.Invoke(changed.Count == 1);
+            if (changed.Count == 0)
+            {
+                return await unchanged(context);
+            }
+
+            context.Notices.Add(NoticeRows.New(userId, notice, time.GetUtcNow()));
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (DateTimeOffset?)changed[0];
+        });
+    }
+}

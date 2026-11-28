@@ -64,6 +64,26 @@ public sealed class StaleKeyTests
         Assert.Equal(HttpStatusCode.OK, (await RecoverAsync(recovering, newCode, NewPassphrase + " again")).StatusCode);
     }
 
+    // What an unlock that started now would have read and opened, with its ticket.
+    internal static async Task<(UnlockedKeys Keys, long Ticket)> ReadOldKeysAsync(IdentityHost host, Guid userId, string passphrase)
+    {
+        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
+        var instance = host.Factory.Services.GetRequiredService<InstanceKeys>();
+        var ticket = vault.BeginUnlock();
+        await using var context = host.Contexts.For(userId);
+        var user = await context.Users.AsNoTracking().SingleAsync();
+        var groups = await context.GroupKeys.AsNoTracking().ToListAsync();
+        var wrap = await context.KeyWraps.AsNoTracking().SingleAsync(w => w.Kind == KeyWrapKind.Passphrase);
+        Assert.True(RootKeyWraps.TryUnwrapWithPassphrase(
+            new WrapHeader(userId, wrap.Id, wrap.KeyEpoch),
+            passphrase,
+            KdfPolicy.FromJson(wrap.Kdf)!,
+            instance.Pepper,
+            new WrappedKey(wrap.Salt, wrap.Nonce, wrap.Ciphertext),
+            out var rootKey));
+        return (UnlockedKeys.Open(rootKey, user, groups), ticket);
+    }
+
     private static async Task<string> RotateAsync(Browser browser)
     {
         var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
@@ -82,25 +102,5 @@ public sealed class StaleKeyTests
         var session = vault.Sessions().Single(s => !mine.Contains(s));
         vault.Lock(session);
         return (other, session);
-    }
-
-    // What an unlock that started now would have read and opened, with its ticket.
-    private static async Task<(UnlockedKeys Keys, long Ticket)> ReadOldKeysAsync(IdentityHost host, Guid userId, string passphrase)
-    {
-        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
-        var instance = host.Factory.Services.GetRequiredService<InstanceKeys>();
-        var ticket = vault.BeginUnlock();
-        await using var context = host.Contexts.For(userId);
-        var user = await context.Users.AsNoTracking().SingleAsync();
-        var groups = await context.GroupKeys.AsNoTracking().ToListAsync();
-        var wrap = await context.KeyWraps.AsNoTracking().SingleAsync(w => w.Kind == KeyWrapKind.Passphrase);
-        Assert.True(RootKeyWraps.TryUnwrapWithPassphrase(
-            new WrapHeader(userId, wrap.Id, wrap.KeyEpoch),
-            passphrase,
-            KdfPolicy.FromJson(wrap.Kdf)!,
-            instance.Pepper,
-            new WrappedKey(wrap.Salt, wrap.Nonce, wrap.Ciphertext),
-            out var rootKey));
-        return (UnlockedKeys.Open(rootKey, user, groups), ticket);
     }
 }
