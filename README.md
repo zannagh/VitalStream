@@ -313,10 +313,11 @@ hash. `POST /account/devices/pairing` hands one out to a session whose passphras
 with the server URL and the fingerprints (SHA-256, lowercase hex) of the account's identity key and the instance's
 queue-signing key, which the phone pins; the web page shows this JSON as a QR code. A phone without a QR code signs in
 with a passkey, unlocks on the same `POST /account/unlock` as the web (same queue, limits and lockout), and asks for a
-code with `{"endSession":true}`: the session ends with the answer. An account holds at most 5 unused codes and 10
+code with `{"endSession":true}`: the session ends with the answer (the client asks for that; it is a courtesy, not a
+control). An account holds at most 5 unused codes and 10
 devices. The phone enrolls with `POST /sync/v1/devices` (code, model, OS version, its X25519 key and the SHA-256 of its
 first secret); a retry with the same code and secret gets the same device, any other use of a spent code is refused.
-Enrollment raises a notice.
+Enrollment raises a notice. Device notices show the device's model and enrollment date.
 
 **Device credential.** `vsd_<device id, 32 hex>_<secret, 43 base64url>`, as `Authorization: Bearer`, valid for 30 days
 from its last rotation; the server stores only SHA-256 of the 32 secret bytes. The phone makes each next secret itself,
@@ -325,16 +326,21 @@ hash) on a request made with the current secret. The current secret stays valid 
 that use replaces it. Proposing the same hash again changes nothing; a different one while the first is unused gets 409
 and a notice. The replaced secret is still accepted for 10 minutes (requests in flight) and cannot propose. After that,
 presenting it unpairs the device with a notice: a copy of it is in other hands. A secret the device never had gets 401
-only, so knowing a device id is not enough to unpair it. Refused credentials count against the client address (30 per
-15 minutes), accepted ones against the device (120 requests per minute).
+only, so knowing a device id is not enough to unpair it. A credential is always checked before any limit applies, so a
+correct one is never refused because of someone else's failures. Refusals are counted afterwards: for an existing
+device per client address and device (30 per 15 minutes), for malformed or unknown ones per client address (300 per 15
+minutes); past that the answer is 429. Accepted requests and conflicting proposals count against the device (120 per
+minute). A conflicting proposal raises at most one unread notice per device.
 
-**Sync API** (`/sync/v1`, bearer only). It skips the Origin check and the session middleware: a cookie sent there is
-ignored. `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and `DELETE device` unpairs
+**Sync API** (`/sync/v1`, bearer only, paths matched ignoring case). It skips the Origin check and the session
+middleware: a cookie sent there is ignored. Its own middleware checks the credential before a body is read, and a body
+larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and `DELETE device` unpairs
 the device itself.
 
 **Unpairing.** `DELETE /account/devices/{id}` needs the passphrase within 10 minutes; the device's credential stops at
 once and a notice is raised. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
-neither from the web nor by itself nor by a replaced secret, so one device that can cancel it remains.
+neither from the web nor by itself nor by a replaced secret, so one device that can cancel it remains. A device whose
+credential expired does not count.
 
 ## Container
 

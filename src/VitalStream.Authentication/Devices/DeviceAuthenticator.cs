@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -32,7 +33,7 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
         if (!DeviceCredential.TryParse(credential, out var deviceId, out var hash)
             || (nextHash is not null && nextHash.Length != DeviceCredential.HashSize))
         {
-            return DeviceAuthResult.Refused;
+            return DeviceAuthResult.Unknown;
         }
 
         for (var round = 0; round < MaxRounds; round++)
@@ -43,9 +44,14 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
                 device = await lookup.Devices.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
             }
 
-            if (device is null || device.RevokedAt is not null)
+            if (device is null)
             {
-                return DeviceAuthResult.Refused;
+                return DeviceAuthResult.Unknown;
+            }
+
+            if (device.RevokedAt is not null)
+            {
+                return DeviceAuthResult.Refused(deviceId);
             }
 
             if (await StepAsync(device, hash, nextHash, cancellationToken) is { } result)
@@ -54,7 +60,7 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
             }
         }
 
-        return DeviceAuthResult.Refused;
+        return DeviceAuthResult.Refused(deviceId);
     }
 
     private static DeviceAuthResult Accepted(Device device) =>
@@ -67,12 +73,12 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
         var live = now < device.ExpiresAt;
         if (DeviceCredential.Matches(hash, device.PendingTokenHash))
         {
-            return !live ? DeviceAuthResult.Refused : await PromoteAsync(device, hash, now, cancellationToken) ? Accepted(device) : null;
+            return !live ? DeviceAuthResult.Refused(device.Id) : await PromoteAsync(device, hash, now, cancellationToken) ? Accepted(device) : null;
         }
 
         if (DeviceCredential.Matches(hash, device.TokenHash))
         {
-            return !live ? DeviceAuthResult.Refused
+            return !live ? DeviceAuthResult.Refused(device.Id)
                 : nextHash is null ? Accepted(device)
                 : await ProposeAsync(device, hash, nextHash, cancellationToken);
         }
@@ -87,7 +93,7 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
             await ReusedAsync(device, cancellationToken);
         }
 
-        return DeviceAuthResult.Refused;
+        return DeviceAuthResult.Refused(device.Id);
     }
 
     private async Task<bool> PromoteAsync(Device device, byte[] hash, DateTimeOffset now, CancellationToken cancellationToken)
@@ -128,16 +134,31 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
         }
         catch (Exception e) when ((e as PostgresException ?? e.InnerException as PostgresException)?.SqlState == PostgresErrorCodes.UniqueViolation)
         {
-            return DeviceAuthResult.Conflict;
+            return DeviceAuthResult.Conflict(device.Id);
         }
     }
 
+    // At most one unread conflict notice per device: the account lock makes the check and the insert one step.
     private async Task<DeviceAuthResult> ConflictAsync(Device device, CancellationToken cancellationToken)
     {
-        await using var context = contexts.For(device.UserId);
-        context.Notices.Add(NoticeRows.New(device.UserId, NoticeKind.DeviceSecretConflict, time.GetUtcNow()));
-        await context.SaveChangesAsync(cancellationToken);
-        return DeviceAuthResult.Conflict;
+        await using var outer = contexts.For(device.UserId);
+        await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(device.UserId);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            await AccountLock.TakeAsync(context, device.UserId, cancellationToken);
+            var unread = await context.Notices.AnyAsync(
+                n => n.Kind == NoticeKind.DeviceSecretConflict && n.DeviceId == device.Id && n.ReadAt == null,
+                cancellationToken);
+            if (!unread)
+            {
+                context.Notices.Add(NoticeRows.New(device.UserId, NoticeKind.DeviceSecretConflict, time.GetUtcNow(), deviceId: device.Id));
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        });
+        return DeviceAuthResult.Conflict(device.Id);
     }
 
     // The last device while a reset is pending stays paired (see DeviceUnpairing); the notice is raised either way.
@@ -147,7 +168,7 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
         if (outcome == UnpairOutcome.LastCanceller)
         {
             await using var context = contexts.For(device.UserId);
-            context.Notices.Add(NoticeRows.New(device.UserId, NoticeKind.DeviceSecretReused, time.GetUtcNow()));
+            context.Notices.Add(NoticeRows.New(device.UserId, NoticeKind.DeviceSecretReused, time.GetUtcNow(), deviceId: device.Id));
             await context.SaveChangesAsync(cancellationToken);
         }
     }

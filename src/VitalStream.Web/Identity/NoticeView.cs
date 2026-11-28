@@ -4,4 +4,4 @@
 namespace VitalStream.Web.Identity;
 
 /// <summary>One notice of the feed: the kind of event, the group it concerns if any, when, and whether it was read.</summary>
-public sealed record NoticeView(Guid Id, string Kind, string? Group, DateTimeOffset CreatedAt, bool Read);
+public sealed record NoticeView(Guid Id, string Kind, string? Group, NoticeDevice? Device, DateTimeOffset CreatedAt, bool Read);

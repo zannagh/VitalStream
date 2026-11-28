@@ -30,8 +30,11 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Enrollment attempts per client and window, with a pairing code right or wrong.</summary>
     public const int EnrollmentsPerWindow = 10;
 
-    /// <summary>Refused device credentials per client and window; after that the client waits for the window to end.</summary>
-    public const int DeviceAuthFailuresPerWindow = 30;
+    /// <summary>Malformed credentials, or ones naming no device, per client and window.</summary>
+    public const int UnknownCredentialsPerWindow = 300;
+
+    /// <summary>Refused credentials of one existing device per client and window.</summary>
+    public const int DeviceFailuresPerWindow = 30;
 
     /// <summary>Sync requests per device and minute.</summary>
     public const int DeviceRequestsPerMinute = 120;
@@ -61,13 +64,20 @@ public sealed class IdentityLimiters(TimeProvider time)
 
     public ClientLimiter Enrollments { get; } = new(EnrollmentsPerWindow, AccountWindow, MaxClients, time);
 
-    public ClientLimiter DeviceAuthFailures { get; } = new(DeviceAuthFailuresPerWindow, AccountWindow, MaxClients, time);
+    public ClientLimiter UnknownCredentials { get; } = new(UnknownCredentialsPerWindow, AccountWindow, MaxClients, time);
+
+    /// <summary>Gets the per-device failure limit; its keys are <see cref="DeviceAtClientKey"/>s.</summary>
+    public ClientLimiter DeviceFailures { get; } = new(DeviceFailuresPerWindow, AccountWindow, MaxClients, time);
 
     /// <summary>Gets the per-device request limit; its keys are <see cref="DeviceKey"/>s.</summary>
     public ClientLimiter DeviceRequests { get; } = new(DeviceRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 
     /// <summary>The limiter key of a device, distinct from account and client address keys.</summary>
     public static IReadOnlyList<string> DeviceKey(Guid deviceId) => ["device:" + deviceId.ToString("N")];
+
+    /// <summary>The keys of one device at one client address, finest first like the address's own keys.</summary>
+    public static IReadOnlyList<string> DeviceAtClientKey(Guid deviceId, IReadOnlyList<string> client) =>
+        [.. client.Select(key => "device:" + deviceId.ToString("N") + "@" + key)];
 
     /// <summary>The limiter key of an account, distinct from every client address key.</summary>
     public static IReadOnlyList<string> AccountKey(Guid userId) => ["account:" + userId.ToString("N")];

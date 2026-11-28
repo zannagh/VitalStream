@@ -66,7 +66,9 @@ public sealed class PairingTests
 
         Assert.Equal(first, retry);
         Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
-        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "DeviceEnrolled"));
+        var enrolled = Assert.Single((await FeedAsync(browser)).GetProperty("notices").EnumerateArray(), n => n.GetProperty("kind").GetString() == "DeviceEnrolled");
+        Assert.Equal("SyntheticPhone1,1", enrolled.GetProperty("device").GetProperty("model").GetString());
+        Assert.False(enrolled.GetProperty("device").TryGetProperty("id", out _));
         var listed = await (await browser.GetAsync("/account/devices")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(first, Assert.Single(listed.EnumerateArray()).GetProperty("id").GetGuid());
     }

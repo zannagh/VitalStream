@@ -68,9 +68,14 @@ internal sealed class SyntheticPhone : IDisposable
         client.PostAsJsonAsync("/sync/v1/devices", body ?? EnrollBody(code, Secret));
 
     /// <summary>Sends with <paramref name="credential"/> (default: the current one) and, if given, a proposed next secret.</summary>
-    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? credential = null, byte[]? propose = null)
+    public async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string path,
+        string? credential = null,
+        byte[]? propose = null,
+        object? body = null)
     {
-        using var request = new HttpRequestMessage(method, path);
+        using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + (credential ?? Credential));
         if (propose is not null)
         {

@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Devices;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Limits;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
@@ -107,6 +108,33 @@ public sealed class CredentialRotationTests
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
         host.Clock.Advance(DevicePolicy.CredentialLifetime);
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task CorrectCredential_IsAccepted_EvenAfterTheAddressUsedUpItsFailures()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, phone) = await PairedAsync(host);
+        for (var i = 0; i < IdentityLimiters.UnknownCredentialsPerWindow; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Get, "/sync/v1/notices", "vsd_garbage")).StatusCode);
+        }
+
+        var wrong = DeviceCredential.Format(phone.DeviceId, RandomNumberGenerator.GetBytes(32));
+        for (var i = 0; i < IdentityLimiters.DeviceFailuresPerWindow; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Get, "/sync/v1/notices", wrong)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await phone.SendAsync(HttpMethod.Get, "/sync/v1/notices", "vsd_garbage")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await phone.SendAsync(HttpMethod.Get, "/sync/v1/notices", wrong)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
+
+        // Conflicting proposals raise one unread notice per device, however many there are.
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices", RandomNumberGenerator.GetBytes(32))).StatusCode);
+        var conflicts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => phone.GetAsync("/sync/v1/notices", RandomNumberGenerator.GetBytes(32))));
+        Assert.All(conflicts, r => Assert.Equal(HttpStatusCode.Conflict, r.StatusCode));
+        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "DeviceSecretConflict"));
     }
 
     internal static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone)> PairedAsync(IdentityHost host)

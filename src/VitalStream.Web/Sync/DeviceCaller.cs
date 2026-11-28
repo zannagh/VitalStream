@@ -5,7 +5,7 @@ using VitalStream.Authentication.Devices;
 
 namespace VitalStream.Web.Sync;
 
-/// <summary>The device a sync request authenticated as; set once by <see cref="DeviceAuthFilter"/>.</summary>
+/// <summary>The device a sync request authenticated as; set once by <see cref="DeviceAuthMiddleware"/>.</summary>
 public sealed class DeviceCaller
 {
     public Guid DeviceId { get; private set; }
