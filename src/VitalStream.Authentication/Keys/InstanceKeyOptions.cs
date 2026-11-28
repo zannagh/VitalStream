@@ -1,0 +1,22 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+namespace VitalStream.Authentication.Keys;
+
+/// <summary>Settings under <c>VitalStream:Keys</c>.</summary>
+public sealed class InstanceKeyOptions
+{
+    public const string SectionName = "VitalStream:Keys";
+
+    /// <summary>
+    /// Gets or sets the file with the instance pepper and queue-signing key. It must live outside the database and its
+    /// backups (a mounted secret or a separate config volume); without it the host does not start.
+    /// </summary>
+    public string File { get; set; } = "/run/secrets/vitalstream-keys";
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the host may start although memory cannot be locked, so unlocked keys
+    /// could be swapped out. Off by default.
+    /// </summary>
+    public bool AllowUnlockedMemory { get; set; }
+}

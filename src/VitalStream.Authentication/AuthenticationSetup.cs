@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -23,6 +24,7 @@ public static class AuthenticationSetup
     public static IServiceCollection AddVitalStreamAuthentication(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.AddVitalStreamKeys();
         services.AddScoped<RequestUser>();
         services.Replace(ServiceDescriptor.Scoped<ICurrentUser>(provider => provider.GetRequiredService<RequestUser>()));
         services.AddScoped<SessionStore>();
@@ -42,6 +44,19 @@ public static class AuthenticationSetup
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);
         services.AddHostedService<SetupTokenIssuer>();
         return services;
+    }
+
+    /// <summary>
+    /// The instance keys and the Argon2id queue. The key file and memory locking are checked with the other settings at
+    /// start, so a host without them stops before it serves anything.
+    /// </summary>
+    private static void AddVitalStreamKeys(this IServiceCollection services)
+    {
+        services.AddOptions<InstanceKeyOptions>().BindConfiguration(InstanceKeyOptions.SectionName).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<InstanceKeyOptions>, InstanceKeysValidation>();
+        services.AddSingleton(provider => InstanceKeys.Load(provider.GetRequiredService<IOptions<InstanceKeyOptions>>().Value.File));
+        services.TryAddSingleton(_ => new KdfPolicy());
+        services.AddSingleton(_ => new KdfQueue());
     }
 
     // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.

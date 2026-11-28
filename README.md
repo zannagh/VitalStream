@@ -2,8 +2,8 @@
 
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
-**Status:** early. The web host has its security baseline, health endpoints and server-side sessions on a PostgreSQL
-database. It does not collect, store or serve any health data.
+**Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
+PostgreSQL database and the instance keys that account setup will use. It does not collect, store or serve any health data.
 
 ## Layout
 
@@ -105,6 +105,8 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Hosting:Replicas` | `1` | How many copies of the host run. Only 1 is supported, because rate limits and sign-in state live in the process; any other value stops the start. A deployment should pass its replica count here |
 | `ConnectionStrings:VitalStream` | none, required | The PostgreSQL database (see Database) |
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
+| `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
+| `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
@@ -175,12 +177,34 @@ cookie is looked up, and valid sessions are never charged. Each limit tracks at 
 fills, new IPv6 clients are counted by their /48 and then their /32; once it is full, new clients share one window. Like every state change, the
 `/auth` endpoints need the public origin in `Origin`.
 
+## Instance keys
+
+Every instance has a **pepper** (256 bits, mixed into every passphrase's key derivation) and a **queue-signing key**
+(an Ed25519 seed; phones pin its public half). Both live in one file outside the database and its backups, so a stolen
+database or backup cannot be used to test passphrases offline. Create it once, before the first start:
+
+```bash
+(umask 077; printf 'pepper-id=1\npepper=%s\nqsk=%s\n' "$(head -c 32 /dev/urandom | base64)" "$(head -c 32 /dev/urandom | base64)" > vitalstream-keys)
+sudo chown 1654 vitalstream-keys   # the image's user (APP_UID); for a Kubernetes secret use defaultMode 0400 and fsGroup
+```
+
+Mount it read-only at `VitalStream:Keys:File` (a Kubernetes or Docker secret, or a config volume that is not backed
+up), readable by the service user only, and keep an offline copy: without the pepper, passphrases no longer unlock
+and every account needs its recovery code. Without the file, or with a malformed one, the host does not start. The
+`pepper-id` is stored with each passphrase wrap; it is not secret.
+
+Unlocked keys live in libsodium memory, which is locked against swapping. The host checks at start that it may lock
+memory (4 MiB) and refuses to start otherwise (raise the container's memlock limit, for example `--ulimit memlock=-1`,
+or set `VitalStream:Keys:AllowUnlockedMemory`). Each unlocked session locks about 44 KiB (176 KiB with 16 KiB pages), and
+locks beyond the limit fail silently, so prefer an unlimited memlock limit. It also switches core dumps off for itself. Passphrases and request bodies
+pass through the managed heap, which is not locked; run without swap.
+
 ## Container
 
 ```bash
 docker build -f docker/Dockerfile -t vitalstream .
-docker run --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  -v vitalstream-data:/var/lib/vitalstream \
+docker run --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --ulimit memlock=-1 \
+  -v vitalstream-data:/var/lib/vitalstream -v "$PWD/vitalstream-keys:/run/secrets/vitalstream-keys:ro" \
   -e ConnectionStrings__VitalStream="Host=db.example.org;Username=vitalstream;Password=..." \
   -e VitalStream__Hosting__PublicOrigin=https://health.example.org \
   -e VitalStream__Hosting__TrustedProxies__0=172.18.0.2 \

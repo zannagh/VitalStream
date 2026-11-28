@@ -84,6 +84,22 @@ public sealed class WrapTests
     }
 
     [Fact]
+    public void PassphraseWrap_WithChosenParameters_UsesAFreshSalt_AndRefusesParametersOutsideTheRange()
+    {
+        using var pepper = Pepper.Create("p1");
+        using var rootKey = RootKey.Create();
+
+        var first = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor);
+        var second = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor);
+        using var opened = RootKeyWraps.UnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, first);
+
+        Assert.NotEqual(first.Salt, second.Salt);
+        Assert.Equal(Export(rootKey), Export(opened));
+        var below = KdfParameters.Floor with { MemoryKib = KdfParameters.Floor.MemoryKib - 1 };
+        Assert.Throws<CryptographicException>(() => RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, below));
+    }
+
+    [Fact]
     public void PassphraseWrap_AcceptsTheComposedAndDecomposedFormOfTheSamePassphrase()
     {
         using var pepper = Pepper.Create("p1");
