@@ -34,6 +34,7 @@ public static class UploadEndpoints
         {
             UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [])),
             UploadOutcome.NotAllowed => Results.StatusCode(StatusCodes.Status403Forbidden),
+            UploadOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             _ => Results.Conflict(),
         };
     }

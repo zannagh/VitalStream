@@ -22,7 +22,12 @@ public static class SyncPaths
     /// <summary>The body limit of requests without a larger one of their own.</summary>
     public const long DefaultBodyLimit = 4 * 1024;
 
-    private static readonly Dictionary<string, long> BodyLimits = new(StringComparer.OrdinalIgnoreCase);
+    // A batch carries up to 1 MiB of ciphertext as base64 inside JSON; 500 UUIDs of deletes take about 20 KiB.
+    private static readonly Dictionary<string, long> BodyLimits = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [Version + "/batches"] = 2 * 1024 * 1024,
+        [Version + "/deletes"] = 64 * 1024,
+    };
 
     public static bool IsSync(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);
 

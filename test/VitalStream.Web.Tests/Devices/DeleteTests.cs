@@ -29,25 +29,44 @@ public sealed class DeleteTests
         var uuids = await UploadManyAsync(host, userId, phone, 100);
 
         var foreign = await DeleteAsync(other, uuids[..3]);
-        var first = await DeleteAsync(phone, uuids[..5]);
-        var repeat = await DeleteAsync(phone, uuids[..5]);
+        var first = await DeleteAsync(phone, uuids[..25]);
+        var repeat = await DeleteAsync(phone, uuids[..25]);
 
         Assert.Equal((0, 0, 3), foreign);
-        Assert.Equal((2, 3, 0), first); // 2 % of 100 uploads
-        Assert.Equal((0, 0, 5), repeat);
+        Assert.Equal((20, 5, 0), first); // 2 % of 100 uploads is below the floor of 20
+        Assert.Equal((0, 0, 25), repeat);
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "DeletesPending"));
         var pendingPath = $"/account/devices/{phone.DeviceId}/pending-deletes";
         var pending = await (await browser.GetAsync(pendingPath)).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(3, pending.GetProperty("pending").GetInt32());
+        Assert.Equal(5, pending.GetProperty("pending").GetInt32());
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync(pendingPath + "/confirm")).StatusCode);
         await UnlockTests.UnlockAsync(browser, passphrase);
-        Assert.Equal(3, (await browser.PostForJsonAsync(pendingPath + "/confirm")).GetProperty("deleted").GetInt32());
-        Assert.Equal(5, await DeletedCountAsync(host, userId));
+        Assert.Equal(5, (await browser.PostForJsonAsync(pendingPath + "/confirm")).GetProperty("deleted").GetInt32());
+        Assert.Equal(25, await DeletedCountAsync(host, userId));
 
-        Assert.Equal((0, 2, 0), await DeleteAsync(phone, uuids[5..7]));
+        Assert.Equal((0, 2, 0), await DeleteAsync(phone, uuids[25..27]));
         Assert.Equal(HttpStatusCode.OK, (await browser.DeleteAsync(pendingPath)).StatusCode);
-        Assert.Equal(5, await DeletedCountAsync(host, userId));
+        Assert.Equal(25, await DeletedCountAsync(host, userId));
+        Assert.DoesNotContain("ManyDeletes", await NoticeKindsAsync(browser));
+    }
+
+    [PostgresFact]
+    public async Task ManyDeletesInADay_RaiseOneNoticePerDevice()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var uuids = new List<Guid>();
+        for (var i = 0; i < 6; i++)
+        {
+            uuids.AddRange(await UploadManyAsync(host, userId, phone, 500));
+        }
+
+        Assert.Equal((DeviceDeletes.DigestThreshold, 0, 0), await DeleteAsync(phone, [.. uuids.Take(DeviceDeletes.DigestThreshold)]));
+        Assert.DoesNotContain("ManyDeletes", await NoticeKindsAsync(browser));
+        Assert.Equal((5, 0, 0), await DeleteAsync(phone, [.. uuids.Skip(50).Take(5)]));
+        Assert.Equal((5, 0, 0), await DeleteAsync(phone, [.. uuids.Skip(55).Take(5)]));
+        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "ManyDeletes"));
     }
 
     [PostgresFact]

@@ -16,4 +16,7 @@ public enum UploadOutcome
 
     /// <summary>The device is unpaired or waits for its owner's confirmation after a reset.</summary>
     NotAllowed,
+
+    /// <summary>The stored manifest is older than the anchor: the database was rolled back, nothing is accepted.</summary>
+    Unanchored,
 }

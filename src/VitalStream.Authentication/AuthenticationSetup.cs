@@ -77,6 +77,7 @@ public static class AuthenticationSetup
         services.TryAddSingleton(_ => new KdfPolicy());
         services.AddSingleton(_ => new KdfQueue());
         services.AddSingleton<KeyVault>();
+        services.AddSingleton<ManifestAnchors>();
         services.AddHostedService<KeyVaultSweeper>();
         services.AddScoped<PassphraseUnlock>();
         services.AddScoped<PassphraseChange>();

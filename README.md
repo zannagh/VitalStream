@@ -107,6 +107,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `ConnectionStrings:VitalStream` | none, required | The PostgreSQL database (see Database) |
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
+| `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
@@ -341,6 +342,16 @@ key and its own clock. `GET notices` is the account's notice feed, `DELETE reset
 `DELETE device` unpairs the device itself. After a reset a device may not upload until `POST device/confirm` records its
 owner's confirmation on the phone (accepted once the account has keys again; it raises a notice).
 
+**Manifest anchor.** The server keeps, per account, the counter and hash of the newest manifest it signed, with its key
+and group epochs, in `VitalStream:Keys:AnchorFile`, outside Postgres. Each manifest is recorded there before its
+transaction commits and marked committed after. The freshness statement is signed, and uploads accepted, only while the
+database holds the committed manifest or one recorded since; a manifest below that (a database writer putting back an
+older one, or a restore of an older database backup) gets 503, and an upload's epochs must also match the anchor. An
+account without an entry adopts its current manifest once. **After restoring the database from a backup older than the
+anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
+removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
+restored manifest as on first use. Phones still refuse any manifest older than the one they pinned.
+
 **Upload.** `POST /sync/v1/batches` takes one batch: batch id, content hash, key and group epoch, the data key as the
 phone sealed it to the group key, and up to 500 samples (1 MiB of ciphertext) of that one group, each with its plaintext
 columns, nonce and ciphertext. The server never opens them. Every sample's type must belong to the batch's group (and
@@ -352,8 +363,8 @@ was lost; with another hash it gets 409. Sample UUIDs the account already holds,
 listed in the answer; the rest is stored. Uploads of one account run one after another under a lock on its row.
 
 **Device deletes.** `POST /sync/v1/deletes` with up to 500 UUIDs tombstones samples the device uploaded itself (others
-are ignored), at most 500 a day or 2 % of its uploads, whichever is smaller. The rest wait in `pending_deletes` with a
-notice, until the owner confirms (`POST /account/devices/{id}/pending-deletes/confirm`, passphrase within 10 minutes)
+are ignored), at most 2 % of its uploads a day, but at least 20 and at most 500. Above 50 in a day the owner gets one
+notice for that day. The rest wait in `pending_deletes` with a notice, until the owner confirms (`POST /account/devices/{id}/pending-deletes/confirm`, passphrase within 10 minutes)
 or drops them (`DELETE …/pending-deletes`, unlocked session). A tombstone reaches the change feed at once and keeps its
 ciphertext for 7 days: `POST /account/devices/{id}/restore` with `{"since":…}` (unlocked session) restores what the
 device deleted since then. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)

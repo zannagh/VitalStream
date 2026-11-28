@@ -4,6 +4,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -14,9 +16,10 @@ namespace VitalStream.Authentication.Uploads;
 /// one transaction, under the account lock (<see cref="AccountLock"/>), inside the execution strategy. The same
 /// <c>(device, batch id)</c> with the same content hash returns the stored result, also when the first attempt committed
 /// but its reply was lost; a different hash is refused. A sample UUID the account already holds (live or tombstoned) is
-/// refused and listed, and the rest of the batch is stored. The change feed position is set by the database.
+/// refused and listed, and the rest of the batch is stored. The change feed position is set by the database. The
+/// stored manifest must be one the <see cref="ManifestAnchors"/> vouch for, and the batch's epochs those it lists.
 /// </summary>
-public sealed class BatchUploads(BoundContextFactory contexts, TimeProvider time)
+public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>Stores <paramref name="batch"/>, which must have passed <see cref="BatchRules.IsWellFormed"/>.</summary>
     public async Task<UploadResult> UploadAsync(Guid userId, Guid deviceId, BatchUpload batch, CancellationToken cancellationToken)
@@ -43,8 +46,14 @@ public sealed class BatchUploads(BoundContextFactory contexts, TimeProvider time
                 return UploadResult.NotAllowed;
             }
 
+            var manifest = await context.Users.Select(u => u.Manifest).SingleAsync(cancellationToken);
+            if ((manifest is null ? null : anchors.Check(userId, manifest)) is not { } anchor)
+            {
+                return new UploadResult(UploadOutcome.Unanchored);
+            }
+
             var groupEpoch = await context.GroupKeys.Where(g => g.Group == group).MaxAsync(g => (int?)g.GroupEpoch, cancellationToken);
-            if (keyEpoch != batch.KeyEpoch || groupEpoch != batch.GroupEpoch)
+            if (keyEpoch != batch.KeyEpoch || groupEpoch != batch.GroupEpoch || !Matches(anchor, batch))
             {
                 return new UploadResult(UploadOutcome.StaleKeys);
             }
@@ -54,6 +63,10 @@ public sealed class BatchUploads(BoundContextFactory contexts, TimeProvider time
             return result;
         });
     }
+
+    // The epochs must also be those of the newest manifest this server signed, which a database writer cannot change.
+    private static bool Matches(ManifestAnchor anchor, BatchUpload batch) =>
+        anchor.KeyEpoch == batch.KeyEpoch && anchor.GroupEpochs.TryGetValue(batch.Group, out var epoch) && epoch == batch.GroupEpoch;
 
     private static int Accepted(UploadBatch stored)
     {
