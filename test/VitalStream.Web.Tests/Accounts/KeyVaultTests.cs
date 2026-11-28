@@ -1,0 +1,144 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Sessions;
+using VitalStream.Crypto.Keys;
+using VitalStream.Web.Identity;
+using VitalStream.Web.Tests.Identity;
+
+namespace VitalStream.Web.Tests.Accounts;
+
+public sealed class KeyVaultTests
+{
+    private readonly TestClock clock = new();
+
+    [Fact]
+    public void Open_ChecksEveryKeyAgainstItsStoredPublicKey_AndDisposesTheRootKeyOnFailure()
+    {
+        var userId = Guid.NewGuid();
+        var (rootKey, user, groups) = SyntheticKeys.Create(userId);
+        groups[3].PublicKey = SyntheticKeys.Create(userId).Groups[3].PublicKey;
+
+        Assert.Throws<CryptographicException>(() => UnlockedKeys.Open(rootKey, user, groups));
+        Assert.Throws<ObjectDisposedException>(() => rootKey.SealPrivateKey(SigningKeys.Create(), RootSealSlot.Identity(userId, 1)));
+    }
+
+    [Fact]
+    public void Vault_GivesKeysOnlyToTheirSessionAndAccount()
+    {
+        using var vault = new KeyVault(clock);
+        var (session, user) = (Guid.NewGuid(), Guid.NewGuid());
+        Assert.True(vault.Store(session, user, Unlocked(user), vault.BeginUnlock()));
+
+        Assert.True(vault.IsUnlocked(session, user));
+        Assert.False(vault.IsUnlocked(session, Guid.NewGuid()));
+        Assert.False(vault.IsUnlocked(Guid.NewGuid(), user));
+        Assert.False(vault.TryUse(session, Guid.NewGuid(), keys => keys, out var leaked));
+        Assert.Null(leaked);
+    }
+
+    [Fact]
+    public void Vault_EndsEntriesAfterIdleOrMaxLifetime_AndStepUpAfterTenMinutes()
+    {
+        using var vault = new KeyVault(clock);
+        var (idle, busy, user) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        vault.Store(idle, user, Unlocked(user), vault.BeginUnlock());
+        vault.Store(busy, user, Unlocked(user), vault.BeginUnlock());
+
+        clock.Advance(TimeSpan.FromMinutes(9));
+        Assert.True(vault.HasRecentPassphrase(busy, user));
+        Assert.True(vault.HasRecentPassphrase(idle, user));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.False(vault.HasRecentPassphrase(busy, user));
+        Assert.True(Use(vault, busy, user));
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        // The idle session was only asked about, which is not use.
+        Assert.False(vault.IsUnlocked(idle, user));
+        Assert.True(Use(vault, busy, user));
+        for (var i = 0; i < 8 * 6; i++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(10));
+            Assert.Equal(i < 46, Use(vault, busy, user));
+        }
+    }
+
+    [Fact]
+    public void Lock_Sweep_Replace_AndDispose_ZeroTheKeys()
+    {
+        var vault = new KeyVault(clock);
+        var user = Guid.NewGuid();
+        var sessions = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToList();
+        var stored = sessions.Select(s => (s, Keys: Unlocked(user))).ToList();
+        stored.ForEach(e => vault.Store(e.s, user, e.Keys, vault.BeginUnlock()));
+        var replaced = stored[0].Keys;
+
+        vault.Store(sessions[0], user, Unlocked(user), vault.BeginUnlock());
+        vault.Lock(sessions[1]);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Use(vault, sessions[0], user);
+        Use(vault, sessions[3], user);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        vault.Sweep();
+        Assert.Equal([true, false, false, true], sessions.Select(s => vault.IsUnlocked(s, user)));
+        vault.Dispose();
+
+        Assert.Equal(0, vault.Count);
+        foreach (var keys in stored.Select(e => e.Keys).Prepend(replaced))
+        {
+            Assert.Throws<ObjectDisposedException>(() => keys.RootKey.SealPrivateKey(keys.IdentityKey!, RootSealSlot.Identity(user, 1)));
+        }
+    }
+
+    [Fact]
+    public async Task StepUpFilter_RefusesWithoutARecentPassphrase()
+    {
+        using var vault = new KeyVault(clock);
+        var (session, userId) = (Guid.NewGuid(), Guid.NewGuid());
+        var user = new RequestUser();
+        await using var services = new ServiceCollection().AddSingleton(vault).AddSingleton(user).BuildServiceProvider();
+        var http = new DefaultHttpContext { RequestServices = services };
+        var filter = new RecentPassphraseFilter();
+        var context = EndpointFilterInvocationContext.Create(http);
+        EndpointFilterDelegate next = _ => ValueTask.FromResult<object?>("allowed");
+
+        Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
+        user.SignIn(userId, session, clock.GetUtcNow());
+        Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
+        Assert.True(vault.Store(session, userId, Unlocked(userId), vault.BeginUnlock()));
+        Assert.Equal("allowed", await filter.InvokeAsync(context, next));
+        clock.Advance(KeyVault.StepUpWindow);
+        Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
+    }
+
+    [Fact]
+    public void Lock_WinsOverAnUnlockThatStartedBeforeIt()
+    {
+        using var vault = new KeyVault(clock);
+        var (session, user) = (Guid.NewGuid(), Guid.NewGuid());
+        var early = vault.BeginUnlock();
+        vault.Lock(session);
+        var keys = Unlocked(user);
+
+        // However long the unlock runs (retried database writes), sweeps keep the lock while it is running.
+        clock.Advance(TimeSpan.FromHours(1));
+        vault.Sweep();
+
+        Assert.False(vault.Store(session, user, keys, early));
+        Assert.False(vault.IsUnlocked(session, user));
+        Assert.Throws<ObjectDisposedException>(() => keys.RootKey.SealPrivateKey(keys.IdentityKey!, RootSealSlot.Identity(user, 1)));
+        Assert.True(vault.Store(session, user, Unlocked(user), vault.BeginUnlock()));
+    }
+
+    private static bool Use(KeyVault vault, Guid session, Guid user) => vault.TryUse(session, user, _ => true, out _);
+
+    private static UnlockedKeys Unlocked(Guid userId)
+    {
+        var (rootKey, user, groups) = SyntheticKeys.Create(userId);
+        return UnlockedKeys.Open(rootKey, user, groups);
+    }
+}

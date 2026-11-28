@@ -63,6 +63,9 @@ public static class AuthenticationSetup
         services.AddHostedService<KeyFileWarnings>();
         services.TryAddSingleton(_ => new KdfPolicy());
         services.AddSingleton(_ => new KdfQueue());
+        services.AddSingleton<KeyVault>();
+        services.AddHostedService<KeyVaultSweeper>();
+        services.AddScoped<PassphraseUnlock>();
     }
 
     // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.

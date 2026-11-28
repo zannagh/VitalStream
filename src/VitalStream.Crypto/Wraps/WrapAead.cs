@@ -48,6 +48,23 @@ internal static class WrapAead
         return new WrappedKey(salt, usedNonce, ciphertext);
     }
 
+    /// <summary>
+    /// Opens under raw key-encryption key bytes; false only when authentication fails (a wrong key). The caller zeroes
+    /// the key and <paramref name="plaintext"/>.
+    /// </summary>
+    /// <exception cref="CryptographicException">The input is malformed.</exception>
+    public static bool TryOpenWithKek(ReadOnlySpan<byte> kek, ReadOnlySpan<byte> aad, WrappedKey wrapped, Span<byte> plaintext)
+    {
+        ArgumentNullException.ThrowIfNull(wrapped);
+        if (wrapped.Nonce is not { Length: NonceSize } || wrapped.Ciphertext?.Length != plaintext.Length + TagSize)
+        {
+            throw new CryptographicException(Failed);
+        }
+
+        using var key = Key.Import(Algorithm, kek, KeyBlobFormat.RawSymmetricKey);
+        return Algorithm.Decrypt(key, wrapped.Nonce, aad, wrapped.Ciphertext, plaintext);
+    }
+
     /// <summary>Opens under raw key-encryption key bytes; the caller zeroes them and <paramref name="plaintext"/>.</summary>
     /// <exception cref="CryptographicException">The input is malformed or fails authentication.</exception>
     public static void OpenWithKek(ReadOnlySpan<byte> kek, ReadOnlySpan<byte> aad, WrappedKey wrapped, Span<byte> plaintext)

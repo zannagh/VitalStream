@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using VitalStream.Crypto.Keys;
 
@@ -46,6 +47,45 @@ public static class RootKeyWraps
         finally
         {
             CryptographicOperations.ZeroMemory(kek);
+        }
+    }
+
+    /// <summary>
+    /// Unwraps like <see cref="UnwrapWithPassphrase"/>, but tells a wrong passphrase apart: false only when the wrap
+    /// fails authentication. Parameters out of range, a malformed wrap and Argon2id failures (such as an allocation
+    /// that fails) still throw, so a caller counting wrong guesses does not count them.
+    /// </summary>
+    /// <exception cref="CryptographicException">The parameters are out of range, the wrap is malformed, or Argon2id failed.</exception>
+    public static bool TryUnwrapWithPassphrase(
+        WrapHeader header,
+        string passphrase,
+        KdfParameters parameters,
+        Pepper pepper,
+        WrappedKey wrapped,
+        [NotNullWhen(true)] out RootKey? rootKey)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(pepper);
+        ArgumentNullException.ThrowIfNull(wrapped);
+        rootKey = null;
+        Span<byte> kek = stackalloc byte[WrapAead.KeySize];
+        Span<byte> raw = stackalloc byte[RootKey.Size];
+        try
+        {
+            KekDerivation.FromPassphrase(passphrase, wrapped.Salt, parameters, pepper, header.WrapId, kek);
+            if (!WrapAead.TryOpenWithKek(kek, PassphraseAad(header, parameters, pepper), wrapped, raw))
+            {
+                return false;
+            }
+
+            rootKey = RootKey.FromBytes(raw);
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(kek);
+            CryptographicOperations.ZeroMemory(raw);
         }
     }
 

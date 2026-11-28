@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace VitalStream.Authentication.Passphrases;
@@ -18,7 +19,7 @@ public static class PassphrasePolicy
     private const int RequiredScore = 4;
 
     /// <summary>Whether the passphrase is well-formed text of an allowed length; the KDF refuses anything else.</summary>
-    public static bool IsWellFormed(string? passphrase) =>
+    public static bool IsWellFormed([NotNullWhen(true)] string? passphrase) =>
         !string.IsNullOrEmpty(passphrase)
         && passphrase.Length <= MaxLength
         && passphrase.EnumerateRunes().All(rune => rune != Rune.ReplacementChar && !Rune.IsControl(rune));

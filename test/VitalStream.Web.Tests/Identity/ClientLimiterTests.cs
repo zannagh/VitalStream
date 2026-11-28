@@ -33,7 +33,7 @@ public sealed class ClientLimiterTests
     }
 
     [Fact]
-    public void UnderTablePressure_IPv6IsAggregatedBy48Then32_BeforeTheSharedOverflow()
+    public void UnderTablePressure_IPv6IsAggregatedBy48Then32_ThenTheOldestIsEvicted()
     {
         var limiter = new ClientLimiter(5, TimeSpan.FromMinutes(1), 10, clock);
         for (var i = 0; i < 8; i++)
@@ -44,8 +44,10 @@ public sealed class ClientLimiterTests
         Assert.Equal("2001:db8:1::/48", Take(limiter, "2001:db8:1:1::1"));
         Assert.Equal("2001:db8:1::/48", Take(limiter, "2001:db8:1:2::1"));
         Assert.Equal("2001:db8::/32", Take(limiter, "2001:db8:2:1::1"));
-        Assert.Equal(ClientLimiter.Overflow, Take(limiter, "2001:db9::1"));
-        Assert.Equal("203.0.113.0", limiter.Resolve(["203.0.113.0"]));
+        Assert.Equal("2001:db9::/32", Take(limiter, "2001:db9::1"));
+        Assert.Equal(10, limiter.TrackedClients);
+        Assert.Equal("203.0.113.1", limiter.Resolve(["203.0.113.1"]));
+        Assert.True(limiter.HasPermit(["203.0.113.0"]));
     }
 
     [Fact]
@@ -73,19 +75,44 @@ public sealed class ClientLimiterTests
     }
 
     [Fact]
-    public void ManyClients_AreBounded_AndShareAnOverflowWindow()
+    public void ManyClients_AreBounded_ByEvictingTheOldest_WithoutASharedWindow()
     {
         var limiter = new ClientLimiter(2, TimeSpan.FromMinutes(1), 100, clock);
 
         for (var i = 0; i < 100; i++)
         {
             limiter.TryAcquire([$"client-{i}"]);
+            limiter.TryAcquire([$"client-{i}"]);
         }
 
-        Assert.True(limiter.TryAcquire(["new-1"]));
-        Assert.True(limiter.TryAcquire(["new-2"]));
-        Assert.False(limiter.TryAcquire(["new-3"]));
-        Assert.Equal(101, limiter.TrackedClients);
+        Assert.All(Enumerable.Range(0, 50), i => Assert.True(limiter.TryAcquire([$"new-{i}"])));
+        Assert.Equal(100, limiter.TrackedClients);
+        Assert.True(limiter.HasPermit(["client-0"]));
+        Assert.False(limiter.TryAcquire(["client-99"]));
+        Assert.True(limiter.TryAcquire(["new-0"]));
+        Assert.False(limiter.TryAcquire(["new-0"]));
+    }
+
+    [Fact]
+    public void Eviction_UsesTheCurrentPositionOfAKeyThatWasSweptAndMadeAgain()
+    {
+        var limiter = new ClientLimiter(1, TimeSpan.FromMinutes(1), 4, clock);
+        foreach (var key in new[] { "a", "b", "c" })
+        {
+            limiter.TryAcquire([key]);
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        limiter.TryAcquire(["d"]);
+        limiter.TryAcquire(["e"]); // full: sweeps a, b and c
+        limiter.TryAcquire(["a"]); // made again, now newer than d and e
+        limiter.TryAcquire(["f"]);
+
+        limiter.TryAcquire(["g"]); // full again: evicts the oldest live window, d, not a by its old position
+
+        Assert.Equal(4, limiter.TrackedClients);
+        Assert.False(limiter.HasPermit(["a"]));
+        Assert.True(limiter.HasPermit(["d"]));
     }
 
     [Fact]

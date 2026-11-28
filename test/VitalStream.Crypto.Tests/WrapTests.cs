@@ -100,6 +100,27 @@ public sealed class WrapTests
     }
 
     [Fact]
+    public void TryUnwrap_ReturnsFalseOnlyForAWrongPassphrase()
+    {
+        using var pepper = Pepper.Create("p1");
+        using var rootKey = RootKey.Create();
+        var wrapped = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor);
+
+        Assert.True(RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, wrapped, out var opened));
+        using (opened)
+        {
+            Assert.Equal(Export(rootKey), Export(opened));
+        }
+
+        Assert.False(RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrasf", KdfParameters.Floor, pepper, wrapped, out var none));
+        Assert.Null(none);
+        var below = KdfParameters.Floor with { Iterations = 2 };
+        Assert.Throws<CryptographicException>(() => RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrase", below, pepper, wrapped, out _));
+        var malformed = wrapped with { Nonce = new byte[23] };
+        Assert.Throws<CryptographicException>(() => RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, malformed, out _));
+    }
+
+    [Fact]
     public void PassphraseWrap_AcceptsTheComposedAndDecomposedFormOfTheSamePassphrase()
     {
         using var pepper = Pepper.Create("p1");
