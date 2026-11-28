@@ -741,6 +741,35 @@ namespace VitalStream.Core.Migrations
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
 
+            modelBuilder.Entity("VitalStream.Core.Entities.UploadDay", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes");
+
+                    b.Property<long>("Samples")
+                        .HasColumnType("bigint")
+                        .HasColumnName("samples");
+
+                    b.HasKey("UserId", "DeviceId", "Day");
+
+                    b.ToTable("upload_days", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
             modelBuilder.Entity("VitalStream.Core.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -792,6 +821,14 @@ namespace VitalStream.Core.Migrations
                     b.Property<DateTimeOffset?>("ResetDueAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reset_due_at");
+
+                    b.Property<long>("StoredBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stored_bytes");
+
+                    b.Property<long>("StoredSamples")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stored_samples");
 
                     b.Property<byte[]>("WrappedIdentityKey")
                         .HasColumnType("bytea")
@@ -982,6 +1019,22 @@ namespace VitalStream.Core.Migrations
                 });
 
             modelBuilder.Entity("VitalStream.Core.Entities.UploadBatch", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VitalStream.Core.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "DeviceId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.UploadDay", b =>
                 {
                     b.HasOne("VitalStream.Core.Entities.User", null)
                         .WithMany()

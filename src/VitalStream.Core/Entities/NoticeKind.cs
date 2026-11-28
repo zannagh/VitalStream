@@ -53,4 +53,7 @@ public enum NoticeKind
 
     /// <summary>A phone deleted more than 50 of its samples within a day (within its cap); one per device and day.</summary>
     ManyDeletes,
+
+    /// <summary>A phone's upload was refused by a daily budget or the account's storage cap; one unread per device.</summary>
+    UploadLimitReached,
 }

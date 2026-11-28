@@ -19,4 +19,10 @@ public enum UploadOutcome
 
     /// <summary>The stored manifest is older than the anchor: the database was rolled back, nothing is accepted.</summary>
     Unanchored,
+
+    /// <summary>The device or the account used up what it may upload in 24 hours; the batch may be sent again later.</summary>
+    OverDailyBudget,
+
+    /// <summary>The account stores as much as it may; nothing more is accepted until data is deleted and purged.</summary>
+    StorageFull,
 }

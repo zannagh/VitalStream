@@ -33,6 +33,12 @@ public sealed class User
     /// <summary>When the user gave that consent.</summary>
     public DateTimeOffset? ConsentedAt { get; set; }
 
+    /// <summary>Gets the samples the account stores with a payload; kept by a database trigger, never written here.</summary>
+    public long StoredSamples { get; private set; }
+
+    /// <summary>Gets the bytes of those payloads; kept by the same trigger.</summary>
+    public long StoredBytes { get; private set; }
+
     public DateTimeOffset? ResetDueAt { get; set; }
 
     public DateTimeOffset? DeleteDueAt { get; set; }
