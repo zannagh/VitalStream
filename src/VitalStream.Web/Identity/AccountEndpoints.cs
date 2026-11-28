@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 
@@ -27,11 +28,13 @@ public static class AccountEndpoints
         RequestUser user,
         SessionStore sessions,
         PendingSetups setups,
+        KeyVault vault,
         CancellationToken cancellationToken)
     {
         if (user.SessionId is { } sessionId)
         {
             setups.DropSession(sessionId);
+            vault.Lock(sessionId);
         }
 
         http.Request.Cookies.TryGetValue(SessionPolicy.CookieName, out var current);
@@ -77,6 +80,7 @@ public static class AccountEndpoints
         RequestUser user,
         SessionStore sessions,
         PendingSetups setups,
+        KeyVault vault,
         CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId)
@@ -90,6 +94,7 @@ public static class AccountEndpoints
         }
 
         setups.DropSession(id);
+        vault.Lock(id);
 
         if (id == user.SessionId)
         {

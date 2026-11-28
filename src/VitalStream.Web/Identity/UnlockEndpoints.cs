@@ -1,0 +1,92 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Passphrases;
+using VitalStream.Authentication.Sessions;
+using VitalStream.Web.Limits;
+
+namespace VitalStream.Web.Identity;
+
+/// <summary>
+/// Unlocking with the passphrase, locking, and the state of both. Unlock is limited per client (every attempt) and per
+/// account (wrong passphrases), on top of the Argon2id queue; a refusal never says more than its status.
+/// </summary>
+public static class UnlockEndpoints
+{
+    public static void MapUnlock(this RouteGroupBuilder account)
+    {
+        account.MapGet("/unlock", View);
+        account.MapPost("/unlock", UnlockAsync);
+        account.MapPost("/lock", Lock);
+    }
+
+    /// <summary>Puts an endpoint behind the step-up check (see <see cref="RecentPassphraseFilter"/>).</summary>
+    public static RouteHandlerBuilder RequireRecentPassphrase(this RouteHandlerBuilder endpoint) =>
+        endpoint.AddEndpointFilter(new RecentPassphraseFilter());
+
+    private static IResult View(RequestUser user, KeyVault vault)
+    {
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        {
+            return Results.Unauthorized();
+        }
+
+        return Results.Ok(new UnlockView(vault.IsUnlocked(sessionId, userId), vault.HasRecentPassphrase(sessionId, userId)));
+    }
+
+    private static IResult Lock(RequestUser user, KeyVault vault)
+    {
+        if (user.SessionId is not { } sessionId)
+        {
+            return Results.Unauthorized();
+        }
+
+        vault.Lock(sessionId);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> UnlockAsync(
+        HttpContext http,
+        UnlockRequest body,
+        RequestUser user,
+        IdentityLimiters limiters,
+        PassphraseUnlock unlock,
+        KdfQueue queue,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!PassphrasePolicy.IsWellFormed(body.Passphrase))
+        {
+            return Results.BadRequest();
+        }
+
+        var account = IdentityLimiters.AccountKey(userId);
+        if (!limiters.UnlockAttempts.TryAcquire(ClientKey.For(http.Connection.RemoteIpAddress)) || !limiters.UnlockFailures.HasPermit(account))
+        {
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        var outcome = await unlock.UnlockAsync(
+            userId,
+            sessionId,
+            body.Passphrase,
+            () => limiters.UnlockFailures.HasPermit(account),
+            () => limiters.UnlockFailures.TryAcquire(account),
+            cancellationToken);
+        return outcome switch
+        {
+            UnlockOutcome.Unlocked => Results.NoContent(),
+            UnlockOutcome.WrongPassphrase => Results.StatusCode(StatusCodes.Status403Forbidden),
+            UnlockOutcome.AccountLimited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+            UnlockOutcome.AccountBusy => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
+            UnlockOutcome.TimedOut => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
+            _ => Results.Conflict(),
+        };
+    }
+}

@@ -21,15 +21,26 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Account setup starts per account and window, each one a 128 MiB Argon2id run.</summary>
     public const int SetupStartsPerWindow = 5;
 
+    /// <summary>Unlock attempts per client and window, right or wrong.</summary>
+    public const int UnlockAttemptsPerWindow = 20;
+
+    /// <summary>Wrong passphrases per account and window; after that the account waits for the window to end.</summary>
+    public const int UnlockFailuresPerWindow = 5;
+
     /// <summary>Client keys each limiter tracks at most.</summary>
     public const int MaxClients = 50_000;
 
-    /// <summary>The window of the per-account limits.</summary>
+    /// <summary>The window of the per-account limits and of the per-client unlock limit.</summary>
     public static readonly TimeSpan AccountWindow = TimeSpan.FromMinutes(15);
 
     public ClientLimiter Auth { get; } = new(AuthRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 
     public ClientLimiter SignUps { get; } = new(SignUpsPerHour, TimeSpan.FromHours(1), MaxClients, time);
+
+    public ClientLimiter UnlockAttempts { get; } = new(UnlockAttemptsPerWindow, AccountWindow, MaxClients, time);
+
+    /// <summary>Gets the per-account failure limit; its keys are <see cref="AccountKey"/>s.</summary>
+    public ClientLimiter UnlockFailures { get; } = new(UnlockFailuresPerWindow, AccountWindow, MaxClients, time);
 
     public ClientLimiter SessionLookups { get; } = new(SessionLookupsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 

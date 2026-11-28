@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Web.Hosting;
 
@@ -25,6 +26,7 @@ public static class AllowedLogFields
         [(CrashReport.Category, "ThrownType")] = value => value is string,
         [(SetupTokenIssuer.Category, "ThrownType")] = value => value is string,
         [(ExpiredRowPurge.Category, "ThrownType")] = value => value is string,
+        [(KeyVaultSweeper.Category, "ThrownType")] = value => value is string,
 
         // The configured path of the setup token file, never the token.
         [(SetupTokenIssuer.Category, "TokenFile")] = value => value is string,
