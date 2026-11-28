@@ -21,6 +21,9 @@ public static class SamplePayloadCipher
 
     public const int TagSize = 16;
 
+    /// <summary>Payloads are padded to a multiple of this before sealing, so a ciphertext is that multiple plus the tag.</summary>
+    public const int PaddingBucketSize = PayloadPadding.BucketSize;
+
     private const string OpenFailed = "The sample payload failed authentication.";
 
     private static readonly AeadAlgorithm Aead = AeadAlgorithm.ChaCha20Poly1305;

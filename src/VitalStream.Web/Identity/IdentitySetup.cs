@@ -73,5 +73,6 @@ public static class IdentitySetup
         account.MapReset();
         account.MapNotices();
         account.MapDevices();
+        account.MapDeviceData();
     }
 }
