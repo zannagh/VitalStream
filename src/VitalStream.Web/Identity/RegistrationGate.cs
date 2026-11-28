@@ -24,4 +24,19 @@ public static class RegistrationGate
             _ => false,
         };
     }
+
+    /// <summary>
+    /// Charges an uninvited sign-up to the instance-wide cap, once its passkey is verified, so that abandoned or failed
+    /// ceremonies do not use it up. Other grants are not charged.
+    /// </summary>
+    public static bool Admits(HttpContext http, RegistrationCeremony ceremony)
+    {
+        if (ceremony.Grant is not null)
+        {
+            return true;
+        }
+
+        using var lease = http.RequestServices.GetRequiredService<OpenSignUpLimiter>().Limiter.AttemptAcquire();
+        return lease.IsAcquired;
+    }
 }

@@ -54,7 +54,7 @@ public static class IdentitySetup
         var auth = app.MapGroup("/auth").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
         auth.MapRegistration();
         auth.MapLogin();
-        auth.MapSignUp(limiters);
+        auth.MapSignUp();
         auth.MapAccount();
     }
 }
