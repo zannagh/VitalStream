@@ -129,20 +129,25 @@ public sealed class KeyLifecycleTests
     }
 
     [PostgresFact]
-    public async Task Notices_OfAnotherAccount_CannotBeSeenOrMarked()
+    public async Task Notices_OfAnotherAccount_CannotBeSeenOrMarked_AndMarkingNeedsAnUnlockedSession()
     {
         await using var host = IdentityHost.Start();
         var (aliceId, alice) = await AccountWithKeysAsync(host);
         var (_, bob) = await AccountWithKeysAsync(host);
         await UnlockAsync(alice, Passphrase);
         await ChangeAsync(alice, NewPassphrase);
-        var notice = (await (await alice.GetAsync("/account/notices")).Content.ReadFromJsonAsync<JsonElement>())[0].GetProperty("id").GetGuid();
+        var notice = (await FeedAsync(alice)).GetProperty("notices")[0].GetProperty("id").GetGuid();
 
         Assert.Empty(await NoticeKindsAsync(bob));
+        Assert.Equal(HttpStatusCode.Forbidden, (await bob.PostAsync($"/account/notices/{notice}/read")).StatusCode);
+        await UnlockAsync(bob, Passphrase);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsync($"/account/notices/{notice}/read")).StatusCode);
+        using var signedInOnly = await IdentityFlows.SignedInAsync(host, aliceId);
+        Assert.Equal(HttpStatusCode.Forbidden, (await signedInOnly.PostAsync($"/account/notices/{notice}/read")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await alice.PostAsync($"/account/notices/{notice}/read")).StatusCode);
-        var listed = await (await alice.GetAsync("/account/notices")).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.True(listed[0].GetProperty("read").GetBoolean());
+        var listed = await FeedAsync(alice);
+        Assert.True(listed.GetProperty("notices")[0].GetProperty("read").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, listed.GetProperty("resetDueAt").ValueKind);
         Assert.NotEqual(Guid.Empty, aliceId);
     }
 
@@ -151,9 +156,12 @@ public sealed class KeyLifecycleTests
 
     internal static async Task<List<string>> NoticeKindsAsync(Browser browser)
     {
-        var notices = await (await browser.GetAsync("/account/notices")).Content.ReadFromJsonAsync<JsonElement>();
+        var notices = (await FeedAsync(browser)).GetProperty("notices");
         return [.. notices.EnumerateArray().Select(n => n.GetProperty("kind").GetString()!)];
     }
+
+    internal static async Task<JsonElement> FeedAsync(Browser browser) =>
+        await (await browser.GetAsync("/account/notices")).Content.ReadFromJsonAsync<JsonElement>();
 
     private static byte[] Fingerprint(byte[] signed) =>
         SigningKeys.Fingerprint(SigningKeys.IdentityRole, ManifestSigner.Decode(signed).IdentityPublicKey);

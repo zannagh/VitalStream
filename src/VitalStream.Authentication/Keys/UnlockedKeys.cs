@@ -27,6 +27,12 @@ public sealed class UnlockedKeys : IDisposable
 
     public Key? IdentityKey { get; private set; }
 
+    /// <summary>Gets the key epoch these keys belong to, as the account row said when they were opened.</summary>
+    public int KeyEpoch { get; private set; }
+
+    /// <summary>Gets the identity public key of that epoch.</summary>
+    public byte[] IdentityPublicKey { get; private set; } = [];
+
     /// <summary>Gets the newest key of each group, the one new data is sealed to.</summary>
     public IReadOnlyDictionary<TypeGroup, (int Epoch, Key Key)> Groups => groups;
 
@@ -50,6 +56,8 @@ public sealed class UnlockedKeys : IDisposable
 
             keys.IdentityKey = rootKey.OpenPrivateKey(RootSealSlot.Identity(user.Id, user.KeyEpoch), user.WrappedIdentityKey);
             Expect(SigningKeys.PublicKeyBytes(keys.IdentityKey), user.IdentityPublicKey);
+            keys.KeyEpoch = user.KeyEpoch;
+            keys.IdentityPublicKey = user.IdentityPublicKey;
             foreach (var row in groupKeys.OrderBy(g => g.GroupEpoch))
             {
                 var slot = RootSealSlot.Group(user.Id, user.KeyEpoch, TypeGroupNames.NameOf(row.Group), row.GroupEpoch);
@@ -66,6 +74,13 @@ public sealed class UnlockedKeys : IDisposable
             throw;
         }
     }
+
+    /// <summary>
+    /// Whether these are the account's current keys: same key epoch and identity key as <paramref name="user"/>. Keys a
+    /// session opened before a rotation, recovery or reset are stale and must not be used to change anything.
+    /// </summary>
+    public bool AreCurrentFor(User user) =>
+        user.KeyEpoch == KeyEpoch && user.IdentityPublicKey is not null && user.IdentityPublicKey.AsSpan().SequenceEqual(IdentityPublicKey);
 
     /// <summary>Takes over a group key made by a rotation in this session; it becomes the group's newest key.</summary>
     public void Add(TypeGroup group, int epoch, Key key)

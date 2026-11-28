@@ -79,9 +79,13 @@ public sealed class PassphraseChange(
             return (PassphraseChangeOutcome.TooWeak, null);
         }
 
-        return vault.TryUse(sessionId, user.Id, k => RootKeyWraps.WrapWithPassphrase(k.RootKey, header, passphrase, instance.Pepper, policy.Target), out var wrapped)
-            ? (PassphraseChangeOutcome.Changed, wrapped)
-            : (PassphraseChangeOutcome.NotUnlocked, null);
+        // Keys a session opened before a rotation or recovery would wrap the old root key and lock the owner out.
+        var used = vault.TryUse(
+            sessionId,
+            user.Id,
+            k => k.AreCurrentFor(user) ? RootKeyWraps.WrapWithPassphrase(k.RootKey, header, passphrase, instance.Pepper, policy.Target) : null,
+            out var wrapped);
+        return used && wrapped is not null ? (PassphraseChangeOutcome.Changed, wrapped) : (PassphraseChangeOutcome.NotUnlocked, null);
     }
 
     // The epoch check locks the account's row, so a rotation running at the same time waits or makes this one refuse.

@@ -37,12 +37,13 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
         try
         {
             var slot = RootSealSlot.Group(userId, user.KeyEpoch, TypeGroupNames.NameOf(group), epoch);
-            if (!vault.TryUse(sessionId, userId, k => k.RootKey.SealPrivateKey(key, slot), out var sealedKey))
+            if (!vault.TryUse(sessionId, userId, k => k.AreCurrentFor(user) ? k.RootKey.SealPrivateKey(key, slot) : null, out var sealedKey)
+                || sealedKey is null)
             {
                 return false;
             }
 
-            var row = new GroupKey { UserId = userId, Group = group, GroupEpoch = epoch, PublicKey = GroupKeys.PublicKeyBytes(key), WrappedPrivateKey = sealedKey! };
+            var row = new GroupKey { UserId = userId, Group = group, GroupEpoch = epoch, PublicKey = GroupKeys.PublicKeyBytes(key), WrappedPrivateKey = sealedKey };
             if (!await PublishAsync(user, sessionId, row, NoticeRows.New(userId, NoticeKind.GroupRotated, time.GetUtcNow(), group), cancellationToken))
             {
                 return false;
@@ -136,7 +137,8 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
             }
 
             var manifest = ManifestRows.Build(current, counter.Value, instance.QueueSigningPublicKey, rows, stored);
-            if (!vault.TryUse(sessionId, user.Id, k => ManifestSigner.Sign(manifest, k.IdentityKey!), out var signed))
+            if (!vault.TryUse(sessionId, user.Id, k => k.AreCurrentFor(current) ? ManifestSigner.Sign(manifest, k.IdentityKey!) : null, out var signed)
+                || signed is null)
             {
                 return false;
             }
