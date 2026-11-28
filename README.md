@@ -366,8 +366,9 @@ must match. The same device and batch id with the same hash returns the stored r
 was lost; with another hash it gets 409. Sample UUIDs the account already holds, live or tombstoned, are refused and
 listed in the answer; the rest is stored. Uploads of one account run one after another under a lock on its row.
 
-**Upload budgets.** In 24 hours a device may upload 1,000,000 samples or 512 MiB of ciphertext and an account
-2,000,000 or 1 GiB; beyond that a batch gets 429 with `Retry-After: 3600`. An account stores at most 5,000,000 samples
+**Upload budgets.** On one UTC day a device may upload 1,000,000 samples or 512 MiB of ciphertext and an account
+2,000,000 or 1 GiB; beyond that a batch gets 429 with `Retry-After` until the next UTC midnight. The counts come from
+per-device daily rows (`upload_days`) that the database trigger on samples keeps, so no samples are recounted. An account stores at most 5,000,000 samples
 or 2 GiB of payloads (counted by database triggers on every change, so purges free room); beyond that a batch gets 413
 with `Retry-After: 86400`. A refused batch is not recorded, so the phone sends it again later, and the owner gets one
 unread notice per device. All six numbers are settings (`VitalStream:Uploads:DeviceDailySamples`, `DeviceDailyBytes`,

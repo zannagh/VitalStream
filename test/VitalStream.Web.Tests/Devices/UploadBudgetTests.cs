@@ -30,6 +30,8 @@ public sealed class UploadBudgetTests
             var user = await context.Users.AsNoTracking().SingleAsync();
             Assert.Equal(2, user.StoredSamples);
             Assert.Equal(first.Samples.Sum(s => (long)s.Ciphertext.Length), user.StoredBytes);
+            var day = await context.UploadDays.AsNoTracking().SingleAsync();
+            Assert.Equal((phone.DeviceId, 2L, user.StoredBytes), (day.DeviceId, day.Samples, day.Bytes));
         }
 
         for (var attempt = 0; attempt < 2; attempt++)
@@ -48,7 +50,7 @@ public sealed class UploadBudgetTests
     }
 
     [PostgresFact]
-    public async Task DailyBudgets_OfDeviceAndAccount_Give429_AndFreeUpAfter24Hours()
+    public async Task DailyBudgets_OfDeviceAndAccount_Give429_UntilTheNextUtcDay()
     {
         await using var host = IdentityHost.Start(("VitalStream:Uploads:DeviceDailySamples", "3"), ("VitalStream:Uploads:AccountDailySamples", "4"));
         var (userId, browser, phone) = await PairedAsync(host);
@@ -65,7 +67,8 @@ public sealed class UploadBudgetTests
         using (var refused = await PostAsync(phone, batches[1]))
         {
             Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
-            Assert.Equal("3600", refused.Headers.GetValues("Retry-After").Single());
+            var untilMidnight = Math.Ceiling(UploadBudget.UntilTomorrow(host.Clock.GetUtcNow()).TotalSeconds);
+            Assert.Equal(untilMidnight.ToString(System.Globalization.CultureInfo.InvariantCulture), refused.Headers.GetValues("Retry-After").Single());
         }
 
         // The other device is within its own budget (3), but the account has 4 of 4 already.

@@ -12,7 +12,7 @@ using VitalStream.Core.Data;
 namespace VitalStream.Core.Migrations
 {
     [DbContext(typeof(VitalStreamDbContext))]
-    [Migration("20261128111854_UploadBudgets")]
+    [Migration("20261128120929_UploadBudgets")]
     partial class UploadBudgets
     {
         /// <inheritdoc />
@@ -642,8 +642,6 @@ namespace VitalStream.Core.Migrations
 
                     b.HasIndex("UserId", "ChangeSeq");
 
-                    b.HasIndex("UserId", "UploadedAt");
-
                     b.HasIndex("UserId", "WriteCredentialId");
 
                     b.HasIndex("UserId", "DataKeyId", "Group");
@@ -742,6 +740,35 @@ namespace VitalStream.Core.Migrations
                     b.HasIndex("UserId", "DeviceId");
 
                     b.ToTable("upload_batches", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.UploadDay", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes");
+
+                    b.Property<long>("Samples")
+                        .HasColumnType("bigint")
+                        .HasColumnName("samples");
+
+                    b.HasKey("UserId", "DeviceId", "Day");
+
+                    b.ToTable("upload_days", (string)null);
 
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
@@ -995,6 +1022,22 @@ namespace VitalStream.Core.Migrations
                 });
 
             modelBuilder.Entity("VitalStream.Core.Entities.UploadBatch", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VitalStream.Core.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "DeviceId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.UploadDay", b =>
                 {
                     b.HasOne("VitalStream.Core.Entities.User", null)
                         .WithMany()

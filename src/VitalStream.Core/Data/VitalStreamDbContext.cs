@@ -67,6 +67,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<PendingDelete> PendingDeletes => Set<PendingDelete>();
 
+    public DbSet<UploadDay> UploadDays => Set<UploadDay>();
+
     public DbSet<Session> Sessions => Set<Session>();
 
     public DbSet<Notice> Notices => Set<Notice>();
