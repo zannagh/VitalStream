@@ -5,18 +5,31 @@ using VitalStream.Authentication.Sessions;
 
 namespace VitalStream.Web.Limits;
 
-/// <summary>Runs before the session lookup: a client sending more session cookies than its window allows gets 429.</summary>
+/// <summary>
+/// Wraps the session lookup: a client whose window of missed lookups is used up gets 429 before its cookie reaches the
+/// database. Only a cookie that named no live session is charged, after the request; valid sessions never are.
+/// </summary>
 public sealed class SessionLookupLimitMiddleware(RequestDelegate next, IdentityLimiters limiters)
 {
-    public Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context, RequestUser user)
     {
-        if (context.Request.Cookies.ContainsKey(SessionPolicy.CookieName) &&
-            !limiters.SessionLookups.TryAcquire(ClientKey.For(context.Connection.RemoteIpAddress)))
+        if (!context.Request.Cookies.ContainsKey(SessionPolicy.CookieName))
         {
-            context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-            return Task.CompletedTask;
+            await next(context);
+            return;
         }
 
-        return next(context);
+        var keys = ClientKey.For(context.Connection.RemoteIpAddress);
+        if (!limiters.SessionLookups.HasPermit(keys))
+        {
+            context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            return;
+        }
+
+        await next(context);
+        if (user.UserId is null)
+        {
+            limiters.SessionLookups.TryAcquire(keys);
+        }
     }
 }

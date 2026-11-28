@@ -41,6 +41,21 @@ public sealed class LimitTests
     }
 
     [PostgresFact]
+    public async Task ValidSessions_AreNeverChargedForLookups()
+    {
+        await using var host = IdentityHost.Start();
+        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
+
+        for (var i = 0; i < IdentityLimiters.SessionLookupsPerMinute + 5; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/alive")).StatusCode);
+        }
+
+        browser.Session = SecretTokens.New(32);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/alive")).StatusCode);
+    }
+
+    [PostgresFact]
     public async Task RandomSessionCookies_AreLimitedBeforeTheyAreLookedUp()
     {
         await using var host = IdentityHost.Start();
