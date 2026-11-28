@@ -100,6 +100,24 @@ public sealed class WrapTests
     }
 
     [Fact]
+    public void TryUnwrapWithRecoveryCode_ReturnsFalseOnlyForAnotherCode()
+    {
+        using var rootKey = RootKey.Create();
+        using var code = RecoveryCode.Create();
+        using var other = RecoveryCode.Create();
+        var wrapped = RootKeyWraps.WrapWithRecoveryCode(rootKey, Header, code);
+
+        Assert.True(RootKeyWraps.TryUnwrapWithRecoveryCode(Header, code, wrapped, out var opened));
+        using (opened)
+        {
+            Assert.Equal(Export(rootKey), Export(opened));
+        }
+
+        Assert.False(RootKeyWraps.TryUnwrapWithRecoveryCode(Header, other, wrapped, out _));
+        Assert.Throws<CryptographicException>(() => RootKeyWraps.TryUnwrapWithRecoveryCode(Header, code, wrapped with { Ciphertext = new byte[3] }, out _));
+    }
+
+    [Fact]
     public void TryUnwrap_ReturnsFalseOnlyForAWrongPassphrase()
     {
         using var pepper = Pepper.Create("p1");

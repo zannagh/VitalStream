@@ -19,6 +19,7 @@ public sealed partial class KeyVaultSweeper(
     IServiceScopeFactory scopes,
     KeyVault vault,
     PendingSetups setups,
+    PendingRotations rotations,
     TimeProvider time,
     ILogger<KeyVaultSweeper> logger) : BackgroundService
 {
@@ -29,6 +30,7 @@ public sealed partial class KeyVaultSweeper(
     public async Task SweepOnceAsync(CancellationToken cancellationToken)
     {
         setups.Sweep();
+        rotations.Sweep();
         vault.Sweep();
         var held = vault.Sessions();
         if (held.Count == 0)
