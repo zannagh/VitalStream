@@ -20,34 +20,43 @@ public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time
 
     /// <summary>
     /// Schedules the reset, or returns the time of one already scheduled. Null when the account has no keys to reset.
+    /// The conditional update decides atomically, so two requests schedule one reset and write one notice.
     /// </summary>
-    public Task<DateTimeOffset?> RequestAsync(Guid userId, CancellationToken cancellationToken) =>
-        ChangeAsync(userId, user =>
-        {
-            if (user.IdentityPublicKey is null || user.ResetDueAt is not null)
-            {
-                return (user.ResetDueAt, null);
-            }
+    public Task<DateTimeOffset?> RequestAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var due = time.GetUtcNow() + Delay;
+        return ChangeAsync(
+            userId,
+            context => context.Database.SqlQuery<DateTimeOffset>(
+                $"""
+                UPDATE users SET reset_due_at = {due}
+                WHERE id = {userId} AND reset_due_at IS NULL AND identity_public_key IS NOT NULL
+                RETURNING reset_due_at AS "Value"
+                """),
+            NoticeKind.ResetRequested,
+            async context => await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken),
+            cancellationToken);
+    }
 
-            user.ResetDueAt = time.GetUtcNow() + Delay;
-            return (user.ResetDueAt, NoticeKind.ResetRequested);
-        }, cancellationToken);
-
-    /// <summary>Cancels a scheduled reset; true when one was cancelled (by this call or a repeat of it).</summary>
+    /// <summary>
+    /// Cancels a scheduled reset; true when this call (or a repeat of it) cancelled one. A reset already carried out, or
+    /// claimed by the worker first, cannot be cancelled.
+    /// </summary>
     public async Task<bool> CancelAsync(Guid userId, CancellationToken cancellationToken)
     {
         var cancelled = false;
-        await ChangeAsync(userId, user =>
-        {
-            cancelled = user.ResetDueAt is not null || cancelled;
-            if (user.ResetDueAt is null)
-            {
-                return (null, null);
-            }
-
-            user.ResetDueAt = null;
-            return (null, NoticeKind.ResetCancelled);
-        }, cancellationToken);
+        await ChangeAsync(
+            userId,
+            context => context.Database.SqlQuery<DateTimeOffset>(
+                $"""
+                UPDATE users SET reset_due_at = NULL
+                WHERE id = {userId} AND reset_due_at IS NOT NULL AND identity_public_key IS NOT NULL
+                RETURNING now() AS "Value"
+                """),
+            NoticeKind.ResetCancelled,
+            _ => Task.FromResult<DateTimeOffset?>(null),
+            cancellationToken,
+            changed => cancelled |= changed);
         return cancelled;
     }
 
@@ -57,26 +66,32 @@ public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time
         return await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
     }
 
+    // One attempt: the conditional update, and the notice in the same transaction when it changed the row; otherwise the
+    // current state. A repeat after a lost commit reply finds the row already changed and writes no second notice.
     private async Task<DateTimeOffset?> ChangeAsync(
         Guid userId,
-        Func<User, (DateTimeOffset? Result, NoticeKind? Notice)> change,
-        CancellationToken cancellationToken)
+        Func<VitalStreamDbContext, IQueryable<DateTimeOffset>> update,
+        NoticeKind notice,
+        Func<VitalStreamDbContext, Task<DateTimeOffset?>> unchanged,
+        CancellationToken cancellationToken,
+        Action<bool>? changedOnce = null)
     {
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            var user = await context.Users.SingleAsync(cancellationToken);
-            var (result, notice) = change(user);
-            if (notice is { } kind)
+            var changed = await update(context).ToListAsync(cancellationToken);
+            changedOnce?.Invoke(changed.Count == 1);
+            if (changed.Count == 0)
             {
-                context.Notices.Add(NoticeRows.New(userId, kind, time.GetUtcNow()));
-                await context.SaveChangesAsync(cancellationToken);
+                return await unchanged(context);
             }
 
+            context.Notices.Add(NoticeRows.New(userId, notice, time.GetUtcNow()));
+            await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return result;
+            return (DateTimeOffset?)changed[0];
         });
     }
 }

@@ -32,4 +32,10 @@ public sealed class Device
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the device must be confirmed by its owner (on the device) before it may
+    /// upload again: set when the account was reset, since the device was paired to keys that no longer exist.
+    /// </summary>
+    public bool NeedsReconfirm { get; set; }
 }

@@ -54,6 +54,14 @@ public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys in
         user.ManifestCounter = counter.Value;
         user.Manifest = rotation.SignManifest(counter.Value, instance.QueueSigningPublicKey);
         context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));
+
+        // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed.
+        if (user.ResetDueAt is not null)
+        {
+            user.ResetDueAt = null;
+            context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.ResetCancelled, now));
+        }
+
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;

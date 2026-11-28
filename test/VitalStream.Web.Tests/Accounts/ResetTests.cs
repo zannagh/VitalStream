@@ -23,16 +23,21 @@ namespace VitalStream.Web.Tests.Accounts;
 public sealed class ResetTests
 {
     [PostgresFact]
-    public async Task Reset_NeedsAFreshSignInAndTheWord_NoPassphrase_AndAnySessionCanCancelIt()
+    public async Task Reset_NeedsAFreshSignInAndTheWord_NoPassphrase_AndOnlyAnUnlockedSessionCanCancelIt()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _, _) = await SetUpAccountAsync(host);
+        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         using var other = await IdentityFlows.SignedInAsync(host, userId);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/reset", new { confirm = "Erase" })).StatusCode);
-        var due = await RequestAsync(browser);
+        var requests = await Task.WhenAll(RequestAsync(browser), RequestAsync(other));
+        var due = requests[0];
         Assert.Equal(host.Clock.GetUtcNow() + AccountReset.Delay, due);
-        Assert.Equal(due, await RequestAsync(other));
+        Assert.Equal(due, requests[1]);
+        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "ResetRequested"));
+        Assert.Equal(due, (await FeedAsync(browser)).GetProperty("resetDueAt").GetDateTimeOffset());
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.DeleteAsync("/account/reset")).StatusCode);
+        await UnlockTests.UnlockAsync(other, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync("/account/reset")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync("/account/reset")).StatusCode);
         var view = await (await browser.GetAsync("/account/reset")).Content.ReadFromJsonAsync<JsonElement>();
@@ -74,7 +79,14 @@ public sealed class ResetTests
         Assert.Equal(9, await RowCountAsync(host, otherId));
         await using (var context = host.Contexts.For(userId))
         {
-            Assert.Equal(1, await context.Devices.CountAsync());
+            var device = await context.Devices.SingleAsync();
+            Assert.True(device.NeedsReconfirm);
+            Assert.False(DeviceUploads.MayUpload(device));
+        }
+
+        await using (var context = host.Contexts.For(otherId))
+        {
+            Assert.True(DeviceUploads.MayUpload(await context.Devices.SingleAsync()));
         }
 
         Assert.False(host.Factory.Services.GetRequiredService<KeyVault>().Sessions().Any());
@@ -97,7 +109,8 @@ public sealed class ResetTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         await RequestAsync(browser);
-        await browser.DeleteAsync("/account/reset");
+        await UnlockTests.UnlockAsync(browser, passphrase);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/reset")).StatusCode);
 
         host.Clock.Advance(AccountReset.Delay);
         await RunWorkerAsync(host);
@@ -105,6 +118,40 @@ public sealed class ResetTests
         Assert.NotNull((await UserAsync(host, userId)).IdentityPublicKey);
         using var later = await IdentityFlows.SignedInAsync(host, userId);
         Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(later, passphrase)).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task UnlockThatReadTheKeys_IsNotStored_AfterTheResetWipedThem()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
+        await RequestAsync(browser);
+        var (stale, ticket) = await StaleKeyTests.ReadOldKeysAsync(host, userId, passphrase);
+
+        host.Clock.Advance(AccountReset.Delay);
+        await RunWorkerAsync(host);
+
+        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
+        Assert.False(vault.Store(Guid.NewGuid(), userId, stale, ticket));
+        vault.EndUnlock(ticket);
+        Assert.Empty(vault.Sessions());
+    }
+
+    [PostgresFact]
+    public async Task FullRotation_CancelsAPendingReset()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
+        await RequestAsync(browser);
+        await UnlockTests.UnlockAsync(browser, passphrase);
+        var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
+        await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) });
+
+        Assert.Null((await UserAsync(host, userId)).ResetDueAt);
+        Assert.Contains("ResetCancelled", await NoticeKindsAsync(browser));
+        host.Clock.Advance(AccountReset.Delay);
+        await RunWorkerAsync(host);
+        Assert.NotNull((await UserAsync(host, userId)).IdentityPublicKey);
     }
 
     private static async Task<DateTimeOffset> RequestAsync(Browser browser)

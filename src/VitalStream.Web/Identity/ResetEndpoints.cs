@@ -2,14 +2,16 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 
 namespace VitalStream.Web.Identity;
 
 /// <summary>
 /// The delayed reset for a lost passphrase and recovery code. Asking needs no passphrase, only a passkey sign-in within
-/// 10 minutes and the word "erase"; the reset is carried out 72 hours later, and any session of the account can cancel
-/// it until then. Every step leaves a notice.
+/// 10 minutes and the word "erase"; the reset is carried out 72 hours later. Cancelling needs an unlocked session (and,
+/// with pairing, an enrolled device), never just a signed-in one: someone who only holds a passkey must not be able to
+/// stop the owner's reset, nor the owner's cancel be undone by them. Every step leaves a notice.
 /// </summary>
 public static class ResetEndpoints
 {
@@ -52,11 +54,16 @@ public static class ResetEndpoints
             : Results.Conflict();
     }
 
-    private static async Task<IResult> CancelAsync(RequestUser user, AccountReset reset, CancellationToken cancellationToken)
+    private static async Task<IResult> CancelAsync(RequestUser user, AccountReset reset, KeyVault vault, CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId)
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
             return Results.Unauthorized();
+        }
+
+        if (!vault.IsUnlocked(sessionId, userId))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         return await reset.CancelAsync(userId, cancellationToken) ? Results.NoContent() : Results.NotFound();
