@@ -19,7 +19,7 @@ namespace VitalStream.Authentication.Uploads;
 /// refused and listed, and the rest of the batch is stored. The change feed position is set by the database. The
 /// stored manifest must be one the <see cref="ManifestAnchors"/> vouch for, and the batch's epochs those it lists.
 /// </summary>
-public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
+public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors anchors, UploadBudget budget, TimeProvider time)
 {
     /// <summary>Stores <paramref name="batch"/>, which must have passed <see cref="BatchRules.IsWellFormed"/>.</summary>
     public async Task<UploadResult> UploadAsync(Guid userId, Guid deviceId, BatchUpload batch, CancellationToken cancellationToken)
@@ -86,6 +86,11 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         var uuids = batch.Samples.Select(s => s.Uuid).ToList();
         var taken = (await context.Samples.Where(s => uuids.Contains(s.Uuid)).Select(s => s.Uuid).ToListAsync(cancellationToken)).ToHashSet();
         var fresh = batch.Samples.Where(s => !taken.Contains(s.Uuid)).ToList();
+        if (fresh.Count > 0 && await budget.CheckAsync(context, userId, deviceId, fresh, cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
         if (fresh.Count > 0)
         {
             var dataKey = new DataKey

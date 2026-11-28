@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication.Uploads;
@@ -13,6 +14,7 @@ namespace VitalStream.Authentication.Uploads;
 /// Every <see cref="Interval"/>: drops the ciphertext of samples deleted longer than <see cref="DeviceDeletes.UndoWindow"/>
 /// ago, and the tombstones themselves after <see cref="TombstoneLifetime"/>. One account per transaction, each statement
 /// bound to that account (the change feed locks per account). Dropping the ciphertext does not move the change feed.
+/// Daily upload counters older than yesterday go too.
 /// </summary>
 public sealed partial class DeletedSamplePurge(IServiceScopeFactory scopes, TimeProvider time, ILogger<DeletedSamplePurge> logger)
     : BackgroundService
@@ -33,6 +35,10 @@ public sealed partial class DeletedSamplePurge(IServiceScopeFactory scopes, Time
         List<Guid> users;
         await using (var context = contexts.For(null))
         {
+            // Counters of days before yesterday are read by nothing; one bulk delete across accounts, no account locks.
+            var keepFrom = UploadBudget.Today(now).AddDays(-1);
+            await context.UploadDays.IgnoreQueryFilters().Where(d => d.Day < keepFrom).ExecuteDeleteAsync(cancellationToken);
+
             users = await context.Samples.IgnoreQueryFilters()
                 .Where(s => s.DeletedAt <= payloadsBefore && (s.Ciphertext != null || s.DeletedAt <= tombstonesBefore))
                 .Select(s => s.UserId).Distinct().ToListAsync(cancellationToken);
@@ -45,6 +51,9 @@ public sealed partial class DeletedSamplePurge(IServiceScopeFactory scopes, Time
             {
                 await using var attempt = contexts.For(userId);
                 await using var transaction = await attempt.Database.BeginTransactionAsync(cancellationToken);
+
+                // First, like uploads: the stored-totals trigger updates the account row, so the order must be the same.
+                await AccountLock.TakeAsync(attempt, userId, cancellationToken);
                 await attempt.Samples.Where(s => s.DeletedAt <= payloadsBefore && s.Ciphertext != null).ExecuteUpdateAsync(
                     u => u.SetProperty(s => s.Ciphertext, (byte[]?)null).SetProperty(s => s.Nonce, (byte[]?)null),
                     cancellationToken);

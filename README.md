@@ -366,6 +366,14 @@ must match. The same device and batch id with the same hash returns the stored r
 was lost; with another hash it gets 409. Sample UUIDs the account already holds, live or tombstoned, are refused and
 listed in the answer; the rest is stored. Uploads of one account run one after another under a lock on its row.
 
+**Upload budgets.** On one UTC day a device may upload 1,000,000 samples or 512 MiB of ciphertext and an account
+2,000,000 or 1 GiB; beyond that a batch gets 429 with `Retry-After` until the next UTC midnight. The counts come from
+per-device daily rows (`upload_days`) that the database trigger on samples keeps, so no samples are recounted. An account stores at most 5,000,000 samples
+or 2 GiB of payloads (counted by database triggers on every change, so purges free room); beyond that a batch gets 413
+with `Retry-After: 86400`. A refused batch is not recorded, so the phone sends it again later, and the owner gets one
+unread notice per device. All six numbers are settings (`VitalStream:Uploads:DeviceDailySamples`, `DeviceDailyBytes`,
+`AccountDailySamples`, `AccountDailyBytes`, `AccountMaxSamples`, `AccountMaxBytes`).
+
 **Device deletes.** `POST /sync/v1/deletes` with up to 500 UUIDs tombstones samples the device uploaded itself (others
 are ignored), at most 2 % of its uploads a day, but at least 20 and at most 500. Above 50 in a day the owner gets one
 notice for that day. The rest wait in `pending_deletes` with a notice, until the owner confirms (`POST /account/devices/{id}/pending-deletes/confirm`, passphrase within 10 minutes)

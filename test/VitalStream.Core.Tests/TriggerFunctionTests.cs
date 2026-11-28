@@ -9,7 +9,7 @@ namespace VitalStream.Core.Tests;
 public sealed class TriggerFunctionTests
 {
     [PostgresFact]
-    public async Task BothTriggerFunctions_PinTheirSearchPath()
+    public async Task EveryTriggerFunction_PinsItsSearchPath()
     {
         using var accounts = await TwoAccounts.CreateAsync();
         await using var context = accounts.Database.CreateContext(null);
@@ -22,6 +22,7 @@ public sealed class TriggerFunctionTests
 
         Assert.Equal(
             [
+                "vitalstream_count_stored: search_path=pg_catalog, public, pg_temp",
                 "vitalstream_reject_owner_change: search_path=pg_catalog, public, pg_temp",
                 "vitalstream_stamp_sample_change: search_path=pg_catalog, public, pg_temp",
             ],
