@@ -49,13 +49,14 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
                 return false;
             }
 
+            // Locked first, as after every key change: unlocks still running read the keys without the new group key.
+            vault.LockOthers(userId, sessionId);
             var held = key;
             if (vault.TryUse(sessionId, userId, k => Hand(k, group, epoch, held), out _))
             {
                 key = null;
             }
 
-            vault.LockOthers(userId, sessionId);
             return true;
         }
         finally

@@ -105,7 +105,7 @@ public static class KeyRotationEndpoints
 
         return await rotations.ConfirmAsync(userId, sessionId, body.LastGroup, cancellationToken) switch
         {
-            KeyConfirmOutcome.Saved => Results.NoContent(),
+            KeyConfirmOutcome.Saved or KeyConfirmOutcome.SavedSessionLocked => Results.NoContent(),
             KeyConfirmOutcome.TryAgain => Results.BadRequest(),
             KeyConfirmOutcome.StartAgain => Results.StatusCode(StatusCodes.Status410Gone),
             _ => Results.Conflict(),
