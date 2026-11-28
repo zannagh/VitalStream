@@ -59,10 +59,10 @@ public sealed class ManifestTests : IDisposable
     [Fact]
     public void NextCounter_FollowsTheClock_AndAlwaysIncreases()
     {
-        var now = DateTimeOffset.FromUnixTimeSeconds(1_767_225_600);
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(1_767_225_600_123);
 
-        Assert.Equal(1_767_225_600, ManifestSigner.NextCounter(5, now));
-        Assert.Equal(1_767_225_601, ManifestSigner.NextCounter(1_767_225_600, now));
+        Assert.Equal(1_767_225_600_123, ManifestSigner.NextCounter(5, now));
+        Assert.Equal(1_767_225_600_124, ManifestSigner.NextCounter(1_767_225_600_123, now));
         Assert.Throws<OverflowException>(() => ManifestSigner.NextCounter(long.MaxValue, now));
     }
 

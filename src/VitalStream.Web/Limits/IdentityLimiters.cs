@@ -18,12 +18,24 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Sign-up starts per client and hour, invited or not.</summary>
     public const int SignUpsPerHour = 10;
 
+    /// <summary>Account setup starts per account and window, each one a 128 MiB Argon2id run.</summary>
+    public const int SetupStartsPerWindow = 5;
+
     /// <summary>Client keys each limiter tracks at most.</summary>
     public const int MaxClients = 50_000;
+
+    /// <summary>The window of the per-account limits.</summary>
+    public static readonly TimeSpan AccountWindow = TimeSpan.FromMinutes(15);
 
     public ClientLimiter Auth { get; } = new(AuthRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 
     public ClientLimiter SignUps { get; } = new(SignUpsPerHour, TimeSpan.FromHours(1), MaxClients, time);
 
     public ClientLimiter SessionLookups { get; } = new(SessionLookupsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
+
+    /// <summary>Gets the per-account limit of setup starts; its keys are <see cref="AccountKey"/>s.</summary>
+    public ClientLimiter SetupStarts { get; } = new(SetupStartsPerWindow, AccountWindow, MaxClients, time);
+
+    /// <summary>The limiter key of an account, distinct from every client address key.</summary>
+    public static IReadOnlyList<string> AccountKey(Guid userId) => ["account:" + userId.ToString("N")];
 }

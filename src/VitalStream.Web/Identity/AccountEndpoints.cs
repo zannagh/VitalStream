@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 
@@ -21,8 +22,18 @@ public static class AccountEndpoints
         auth.MapPost("/logout", LogoutAsync);
     }
 
-    private static async Task<IResult> LogoutAsync(HttpContext http, SessionStore sessions, CancellationToken cancellationToken)
+    private static async Task<IResult> LogoutAsync(
+        HttpContext http,
+        RequestUser user,
+        SessionStore sessions,
+        PendingSetups setups,
+        CancellationToken cancellationToken)
     {
+        if (user.SessionId is { } sessionId)
+        {
+            setups.DropSession(sessionId);
+        }
+
         http.Request.Cookies.TryGetValue(SessionPolicy.CookieName, out var current);
         await sessions.EndAsync(current, cancellationToken);
         SessionCookie.Clear(http.Response);
@@ -65,6 +76,7 @@ public static class AccountEndpoints
         HttpContext http,
         RequestUser user,
         SessionStore sessions,
+        PendingSetups setups,
         CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId)
@@ -76,6 +88,8 @@ public static class AccountEndpoints
         {
             return Results.NotFound();
         }
+
+        setups.DropSession(id);
 
         if (id == user.SessionId)
         {

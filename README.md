@@ -3,7 +3,7 @@
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
-PostgreSQL database and the instance keys that account setup will use. It does not collect, store or serve any health data.
+PostgreSQL database and account setup with the encryption keys. It does not collect, store or serve any health data.
 
 ## Layout
 
@@ -201,6 +201,29 @@ or set `VitalStream:Keys:AllowUnlockedMemory`). Each unlocked session locks abou
 locks beyond the limit fail silently, so prefer an unlimited memlock limit. It also switches core dumps off for itself
 and, on Linux, marks itself not dumpable, so other processes of the same user cannot attach to it or read its memory.
 Passphrases and request bodies pass through the managed heap, which is not locked; run without swap.
+
+## Account setup
+
+After the first passkey sign-in an account has no keys yet. `GET /account/setup` returns whether setup is needed,
+the health-data consent text with its version, and a generated six-word passphrase from the EFF large wordlist
+(about 77 bits) with an offer token. `POST /account/setup` takes the name, the consent (`consent: true` and the
+version shown), and a passphrase that zxcvbn scores 4, or the offered phrase with its token. The server then makes the
+keys: a random root key wrapped under the passphrase (Argon2id, 128 MiB, 3 passes, then HKDF with the pepper) and under
+a recovery code (160 bits, no pepper, so it still works after losing the pepper), an identity key and one key pair per
+type group sealed under the root key, and answers with the recovery code. It is shown this once. Nothing is saved until
+`POST /account/setup/confirm` receives the code's last group, re-typed; then the keys, the consent (version and time)
+and the first signed key manifest (its counter is `max(previous + 1, unix milliseconds)`) are saved in one transaction.
+Five wrong answers, 15 minutes or a restart drop the setup, which then starts again with a new code.
+
+Setup starts only from a session whose passkey sign-in is at most 10 minutes old (403 otherwise), at most 5 times per
+account and 15 minutes (429), and a setup belongs to the session that started it: another session of the same account
+can neither replace nor confirm it (409 and 410) until it is done or dropped.
+
+Argon2id runs in a queue: two jobs at once for the whole instance, of which setups of new accounts may take only one,
+one job per account (a second one gets 429), first come first served, and at most 10 seconds of waiting (then 503 with
+`Retry-After`).
+
+The consent wording is a placeholder until the final text is written.
 
 ## Container
 

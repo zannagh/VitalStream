@@ -17,7 +17,7 @@ namespace VitalStream.Crypto.Manifest;
 /// </summary>
 public static class ManifestVerifier
 {
-    /// <summary>How far a counter may run ahead of the phone's clock; counters follow unix seconds (<see cref="ManifestSigner.NextCounter"/>).</summary>
+    /// <summary>How far a counter may run ahead of the phone's clock; counters follow unix milliseconds (<see cref="ManifestSigner.NextCounter"/>).</summary>
     public static readonly TimeSpan MaxCounterLead = TimeSpan.FromDays(1);
 
     /// <summary>Checks the manifest at first pairing against the fingerprints from the pairing QR code or confirmed by the user.</summary>
@@ -73,7 +73,7 @@ public static class ManifestVerifier
             throw new CryptographicException("The manifest belongs to another user.");
         }
 
-        if (manifest.Counter > (now + MaxCounterLead).ToUnixTimeSeconds())
+        if (manifest.Counter > (now + MaxCounterLead).ToUnixTimeMilliseconds())
         {
             throw new CryptographicException("The manifest counter is too far ahead of the clock.");
         }

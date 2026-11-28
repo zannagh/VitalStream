@@ -26,6 +26,7 @@ public static class IdentitySetup
 
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
         builder.Services.AddSingleton<OpenSignUpLimiter>();
+        builder.Services.AddScoped<SetupStartChecks>();
 
         // Nothing posts a form yet; when something does, its token cookie follows the same rules as the session cookie.
         builder.Services.AddAntiforgery(antiforgery =>
@@ -56,5 +57,8 @@ public static class IdentitySetup
         auth.MapLogin();
         auth.MapSignUp();
         auth.MapAccount();
+
+        var account = app.MapGroup("/account").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
+        account.MapAccountSetup();
     }
 }

@@ -16,8 +16,11 @@ public sealed class RequestUser : ICurrentUser
     /// <summary>Gets the handle of the session the request came with, or null.</summary>
     public Guid? SessionId { get; private set; }
 
+    /// <summary>Gets when the session was created, which is when its passkey sign-in happened.</summary>
+    public DateTimeOffset? SignedInAt { get; private set; }
+
     /// <summary>Binds the request to a verified session. Allowed once per request.</summary>
-    public void SignIn(Guid userId, Guid sessionId)
+    public void SignIn(Guid userId, Guid sessionId, DateTimeOffset signedInAt)
     {
         if (UserId is not null)
         {
@@ -26,5 +29,6 @@ public sealed class RequestUser : ICurrentUser
 
         UserId = userId;
         SessionId = sessionId;
+        SignedInAt = signedInAt;
     }
 }
