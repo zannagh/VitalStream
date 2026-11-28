@@ -61,6 +61,26 @@ public sealed class KeyChangeOrderTests
         }
     }
 
+    [PostgresFact]
+    public async Task SignOutDuringAnUnlock_NeverLeavesTheSessionHoldingKeys()
+    {
+        await using var host = IdentityHost.Start();
+        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        await SyntheticKeys.SeedAsync(host.Contexts, userId, UnlockTests.Passphrase, KdfParameters.Floor);
+        for (var round = 0; round < 6; round++)
+        {
+            using var browser = await IdentityFlows.SignedInAsync(host, userId);
+            var session = await SessionIdAsync(host, userId, browser);
+
+            var unlock = UnlockTests.UnlockAsync(browser, UnlockTests.Passphrase);
+            var signOut = browser.PostAsync("/auth/logout");
+            await Task.WhenAll(unlock, signOut);
+
+            Assert.False(vault.IsUnlocked(session, userId), $"round {round}: the signed-out session holds keys");
+        }
+    }
+
     private static async Task<Guid> SessionIdAsync(IdentityHost host, Guid userId, Browser browser)
     {
         await using var context = host.Contexts.For(userId);
