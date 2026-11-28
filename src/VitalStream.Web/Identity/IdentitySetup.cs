@@ -42,7 +42,8 @@ public static class IdentitySetup
 
     /// <summary>
     /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery. The
-    /// sync API skips the session: it accepts device credentials only, and a cookie there must not count.
+    /// sync API skips the session: it accepts device credentials only, checked by its own middleware, and a cookie there
+    /// must not count.
     /// </summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
@@ -51,6 +52,7 @@ public static class IdentitySetup
         app.UseWhen(
             http => !SyncPaths.IsSync(http.Request.Path),
             branch => branch.UseMiddleware<SessionLookupLimitMiddleware>().UseMiddleware<SessionMiddleware>());
+        app.UseWhen(http => SyncPaths.IsSync(http.Request.Path), branch => branch.UseMiddleware<DeviceAuthMiddleware>());
         app.UseAntiforgery();
     }
 

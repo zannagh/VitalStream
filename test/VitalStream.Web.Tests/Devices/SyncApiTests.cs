@@ -3,6 +3,7 @@
 
 using System.Net;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Sync;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
@@ -26,5 +27,20 @@ public sealed class SyncApiTests
 
         // The phone sends no Origin at all.
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task SyncApi_MatchesPathsIgnoringCase_AndRefusesBigOrUnauthenticatedBodiesBeforeReadingThem()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, phone) = await PairedAsync(host);
+        browser.Origin = null;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/SYNC/v1/notices")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/Sync/V1/notices")).StatusCode);
+
+        using var big = SyntheticPhone.Unenrolled(host);
+        var oversized = new { code = new string('a', (int)SyncPaths.DefaultBodyLimit) };
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await big.EnrollAsync("unused", oversized)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.DeleteAsync("/sync/v1/reset")).StatusCode);
     }
 }

@@ -7,8 +7,14 @@ public enum DeviceAuthOutcome
 {
     Accepted,
 
-    /// <summary>Malformed, unknown, expired, unpaired, or a replaced secret (which also unpairs the device).</summary>
+    /// <summary>
+    /// A credential for an existing device that is wrong, expired, unpaired, or a replaced secret (which also unpairs the
+    /// device). Limited per client address and device.
+    /// </summary>
     Refused,
+
+    /// <summary>Malformed, or naming no device. Limited per client address only.</summary>
+    Unknown,
 
     /// <summary>The phone proposed a next secret while another proposed one is still unused.</summary>
     Conflict,

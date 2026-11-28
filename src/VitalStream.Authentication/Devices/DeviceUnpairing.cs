@@ -11,7 +11,8 @@ namespace VitalStream.Authentication.Devices;
 /// <summary>
 /// Unpairs a device: its credential stops working at once (the row stays, since samples name the device that uploaded
 /// them) and a notice tells the web UI and the remaining devices. While a reset or account deletion is pending, the last
-/// enrolled device is never unpaired, whoever asks, so one device that can cancel it always remains. The account row is
+/// enrolled device is never unpaired, whoever asks, so one device that can cancel it always remains; a device whose
+/// credential expired does not count, since it can no longer cancel anything. The account row is
 /// locked for the check, and a reset request takes the same lock, so the check cannot race a request or a second unpair.
 /// </summary>
 public sealed class DeviceUnpairing(BoundContextFactory contexts, TimeProvider time)
@@ -43,16 +44,16 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, TimeProvider t
                 return UnpairOutcome.AlreadyUnpaired;
             }
 
-            if (pending[0] && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null, cancellationToken))
+            var now = time.GetUtcNow();
+            if (pending[0] && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now, cancellationToken))
             {
                 return UnpairOutcome.LastCanceller;
             }
 
-            var now = time.GetUtcNow();
             await context.Devices.Where(d => d.Id == deviceId).ExecuteUpdateAsync(
                 u => u.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.PendingTokenHash, (byte[]?)null),
                 cancellationToken);
-            context.Notices.Add(NoticeRows.New(userId, notice, now));
+            context.Notices.Add(NoticeRows.New(userId, notice, now, deviceId: deviceId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return UnpairOutcome.Unpaired;

@@ -20,10 +20,11 @@ public static class SyncEndpoints
     public static void MapVitalStreamSyncEndpoints(this WebApplication app)
     {
         var limiters = app.Services.GetRequiredService<IdentityLimiters>();
-        var sync = app.MapGroup(SyncPaths.Prefix + "/v1");
+        var sync = app.MapGroup(SyncPaths.Version);
         sync.MapPost("/devices", EnrollAsync).AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
 
-        var device = sync.MapGroup(string.Empty).AddEndpointFilter<DeviceAuthFilter>();
+        // Authenticated by DeviceAuthMiddleware before anything here runs.
+        var device = sync.MapGroup(string.Empty);
         device.MapGet("/notices", NoticesAsync);
         device.MapDelete("/device", UnpairSelfAsync);
         device.MapDelete("/reset", CancelResetAsync);

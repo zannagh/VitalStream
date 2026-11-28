@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
@@ -54,5 +55,21 @@ public sealed class UnpairingTests
         Assert.Equal(HttpStatusCode.NoContent, (await remaining.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await remaining.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
         Assert.Equal(["DeviceUnpaired", "DeviceUnpaired"], (await NoticeKindsAsync(browser)).Where(k => k == "DeviceUnpaired"));
+    }
+
+    [PostgresFact]
+    public async Task ExpiredDevice_DoesNotCountAsACanceller()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, first) = await PairedAsync(host);
+        using var second = await SyntheticPhone.PairAsync(host, browser);
+        Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Devices.Where(d => d.Id == second.DeviceId)
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.ExpiresAt, host.Clock.GetUtcNow().AddMinutes(-1)));
+        }
+
+        Assert.Equal(HttpStatusCode.Conflict, (await first.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
     }
 }

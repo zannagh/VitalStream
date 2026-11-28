@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -59,6 +60,9 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider 
         var now = time.GetUtcNow();
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // Taken before anything is counted, so two enrollments cannot both pass the device limit.
+        await AccountLock.TakeAsync(context, userId, cancellationToken);
         var claimed = await context.OneTimeTokens
             .Where(t => t.IdHash == codeHash && t.UsedAt == null && t.ExpiresAt > now)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), cancellationToken);
@@ -95,7 +99,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider 
             ExpiresAt = now + DevicePolicy.CredentialLifetime,
         };
         context.Devices.Add(device);
-        context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceEnrolled, now));
+        context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceEnrolled, now, deviceId: device.Id));
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new EnrollmentResult(EnrollmentOutcome.Enrolled, device.Id, device.ExpiresAt);
