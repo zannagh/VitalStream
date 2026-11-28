@@ -65,28 +65,31 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
     /// </summary>
     public bool Store(Guid sessionId, Guid userId, UnlockedKeys keys, long ticket)
     {
-        var entry = new VaultEntry(userId, keys, time.GetUtcNow());
-        if (LockedSince(sessionId, userId, ticket))
-        {
-            keys.Dispose();
-            return false;
-        }
+        var entry = new VaultEntry(userId, keys, time.GetUtcNow(), ticket);
+        VaultEntry? replaced = null;
 
-        entries.AddOrUpdate(sessionId, entry, (_, old) =>
+        // The check and the swap are one step under the gate that locks also take, so a refused store never touches
+        // the session's entry, and an unlock that started earlier never replaces keys of one that started later.
+        lock (running)
         {
-            End(old);
-            return entry;
-        });
-
-        // A lock between the check and the store came after this unlock started: it wins.
-        if (LockedSince(sessionId, userId, ticket))
-        {
-            if (entries.TryRemove(new KeyValuePair<Guid, VaultEntry>(sessionId, entry)))
+            var newer = entries.TryGetValue(sessionId, out var current) && current.Ticket > ticket;
+            if (newer || LockedSince(sessionId, userId, ticket))
             {
-                End(entry);
+                keys.Dispose();
+                return false;
             }
 
-            return false;
+            if (current is not null)
+            {
+                replaced = current;
+            }
+
+            entries[sessionId] = entry;
+        }
+
+        if (replaced is not null)
+        {
+            End(replaced);
         }
 
         return true;
@@ -151,12 +154,14 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
     /// <summary>Ends the session's entry, if it has one, and refuses unlocks of the session that are still running.</summary>
     public void Lock(Guid sessionId)
     {
+        VaultEntry? entry;
         lock (running)
         {
             locks[sessionId] = Interlocked.Increment(ref tickets);
+            entries.TryRemove(sessionId, out entry);
         }
 
-        if (entries.TryRemove(sessionId, out var entry))
+        if (entry is not null)
         {
             End(entry);
         }

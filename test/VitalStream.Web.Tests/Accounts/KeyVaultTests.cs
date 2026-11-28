@@ -151,6 +151,42 @@ public sealed class KeyVaultTests
     }
 
     [Fact]
+    public void RefusedStore_LeavesTheSessionsNewerEntryInPlace_AndUsable()
+    {
+        using var vault = new KeyVault(clock);
+        var (session, user) = (Guid.NewGuid(), Guid.NewGuid());
+        var early = vault.BeginUnlock();
+        vault.Lock(session);
+        var late = vault.BeginUnlock();
+        var newer = Unlocked(user);
+        var stale = Unlocked(user);
+        Assert.True(vault.Store(session, user, newer, late));
+
+        Assert.False(vault.Store(session, user, stale, early));
+
+        Assert.True(vault.IsUnlocked(session, user));
+        Assert.True(vault.TryUse(session, user, k => ReferenceEquals(k, newer), out var same) && same);
+        newer.RootKey.SealPrivateKey(newer.IdentityKey!, RootSealSlot.Identity(user, 1));
+        Assert.Throws<ObjectDisposedException>(() => stale.RootKey.SealPrivateKey(stale.IdentityKey!, RootSealSlot.Identity(user, 1)));
+    }
+
+    [Fact]
+    public void UnlockThatStartedEarlier_NeverReplacesKeysOfOneThatStartedLater()
+    {
+        using var vault = new KeyVault(clock);
+        var (session, user) = (Guid.NewGuid(), Guid.NewGuid());
+        var first = vault.BeginUnlock();
+        var second = vault.BeginUnlock();
+        var later = Unlocked(user);
+        Assert.True(vault.Store(session, user, later, second));
+
+        Assert.False(vault.Store(session, user, Unlocked(user), first));
+
+        Assert.True(vault.TryUse(session, user, k => ReferenceEquals(k, later), out var same) && same);
+        Assert.True(vault.Store(session, user, Unlocked(user), vault.BeginUnlock()));
+    }
+
+    [Fact]
     public void Keys_AreCurrentOnlyForTheEpochAndIdentityKeyTheyWereOpenedWith()
     {
         var userId = Guid.NewGuid();

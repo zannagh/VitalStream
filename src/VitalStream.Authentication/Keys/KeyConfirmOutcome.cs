@@ -9,6 +9,12 @@ public enum KeyConfirmOutcome
     /// <summary>The new keys are saved and the session holds them.</summary>
     Saved,
 
+    /// <summary>
+    /// The new keys are saved, but the session was locked or signed out meanwhile and does not hold them; it must
+    /// unlock (with the new passphrase) again.
+    /// </summary>
+    SavedSessionLocked,
+
     /// <summary>The last group did not match; the rotation still waits.</summary>
     TryAgain,
 

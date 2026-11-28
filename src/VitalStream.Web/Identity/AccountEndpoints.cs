@@ -32,6 +32,10 @@ public static class AccountEndpoints
         KeyVault vault,
         CancellationToken cancellationToken)
     {
+        // The session row goes first, then its keys: a key change of this session that stores keys meanwhile either
+        // stored them before the lock (which removes them) or finds its session gone afterwards and locks it itself.
+        http.Request.Cookies.TryGetValue(SessionPolicy.CookieName, out var current);
+        await sessions.EndAsync(current, cancellationToken);
         if (user.SessionId is { } sessionId)
         {
             setups.DropSession(sessionId);
@@ -39,8 +43,6 @@ public static class AccountEndpoints
             vault.Lock(sessionId);
         }
 
-        http.Request.Cookies.TryGetValue(SessionPolicy.CookieName, out var current);
-        await sessions.EndAsync(current, cancellationToken);
         SessionCookie.Clear(http.Response);
         return Results.NoContent();
     }
