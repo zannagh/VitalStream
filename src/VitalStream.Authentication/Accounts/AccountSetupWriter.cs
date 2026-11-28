@@ -16,16 +16,16 @@ namespace VitalStream.Authentication.Accounts;
 public sealed class AccountSetupWriter(BoundContextFactory contexts, TimeProvider time)
 {
     /// <summary>True when the setup is saved; false when the account already had keys (another setup won).</summary>
-    public async Task<bool> SaveAsync(PendingSetup pending, CancellationToken cancellationToken)
+    public async Task<bool> SaveAsync(Pending<PreparedSetup> pending, CancellationToken cancellationToken)
     {
-        await using var outer = contexts.For(pending.Setup.UserId);
+        await using var outer = contexts.For(pending.Keys.UserId);
         var strategy = outer.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () => await AttemptAsync(pending, cancellationToken));
     }
 
-    private async Task<bool> AttemptAsync(PendingSetup pending, CancellationToken cancellationToken)
+    private async Task<bool> AttemptAsync(Pending<PreparedSetup> pending, CancellationToken cancellationToken)
     {
-        var setup = pending.Setup;
+        var setup = pending.Keys;
         var now = time.GetUtcNow();
         await using var context = contexts.For(setup.UserId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -43,8 +43,8 @@ public sealed class AccountSetupWriter(BoundContextFactory contexts, TimeProvide
         }
 
         var user = await context.Users.SingleAsync(cancellationToken);
-        user.Name = pending.Name;
-        user.ConsentVersion = pending.ConsentVersion;
+        user.Name = pending.Keys.Name;
+        user.ConsentVersion = pending.Keys.ConsentVersion;
         user.ConsentedAt = now;
         user.KeyEpoch = PreparedSetup.KeyEpoch;
         user.IdentityPublicKey = setup.IdentityPublicKey;

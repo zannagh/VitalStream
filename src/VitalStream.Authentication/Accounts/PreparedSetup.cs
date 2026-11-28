@@ -1,8 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Security.Cryptography;
-using System.Text;
 using NSec.Cryptography;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -19,7 +17,7 @@ namespace VitalStream.Authentication.Accounts;
 /// user has re-typed the last group of the recovery code, so an account never has keys whose code nobody wrote down.
 /// Only the last group's hash is kept; the code itself is handed out once and disposed.
 /// </summary>
-public sealed class PreparedSetup : IDisposable
+public sealed class PreparedSetup : IPendingKeys
 {
     public const int KeyEpoch = 1;
 
@@ -31,7 +29,7 @@ public sealed class PreparedSetup : IDisposable
 
     private readonly List<(KeyWrapKind Kind, Guid Id, string Kdf, string? PepperId, WrappedKey Wrapped)> wraps = [];
 
-    private byte[] lastGroupHash = [];
+    private LastGroupCheck? lastGroup;
 
     private PreparedSetup(Guid userId, Key identity, byte[] queueSigningPublic)
     {
@@ -47,25 +45,36 @@ public sealed class PreparedSetup : IDisposable
 
     public byte[] WrappedIdentityKey { get; private set; } = [];
 
-    /// <summary>Gets the wrong confirmations so far; the caller drops the setup after a few.</summary>
-    public int FailedConfirmations { get; private set; }
+    public int FailedConfirmations => lastGroup?.Failures ?? 0;
+
+    /// <summary>Gets the account name the setup was started with.</summary>
+    public string Name { get; private init; } = string.Empty;
+
+    /// <summary>Gets the version of the consent text the user agreed to.</summary>
+    public string ConsentVersion { get; private init; } = string.Empty;
 
     /// <summary>
     /// Makes the keys: Argon2id runs here, so call it through the <see cref="KdfQueue"/>. Returns the setup and the
     /// formatted recovery code, which the caller shows once and never stores or logs.
     /// </summary>
-    public static (PreparedSetup Setup, string RecoveryCode) Create(Guid userId, string passphrase, InstanceKeys instance, KdfParameters kdf)
+    public static (PreparedSetup Setup, string RecoveryCode) Create(
+        Guid userId,
+        string name,
+        string consentVersion,
+        string passphrase,
+        InstanceKeys instance,
+        KdfParameters kdf)
     {
         using var rootKey = RootKey.Create();
         using var code = RecoveryCode.Create();
-        var setup = new PreparedSetup(userId, SigningKeys.Create(), instance.QueueSigningPublicKey);
+        var setup = new PreparedSetup(userId, SigningKeys.Create(), instance.QueueSigningPublicKey) { Name = name, ConsentVersion = consentVersion };
         try
         {
             setup.WrappedIdentityKey = rootKey.SealPrivateKey(setup.identityKey, RootSealSlot.Identity(userId, KeyEpoch));
             setup.SealGroups(rootKey);
             setup.Wrap(rootKey, passphrase, instance.Pepper, kdf, code);
             var formatted = code.Format();
-            setup.lastGroupHash = SHA256.HashData(Encoding.ASCII.GetBytes(formatted[(formatted.LastIndexOf('-') + 1)..]));
+            setup.lastGroup = new LastGroupCheck(formatted);
             return (setup, formatted);
         }
         catch
@@ -75,17 +84,8 @@ public sealed class PreparedSetup : IDisposable
         }
     }
 
-    /// <summary>
-    /// Whether <paramref name="typed"/> is the code's last group. As when the code is parsed, case and surrounding
-    /// spaces do not matter, and O, I and L read as 0, 1 and 1.
-    /// </summary>
-    public bool ConfirmLastGroup(string? typed)
-    {
-        var normalized = (typed ?? string.Empty).Trim().ToUpperInvariant().Replace('O', '0').Replace('I', '1').Replace('L', '1');
-        var matches = CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)), lastGroupHash);
-        FailedConfirmations += matches ? 0 : 1;
-        return matches;
-    }
+    /// <summary>Whether <paramref name="typed"/> is the code's last group (see <see cref="LastGroupCheck"/>).</summary>
+    public bool ConfirmLastGroup(string? typed) => lastGroup?.Matches(typed) ?? false;
 
     /// <summary>Signs manifest <paramref name="counter"/> of key epoch 1, listing every group's key.</summary>
     public byte[] SignManifest(long counter)

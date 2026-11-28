@@ -1,0 +1,83 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Notices;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Keys;
+
+/// <summary>
+/// Saves a confirmed rotation in one transaction: the counter statement claims the account only while it is still in
+/// the old key epoch with the old identity key (and locks its row), every group key row gets its new seal, the new
+/// epochs are added, the passphrase and recovery wraps are replaced, and the cross-signed manifest and a notice are
+/// written. Runs inside the execution strategy; a repeat after a lost commit reply finds the new identity key.
+/// </summary>
+public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys instance, TimeProvider time)
+{
+    /// <summary>True when saved; false when the keys changed since the rotation was made.</summary>
+    public async Task<bool> SaveAsync(Pending<PreparedRotation> pending, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(pending.Keys.UserId);
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () => await AttemptAsync(pending.Keys, cancellationToken));
+    }
+
+    private async Task<bool> AttemptAsync(PreparedRotation rotation, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(rotation.UserId);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        var now = time.GetUtcNow();
+        var counter = await ManifestRows.NextCounterAsync(context, rotation.UserId, rotation.OldKeyEpoch, rotation.OldIdentityPublicKey, now, cancellationToken);
+        if (counter is null)
+        {
+            var current = await context.Users.Select(u => u.IdentityPublicKey).SingleAsync(cancellationToken);
+            return current is not null && current.AsSpan().SequenceEqual(rotation.IdentityPublicKey);
+        }
+
+        var rows = await context.GroupKeys.ToListAsync(cancellationToken);
+        if (!Reseal(rows, rotation.Resealed))
+        {
+            return false;
+        }
+
+        context.GroupKeys.AddRange(rotation.AddedRows());
+        await context.KeyWraps
+            .Where(w => w.Kind == KeyWrapKind.Passphrase || w.Kind == KeyWrapKind.Recovery)
+            .ExecuteDeleteAsync(cancellationToken);
+        context.KeyWraps.AddRange(rotation.WrapRows());
+        var user = await context.Users.SingleAsync(cancellationToken);
+        user.KeyEpoch = rotation.KeyEpoch;
+        user.IdentityPublicKey = rotation.IdentityPublicKey;
+        user.WrappedIdentityKey = rotation.WrappedIdentityKey;
+        user.ManifestCounter = counter.Value;
+        user.Manifest = rotation.SignManifest(counter.Value, instance.QueueSigningPublicKey);
+        context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    // Every stored group key must be one the rotation sealed again; a key added since (by a rotation elsewhere) refuses.
+    private static bool Reseal(List<GroupKey> rows, IReadOnlyList<GroupKey> resealed)
+    {
+        if (rows.Count != resealed.Count)
+        {
+            return false;
+        }
+
+        foreach (var row in rows)
+        {
+            var match = resealed.SingleOrDefault(r => r.Group == row.Group && r.GroupEpoch == row.GroupEpoch);
+            if (match is null || !match.PublicKey.AsSpan().SequenceEqual(row.PublicKey))
+            {
+                return false;
+            }
+
+            row.WrappedPrivateKey = match.WrappedPrivateKey;
+        }
+
+        return true;
+    }
+}

@@ -258,6 +258,22 @@ is another unlock). A sign-in alone is not enough.
   stays readable; whoever already holds an old key keeps what it could read, but not what comes later. The account's
   other sessions are locked.
 
+* **Full rotation**, `POST /account/keys/rotate` with a new passphrase, when the passphrase may have leaked: a new root
+  key, a new identity key in the next key epoch, signed by the previous one, a new key epoch for every group, every
+  existing group key sealed again under the new root key (so older data stays readable), and new passphrase and
+  recovery wraps. The new manifest is marked "for cause": phones follow the cross-signature only after their owner
+  confirms on the device.
+
+**Recovery.** With a lost passphrase, `POST /account/recover` with the recovery code and a new passphrase, from a session
+whose passkey sign-in is at most 10 minutes old. The recovery code opens the root key and the same full rotation follows,
+cross-signed by the previous identity key, so phones follow it on their own and the account gets a notice. A wrong code
+counts like a wrong passphrase (5 per account and 15 minutes) and leaves a notice. Whoever holds the recovery code and a passkey of the
+account can therefore re-key it, with only the notice to show for it.
+
+Rotation and recovery both answer with a new recovery code, shown once, and change nothing until
+`POST /account/keys/confirm` receives its last group (5 tries, 15 minutes, only from the session that started it, which
+then holds the new keys; the account's other sessions are locked). The old recovery code stops working.
+
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
 signed again with the new key at its next unlock; phones accept a new queue-signing key within one key epoch. Write-queue
 items signed with the old key are refused once phones have the new manifest.
