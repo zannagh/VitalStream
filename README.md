@@ -267,7 +267,7 @@ is another unlock). A sign-in alone is not enough.
 **Recovery.** With a lost passphrase, `POST /account/recover` with the recovery code and a new passphrase, from a session
 whose passkey sign-in is at most 10 minutes old. The recovery code opens the root key and the same full rotation follows,
 cross-signed by the previous identity key, so phones follow it on their own and the account gets a notice. A wrong code
-counts like a wrong passphrase (5 per account and 15 minutes). Whoever holds the recovery code and a passkey of the
+counts like a wrong passphrase (5 per account and 15 minutes) and leaves a notice. Whoever holds the recovery code and a passkey of the
 account can therefore re-key it, with only the notice to show for it.
 
 Rotation and recovery both answer with a new recovery code, shown once, and change nothing until

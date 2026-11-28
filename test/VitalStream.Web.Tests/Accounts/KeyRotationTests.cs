@@ -81,6 +81,7 @@ public sealed class KeyRotationTests
         }
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await RecoverAsync(browser, code, NewPassphrase)).StatusCode);
+        Assert.Equal(5, (await NoticeKindsAsync(browser)).Count(k => k == "RecoveryFailed"));
         host.Clock.Advance(TimeSpan.FromMinutes(15));
         Assert.Equal(HttpStatusCode.Forbidden, (await RecoverAsync(browser, code, NewPassphrase)).StatusCode);
         using var anonymous = host.NewBrowser();
