@@ -22,7 +22,7 @@ public sealed class SessionMiddleware(RequestDelegate next)
             }
             else
             {
-                user.SignIn(session.UserId, session.Id);
+                user.SignIn(session.UserId, session.Id, session.CreatedAt);
             }
         }
 
