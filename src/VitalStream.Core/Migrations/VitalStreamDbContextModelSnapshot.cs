@@ -133,6 +133,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("model");
 
+                    b.Property<bool>("NeedsReconfirm")
+                        .HasColumnType("boolean")
+                        .HasColumnName("needs_reconfirm");
+
                     b.Property<string>("OsVersion")
                         .IsRequired()
                         .HasColumnType("text")

@@ -63,6 +63,7 @@ public static class IdentitySetup
         account.MapUnlock();
         account.MapKeyLifecycle();
         account.MapKeyRotation();
+        account.MapReset();
         account.MapNotices();
     }
 }
