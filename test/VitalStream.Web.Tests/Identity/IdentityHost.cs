@@ -20,7 +20,7 @@ internal sealed class IdentityHost : IAsyncDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "vitalstream-test-" + Guid.NewGuid().ToString("N"));
 
-    private IdentityHost(params (string Key, string Value)[] settings)
+    private IdentityHost(Action<IServiceCollection>? configure, params (string Key, string Value)[] settings)
     {
         Database = PostgresTestDatabase.Create();
         var options = new DbContextOptionsBuilder<VitalStreamDbContext>();
@@ -40,6 +40,7 @@ internal sealed class IdentityHost : IAsyncDisposable
                     services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
                     Logs.Register(services);
                     services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(Spans));
+                    configure?.Invoke(services);
                 });
             });
     }
@@ -59,9 +60,12 @@ internal sealed class IdentityHost : IAsyncDisposable
 
     public string TokenFile { get; }
 
-    public static IdentityHost Start(params (string Key, string Value)[] settings)
+    public static IdentityHost Start(params (string Key, string Value)[] settings) => Start(null, settings);
+
+    /// <summary>The host with services replaced by the test.</summary>
+    public static IdentityHost Start(Action<IServiceCollection>? configure, params (string Key, string Value)[] settings)
     {
-        var host = new IdentityHost(settings);
+        var host = new IdentityHost(configure, settings);
         host.Factory.StartServer();
         return host;
     }

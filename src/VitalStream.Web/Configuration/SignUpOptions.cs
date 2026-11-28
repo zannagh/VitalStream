@@ -3,7 +3,7 @@
 
 namespace VitalStream.Web.Configuration;
 
-/// <summary>Settings under <c>VitalStream:SignUp</c>. Nothing signs anyone up yet; this is only the switch.</summary>
+/// <summary>Settings under <c>VitalStream:SignUp</c>. Read when a sign-up starts and when it finishes.</summary>
 public sealed class SignUpOptions
 {
     public const string SectionName = "VitalStream:SignUp";

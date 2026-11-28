@@ -105,7 +105,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Hosting:Replicas` | `1` | How many copies of the host run. Only 1 is supported, because rate limits and sign-in state live in the process; any other value stops the start. A deployment should pass its replica count here |
 | `ConnectionStrings:VitalStream` | none, required | The PostgreSQL database (see Database) |
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
-| `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite. Nothing reads it yet |
+| `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
 | `VitalStream:Telemetry:TraceSampleRatio` | `1` | Share of requests that are traced, from 0 to 1 |
@@ -132,8 +132,9 @@ the health port: when the public port is full, a probe sent there fails and a he
 for 24 hours) to `VitalStream:Setup:TokenFile`, readable by the service user only, and logs only the file's path. Each
 start replaces it, an expired one is replaced within 5 minutes, one whose file could not be written within 30 seconds, until the instance is claimed; then the file is
 deleted. Whoever presents it creates the owner account, so keep
-the file private and claim the instance soon after the first start. The owner creates a passkey while claiming: that
-passkey is how the owner signs in from then on.
+the file private and claim the instance soon after the first start. Open the public origin in a browser, enter the
+token and a name, and create a passkey: that passkey is how the owner signs in from then on. The sign-in page is a
+static file with its script in `wwwroot/js`, within the content security policy.
 
 **Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). The relying party id is the host name of the public
 origin, and only that exact origin is accepted, so a passkey made for one host name does not work on another: choose the
@@ -142,6 +143,11 @@ issued by the server and nothing is kept for a ceremony in progress: its state i
 the process, into a handle the page holds, and bound to a random value in the cookie `__Host-vs_ceremony` (HttpOnly,
 Secure, SameSite=Strict, 2 minutes). A ceremony is accepted once, within 2 minutes, from the browser that started it; a
 restart only drops ceremonies in progress.
+
+**New accounts.** With `VitalStream:SignUp:PublicEnabled` off (the default), an account needs an invite code from the
+owner: 128 random bits, valid for 7 days, usable once, stored only as a hash and shown to the owner once. With it on,
+anyone can create an account without a code: at most 10 uninvited sign-up starts per client and hour, and 50 finished
+uninvited sign-ups per hour for the whole instance. Invited sign-ups never count against either. Only the owner (the account that claimed the instance) can create invites.
 
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
 domain), a random 256-bit value. The server stores only its SHA-256 hash. A session ends after 12 hours, or after 60
@@ -152,6 +158,8 @@ that ends the oldest.
 | Endpoint | Meaning |
 | --- | --- |
 | `POST /auth/claim` | Starts creating the owner account with the setup token; returns passkey creation options |
+| `POST /auth/signup` | Starts creating an account with an invite code, or without one where public sign-up is on |
+| `POST /auth/invites` | The owner creates an invite code |
 | `POST /auth/register` | Finishes creating an account with the new passkey and signs it in |
 | `POST /auth/login/start`, `POST /auth/login` | Passkey sign-in |
 | `GET /auth/me` | The signed-in account, or 401 |

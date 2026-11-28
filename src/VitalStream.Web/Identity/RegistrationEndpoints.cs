@@ -79,7 +79,17 @@ public static class RegistrationEndpoints
         }
 
         var passkey = await passkeys.VerifyRegistrationAsync(ceremony, body.Credential, cancellationToken);
-        var issued = passkey is null ? null : await accounts.CreateAsync(ceremony, passkey, cancellationToken);
+        if (passkey is null)
+        {
+            return Results.BadRequest();
+        }
+
+        if (!RegistrationGate.Admits(http, ceremony))
+        {
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        var issued = await accounts.CreateAsync(ceremony, passkey, cancellationToken);
         if (issued is null)
         {
             return Results.BadRequest();

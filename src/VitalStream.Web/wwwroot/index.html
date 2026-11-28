@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VitalStream sign-in</title>
+  <script src="/js/passkeys.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>VitalStream</h1>
+    <p id="status" role="status"></p>
+
+    <section id="signed-out">
+      <h2>Sign in</h2>
+      <button type="button" id="login">Sign in with a passkey</button>
+
+      <h2>Create an account</h2>
+      <p>With an invite code from the owner. Without one, this works only where public sign-up is on.</p>
+      <label>Invite code <input id="invite-code" autocomplete="off" spellcheck="false"></label>
+      <label>Your name <input id="signup-name" autocomplete="name" maxlength="64"></label>
+      <button type="button" id="signup">Create the account</button>
+
+      <h2>Claim this instance</h2>
+      <p>Only for a new server: use the setup token from the server's data volume.</p>
+      <label>Setup token <input id="setup-token" autocomplete="off" spellcheck="false"></label>
+      <label>Your name <input id="claim-name" autocomplete="name" maxlength="64"></label>
+      <button type="button" id="claim">Create the owner account</button>
+    </section>
+
+    <section id="signed-in" hidden>
+      <h2>Signed in as <span id="account-name"></span></h2>
+      <button type="button" id="logout">Sign out</button>
+      <div id="owner" hidden>
+        <h3>Invite someone</h3>
+        <button type="button" id="invite">Create an invite code</button>
+        <p>Share it privately. It works once and for 7 days: <output id="invite-output"></output></p>
+      </div>
+      <h3>Sessions</h3>
+      <ul id="sessions"></ul>
+    </section>
+  </main>
+</body>
+</html>
