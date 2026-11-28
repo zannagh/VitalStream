@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Sessions;
 using VitalStream.Web.Hosting;
 
 namespace VitalStream.Web.Logging;
@@ -23,6 +24,7 @@ public static class AllowedLogFields
         [(RequestLogMiddleware.Category, "ElapsedMilliseconds")] = value => value is long and >= 0,
         [(CrashReport.Category, "ThrownType")] = value => value is string,
         [(SetupTokenIssuer.Category, "ThrownType")] = value => value is string,
+        [(ExpiredRowPurge.Category, "ThrownType")] = value => value is string,
 
         // The configured path of the setup token file, never the token.
         [(SetupTokenIssuer.Category, "TokenFile")] = value => value is string,

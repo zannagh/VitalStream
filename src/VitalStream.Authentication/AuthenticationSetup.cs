@@ -22,6 +22,7 @@ public static class AuthenticationSetup
         services.AddScoped<RequestUser>();
         services.Replace(ServiceDescriptor.Scoped<ICurrentUser>(provider => provider.GetRequiredService<RequestUser>()));
         services.AddScoped<SessionStore>();
+        services.AddHostedService<ExpiredRowPurge>();
 
         services.AddScoped<SetupTokens>();
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);

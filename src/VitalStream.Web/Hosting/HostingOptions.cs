@@ -24,6 +24,13 @@ public sealed class HostingOptions
     public long MaxConcurrentUpgradedConnections { get; set; } = 64;
 
     /// <summary>
+    /// How many copies of the host run against the database. Only 1 is supported: rate limits and sign-in ceremonies are
+    /// kept in the process, so more copies would multiply the limits. A deployment passes its replica count here, and the
+    /// host refuses to start with any other value.
+    /// </summary>
+    public int Replicas { get; set; } = 1;
+
+    /// <summary>
     /// IP addresses or CIDR ranges of reverse proxies that terminate TLS. Only their forwarded headers are believed.
     /// </summary>
     public IList<string> TrustedProxies { get; } = [];

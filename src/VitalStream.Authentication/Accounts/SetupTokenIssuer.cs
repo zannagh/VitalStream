@@ -9,8 +9,9 @@ using Microsoft.Extensions.Options;
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
-/// At start, issues a setup token if the instance is unclaimed and writes it to <see cref="SetupOptions.TokenFile"/>,
-/// readable by the service user only. The log names only the file. If the database cannot be reached yet, it tries again.
+/// Keeps the setup token of an unclaimed instance in <see cref="SetupOptions.TokenFile"/>, readable by the service user
+/// only: a fresh one at start, a new one whenever the current one has expired, and no file once the instance is claimed.
+/// The log names only the file. Database errors are retried on the next round.
 /// </summary>
 public sealed partial class SetupTokenIssuer(
     IServiceScopeFactory scopes,
@@ -20,59 +21,50 @@ public sealed partial class SetupTokenIssuer(
 {
     public const string Category = "VitalStream.Authentication.Accounts.SetupTokenIssuer";
 
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    /// <summary>One round. <paramref name="replaceLive"/> is set at start, when the old token is no longer known.</summary>
+    /// <returns>True once the instance is claimed: then nothing is left to do.</returns>
+    public async Task<bool> RunOnceAsync(bool replaceLive, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var tokens = scope.ServiceProvider.GetRequiredService<SetupTokens>();
+        var outcome = await tokens.IssueIfUnclaimedAsync(replaceLive, cancellationToken);
+        var path = Path.GetFullPath(options.Value.TokenFile);
+        if (outcome.Claimed)
+        {
+            SetupTokenFile.Delete(path);
+        }
+        else if (outcome.Token is not null)
+        {
+            SetupTokenFile.Write(path, outcome.Token);
+            LogIssued(path);
+        }
+
+        return outcome.Claimed;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var first = true;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await IssueAsync(stoppingToken);
-                return;
+                if (await RunOnceAsync(first, stoppingToken))
+                {
+                    return;
+                }
+
+                first = false;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 LogFailed(exception.GetType().FullName ?? "unknown");
             }
 
-            await Task.Delay(RetryDelay, time, stoppingToken);
+            await Task.Delay(Interval, time, stoppingToken);
         }
-    }
-
-    private static void WriteOwnerOnly(string path, string token)
-    {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        // Deleted first: the mode below applies only to a file that is created.
-        File.Delete(path);
-        var stream = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-        {
-            stream.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        using var writer = new StreamWriter(path, stream);
-        writer.WriteLine(token);
-    }
-
-    private async Task IssueAsync(CancellationToken cancellationToken)
-    {
-        await using var scope = scopes.CreateAsyncScope();
-        var tokens = scope.ServiceProvider.GetRequiredService<SetupTokens>();
-        var token = await tokens.IssueIfUnclaimedAsync(cancellationToken);
-        if (token is null)
-        {
-            return;
-        }
-
-        var path = Path.GetFullPath(options.Value.TokenFile);
-        WriteOwnerOnly(path, token);
-        LogIssued(path);
     }
 
     [LoggerMessage(

@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Entities;
@@ -37,31 +39,54 @@ public sealed class SetupTokenTests
     }
 
     [PostgresFact]
-    public async Task IssuingAgain_ReplacesTheSetupToken()
+    public async Task LiveToken_IsKept_AndAnExpiredOneIsReplaced()
+    {
+        await using var host = IdentityHost.Start();
+        var first = await host.SetupTokenAsync();
+        var issuer = Issuer(host);
+
+        await issuer.RunOnceAsync(replaceLive: false, CancellationToken.None);
+        var kept = await File.ReadAllTextAsync(host.TokenFile);
+        host.Clock.Advance(SetupTokens.Lifetime);
+        await issuer.RunOnceAsync(replaceLive: false, CancellationToken.None);
+        var replaced = (await File.ReadAllTextAsync(host.TokenFile)).Trim();
+
+        Assert.Equal(first, kept.Trim());
+        Assert.NotEqual(first, replaced);
+        Assert.Equal(SecretTokens.Hash(replaced), Assert.Single(await SetupRowsAsync(host)).IdHash);
+    }
+
+    [PostgresFact]
+    public async Task IssuingAtStart_ReplacesALiveSetupToken()
     {
         await using var host = IdentityHost.Start();
         var first = await host.SetupTokenAsync();
         var tokens = new SetupTokens(host.Contexts, host.Clock);
 
-        var second = await tokens.IssueIfUnclaimedAsync(CancellationToken.None);
+        var second = await tokens.IssueIfUnclaimedAsync(replaceLive: true, CancellationToken.None);
 
         var row = Assert.Single(await SetupRowsAsync(host));
-        Assert.NotEqual(first, second);
-        Assert.Equal(SecretTokens.Hash(second!), row.IdHash);
+        Assert.NotEqual(first, second.Token);
+        Assert.Equal(SecretTokens.Hash(second.Token!), row.IdHash);
     }
 
     [PostgresFact]
-    public async Task ClaimedInstance_GetsNoSetupToken_AndLosesAnyLeftOver()
+    public async Task ClaimedInstance_GetsNoSetupToken_AndLosesTheRowAndTheFile()
     {
         await using var host = IdentityHost.Start();
         await host.SetupTokenAsync();
         await IdentityFlows.SeedAccountAsync(host.Contexts, isOwner: true);
-        var tokens = new SetupTokens(host.Contexts, host.Clock);
 
-        var issued = await tokens.IssueIfUnclaimedAsync(CancellationToken.None);
+        var done = await Issuer(host).RunOnceAsync(replaceLive: false, CancellationToken.None);
 
-        Assert.Null(issued);
+        Assert.True(done);
+        Assert.False(File.Exists(host.TokenFile));
         Assert.Empty(await SetupRowsAsync(host));
+    }
+
+    private static SetupTokenIssuer Issuer(IdentityHost host)
+    {
+        return host.Factory.Services.GetServices<IHostedService>().OfType<SetupTokenIssuer>().Single();
     }
 
     private static async Task<List<OneTimeToken>> SetupRowsAsync(IdentityHost host)
