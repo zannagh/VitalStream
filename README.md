@@ -225,6 +225,20 @@ one job per account (a second one gets 429), first come first served, and at mos
 
 The consent wording is a placeholder until the final text is written.
 
+## Unlock
+
+Reading or changing anything encrypted needs an unlocked session. `POST /account/unlock` with the passphrase opens the
+root key, then the identity key and every group key, each checked against the public key stored beside it, and holds
+them in this process for that session only: they end after 15 minutes without use, 8 hours after the unlock, on
+`POST /account/lock`, on sign-out, and within 30 seconds of the session ending any other way. They are never written
+anywhere and a restart drops them. A passphrase wrap made with weaker Argon2id parameters than the current ones is
+replaced at unlock. `GET /account/unlock` says whether the session is unlocked and whether its passphrase was typed
+within the last 10 minutes, which sensitive actions will require (typing it again is another unlock).
+
+Each client may try 20 unlocks per 15 minutes, and each account may get the passphrase wrong 5 times per 15 minutes;
+then unlocking waits for the window to end, even with the right passphrase. Answers: 204 unlocked, 403 wrong
+passphrase, 429 limited or the account's previous attempt still running, 503 busy, 409 no usable keys.
+
 ## Container
 
 ```bash
