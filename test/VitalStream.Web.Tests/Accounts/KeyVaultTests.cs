@@ -134,6 +134,35 @@ public sealed class KeyVaultTests
         Assert.True(vault.Store(session, user, Unlocked(user), vault.BeginUnlock()));
     }
 
+    [Fact]
+    public void LockingTheAccount_RefusesUnlocksStillRunning_InSessionsThatHeldNoKeysYet()
+    {
+        using var vault = new KeyVault(clock);
+        var (acting, other, user) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var inFlight = vault.BeginUnlock();
+        Assert.True(vault.Store(acting, user, Unlocked(user), vault.BeginUnlock()));
+
+        vault.LockOthers(user, acting);
+
+        Assert.False(vault.Store(other, user, Unlocked(user), inFlight));
+        Assert.True(vault.IsUnlocked(acting, user));
+        Assert.True(vault.Store(other, user, Unlocked(user), vault.BeginUnlock()));
+        Assert.True(vault.Store(Guid.NewGuid(), Guid.NewGuid(), Unlocked(Guid.NewGuid()), inFlight));
+    }
+
+    [Fact]
+    public void Keys_AreCurrentOnlyForTheEpochAndIdentityKeyTheyWereOpenedWith()
+    {
+        var userId = Guid.NewGuid();
+        var (rootKey, user, groups) = SyntheticKeys.Create(userId);
+        using var keys = UnlockedKeys.Open(rootKey, user, groups);
+
+        Assert.True(keys.AreCurrentFor(user));
+        Assert.False(keys.AreCurrentFor(new Core.Entities.User { Id = userId, Name = "x", KeyEpoch = 2, IdentityPublicKey = user.IdentityPublicKey }));
+        Assert.False(keys.AreCurrentFor(new Core.Entities.User { Id = userId, Name = "x", KeyEpoch = 1, IdentityPublicKey = new byte[32] }));
+        Assert.False(keys.AreCurrentFor(new Core.Entities.User { Id = userId, Name = "x", KeyEpoch = 1 }));
+    }
+
     private static bool Use(KeyVault vault, Guid session, Guid user) => vault.TryUse(session, user, _ => true, out _);
 
     private static UnlockedKeys Unlocked(Guid userId)
