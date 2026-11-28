@@ -29,4 +29,19 @@ public enum NoticeKind
 
     /// <summary>A reset was carried out: the account's data and keys are gone.</summary>
     ResetDone,
+
+    /// <summary>A phone enrolled; the device list shows which.</summary>
+    DeviceEnrolled,
+
+    /// <summary>A phone was unpaired, from the web or by itself.</summary>
+    DeviceUnpaired,
+
+    /// <summary>
+    /// A phone presented a device secret that had already been replaced, so a copy of it is likely in other hands; the
+    /// phone was unpaired (unless it was the last one while a reset is pending, then only the request was refused).
+    /// </summary>
+    DeviceSecretReused,
+
+    /// <summary>A phone proposed a second next secret while the first one was still unused; the request was refused.</summary>
+    DeviceSecretConflict,
 }

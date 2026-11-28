@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Options;
 using VitalStream.Web.Hosting;
+using VitalStream.Web.Sync;
 
 namespace VitalStream.Web.Security;
 
@@ -13,8 +14,9 @@ namespace VitalStream.Web.Security;
 /// <item>Every state change and every WebSocket handshake must carry the configured origin.</item>
 /// <item>On the Blazor hub, any request that names an origin must name that one.</item>
 /// </list>
-/// Without a configured origin, all of these are refused. There is no exemption yet: an endpoint for non-browser
-/// clients that authenticate with a bearer token needs an explicit one, and must then ignore cookies.
+/// Without a configured origin, all of these are refused. The one exemption is the phone's sync API
+/// (<see cref="SyncPaths"/>): it authenticates with a bearer device credential only and never reads the session cookie,
+/// so a request from another origin carries no authority there.
 /// </summary>
 public sealed class OriginCheckMiddleware(RequestDelegate next, IOptions<HostingOptions> options)
 {
@@ -48,6 +50,11 @@ public sealed class OriginCheckMiddleware(RequestDelegate next, IOptions<Hosting
 
     private bool IsAllowed(HttpRequest request)
     {
+        if (SyncPaths.IsSync(request.Path) && !IsWebSocketUpgrade(request))
+        {
+            return true;
+        }
+
         var origin = request.Headers.Origin;
         var required = !IsSafeMethod(request.Method) || IsWebSocketUpgrade(request) ||
                        (origin.Count > 0 && request.Path.StartsWithSegments(HubPath));

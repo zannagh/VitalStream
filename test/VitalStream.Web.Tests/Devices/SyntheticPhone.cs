@@ -1,0 +1,102 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Buffers.Text;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using VitalStream.Authentication.Devices;
+using VitalStream.Crypto.Keys;
+using VitalStream.Web.Sync;
+using VitalStream.Web.Tests.Identity;
+
+namespace VitalStream.Web.Tests.Devices;
+
+/// <summary>
+/// A phone as the sync API sees it: an X25519 key, its secrets and its credential. It sends no cookies and no Origin,
+/// and keeps one proposed secret until it is used, as the app does.
+/// </summary>
+internal sealed class SyntheticPhone : IDisposable
+{
+    private readonly HttpClient client;
+
+    private SyntheticPhone(IdentityHost host)
+    {
+        client = host.Factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = false,
+            BaseAddress = new Uri(TestHost.PublicOrigin),
+        });
+    }
+
+    public Guid DeviceId { get; private set; }
+
+    public byte[] Secret { get; private set; } = RandomNumberGenerator.GetBytes(DeviceCredential.SecretBytes);
+
+    public byte[]? Pending { get; set; }
+
+    public string Credential => DeviceCredential.Format(DeviceId, Secret);
+
+    /// <summary>A phone that enrolled with a fresh code from <paramref name="browser"/>, which must be unlocked.</summary>
+    public static async Task<SyntheticPhone> PairAsync(IdentityHost host, Browser browser)
+    {
+        var phone = new SyntheticPhone(host);
+        var offer = await browser.PostForJsonAsync("/account/devices/pairing");
+        using var enrolled = await phone.EnrollAsync(offer.GetProperty("code").GetString()!);
+        enrolled.EnsureSuccessStatusCode();
+        phone.DeviceId = (await enrolled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid();
+        return phone;
+    }
+
+    public static SyntheticPhone Unenrolled(IdentityHost host) => new(host);
+
+    public static object EnrollBody(string code, byte[] secret)
+    {
+        using var key = GroupKeys.Create();
+        return new
+        {
+            code,
+            model = "SyntheticPhone1,1",
+            osVersion = "0.0",
+            publicKey = GroupKeys.PublicKeyBytes(key),
+            secretHash = DeviceCredential.Hash(secret),
+        };
+    }
+
+    public Task<HttpResponseMessage> EnrollAsync(string code, object? body = null) =>
+        client.PostAsJsonAsync("/sync/v1/devices", body ?? EnrollBody(code, Secret));
+
+    /// <summary>Sends with <paramref name="credential"/> (default: the current one) and, if given, a proposed next secret.</summary>
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? credential = null, byte[]? propose = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + (credential ?? Credential));
+        if (propose is not null)
+        {
+            request.Headers.Add(SyncPaths.NextSecretHeader, Base64Url.EncodeToString(DeviceCredential.Hash(propose)));
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    public Task<HttpResponseMessage> GetAsync(string path, byte[]? propose = null) => SendAsync(HttpMethod.Get, path, propose: propose);
+
+    /// <summary>One rotation as the app does it: propose, then use the proposed secret. Returns the replaced secret.</summary>
+    public async Task<byte[]> RotateAsync()
+    {
+        Pending ??= RandomNumberGenerator.GetBytes(DeviceCredential.SecretBytes);
+        using (var proposed = await GetAsync("/sync/v1/notices", Pending))
+        {
+            proposed.EnsureSuccessStatusCode();
+        }
+
+        var old = Secret;
+        (Secret, Pending) = (Pending, null);
+        using var promoted = await GetAsync("/sync/v1/notices");
+        promoted.EnsureSuccessStatusCode();
+        return old;
+    }
+
+    public void Dispose() => client.Dispose();
+}
