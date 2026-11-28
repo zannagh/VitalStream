@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Notices;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -51,9 +52,13 @@ public sealed class KeyRotations(
                 return (RotationOutcome.TooWeak, null);
             }
 
-            return vault.TryUse(sessionId, userId, current => Rotate(user, current, passphrase, true, NoticeKind.KeysRotated), out var made)
-                ? (RotationOutcome.Prepared, made)
-                : (RotationOutcome.NoKeys, null);
+            // Keys the session opened before another rotation or recovery are stale: refuse rather than rotate from them.
+            var used = vault.TryUse(
+                sessionId,
+                userId,
+                current => current.AreCurrentFor(user) ? Rotate(user, current, passphrase, true, NoticeKind.KeysRotated) : default((PreparedRotation, string)?),
+                out var made);
+            return used && made is not null ? (RotationOutcome.Prepared, made) : (RotationOutcome.NoKeys, null);
         }, cancellationToken);
     }
 
@@ -78,7 +83,7 @@ public sealed class KeyRotations(
             return (user is null ? RotationOutcome.HeldElsewhere : RotationOutcome.NoKeys, null);
         }
 
-        return await PrepareAsync(user, sessionId, () =>
+        var started = await PrepareAsync(user, sessionId, () =>
         {
             if (!IsAccepted(user, passphrase, offerToken))
             {
@@ -87,6 +92,12 @@ public sealed class KeyRotations(
 
             return mayTry() ? Recover(user, rows!.Value.Groups, wrap, code, passphrase, onFailure) : (RotationOutcome.AccountLimited, null);
         }, cancellationToken);
+        if (started.Outcome == RotationOutcome.WrongCode)
+        {
+            await NoteAsync(NoticeRows.New(userId, NoticeKind.RecoveryFailed, time.GetUtcNow()), cancellationToken);
+        }
+
+        return started;
     }
 
     /// <summary>Saves the session's rotation once the last group matches, and unlocks the session with the new keys.</summary>
@@ -104,6 +115,8 @@ public sealed class KeyRotations(
             return KeyConfirmOutcome.KeysChanged;
         }
 
+        // Locked first: every unlock of the account still running read the old keys and must not store them.
+        vault.LockOthers(userId, sessionId);
         await using var context = contexts.For(userId);
         var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         var groups = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
@@ -118,8 +131,22 @@ public sealed class KeyRotations(
             vault.EndUnlock(ticket);
         }
 
-        vault.LockOthers(userId, sessionId);
         return KeyConfirmOutcome.Saved;
+    }
+
+    // Repeat-safe: a repeat after a lost commit reply finds the notice by its id.
+    private async Task NoteAsync(Notice notice, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(notice.UserId);
+        await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(notice.UserId);
+            if (!await context.Notices.AnyAsync(n => n.Id == notice.Id, cancellationToken))
+            {
+                context.Notices.Add(new Notice { Id = notice.Id, UserId = notice.UserId, Kind = notice.Kind, CreatedAt = notice.CreatedAt });
+                await context.SaveChangesAsync(cancellationToken);
+            }
+        });
     }
 
     private bool IsAccepted(User user, string passphrase, string? offerToken) =>

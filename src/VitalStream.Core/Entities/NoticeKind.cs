@@ -17,6 +17,9 @@ public enum NoticeKind
     /// <summary>The recovery code was used to set a new passphrase.</summary>
     RecoveryUsed,
 
+    /// <summary>Someone signed in to the account tried a recovery code that does not open it.</summary>
+    RecoveryFailed,
+
     /// <summary>The instance's queue-signing key changed, and the key manifest lists the new one.</summary>
     QueueSigningKeyChanged,
 
