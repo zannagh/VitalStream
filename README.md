@@ -334,8 +334,31 @@ minute). A conflicting proposal raises at most one unread notice per device.
 
 **Sync API** (`/sync/v1`, bearer only, paths matched ignoring case). It skips the Origin check and the session
 middleware: a cookie sent there is ignored. Its own middleware checks the credential before a body is read, and a body
-larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and `DELETE device` unpairs
-the device itself.
+larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET manifest` returns the signed key manifest with the queue-signing key's statement that it is current
+(`Ed25519(qsk, canon("VS1","sync-fresh",user_id,SHA-256(manifest),issued_at_ms))`), so someone who can write the
+database but lacks that key cannot serve a phone an old manifest as current; the phone checks it against its pinned
+key and its own clock. `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
+`DELETE device` unpairs the device itself. After a reset a device may not upload until `POST device/confirm` records its
+owner's confirmation on the phone (accepted once the account has keys again; it raises a notice).
+
+**Upload.** `POST /sync/v1/batches` takes one batch: batch id, content hash, key and group epoch, the data key as the
+phone sealed it to the group key, and up to 500 samples (1 MiB of ciphertext) of that one group, each with its plaintext
+columns, nonce and ciphertext. The server never opens them. Every sample's type must belong to the batch's group (and
+the database ties the group to the data key's); epochs must be the current ones (409: fetch the manifest again). The
+content hash is `SHA-256(canon("VS1","batch",batch_id,key_epoch,group,group_epoch,hpke_enc,wrapped_dek,commit_tag))`
+followed by `canon(uuid,type,start_us,end_us,source_id,payload_version,nonce,ciphertext)` for each sample in order, and
+must match. The same device and batch id with the same hash returns the stored result, also after a commit whose reply
+was lost; with another hash it gets 409. Sample UUIDs the account already holds, live or tombstoned, are refused and
+listed in the answer; the rest is stored. Uploads of one account run one after another under a lock on its row.
+
+**Device deletes.** `POST /sync/v1/deletes` with up to 500 UUIDs tombstones samples the device uploaded itself (others
+are ignored), at most 500 a day or 2 % of its uploads, whichever is smaller. The rest wait in `pending_deletes` with a
+notice, until the owner confirms (`POST /account/devices/{id}/pending-deletes/confirm`, passphrase within 10 minutes)
+or drops them (`DELETE …/pending-deletes`, unlocked session). A tombstone reaches the change feed at once and keeps its
+ciphertext for 7 days: `POST /account/devices/{id}/restore` with `{"since":…}` (unlocked session) restores what the
+device deleted since then. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)
+tombstones everything the device uploaded since then. An hourly job drops the ciphertext of tombstones older than 7 days
+and the tombstones after 30, one account per transaction.
 
 **Unpairing.** `DELETE /account/devices/{id}` needs the passphrase within 10 minutes; the device's credential stops at
 once and a notice is raised. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
