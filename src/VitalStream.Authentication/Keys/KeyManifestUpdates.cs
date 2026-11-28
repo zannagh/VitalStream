@@ -18,7 +18,7 @@ namespace VitalStream.Authentication.Keys;
 /// holds an old key keeps what they could read (accepted residual), new data is sealed to the new key. Both need the
 /// session's unlocked keys and run as one transaction inside the execution strategy, safe to repeat.
 /// </summary>
-public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault vault, InstanceKeys instance, TimeProvider time)
+public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault vault, InstanceKeys instance, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>
     /// Rotates <paramref name="group"/>. The new key joins this session's keys; the account's other sessions are
@@ -147,7 +147,9 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, signed), cancellationToken);
             context.Notices.Add(new Notice { Id = notice.Id, UserId = notice.UserId, Kind = notice.Kind, Group = notice.Group, CreatedAt = notice.CreatedAt });
             await context.SaveChangesAsync(cancellationToken);
+            anchors.Propose(user.Id, signed);
             await transaction.CommitAsync(cancellationToken);
+            anchors.Confirm(user.Id, signed);
             return true;
         });
     }

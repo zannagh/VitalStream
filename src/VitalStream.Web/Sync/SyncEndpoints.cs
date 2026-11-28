@@ -61,6 +61,7 @@ public static class SyncEndpoints
         DeviceCaller caller,
         BoundContextFactory contexts,
         InstanceKeys instance,
+        ManifestAnchors anchors,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -69,6 +70,12 @@ public static class SyncEndpoints
         if (manifest is null)
         {
             return Results.Conflict();
+        }
+
+        // The database holds a manifest older than one this server signed (rolled back or restored): vouch for nothing.
+        if (anchors.Check(caller.UserId, manifest) is null)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
         var issuedAt = time.GetUtcNow().ToUnixTimeMilliseconds();

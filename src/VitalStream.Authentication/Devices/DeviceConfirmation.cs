@@ -33,7 +33,7 @@ public sealed class DeviceConfirmation(BoundContextFactory contexts, TimeProvide
                 .ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, false), cancellationToken);
             if (confirmed == 1)
             {
-                context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceConfirmed, time.GetUtcNow()));
+                context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceConfirmed, time.GetUtcNow(), deviceId: deviceId));
                 await context.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }

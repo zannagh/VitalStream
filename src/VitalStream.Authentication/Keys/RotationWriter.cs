@@ -15,7 +15,7 @@ namespace VitalStream.Authentication.Keys;
 /// epochs are added, the passphrase and recovery wraps are replaced, and the cross-signed manifest and a notice are
 /// written. Runs inside the execution strategy; a repeat after a lost commit reply finds the new identity key.
 /// </summary>
-public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys instance, TimeProvider time)
+public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys instance, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>True when saved; false when the keys changed since the rotation was made.</summary>
     public async Task<bool> SaveAsync(Pending<PreparedRotation> pending, CancellationToken cancellationToken)
@@ -63,7 +63,9 @@ public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys in
         }
 
         await context.SaveChangesAsync(cancellationToken);
+        anchors.Propose(rotation.UserId, user.Manifest);
         await transaction.CommitAsync(cancellationToken);
+        anchors.Confirm(rotation.UserId, user.Manifest);
         return true;
     }
 

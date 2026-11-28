@@ -96,6 +96,34 @@ public sealed class UploadTests
         Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
     }
 
+    [PostgresFact]
+    public async Task RolledBackManifest_IsNotVouchedFor_AndUploadsAgainstItAreRefused()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        byte[] current;
+        await using (var context = host.Contexts.For(userId))
+        {
+            current = (await context.Users.SingleAsync()).Manifest!;
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+
+        // A database writer puts back the manifest and group keys from before the rotation.
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.GroupKeys.Where(g => g.GroupEpoch == 2).ExecuteDeleteAsync();
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, current));
+        }
+
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
+        using var owned = dataKey;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, batch)).StatusCode);
+        Assert.True(File.Exists(host.AnchorFile));
+    }
+
     internal static async Task<HttpResponseMessage> PostAsync(SyntheticPhone phone, BatchUpload batch) =>
         await phone.SendAsync(HttpMethod.Post, "/sync/v1/batches", body: batch);
 
