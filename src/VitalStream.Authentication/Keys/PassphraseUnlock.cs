@@ -38,13 +38,49 @@ public sealed partial class PassphraseUnlock(
         CancellationToken cancellationToken)
     {
         var ticket = vault.BeginUnlock();
+        try
+        {
+            return await UnlockAsync(userId, sessionId, passphrase, mayTry, onFailure, ticket, cancellationToken);
+        }
+        finally
+        {
+            vault.EndUnlock(ticket);
+        }
+    }
+
+    private static KeyWrap Copy(KeyWrap w) => new()
+    {
+        Id = w.Id,
+        UserId = w.UserId,
+        Kind = w.Kind,
+        KeyEpoch = w.KeyEpoch,
+        Kdf = w.Kdf,
+        PepperId = w.PepperId,
+        Salt = w.Salt,
+        Nonce = w.Nonce,
+        Ciphertext = w.Ciphertext,
+    };
+
+    private async Task<UnlockOutcome> UnlockAsync(
+        Guid userId,
+        Guid sessionId,
+        string passphrase,
+        Func<bool> mayTry,
+        Action onFailure,
+        long ticket,
+        CancellationToken cancellationToken)
+    {
         var (outcome, stored) = await LoadAsync(userId, cancellationToken);
         if (stored is null)
         {
             return outcome;
         }
 
-        var (status, attempt) = await queue.RunAsync(userId, () => Attempt(stored, passphrase, mayTry, onFailure), cancellationToken);
+        var (status, attempt) = await queue.RunAsync(
+            userId,
+            KdfJob.Unlock,
+            () => Attempt(stored, passphrase, mayTry, onFailure),
+            cancellationToken);
         if (status != KdfQueueStatus.Done)
         {
             return status == KdfQueueStatus.AccountBusy ? UnlockOutcome.AccountBusy : UnlockOutcome.TimedOut;
@@ -71,19 +107,6 @@ public sealed partial class PassphraseUnlock(
         return vault.Store(sessionId, userId, keys, ticket) ? UnlockOutcome.Unlocked : UnlockOutcome.LockedMeanwhile;
     }
 
-    private static KeyWrap Copy(KeyWrap w) => new()
-    {
-        Id = w.Id,
-        UserId = w.UserId,
-        Kind = w.Kind,
-        KeyEpoch = w.KeyEpoch,
-        Kdf = w.Kdf,
-        PepperId = w.PepperId,
-        Salt = w.Salt,
-        Nonce = w.Nonce,
-        Ciphertext = w.Ciphertext,
-    };
-
     private async Task<(UnlockOutcome Outcome, StoredKeys? Stored)> LoadAsync(Guid userId, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
@@ -97,7 +120,7 @@ public sealed partial class PassphraseUnlock(
             .Where(w => w.Kind == KeyWrapKind.Passphrase && w.KeyEpoch == user.KeyEpoch)
             .SingleOrDefaultAsync(cancellationToken);
         var kdf = wrap is null ? null : KdfPolicy.FromJson(wrap.Kdf);
-        if (wrap is null || kdf is null || wrap.PepperId != instance.Pepper.Id)
+        if (wrap is null || kdf is null || !IsAllowed(kdf) || wrap.PepperId != instance.Pepper.Id)
         {
             return (UnlockOutcome.WrapUnusable, null);
         }
@@ -114,16 +137,21 @@ public sealed partial class PassphraseUnlock(
         }
 
         var (user, wrap, kdf, _) = stored;
-        RootKey rootKey;
+        RootKey? rootKey;
         try
         {
             var header = new WrapHeader(user.Id, wrap.Id, wrap.KeyEpoch);
-            rootKey = RootKeyWraps.UnwrapWithPassphrase(header, passphrase, kdf, instance.Pepper, new WrappedKey(wrap.Salt, wrap.Nonce, wrap.Ciphertext));
+            var wrapped = new WrappedKey(wrap.Salt, wrap.Nonce, wrap.Ciphertext);
+            if (!RootKeyWraps.TryUnwrapWithPassphrase(header, passphrase, kdf, instance.Pepper, wrapped, out rootKey))
+            {
+                onFailure();
+                return new UnlockAttempt(UnlockOutcome.WrongPassphrase);
+            }
         }
         catch (CryptographicException)
         {
-            onFailure();
-            return new UnlockAttempt(UnlockOutcome.WrongPassphrase);
+            // A malformed wrap or a failed Argon2id run (such as an allocation) is not a wrong guess.
+            return new UnlockAttempt(UnlockOutcome.WrapUnusable);
         }
 
         UnlockedKeys keys;
@@ -185,6 +213,19 @@ public sealed partial class PassphraseUnlock(
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         });
+    }
+
+    private static bool IsAllowed(KdfParameters kdf)
+    {
+        try
+        {
+            kdf.EnsureAllowed();
+            return true;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "An account's stored keys do not match their public keys")]

@@ -66,8 +66,9 @@ public static class UnlockEndpoints
             return Results.BadRequest();
         }
 
+        // The client is charged last, so requests refused for the account do not use up a shared address's budget.
         var account = IdentityLimiters.AccountKey(userId);
-        if (!limiters.UnlockAttempts.TryAcquire(ClientKey.For(http.Connection.RemoteIpAddress)) || !limiters.UnlockFailures.HasPermit(account))
+        if (!limiters.UnlockFailures.HasPermit(account) || !limiters.UnlockAttempts.TryAcquire(ClientKey.For(http.Connection.RemoteIpAddress)))
         {
             return Results.StatusCode(StatusCodes.Status429TooManyRequests);
         }

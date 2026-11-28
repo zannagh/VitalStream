@@ -21,19 +21,39 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
     /// <summary>How recent a typed passphrase must be for a sensitive action (step-up).</summary>
     public static readonly TimeSpan StepUpWindow = TimeSpan.FromMinutes(10);
 
-    /// <summary>How long a lock is remembered against unlocks that started before it; longer than any unlock runs.</summary>
-    private static readonly TimeSpan LockMemory = TimeSpan.FromMinutes(5);
-
     private readonly ConcurrentDictionary<Guid, VaultEntry> entries = new();
 
-    private readonly ConcurrentDictionary<Guid, (long Ticket, DateTimeOffset At)> locks = new();
+    // A lock is remembered while an unlock that started before it is still running, however long that takes (a
+    // rewrap may be retried by the execution strategy), and forgotten once none is.
+    private readonly ConcurrentDictionary<Guid, long> locks = new();
+
+    private readonly SortedSet<long> running = [];
 
     private long tickets;
 
     public int Count => entries.Count;
 
-    /// <summary>Takes a ticket before an unlock starts; <see cref="Store"/> refuses it if the session was locked since.</summary>
-    public long BeginUnlock() => Interlocked.Increment(ref tickets);
+    /// <summary>
+    /// Takes a ticket before an unlock starts; <see cref="Store"/> refuses it if the session was locked since. The
+    /// caller hands it back with <see cref="EndUnlock"/> when the unlock is over, stored or not.
+    /// </summary>
+    public long BeginUnlock()
+    {
+        lock (running)
+        {
+            var ticket = Interlocked.Increment(ref tickets);
+            running.Add(ticket);
+            return ticket;
+        }
+    }
+
+    public void EndUnlock(long ticket)
+    {
+        lock (running)
+        {
+            running.Remove(ticket);
+        }
+    }
 
     /// <summary>
     /// Holds <paramref name="keys"/> for the session, replacing (and disposing) keys it held before. False, with the keys
@@ -104,14 +124,18 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
     /// <summary>Ends the session's entry, if it has one, and refuses unlocks of the session that are still running.</summary>
     public void Lock(Guid sessionId)
     {
-        locks[sessionId] = (Interlocked.Increment(ref tickets), time.GetUtcNow());
+        lock (running)
+        {
+            locks[sessionId] = Interlocked.Increment(ref tickets);
+        }
+
         if (entries.TryRemove(sessionId, out var entry))
         {
             End(entry);
         }
     }
 
-    /// <summary>Ends entries past their idle or absolute end, and forgets old locks.</summary>
+    /// <summary>Ends entries past their idle or absolute end, and forgets locks no running unlock predates.</summary>
     public void Sweep()
     {
         var now = time.GetUtcNow();
@@ -129,11 +153,15 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
             }
         }
 
-        foreach (var (sessionId, locked) in locks)
+        lock (running)
         {
-            if (now - locked.At >= LockMemory)
+            var oldest = running.Count == 0 ? long.MaxValue : running.Min;
+            foreach (var (sessionId, locked) in locks)
             {
-                locks.TryRemove(new KeyValuePair<Guid, (long, DateTimeOffset)>(sessionId, locked));
+                if (locked < oldest)
+                {
+                    locks.TryRemove(new KeyValuePair<Guid, long>(sessionId, locked));
+                }
             }
         }
     }
@@ -149,7 +177,7 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
         }
     }
 
-    private bool LockedSince(Guid sessionId, long ticket) => locks.TryGetValue(sessionId, out var locked) && locked.Ticket > ticket;
+    private bool LockedSince(Guid sessionId, long ticket) => locks.TryGetValue(sessionId, out var locked) && locked > ticket;
 
     private DateTimeOffset? Peek(Guid sessionId, Guid userId)
     {

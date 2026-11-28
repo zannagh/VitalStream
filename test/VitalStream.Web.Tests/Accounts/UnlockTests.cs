@@ -92,10 +92,10 @@ public sealed class UnlockTests
         var (userId, browser) = await AccountWithKeysAsync(host);
         var queue = host.Factory.Services.GetRequiredService<KdfQueue>();
         using var release = new ManualResetEventSlim();
-        var own = queue.RunAsync(userId, () => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None);
+        var own = queue.RunAsync(userId, KdfJob.Unlock, () => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await UnlockAsync(browser, Passphrase)).StatusCode);
         var others = Enumerable.Range(0, KdfQueue.Slots - 1)
-            .Select(_ => queue.RunAsync(Guid.NewGuid(), () => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None))
+            .Select(_ => queue.RunAsync(Guid.NewGuid(), KdfJob.Unlock, () => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None))
             .ToList();
 
         var (_, stranger) = await AccountWithKeysAsync(host);
@@ -148,6 +148,27 @@ public sealed class UnlockTests
         using var anonymous = host.NewBrowser();
         Assert.Equal(HttpStatusCode.Unauthorized, (await UnlockAsync(anonymous, Passphrase)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/account/unlock")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task WrapsOutOfTheKdfRange_AreRefusedWithoutCountingAsWrongGuesses()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser) = await AccountWithKeysAsync(host);
+        await using (var context = host.Contexts.For(userId))
+        {
+            var wrap = await context.KeyWraps.SingleAsync();
+            wrap.Kdf = """{"alg":"argon2id","m_kib":1024,"t":1,"p":1}""";
+            await context.SaveChangesAsync();
+        }
+
+        var answers = new List<HttpStatusCode>();
+        for (var i = 0; i < 7; i++)
+        {
+            answers.Add((await UnlockAsync(browser, Passphrase)).StatusCode);
+        }
+
+        Assert.All(answers, a => Assert.Equal(HttpStatusCode.Conflict, a));
     }
 
     internal static async Task<(Guid UserId, Browser Browser)> AccountWithKeysAsync(IdentityHost host)
