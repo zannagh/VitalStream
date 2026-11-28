@@ -41,6 +41,11 @@ public sealed class HostingOptionsValidator(IHostEnvironment environment, IConfi
         {
             failures.Add("VitalStream:Hosting:MaxConcurrentConnections and ...UpgradedConnections must be positive.");
         }
+
+        if (options.Replicas != 1)
+        {
+            failures.Add("VitalStream:Hosting:Replicas must be 1: rate limits and sign-in state are kept per process.");
+        }
     }
 
     private void ValidateOrigin(string? value, List<string> failures)

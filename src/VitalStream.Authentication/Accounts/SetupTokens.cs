@@ -18,38 +18,52 @@ public sealed class SetupTokens(BoundContextFactory contexts, TimeProvider time)
 
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 
-    /// <summary>A new setup token if the instance has no owner yet, otherwise null (and any old setup token is removed).</summary>
+    // Serializes issuing across connections, so two issuers can never both believe their token is the valid one.
+    private const string IssueLock = "SELECT pg_advisory_xact_lock(hashtextextended('vitalstream.setup-token', 0))";
+
+    /// <summary>
+    /// Issues a token if the instance has no owner: always when <paramref name="replaceLive"/> is set (at start, when the
+    /// old token is no longer known), otherwise only when no unused, unexpired one exists. A claimed instance loses any
+    /// setup token row.
+    /// </summary>
     /// <remarks>Repeat-safe: a retried attempt replaces the row again, and only the returned token is valid.</remarks>
-    public async Task<string?> IssueIfUnclaimedAsync(CancellationToken cancellationToken)
+    public async Task<SetupTokenOutcome> IssueIfUnclaimedAsync(bool replaceLive, CancellationToken cancellationToken)
     {
         var token = SecretTokens.New(TokenBytes);
         await using var outer = contexts.For(null);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(
-            cancel => IssueOnceAsync(token, cancel),
+            cancel => IssueOnceAsync(token, replaceLive, cancel),
             cancellationToken);
     }
 
     // Reads across users (is there an owner?) and writes the one row that has no owner, so an anonymous context suffices.
-    private async Task<string?> IssueOnceAsync(string token, CancellationToken cancellationToken)
+    private async Task<SetupTokenOutcome> IssueOnceAsync(string token, bool replaceLive, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(null);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await context.Database.ExecuteSqlRawAsync(IssueLock, cancellationToken);
         var setupTokens = context.OneTimeTokens.IgnoreQueryFilters().Where(t => t.Purpose == TokenPurpose.Setup);
-        await setupTokens.ExecuteDeleteAsync(cancellationToken);
+        var now = time.GetUtcNow();
 
         var claimed = await context.Users.IgnoreQueryFilters().AnyAsync(u => u.IsOwner, cancellationToken);
+        if (!claimed && !replaceLive && await setupTokens.AnyAsync(t => t.UsedAt == null && t.ExpiresAt > now, cancellationToken))
+        {
+            return new SetupTokenOutcome(Claimed: false, Token: null);
+        }
+
+        await setupTokens.ExecuteDeleteAsync(cancellationToken);
         if (!claimed)
         {
             context.OneTimeTokens.Add(new OneTimeToken
             {
                 IdHash = SecretTokens.Hash(token),
                 Purpose = TokenPurpose.Setup,
-                ExpiresAt = time.GetUtcNow() + Lifetime,
+                ExpiresAt = now + Lifetime,
             });
             await context.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return claimed ? null : token;
+        return new SetupTokenOutcome(claimed, claimed ? null : token);
     }
 }

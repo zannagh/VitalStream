@@ -102,6 +102,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Hosting:HealthPort` | `8081` | The only port on which `/health` exists. The host must also listen on it. Never publish it |
 | `VitalStream:Hosting:MaxConcurrentConnections` | `256` | Open connections on each public listener, WebSockets included. The health port has no limit |
 | `VitalStream:Hosting:MaxConcurrentUpgradedConnections` | `64` | Open WebSocket connections |
+| `VitalStream:Hosting:Replicas` | `1` | How many copies of the host run. Only 1 is supported, because rate limits and sign-in state live in the process; any other value stops the start. A deployment should pass its replica count here |
 | `ConnectionStrings:VitalStream` | none, required | The PostgreSQL database (see Database) |
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite. Nothing reads it yet |
@@ -129,7 +130,8 @@ the health port: when the public port is full, a probe sent there fails and a he
 
 **Claiming a new instance.** While no owner account exists, the host writes a single-use setup token (256 bits, valid
 for 24 hours) to `VitalStream:Setup:TokenFile`, readable by the service user only, and logs only the file's path. Each
-start replaces it with a new one until the instance is claimed. Whoever presents it creates the owner account, so keep
+start replaces it, and an expired one is replaced within 5 minutes, until the instance is claimed; then the file is
+deleted. Whoever presents it creates the owner account, so keep
 the file private and claim the instance soon after the first start.
 
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
@@ -144,8 +146,12 @@ issues a new session and ends the one the browser came with.
 | `DELETE /auth/sessions/{id}` | Ends one of the account's sessions; another account's is not found (404) |
 | `POST /auth/logout` | Ends the current session |
 
-All `/auth` endpoints are limited to 30 requests per minute per client address. Like every state change, they need the
-public origin in `Origin`.
+Expired and idle sessions, and used or expired single-use tokens, are deleted every 15 minutes.
+
+**Limits.** A client is an IPv4 address, or an IPv6 /64. Each may send 30 requests per minute to `/auth`, not counting
+reads with a valid session, and 300 requests per minute that carry a session cookie, counted before the cookie is looked
+up. Each limit tracks at most 50,000 clients; beyond that, new clients share one window. Like every state change, the
+`/auth` endpoints need the public origin in `Origin`.
 
 ## Container
 
