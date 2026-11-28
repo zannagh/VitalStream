@@ -44,6 +44,9 @@ public sealed class IdentityLimiters(TimeProvider time)
 
     public ClientLimiter SessionLookups { get; } = new(SessionLookupsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 
+    /// <summary>Gets the per-account limit of wrong recovery codes; its keys are <see cref="AccountKey"/>s.</summary>
+    public ClientLimiter RecoveryFailures { get; } = new(UnlockFailuresPerWindow, AccountWindow, MaxClients, time);
+
     /// <summary>Gets the per-account limit of setup starts; its keys are <see cref="AccountKey"/>s.</summary>
     public ClientLimiter SetupStarts { get; } = new(SetupStartsPerWindow, AccountWindow, MaxClients, time);
 

@@ -106,7 +106,7 @@ public static class AccountSetupEndpoints
             return Results.UnprocessableEntity();
         }
 
-        return pending.TryAdd(sessionId, made.Setup, name, ConsentText.Version)
+        return pending.TryAdd(sessionId, made.Setup)
             ? Results.Ok(new SetupStarted(made.RecoveryCode))
             : Results.Conflict();
     }
@@ -122,7 +122,7 @@ public static class AccountSetupEndpoints
     {
         var passphrase = body.Passphrase!;
         var accepted = offers.WasOffered(userId, passphrase, body.OfferToken) || PassphrasePolicy.IsStrongEnough(passphrase, name);
-        return accepted ? PreparedSetup.Create(userId, passphrase, instance, kdf.Target) : null;
+        return accepted ? PreparedSetup.Create(userId, name, ConsentText.Version, passphrase, instance, kdf.Target) : null;
     }
 
     private static async Task<IResult> ConfirmAsync(
@@ -146,7 +146,7 @@ public static class AccountSetupEndpoints
             return dropped ? Results.StatusCode(StatusCodes.Status410Gone) : Results.BadRequest();
         }
 
-        using (confirmed.Setup)
+        using (confirmed.Keys)
         {
             return await writer.SaveAsync(confirmed, cancellationToken) ? Results.NoContent() : Results.Conflict();
         }

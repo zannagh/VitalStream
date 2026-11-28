@@ -47,6 +47,7 @@ public static class AuthenticationSetup
 
         services.AddSingleton<PassphraseOffers>();
         services.AddSingleton<PendingSetups>();
+        services.AddSingleton<PendingRotations>();
         services.AddScoped<AccountSetupWriter>();
         return services;
     }
@@ -68,6 +69,8 @@ public static class AuthenticationSetup
         services.AddScoped<PassphraseUnlock>();
         services.AddScoped<PassphraseChange>();
         services.AddScoped<KeyManifestUpdates>();
+        services.AddScoped<RotationWriter>();
+        services.AddScoped<KeyRotations>();
     }
 
     // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.

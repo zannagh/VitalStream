@@ -28,12 +28,14 @@ public static class AccountEndpoints
         RequestUser user,
         SessionStore sessions,
         PendingSetups setups,
+        PendingRotations rotations,
         KeyVault vault,
         CancellationToken cancellationToken)
     {
         if (user.SessionId is { } sessionId)
         {
             setups.DropSession(sessionId);
+            rotations.DropSession(sessionId);
             vault.Lock(sessionId);
         }
 
@@ -80,6 +82,7 @@ public static class AccountEndpoints
         RequestUser user,
         SessionStore sessions,
         PendingSetups setups,
+        PendingRotations rotations,
         KeyVault vault,
         CancellationToken cancellationToken)
     {
@@ -94,6 +97,7 @@ public static class AccountEndpoints
         }
 
         setups.DropSession(id);
+        rotations.DropSession(id);
         vault.Lock(id);
 
         if (id == user.SessionId)
