@@ -36,14 +36,17 @@ internal static class KekDerivation
         ArgumentNullException.ThrowIfNull(pepper);
         parameters.EnsureAllowed();
         Span<byte> stretched = stackalloc byte[WrapAead.KeySize];
+        Span<byte> pepperBytes = stackalloc byte[Pepper.Size];
         try
         {
+            pepper.CopyTo(pepperBytes);
             Argon2id(passphrase, salt, parameters, stretched);
-            HKDF.DeriveKey(HashAlgorithmName.SHA256, stretched, kek, pepper.Bytes, Info(Vs1Suite.PassphraseLabel, wrapId));
+            HKDF.DeriveKey(HashAlgorithmName.SHA256, stretched, kek, pepperBytes, Info(Vs1Suite.PassphraseLabel, wrapId));
         }
         finally
         {
             CryptographicOperations.ZeroMemory(stretched);
+            CryptographicOperations.ZeroMemory(pepperBytes);
         }
     }
 
