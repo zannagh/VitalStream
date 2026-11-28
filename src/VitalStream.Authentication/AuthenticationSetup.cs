@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
+using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 
@@ -43,6 +44,10 @@ public static class AuthenticationSetup
         services.AddScoped<SetupTokens>();
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);
         services.AddHostedService<SetupTokenIssuer>();
+
+        services.AddSingleton<PassphraseOffers>();
+        services.AddSingleton<PendingSetups>();
+        services.AddScoped<AccountSetupWriter>();
         return services;
     }
 

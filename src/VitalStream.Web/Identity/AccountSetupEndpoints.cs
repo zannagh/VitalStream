@@ -1,0 +1,150 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Passphrases;
+using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Data;
+
+namespace VitalStream.Web.Identity;
+
+/// <summary>
+/// Account setup after the first passkey sign-in: name, the health-data consent, and a passphrase that reaches zxcvbn
+/// score 4 or is the generated phrase the server offered. The keys are made in the Argon2id queue and held until the
+/// user re-types the recovery code's last group; only then is anything saved. Every answer is <c>no-store</c>, and a
+/// refusal never says which rule the input broke beyond a bare status.
+/// </summary>
+public static class AccountSetupEndpoints
+{
+    public static void MapAccountSetup(this RouteGroupBuilder account)
+    {
+        account.MapGet("/setup", ViewAsync);
+        account.MapPost("/setup", StartAsync);
+        account.MapPost("/setup/confirm", ConfirmAsync);
+    }
+
+    /// <summary>Maps a queue refusal: the account already has a job (429), or the server is busy (503).</summary>
+    public static IResult QueueRefusal(HttpContext http, KdfQueueStatus status, KdfQueue queue)
+    {
+        if (status == KdfQueueStatus.AccountBusy)
+        {
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        http.Response.Headers.RetryAfter = ((int)queue.WaitBudget.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static async Task<IResult> ViewAsync(
+        HttpContext http,
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        PassphraseOffers offers,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (user.UserId is not { } userId)
+        {
+            return Results.Unauthorized();
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var account = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+        if (account.IdentityPublicKey is not null)
+        {
+            return Results.Ok(new SetupView(false, account.Name, null, null, null, null));
+        }
+
+        var (passphrase, token) = offers.Offer(userId);
+        return Results.Ok(new SetupView(true, account.Name, ConsentText.Version, ConsentText.Text, passphrase, token));
+    }
+
+    private static async Task<IResult> StartAsync(
+        HttpContext http,
+        SetupStart body,
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        PassphraseOffers offers,
+        KdfQueue queue,
+        KdfPolicy kdf,
+        InstanceKeys instance,
+        PendingSetups pending,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (user.UserId is not { } userId)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!body.Consent || body.ConsentVersion != ConsentText.Version || !AccountNames.TryNormalize(body.Name, out var name)
+            || !PassphrasePolicy.IsWellFormed(body.Passphrase))
+        {
+            return Results.BadRequest();
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        if (await context.Users.AnyAsync(u => u.IdentityPublicKey != null, cancellationToken))
+        {
+            return Results.Conflict();
+        }
+
+        var (status, created) = await queue.RunAsync(userId, () => Prepare(userId, name, body, offers, instance, kdf), cancellationToken);
+        if (status != KdfQueueStatus.Done)
+        {
+            return QueueRefusal(http, status, queue);
+        }
+
+        if (created is not { } made)
+        {
+            return Results.UnprocessableEntity();
+        }
+
+        pending.Add(made.Setup, name, ConsentText.Version);
+        return Results.Ok(new SetupStarted(made.RecoveryCode));
+    }
+
+    // Runs in the queue: zxcvbn is CPU work on client text too.
+    private static (PreparedSetup Setup, string RecoveryCode)? Prepare(
+        Guid userId,
+        string name,
+        SetupStart body,
+        PassphraseOffers offers,
+        InstanceKeys instance,
+        KdfPolicy kdf)
+    {
+        var passphrase = body.Passphrase!;
+        var accepted = offers.WasOffered(userId, passphrase, body.OfferToken) || PassphrasePolicy.IsStrongEnough(passphrase, name);
+        return accepted ? PreparedSetup.Create(userId, passphrase, instance, kdf.Target) : null;
+    }
+
+    private static async Task<IResult> ConfirmAsync(
+        HttpContext http,
+        SetupConfirm body,
+        RequestUser user,
+        PendingSetups pending,
+        AccountSetupWriter writer,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (user.UserId is not { } userId)
+        {
+            return Results.Unauthorized();
+        }
+
+        var confirmed = pending.Confirm(userId, body.LastGroup, out var dropped);
+        if (confirmed is null)
+        {
+            // 410: start again with a new code; 400: try typing the last group again.
+            return dropped ? Results.StatusCode(StatusCodes.Status410Gone) : Results.BadRequest();
+        }
+
+        using (confirmed.Setup)
+        {
+            return await writer.SaveAsync(confirmed, cancellationToken) ? Results.NoContent() : Results.Conflict();
+        }
+    }
+}

@@ -10,10 +10,15 @@
 
   <ItemGroup>
     <PackageReference Include="Fido2" />
+    <PackageReference Include="zxcvbn-core" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\VitalStream.Core\VitalStream.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Passphrases/eff-large-wordlist.txt" LogicalName="VitalStream.Authentication.eff-large-wordlist.txt" />
   </ItemGroup>
 
 </Project>

@@ -27,6 +27,12 @@ public sealed class User
 
     public long ManifestCounter { get; set; }
 
+    /// <summary>Version of the health-data consent text the user agreed to at account setup; null before that.</summary>
+    public string? ConsentVersion { get; set; }
+
+    /// <summary>When the user gave that consent.</summary>
+    public DateTimeOffset? ConsentedAt { get; set; }
+
     public DateTimeOffset? ResetDueAt { get; set; }
 
     public DateTimeOffset? DeleteDueAt { get; set; }
