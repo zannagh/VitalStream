@@ -174,7 +174,8 @@ Expired and idle sessions, and used or expired single-use tokens, are deleted ev
 **Limits.** A client is an IPv4 address, or an IPv6 /64. Each may send 30 requests per minute to `/auth`, not counting
 reads with a valid session, and 300 session cookies per minute that name no live session; that limit is checked before a
 cookie is looked up, and valid sessions are never charged. Each limit tracks at most 50,000 clients. As that table
-fills, new IPv6 clients are counted by their /48 and then their /32; once it is full, new clients share one window. Like every state change, the
+fills, new IPv6 clients are counted by their /48 and then their /32; once it is full, the oldest tracked client is
+forgotten to make room, and the new one is counted by its coarsest key. Like every state change, the
 `/auth` endpoints need the public origin in `Origin`.
 
 ## Instance keys
@@ -224,6 +225,22 @@ one job per account (a second one gets 429), first come first served, and at mos
 `Retry-After`).
 
 The consent wording is a placeholder until the final text is written.
+
+## Unlock
+
+Reading or changing anything encrypted needs an unlocked session. `POST /account/unlock` with the passphrase opens the
+root key, then the identity key and every group key, each checked against the public key stored beside it, and holds
+them in this process for that session only: they end after 15 minutes without use, 8 hours after the unlock, on
+`POST /account/lock`, on sign-out, and within 30 seconds of the session ending any other way. They are never written
+anywhere and a restart drops them. A passphrase wrap made with weaker Argon2id parameters than the current ones is
+replaced at unlock. `GET /account/unlock` says whether the session is unlocked and whether its passphrase was typed
+within the last 10 minutes, which sensitive actions will require (typing it again is another unlock).
+
+Each client may try 20 unlocks per 15 minutes, and each account may get the passphrase wrong 5 times per 15 minutes;
+then unlocking waits for the window to end, even with the right passphrase. Only a passphrase that fails the wrap's
+authentication counts as wrong; the client is charged after the account check. Answers: 204 unlocked, 403 wrong
+passphrase, 429 limited or the account's previous attempt still running, 503 busy, 409 no usable keys (also a wrap
+with KDF parameters out of range, or a lock or sign-out while the unlock ran).
 
 ## Container
 
