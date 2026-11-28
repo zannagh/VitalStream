@@ -19,6 +19,8 @@ namespace VitalStream.Web.Tests.Accounts;
 [Trait("Db", "Postgres")]
 public sealed class AccountSetupTests
 {
+    private const string Strong = "vq8 Lantern-orbit 3 fizzled ##mauve";
+
     [PostgresFact]
     public async Task Setup_SavesKeysConsentAndManifestOne_OnlyAfterTheLastGroupIsConfirmed()
     {
@@ -39,7 +41,7 @@ public sealed class AccountSetupTests
         Assert.Equal(ConsentText.Version, user.ConsentVersion);
         Assert.Equal(host.Clock.GetUtcNow().ToUnixTimeMilliseconds(), user.ConsentedAt!.Value.ToUnixTimeMilliseconds());
         Assert.Equal(1, user.KeyEpoch);
-        Assert.Equal(host.Clock.GetUtcNow().ToUnixTimeSeconds(), user.ManifestCounter);
+        Assert.Equal(host.Clock.GetUtcNow().ToUnixTimeMilliseconds(), user.ManifestCounter);
         Assert.False((await ViewAsync(browser)).GetProperty("required").GetBoolean());
         await AssertKeysOpenAsync(host, user, passphrase, code);
     }
@@ -112,16 +114,49 @@ public sealed class AccountSetupTests
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        using var first = await IdentityFlows.SignedInAsync(host, userId);
-        using var second = await IdentityFlows.SignedInAsync(host, userId);
-        var (_, _, code) = await StartWithOfferAsync(first);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (_, _, code) = await StartWithOfferAsync(browser);
 
-        var answers = await Task.WhenAll(ConfirmAsync(first, LastGroup(code)), ConfirmAsync(second, LastGroup(code)));
+        var answers = await Task.WhenAll(ConfirmAsync(browser, LastGroup(code)), ConfirmAsync(browser, LastGroup(code)));
 
         Assert.Single(answers, a => a.StatusCode == HttpStatusCode.NoContent);
         await using var context = host.Contexts.For(userId);
         Assert.Equal(2, await context.KeyWraps.CountAsync());
         Assert.Equal(Enum.GetValues<TypeGroup>().Length, await context.GroupKeys.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task Setup_BelongsToTheSessionThatStartedIt_WhichMustBeFreshlySignedIn()
+    {
+        await using var host = IdentityHost.Start();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var holder = await IdentityFlows.SignedInAsync(host, userId);
+        using var other = await IdentityFlows.SignedInAsync(host, userId);
+        var (_, _, code) = await StartWithOfferAsync(holder);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsync("/account/setup", Body(Strong))).StatusCode);
+        Assert.Equal(HttpStatusCode.Gone, (await ConfirmAsync(other, LastGroup(code))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await ConfirmAsync(holder, LastGroup(code))).StatusCode);
+
+        var lateId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var late = await IdentityFlows.SignedInAsync(host, lateId);
+        host.Clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(HttpStatusCode.Forbidden, (await late.PostAsync("/account/setup", Body(Strong))).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task SetupStarts_AreLimitedPerAccount()
+    {
+        await using var host = IdentityHost.Start();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await browser.PostAsync("/account/setup", Body(Strong))).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await browser.PostAsync("/account/setup", Body(Strong))).StatusCode);
     }
 
     private static async Task<User> LoadUserAsync(IdentityHost host, Guid userId)

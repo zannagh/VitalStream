@@ -3,12 +3,13 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Data;
+using VitalStream.Crypto.Manifest;
 
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// Saves a confirmed setup in one transaction: the manifest counter is taken atomically with
-/// <c>max(counter + 1, unix seconds)</c> by the same statement that claims the account (only while it has no identity
+/// <c>max(counter + 1, unix milliseconds)</c> (as <see cref="ManifestSigner.NextCounter"/>) by the same statement that claims the account (only while it has no identity
 /// key), then the keys, wraps, consent and manifest number 1 are written. The block may run again after a dropped
 /// connection, also after a commit whose reply was lost; it then finds its own identity key and reports success.
 /// </summary>
@@ -30,7 +31,7 @@ public sealed class AccountSetupWriter(BoundContextFactory contexts, TimeProvide
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         var counters = await context.Database.SqlQuery<long>(
                 $"""
-                UPDATE users SET manifest_counter = GREATEST(manifest_counter + 1, {now.ToUnixTimeSeconds()})
+                UPDATE users SET manifest_counter = GREATEST(manifest_counter + 1, {now.ToUnixTimeMilliseconds()})
                 WHERE id = {setup.UserId} AND identity_public_key IS NULL
                 RETURNING manifest_counter AS "Value"
                 """)

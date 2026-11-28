@@ -3,8 +3,8 @@
 
 namespace VitalStream.Authentication.Accounts;
 
-/// <summary>A setup waiting for confirmation, with the name and consent version it was started with.</summary>
-public sealed record PendingSetup(PreparedSetup Setup, string Name, string ConsentVersion, DateTimeOffset CreatedAt)
+/// <summary>A setup waiting for confirmation: the session that started it, and the name and consent version it was started with.</summary>
+public sealed record PendingSetup(Guid SessionId, PreparedSetup Setup, string Name, string ConsentVersion, DateTimeOffset CreatedAt)
 {
     public override string ToString() => nameof(PendingSetup);
 }

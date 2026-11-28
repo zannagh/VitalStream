@@ -66,16 +66,16 @@ public static class AccountSetupEndpoints
         HttpContext http,
         SetupStart body,
         RequestUser user,
-        IDbContextFactory<VitalStreamDbContext> contexts,
         PassphraseOffers offers,
         KdfQueue queue,
         KdfPolicy kdf,
         InstanceKeys instance,
         PendingSetups pending,
+        SetupStartChecks checks,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (user.UserId is not { } userId)
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
             return Results.Unauthorized();
         }
@@ -86,13 +86,16 @@ public static class AccountSetupEndpoints
             return Results.BadRequest();
         }
 
-        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-        if (await context.Users.AnyAsync(u => u.IdentityPublicKey != null, cancellationToken))
+        if (await checks.RefuseAsync(user, cancellationToken) is { } refusal)
         {
-            return Results.Conflict();
+            return refusal;
         }
 
-        var (status, created) = await queue.RunAsync(userId, () => Prepare(userId, name, body, offers, instance, kdf), cancellationToken);
+        var (status, created) = await queue.RunAsync(
+            userId,
+            KdfJob.Setup,
+            () => Prepare(userId, name, body, offers, instance, kdf),
+            cancellationToken);
         if (status != KdfQueueStatus.Done)
         {
             return QueueRefusal(http, status, queue);
@@ -103,8 +106,9 @@ public static class AccountSetupEndpoints
             return Results.UnprocessableEntity();
         }
 
-        pending.Add(made.Setup, name, ConsentText.Version);
-        return Results.Ok(new SetupStarted(made.RecoveryCode));
+        return pending.TryAdd(sessionId, made.Setup, name, ConsentText.Version)
+            ? Results.Ok(new SetupStarted(made.RecoveryCode))
+            : Results.Conflict();
     }
 
     // Runs in the queue: zxcvbn is CPU work on client text too.
@@ -130,12 +134,12 @@ public static class AccountSetupEndpoints
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (user.UserId is not { } userId)
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
             return Results.Unauthorized();
         }
 
-        var confirmed = pending.Confirm(userId, body.LastGroup, out var dropped);
+        var confirmed = pending.Confirm(sessionId, userId, body.LastGroup, out var dropped);
         if (confirmed is null)
         {
             // 410: start again with a new code; 400: try typing the last group again.
