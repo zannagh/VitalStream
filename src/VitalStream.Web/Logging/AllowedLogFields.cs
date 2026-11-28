@@ -27,6 +27,7 @@ public static class AllowedLogFields
         [(SetupTokenIssuer.Category, "ThrownType")] = value => value is string,
         [(ExpiredRowPurge.Category, "ThrownType")] = value => value is string,
         [(KeyVaultSweeper.Category, "ThrownType")] = value => value is string,
+        [(ResetWorker.Category, "ThrownType")] = value => value is string,
 
         // The configured path of the setup token file, never the token.
         [(SetupTokenIssuer.Category, "TokenFile")] = value => value is string,

@@ -13,14 +13,12 @@ namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// A new account's keys, made but not saved: the root key RK (wrapped under the passphrase and the recovery code), the
-/// identity key IK and one keypair per type group, sealed under RK, all in key epoch 1. It waits in memory until the
+/// identity key IK and one keypair per type group, sealed under RK, all in one key epoch (1, or the next after a reset). It waits in memory until the
 /// user has re-typed the last group of the recovery code, so an account never has keys whose code nobody wrote down.
 /// Only the last group's hash is kept; the code itself is handed out once and disposed.
 /// </summary>
 public sealed class PreparedSetup : IPendingKeys
 {
-    public const int KeyEpoch = 1;
-
     private readonly Key identityKey;
 
     private readonly byte[] queueSigningPublicKey;
@@ -31,15 +29,19 @@ public sealed class PreparedSetup : IPendingKeys
 
     private LastGroupCheck? lastGroup;
 
-    private PreparedSetup(Guid userId, Key identity, byte[] queueSigningPublic)
+    private PreparedSetup(Guid userId, int keyEpoch, Key identity, byte[] queueSigningPublic)
     {
         UserId = userId;
+        KeyEpoch = keyEpoch;
         identityKey = identity;
         queueSigningPublicKey = queueSigningPublic;
         IdentityPublicKey = SigningKeys.PublicKeyBytes(identity);
     }
 
     public Guid UserId { get; }
+
+    /// <summary>Gets the key epoch of the new keys: 1, or one more than before the account was reset.</summary>
+    public int KeyEpoch { get; }
 
     public byte[] IdentityPublicKey { get; }
 
@@ -59,6 +61,7 @@ public sealed class PreparedSetup : IPendingKeys
     /// </summary>
     public static (PreparedSetup Setup, string RecoveryCode) Create(
         Guid userId,
+        int keyEpoch,
         string name,
         string consentVersion,
         string passphrase,
@@ -67,10 +70,10 @@ public sealed class PreparedSetup : IPendingKeys
     {
         using var rootKey = RootKey.Create();
         using var code = RecoveryCode.Create();
-        var setup = new PreparedSetup(userId, SigningKeys.Create(), instance.QueueSigningPublicKey) { Name = name, ConsentVersion = consentVersion };
+        var setup = new PreparedSetup(userId, keyEpoch, SigningKeys.Create(), instance.QueueSigningPublicKey) { Name = name, ConsentVersion = consentVersion };
         try
         {
-            setup.WrappedIdentityKey = rootKey.SealPrivateKey(setup.identityKey, RootSealSlot.Identity(userId, KeyEpoch));
+            setup.WrappedIdentityKey = rootKey.SealPrivateKey(setup.identityKey, RootSealSlot.Identity(userId, keyEpoch));
             setup.SealGroups(rootKey);
             setup.Wrap(rootKey, passphrase, instance.Pepper, kdf, code);
             var formatted = code.Format();
@@ -87,7 +90,7 @@ public sealed class PreparedSetup : IPendingKeys
     /// <summary>Whether <paramref name="typed"/> is the code's last group (see <see cref="LastGroupCheck"/>).</summary>
     public bool ConfirmLastGroup(string? typed) => lastGroup?.Matches(typed) ?? false;
 
-    /// <summary>Signs manifest <paramref name="counter"/> of key epoch 1, listing every group's key.</summary>
+    /// <summary>Signs manifest <paramref name="counter"/> of the setup's key epoch, listing every group's key.</summary>
     public byte[] SignManifest(long counter)
     {
         var listed = groups

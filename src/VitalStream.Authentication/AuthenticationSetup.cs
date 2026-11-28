@@ -71,6 +71,8 @@ public static class AuthenticationSetup
         services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<RotationWriter>();
         services.AddScoped<KeyRotations>();
+        services.AddScoped<AccountReset>();
+        services.AddHostedService<ResetWorker>();
     }
 
     // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.
