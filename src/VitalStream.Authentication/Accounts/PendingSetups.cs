@@ -1,14 +1,15 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Collections.Concurrent;
-
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
-/// Account setups waiting for the recovery code to be confirmed, one per account (a newer one replaces it), held in this
-/// process for <see cref="Lifetime"/>. After <see cref="MaxConfirmations"/> wrong answers the setup is dropped and has
-/// to start again with a new code. Nothing here is persisted, so a restart only drops setups in progress.
+/// Account setups waiting for the recovery code to be confirmed, one per account, held in this process for
+/// <see cref="Lifetime"/>. A setup belongs to the session that started it: only that session can replace it with a
+/// newer one or confirm it, so another signed-in session of the account (a synced passkey elsewhere, say) can neither
+/// swap in its own passphrase nor take over the confirmation. After <see cref="MaxConfirmations"/> wrong answers the
+/// setup is dropped and has to start again with a new code. Nothing here is persisted, so a restart drops setups in
+/// progress.
 /// </summary>
 public sealed class PendingSetups(TimeProvider time) : IDisposable
 {
@@ -16,76 +17,108 @@ public sealed class PendingSetups(TimeProvider time) : IDisposable
 
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
 
-    private readonly ConcurrentDictionary<Guid, PendingSetup> pending = new();
+    /// <summary>How fresh the passkey sign-in of a session must be to start setup.</summary>
+    public static readonly TimeSpan RecentSignIn = TimeSpan.FromMinutes(10);
 
-    public void Add(PreparedSetup setup, string name, string consentVersion)
+    private readonly Dictionary<Guid, PendingSetup> pending = [];
+
+    /// <summary>Whether another session of the account has a setup in progress (checked before any Argon2id work).</summary>
+    public bool HeldByOtherSession(Guid userId, Guid sessionId)
     {
-        Sweep();
-        var entry = new PendingSetup(setup, name, consentVersion, time.GetUtcNow());
-
-        // Only a setup this call removed is disposed: one that Confirm removed first is being saved.
-        while (!pending.TryAdd(setup.UserId, entry))
+        lock (pending)
         {
-            if (pending.TryRemove(setup.UserId, out var old))
-            {
-                lock (old)
-                {
-                    old.Setup.Dispose();
-                }
-            }
+            SweepLocked();
+            return pending.TryGetValue(userId, out var entry) && entry.SessionId != sessionId;
         }
     }
 
     /// <summary>
-    /// Checks the typed last group. On a match the setup is handed over (removed, so only one caller saves it) and the
-    /// caller disposes it; otherwise null, and <paramref name="dropped"/> says whether nothing is pending any more.
+    /// Holds <paramref name="setup"/> for the session, replacing an earlier setup of the same session. False, with the
+    /// setup disposed, when another session of the account holds one.
     /// </summary>
-    public PendingSetup? Confirm(Guid userId, string? lastGroup, out bool dropped)
+    public bool TryAdd(Guid sessionId, PreparedSetup setup, string name, string consentVersion)
     {
-        dropped = true;
-        Sweep();
-        if (!pending.TryGetValue(userId, out var entry))
+        lock (pending)
         {
-            return null;
-        }
-
-        lock (entry)
-        {
-            if (time.GetUtcNow() - entry.CreatedAt < Lifetime && entry.Setup.ConfirmLastGroup(lastGroup))
+            SweepLocked();
+            if (pending.TryGetValue(setup.UserId, out var old))
             {
-                return pending.TryRemove(new KeyValuePair<Guid, PendingSetup>(userId, entry)) ? entry : null;
+                if (old.SessionId != sessionId)
+                {
+                    setup.Dispose();
+                    return false;
+                }
+
+                old.Setup.Dispose();
             }
 
-            dropped = time.GetUtcNow() - entry.CreatedAt >= Lifetime || entry.Setup.FailedConfirmations >= MaxConfirmations;
-            if (dropped && pending.TryRemove(new KeyValuePair<Guid, PendingSetup>(userId, entry)))
+            pending[setup.UserId] = new PendingSetup(sessionId, setup, name, consentVersion, time.GetUtcNow());
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Checks the typed last group for the session's setup. On a match the setup is handed over (removed, so only one
+    /// caller saves it) and the caller disposes it; otherwise null, and <paramref name="dropped"/> says whether this
+    /// session has nothing pending any more.
+    /// </summary>
+    public PendingSetup? Confirm(Guid sessionId, Guid userId, string? lastGroup, out bool dropped)
+    {
+        lock (pending)
+        {
+            SweepLocked();
+            dropped = true;
+            if (!pending.TryGetValue(userId, out var entry) || entry.SessionId != sessionId)
             {
+                return null;
+            }
+
+            if (entry.Setup.ConfirmLastGroup(lastGroup))
+            {
+                pending.Remove(userId);
+                return entry;
+            }
+
+            dropped = entry.Setup.FailedConfirmations >= MaxConfirmations;
+            if (dropped)
+            {
+                pending.Remove(userId);
                 entry.Setup.Dispose();
             }
 
             return null;
         }
-    }
-
-    public void Dispose()
-    {
-        foreach (var entry in pending.Values)
-        {
-            entry.Setup.Dispose();
-        }
-
-        pending.Clear();
     }
 
     /// <summary>Drops and disposes setups older than <see cref="Lifetime"/>.</summary>
     public void Sweep()
     {
-        var now = time.GetUtcNow();
-        foreach (var (userId, entry) in pending)
+        lock (pending)
         {
-            if (now - entry.CreatedAt >= Lifetime && pending.TryRemove(new KeyValuePair<Guid, PendingSetup>(userId, entry)))
+            SweepLocked();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (pending)
+        {
+            foreach (var entry in pending.Values)
             {
                 entry.Setup.Dispose();
             }
+
+            pending.Clear();
+        }
+    }
+
+    private void SweepLocked()
+    {
+        var now = time.GetUtcNow();
+        foreach (var (userId, entry) in pending.Where(p => now - p.Value.CreatedAt >= Lifetime).ToList())
+        {
+            pending.Remove(userId);
+            entry.Setup.Dispose();
         }
     }
 }

@@ -26,6 +26,7 @@ public static class IdentitySetup
 
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
         builder.Services.AddSingleton<OpenSignUpLimiter>();
+        builder.Services.AddScoped<SetupStartChecks>();
 
         // Nothing posts a form yet; when something does, its token cookie follows the same rules as the session cookie.
         builder.Services.AddAntiforgery(antiforgery =>

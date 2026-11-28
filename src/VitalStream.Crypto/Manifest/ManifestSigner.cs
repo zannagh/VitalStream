@@ -49,11 +49,13 @@ public static class ManifestSigner
     }
 
     /// <summary>
-    /// Gets the counter of the next manifest: <c>max(stored + 1, unix seconds now)</c>. A counter that follows the clock
-    /// stays above every value phones have pinned even after the database was restored from an older backup.
+    /// Gets the counter of the next manifest: <c>max(stored + 1, unix milliseconds now)</c>. A counter that follows the
+    /// clock stays above every value phones have pinned even after the database was restored from an older backup;
+    /// in milliseconds, even a burst of manifests only runs it ahead of the clock by that many milliseconds, so a
+    /// restore soon after such a burst still lands above them.
     /// </summary>
     public static long NextCounter(long storedCounter, DateTimeOffset now) =>
-        Math.Max(checked(storedCounter + 1), now.ToUnixTimeSeconds());
+        Math.Max(checked(storedCounter + 1), now.ToUnixTimeMilliseconds());
 
     internal static bool HasValidCrossSignature(KeyManifest manifest) =>
         manifest.PreviousIdentityPublicKey is null
