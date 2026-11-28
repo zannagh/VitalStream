@@ -21,6 +21,8 @@ public sealed class StartupValidationTests
     [InlineData("VitalStream:Hosting:HealthPort", "70000")]
     [InlineData("VitalStream:Hosting:MaxConcurrentConnections", "0")]
     [InlineData("VitalStream:Hosting:MaxConcurrentUpgradedConnections", "-1")]
+    [InlineData("VitalStream:Hosting:Replicas", "2")]
+    [InlineData("VitalStream:Hosting:Replicas", "0")]
     public async Task Production_RefusesUnsafeSettings(string key, string value)
     {
         await using var factory = TestHost.Create("Production", (key, value));

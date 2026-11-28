@@ -13,4 +13,12 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 
+  <!-- The Postgres harness of the data layer tests, shared rather than copied. -->
+  <ItemGroup>
+    <Compile Include="..\VitalStream.Core.Tests\PostgresTestDatabase.cs" Link="Postgres\PostgresTestDatabase.cs" />
+    <Compile Include="..\VitalStream.Core.Tests\PostgresFactAttribute.cs" Link="Postgres\PostgresFactAttribute.cs" />
+    <Compile Include="..\VitalStream.Core.Tests\PostgresTheoryAttribute.cs" Link="Postgres\PostgresTheoryAttribute.cs" />
+    <Compile Include="..\VitalStream.Core.Tests\TestCurrentUser.cs" Link="Postgres\TestCurrentUser.cs" />
+  </ItemGroup>
+
 </Project>

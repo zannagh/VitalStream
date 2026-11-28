@@ -22,6 +22,7 @@ internal static class HostProcess
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "VitalStream.Web.dll"));
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         start.Environment["ASPNETCORE_URLS"] = "http://127.0.0.1:0";
+        start.Environment["ConnectionStrings__VitalStream"] = TestHost.UnreachableDatabase;
         foreach (var (name, value) in environment)
         {
             start.Environment[name] = value;

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Web.Hosting;
+using VitalStream.Web.Identity;
 using VitalStream.Web.Logging;
 using VitalStream.Web.Security;
 using VitalStream.Web.Telemetry;
@@ -12,6 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddVitalStreamLogging();
 builder.AddVitalStreamHosting();
 builder.AddVitalStreamTelemetry();
+builder.AddVitalStreamIdentity();
 
 var app = builder.Build();
 
@@ -26,6 +28,8 @@ app.UseMiddleware<HostCheckMiddleware>();
 app.UseMiddleware<InternalPortMiddleware>();
 app.UseMiddleware<RequireHttpsMiddleware>();
 app.UseMiddleware<OriginCheckMiddleware>();
+app.UseVitalStreamIdentity();
 app.MapVitalStreamHealthEndpoints();
+app.MapVitalStreamIdentityEndpoints();
 
 await app.RunAsync();

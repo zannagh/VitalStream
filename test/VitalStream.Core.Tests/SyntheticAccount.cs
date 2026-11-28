@@ -61,7 +61,7 @@ public sealed class SyntheticAccount
     {
         await using var context = database.CreateContext(User.Id);
         context.AddRange(User, GroupKey, Credential, Device, DataKey, Sample);
-        context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete());
+        context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession());
         await context.SaveChangesAsync();
     }
 
@@ -79,6 +79,11 @@ public sealed class SyntheticAccount
     private OneTimeToken NewToken() => new()
     {
         IdHash = Bytes(), Purpose = TokenPurpose.Pairing, UserId = User.Id, ExpiresAt = Now.AddMinutes(10),
+    };
+
+    private Session NewSession() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, IdHash = Bytes(), CreatedAt = Now, LastSeenAt = Now, ExpiresAt = Now.AddHours(12),
     };
 
     private UploadBatch NewBatch() => new()
