@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Crypto.Manifest;
 
@@ -13,7 +14,7 @@ namespace VitalStream.Authentication.Accounts;
 /// key), then the keys, wraps, consent and manifest number 1 are written. The block may run again after a dropped
 /// connection, also after a commit whose reply was lost; it then finds its own identity key and reports success.
 /// </summary>
-public sealed class AccountSetupWriter(BoundContextFactory contexts, TimeProvider time)
+public sealed class AccountSetupWriter(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>True when the setup is saved; false when the account already had keys (another setup won).</summary>
     public async Task<bool> SaveAsync(Pending<PreparedSetup> pending, CancellationToken cancellationToken)
@@ -54,7 +55,9 @@ public sealed class AccountSetupWriter(BoundContextFactory contexts, TimeProvide
         context.GroupKeys.AddRange(setup.GroupKeyRows());
         context.KeyWraps.AddRange(setup.KeyWrapRows());
         await context.SaveChangesAsync(cancellationToken);
+        anchors.Propose(setup.UserId, user.Manifest);
         await transaction.CommitAsync(cancellationToken);
+        anchors.Confirm(setup.UserId, user.Manifest);
         return true;
     }
 }

@@ -1,10 +1,13 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
+using VitalStream.Crypto.Sync;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Limits;
@@ -12,8 +15,9 @@ using VitalStream.Web.Limits;
 namespace VitalStream.Web.Sync;
 
 /// <summary>
-/// <c>/sync/v1</c>: enrollment with a pairing code, and, with a device credential, the notice feed, unpairing itself and
-/// cancelling a pending reset. Every database context is bound to the device's account, never to a session.
+/// <c>/sync/v1</c>: enrollment with a pairing code, and, with a device credential, the key manifest, upload, the notice
+/// feed, confirming the device after a reset, unpairing itself and cancelling a pending reset. Every database context is
+/// bound to the device's account, never to a session.
 /// </summary>
 public static class SyncEndpoints
 {
@@ -25,7 +29,10 @@ public static class SyncEndpoints
 
         // Authenticated by DeviceAuthMiddleware before anything here runs.
         var device = sync.MapGroup(string.Empty);
+        device.MapGet("/manifest", ManifestAsync);
         device.MapGet("/notices", NoticesAsync);
+        device.MapPost("/device/confirm", ConfirmAsync);
+        device.MapUploads();
         device.MapDelete("/device", UnpairSelfAsync);
         device.MapDelete("/reset", CancelResetAsync);
     }
@@ -50,11 +57,40 @@ public static class SyncEndpoints
         };
     }
 
+    private static async Task<IResult> ManifestAsync(
+        DeviceCaller caller,
+        BoundContextFactory contexts,
+        InstanceKeys instance,
+        ManifestAnchors anchors,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(caller.UserId);
+        var manifest = await context.Users.Select(u => u.Manifest).SingleAsync(cancellationToken);
+        if (manifest is null)
+        {
+            return Results.Conflict();
+        }
+
+        // The database holds a manifest older than one this server signed (rolled back or restored): vouch for nothing.
+        if (anchors.Check(caller.UserId, manifest) is null)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var issuedAt = time.GetUtcNow().ToUnixTimeMilliseconds();
+        var signature = SyncFreshness.Sign(instance.QueueSigningKey, caller.UserId, manifest, issuedAt);
+        return Results.Ok(new ManifestView(manifest, issuedAt, signature));
+    }
+
     private static async Task<IResult> NoticesAsync(DeviceCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(caller.UserId);
         return Results.Ok(await NoticeEndpoints.FeedAsync(context, cancellationToken));
     }
+
+    private static async Task<IResult> ConfirmAsync(DeviceCaller caller, DeviceConfirmation confirmation, CancellationToken cancellationToken) =>
+        await confirmation.ConfirmAsync(caller.UserId, caller.DeviceId, cancellationToken) ? Results.NoContent() : Results.Conflict();
 
     private static async Task<IResult> UnpairSelfAsync(DeviceCaller caller, DeviceUnpairing unpairing, CancellationToken cancellationToken) =>
         DeviceEndpoints.ToResult(await unpairing.UnpairAsync(caller.UserId, caller.DeviceId, NoticeKind.DeviceUnpaired, cancellationToken));

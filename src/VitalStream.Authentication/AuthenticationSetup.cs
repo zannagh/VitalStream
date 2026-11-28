@@ -12,6 +12,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Sessions;
+using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication;
@@ -55,6 +56,11 @@ public static class AuthenticationSetup
         services.AddScoped<DeviceEnrollment>();
         services.AddScoped<DeviceUnpairing>();
         services.AddScoped<DeviceAuthenticator>();
+        services.AddScoped<DeviceConfirmation>();
+        services.AddScoped<BatchUploads>();
+        services.AddScoped<DeviceDeletes>();
+        services.AddScoped<OwnerDeletes>();
+        services.AddHostedService<DeletedSamplePurge>();
         return services;
     }
 
@@ -71,6 +77,8 @@ public static class AuthenticationSetup
         services.TryAddSingleton(_ => new KdfPolicy());
         services.AddSingleton(_ => new KdfQueue());
         services.AddSingleton<KeyVault>();
+        services.AddSingleton<ManifestAnchors>();
+        services.AddHostedService<AnchorFileCheck>();
         services.AddHostedService<KeyVaultSweeper>();
         services.AddScoped<PassphraseUnlock>();
         services.AddScoped<PassphraseChange>();
