@@ -3,7 +3,8 @@
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
-PostgreSQL database and account setup with the encryption keys. It does not collect, store or serve any health data.
+PostgreSQL database, account setup with the encryption keys, and phone pairing. It does not collect, store or serve any
+health data yet.
 
 ## Layout
 
@@ -305,6 +306,36 @@ Every key change, and a reset, locks the account's other sessions and refuses un
 running when it happened, and the keys a session holds are checked against the account's current key epoch and identity
 key before they change anything, so keys read before a change can never be stored or used after it.
 
+## Devices
+
+**Pairing.** A phone enrolls only with a pairing code: 128 random bits, single-use, valid for 10 minutes, stored as a
+hash. `POST /account/devices/pairing` hands one out to a session whose passphrase was typed within the last 10 minutes,
+with the server URL and the fingerprints (SHA-256, lowercase hex) of the account's identity key and the instance's
+queue-signing key, which the phone pins; the web page shows this JSON as a QR code. A phone without a QR code signs in
+with a passkey, unlocks on the same `POST /account/unlock` as the web (same queue, limits and lockout), and asks for a
+code with `{"endSession":true}`: the session ends with the answer. An account holds at most 5 unused codes and 10
+devices. The phone enrolls with `POST /sync/v1/devices` (code, model, OS version, its X25519 key and the SHA-256 of its
+first secret); a retry with the same code and secret gets the same device, any other use of a spent code is refused.
+Enrollment raises a notice.
+
+**Device credential.** `vsd_<device id, 32 hex>_<secret, 43 base64url>`, as `Authorization: Bearer`, valid for 30 days
+from its last rotation; the server stores only SHA-256 of the 32 secret bytes. The phone makes each next secret itself,
+keeps it before it sends anything, and proposes it with the header `VitalStream-Next-Secret-Hash` (base64url of its
+hash) on a request made with the current secret. The current secret stays valid until the proposed one is used once;
+that use replaces it. Proposing the same hash again changes nothing; a different one while the first is unused gets 409
+and a notice. The replaced secret is still accepted for 10 minutes (requests in flight) and cannot propose. After that,
+presenting it unpairs the device with a notice: a copy of it is in other hands. A secret the device never had gets 401
+only, so knowing a device id is not enough to unpair it. Refused credentials count against the client address (30 per
+15 minutes), accepted ones against the device (120 requests per minute).
+
+**Sync API** (`/sync/v1`, bearer only). It skips the Origin check and the session middleware: a cookie sent there is
+ignored. `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and `DELETE device` unpairs
+the device itself.
+
+**Unpairing.** `DELETE /account/devices/{id}` needs the passphrase within 10 minutes; the device's credential stops at
+once and a notice is raised. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
+neither from the web nor by itself nor by a replaced secret, so one device that can cancel it remains.
+
 ## Container
 
 ```bash
@@ -339,8 +370,9 @@ dumps where your platform allows it.
 * **Content-Security-Policy:** no `unsafe-*` and no foreign sources. A Blazor UI therefore needs a reconnect dialog
   with its own stylesheet (the .NET 10 template's `ReconnectModal`), no inline import map without a nonce, and
   `frame-ancestors` set to `'none'` on its render mode.
-* **Origin check:** state changes and WebSocket handshakes need the instance's own `Origin`. Endpoints for
-  non-browser clients with bearer tokens will need an explicit exemption, and must then ignore cookies.
+* **Origin check:** state changes and WebSocket handshakes need the instance's own `Origin`. The one exemption is
+  `/sync`, which takes bearer device credentials only and never reads the session cookie; another bearer API needs
+  the same: an explicit exemption and no cookies.
 
 ## Conventions
 

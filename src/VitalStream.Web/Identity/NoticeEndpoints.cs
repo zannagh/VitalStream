@@ -24,17 +24,9 @@ public static class NoticeEndpoints
         account.MapPost("/notices/{id:guid}/read", MarkReadAsync);
     }
 
-    private static async Task<IResult> ListAsync(
-        RequestUser user,
-        IDbContextFactory<VitalStreamDbContext> contexts,
-        CancellationToken cancellationToken)
+    /// <summary>The feed of the account <paramref name="context"/> is bound to; the sync API serves the same one to devices.</summary>
+    internal static async Task<NoticeFeed> FeedAsync(VitalStreamDbContext context, CancellationToken cancellationToken)
     {
-        if (user.UserId is null)
-        {
-            return Results.Unauthorized();
-        }
-
-        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         var resetDueAt = await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
         var notices = await context.Notices.AsNoTracking()
             .OrderByDescending(n => n.CreatedAt)
@@ -47,7 +39,21 @@ public static class NoticeEndpoints
             n.Group is { } group ? TypeGroupNames.NameOf(group) : null,
             n.CreatedAt,
             n.ReadAt is not null));
-        return Results.Ok(new NoticeFeed(resetDueAt, [.. views]));
+        return new NoticeFeed(resetDueAt, [.. views]);
+    }
+
+    private static async Task<IResult> ListAsync(
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        return Results.Ok(await FeedAsync(context, cancellationToken));
     }
 
     private static async Task<IResult> MarkReadAsync(

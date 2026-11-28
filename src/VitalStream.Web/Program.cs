@@ -5,6 +5,7 @@ using VitalStream.Web.Hosting;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Logging;
 using VitalStream.Web.Security;
+using VitalStream.Web.Sync;
 using VitalStream.Web.Telemetry;
 
 CrashExit.Register();
@@ -31,5 +32,6 @@ app.UseMiddleware<OriginCheckMiddleware>();
 app.UseVitalStreamIdentity();
 app.MapVitalStreamHealthEndpoints();
 app.MapVitalStreamIdentityEndpoints();
+app.MapVitalStreamSyncEndpoints();
 
 await app.RunAsync();
