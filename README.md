@@ -242,6 +242,35 @@ authentication counts as wrong; the client is charged after the account check. A
 passphrase, 429 limited or the account's previous attempt still running, 503 busy, 409 no usable keys (also a wrap
 with KDF parameters out of range, or a lock or sign-out while the unlock ran).
 
+## Key changes
+
+These need an unlocked session whose passphrase was typed within the last 10 minutes (403 otherwise; typing it again
+is another unlock). A sign-in alone is not enough.
+
+* **Passphrase change**, `POST /account/passphrase` with the new passphrase (zxcvbn score 4, or the phrase from
+  `GET /account/passphrase/offer` with its token): the root key is wrapped again under the new passphrase, and the old
+  passphrase wrap is removed in the same transaction. No other key changes and the recovery code stays valid. The
+  account's other sessions are locked and must unlock with the new passphrase. **Backups:** a database backup taken
+  before the change still holds the old passphrase wrap, and with the pepper the old passphrase still opens that
+  backup's keys. If the passphrase may have leaked, rotate all keys instead (see below).
+* **Group rotation**, `POST /account/groups/{group}/rotate`: the group gets a new key epoch, and a new key manifest lists
+  it. New data is sealed to the new key. Older keys of the group stay, sealed under the root key, so data sealed to them
+  stays readable; whoever already holds an old key keeps what it could read, but not what comes later. The account's
+  other sessions are locked.
+
+**Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
+signed again with the new key at its next unlock; phones accept a new queue-signing key within one key epoch. Write-queue
+items signed with the old key are refused once phones have the new manifest.
+
+**Notices.** Key changes, recovery and resets add a notice to the account's feed, `GET /account/notices` (newest first,
+100 at most, with the due time of a pending reset, which a page shows as a banner whatever was read).
+`POST /account/notices/{id}/read` marks one as read; it needs an unlocked session, so a session that only signed in
+cannot hide notices from the owner. There is no email in v1.
+
+Every key change, and a reset, locks the account's other sessions and refuses unlocks of the account that were still
+running when it happened, and the keys a session holds are checked against the account's current key epoch and identity
+key before they change anything, so keys read before a change can never be stored or used after it.
+
 ## Container
 
 ```bash

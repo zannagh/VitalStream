@@ -66,6 +66,8 @@ public static class AuthenticationSetup
         services.AddSingleton<KeyVault>();
         services.AddHostedService<KeyVaultSweeper>();
         services.AddScoped<PassphraseUnlock>();
+        services.AddScoped<PassphraseChange>();
+        services.AddScoped<KeyManifestUpdates>();
     }
 
     // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.
