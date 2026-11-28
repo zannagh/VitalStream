@@ -21,6 +21,12 @@ public sealed class InstanceKeyOptions
     public string AnchorFile { get; set; } = "/var/lib/vitalstream/manifest-anchors.json";
 
     /// <summary>
+    /// Gets or sets a value indicating whether the host refuses to start when the anchor file is missing although
+    /// accounts have manifests. Off by default: then it only logs an error at start.
+    /// </summary>
+    public bool RefuseStartWithoutAnchorFile { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the host may start although memory cannot be locked, so unlocked keys
     /// could be swapped out. Off by default.
     /// </summary>

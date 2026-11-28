@@ -108,6 +108,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
+| `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `false` | Refuse to start when the anchor file is missing although accounts have manifests; otherwise only an error is logged |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
@@ -344,10 +345,13 @@ owner's confirmation on the phone (accepted once the account has keys again; it 
 
 **Manifest anchor.** The server keeps, per account, the counter and hash of the newest manifest it signed, with its key
 and group epochs, in `VitalStream:Keys:AnchorFile`, outside Postgres. Each manifest is recorded there before its
-transaction commits and marked committed after. The freshness statement is signed, and uploads accepted, only while the
+transaction commits and marked committed after; each write goes through a flushed temporary file and a rename, and the
+directory is flushed too, so it survives a power loss. The freshness statement is signed, and uploads accepted, only while the
 database holds the committed manifest or one recorded since; a manifest below that (a database writer putting back an
 older one, or a restore of an older database backup) gets 503, and an upload's epochs must also match the anchor. An
-account without an entry adopts its current manifest once. **After restoring the database from a backup older than the
+account without an entry adopts its current manifest once. If the whole file is missing while accounts already have
+manifests (a lost or replaced data volume), the host logs an error at start, or, with
+`VitalStream:Keys:RefuseStartWithoutAnchorFile`, does not start. **After restoring the database from a backup older than the
 anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
 removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
 restored manifest as on first use. Phones still refuse any manifest older than the one they pinned.
