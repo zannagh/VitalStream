@@ -17,7 +17,12 @@ public static class UploadEndpoints
         device.MapPost("/deletes", DeleteAsync);
     }
 
-    private static async Task<IResult> UploadAsync(BatchUpload body, DeviceCaller caller, BatchUploads uploads, CancellationToken cancellationToken)
+    private static async Task<IResult> UploadAsync(
+        BatchUpload body,
+        DeviceCaller caller,
+        BatchUploads uploads,
+        HttpContext http,
+        CancellationToken cancellationToken)
     {
         if (caller.NeedsReconfirm)
         {
@@ -35,8 +40,16 @@ public static class UploadEndpoints
             UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [])),
             UploadOutcome.NotAllowed => Results.StatusCode(StatusCodes.Status403Forbidden),
             UploadOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            UploadOutcome.OverDailyBudget => RetryLater(http, StatusCodes.Status429TooManyRequests, TimeSpan.FromHours(1)),
+            UploadOutcome.StorageFull => RetryLater(http, StatusCodes.Status413PayloadTooLarge, TimeSpan.FromDays(1)),
             _ => Results.Conflict(),
         };
+    }
+
+    private static IResult RetryLater(HttpContext http, int status, TimeSpan after)
+    {
+        http.Response.Headers.RetryAfter = ((int)after.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Results.StatusCode(status);
     }
 
     private static async Task<IResult> DeleteAsync(DeleteRequest body, DeviceCaller caller, DeviceDeletes deletes, CancellationToken cancellationToken)

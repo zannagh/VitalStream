@@ -639,6 +639,8 @@ namespace VitalStream.Core.Migrations
 
                     b.HasIndex("UserId", "ChangeSeq");
 
+                    b.HasIndex("UserId", "UploadedAt");
+
                     b.HasIndex("UserId", "WriteCredentialId");
 
                     b.HasIndex("UserId", "DataKeyId", "Group");
@@ -792,6 +794,14 @@ namespace VitalStream.Core.Migrations
                     b.Property<DateTimeOffset?>("ResetDueAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reset_due_at");
+
+                    b.Property<long>("StoredBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stored_bytes");
+
+                    b.Property<long>("StoredSamples")
+                        .HasColumnType("bigint")
+                        .HasColumnName("stored_samples");
 
                     b.Property<byte[]>("WrappedIdentityKey")
                         .HasColumnType("bytea")
