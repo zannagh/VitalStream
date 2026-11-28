@@ -1,0 +1,42 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Passkeys;
+using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Entities;
+using VitalStream.Core.Tests;
+
+namespace VitalStream.Web.Tests.Identity;
+
+[Trait("Db", "Postgres")]
+public sealed class AccountCreatorTests
+{
+    [PostgresFact]
+    public async Task CredentialIdTakenMeanwhile_IsARefusal_NotAServerError()
+    {
+        await using var host = IdentityHost.Start();
+        using var existing = new SoftwareAuthenticator();
+        await PasskeyFlows.SeedAccountAsync(host.Contexts, existing);
+        var accounts = new AccountCreator(host.Contexts, new SessionStore(host.Contexts, host.Clock), host.Clock);
+        var userId = Guid.NewGuid();
+        var ceremony = new RegistrationCeremony(null!, userId, "Racer", Grant: null, GrantHash: null);
+
+        // As if the uniqueness check had passed just before the other registration saved the same credential id.
+        var duplicate = new Passkey
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            CredentialId = existing.CredentialId,
+            PublicKey = existing.CosePublicKey(),
+            CreatedAt = host.Clock.Now,
+        };
+
+        var issued = await accounts.CreateAsync(ceremony, duplicate, CancellationToken.None);
+
+        Assert.Null(issued);
+        await using var context = host.Contexts.For(null);
+        Assert.False(await context.Users.IgnoreQueryFilters().AnyAsync(u => u.Id == userId));
+    }
+}
