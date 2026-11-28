@@ -15,6 +15,9 @@ public static class SessionPolicy
     /// <summary>256 bits.</summary>
     public const int TokenBytes = 32;
 
+    /// <summary>Live sessions an account may have; a new sign-in beyond this ends the oldest.</summary>
+    public const int MaxPerUser = 20;
+
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(12);
 
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(60);
