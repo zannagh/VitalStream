@@ -25,6 +25,7 @@ public static class IdentitySetup
                 passkeys.Origin = WebOrigin.TryNormalize(hosting.Value.PublicOrigin, out var origin) ? origin : null);
 
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
+        builder.Services.AddSingleton<OpenSignUpLimiter>();
 
         // Nothing posts a form yet; when something does, its token cookie follows the same rules as the session cookie.
         builder.Services.AddAntiforgery(antiforgery =>
@@ -35,9 +36,13 @@ public static class IdentitySetup
         });
     }
 
-    /// <summary>The limit on session lookups, the session, then antiforgery.</summary>
+    /// <summary>
+    /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery.
+    /// </summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
         app.UseMiddleware<SessionLookupLimitMiddleware>();
         app.UseMiddleware<SessionMiddleware>();
         app.UseAntiforgery();
@@ -49,6 +54,7 @@ public static class IdentitySetup
         var auth = app.MapGroup("/auth").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
         auth.MapRegistration();
         auth.MapLogin();
+        auth.MapSignUp();
         auth.MapAccount();
     }
 }
