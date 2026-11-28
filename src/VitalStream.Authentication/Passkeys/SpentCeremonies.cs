@@ -10,6 +10,11 @@ namespace VitalStream.Authentication.Passkeys;
 /// works once. Only finishes with a valid, unexpired, cookie-bound handle get here. When full, expired ids are swept (at
 /// most once a second); if that frees nothing, finishing fails closed until ids expire.
 /// </summary>
+/// <remarks>
+/// Failing closed is deliberate and is a denial-of-service residual: a client that starts and finishes ceremonies faster
+/// than <see cref="Capacity"/> per ceremony lifetime (from many addresses, past the per-client limits) blocks every
+/// sign-in and registration for up to that lifetime. Failing open instead would let a sealed handle be replayed.
+/// </remarks>
 public sealed class SpentCeremonies(TimeProvider time)
 {
     public const int Capacity = 100_000;
