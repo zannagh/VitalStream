@@ -145,6 +145,30 @@ public sealed class AccountSetupTests
     }
 
     [PostgresFact]
+    public async Task Setup_DoesNotOutliveItsSession()
+    {
+        await using var host = IdentityHost.Start();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var loggedOut = await IdentityFlows.SignedInAsync(host, userId);
+        var (_, _, firstCode) = await StartWithOfferAsync(loggedOut);
+        await loggedOut.PostAsync("/auth/logout");
+        using var second = await IdentityFlows.SignedInAsync(host, userId);
+        var (_, _, secondCode) = await StartWithOfferAsync(second);
+
+        // The second session ends without signing out (expired); a fresh sign-in gets its own setup, not 409.
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Sessions.ExecuteUpdateAsync(u => u.SetProperty(s => s.ExpiresAt, host.Clock.GetUtcNow()));
+        }
+
+        using var fresh = await IdentityFlows.SignedInAsync(host, userId);
+        var (_, _, freshCode) = await StartWithOfferAsync(fresh);
+        Assert.NotEqual(secondCode, freshCode);
+        Assert.NotEqual(firstCode, freshCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await ConfirmAsync(fresh, LastGroup(freshCode))).StatusCode);
+    }
+
+    [PostgresFact]
     public async Task SetupStarts_AreLimitedPerAccount()
     {
         await using var host = IdentityHost.Start();
