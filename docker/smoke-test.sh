@@ -4,7 +4,8 @@ set -euo pipefail
 
 image="$1"
 name="vitalstream-smoke-$$"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+keys="$(mktemp)"
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "$keys"' EXIT
 
 fail() {
     echo "smoke test failed: $1" >&2
@@ -22,23 +23,41 @@ declared="$(docker image inspect --format '{{range $port, $_ := .Config.ExposedP
 # The host needs a connection string to start. Nothing below reaches the database, so it points nowhere.
 database="Host=127.0.0.1;Port=1;Username=vitalstream"
 
-# Without a public origin the container must refuse to start.
-docker run -d --name "$name" -e "ConnectionStrings__VitalStream=$database" "$image" >/dev/null
+# A synthetic instance key file (pepper and queue-signing seed), mounted read-only where the image expects it. The
+# container's user must be able to read it.
+printf 'pepper-id=smoke\npepper=%s\nqsk=%s\n' "$(head -c 32 /dev/urandom | base64)" "$(head -c 32 /dev/urandom | base64)" >"$keys"
+chmod 644 "$keys"
+mount_keys=(-v "$keys:/run/secrets/vitalstream-keys:ro")
+
 state() {
     docker container inspect --format "{{.State.$1}}" "$name"
 }
-for _ in $(seq 1 30); do
-    [[ "$(state Running)" == true ]] || break
-    sleep 1
-done
-[[ "$(state Running)" == false && "$(state ExitCode)" != 0 ]] || fail "the image started without a public origin"
-docker logs "$name" 2>&1 | grep -q 'OptionsValidationException' || fail "it stopped for another reason"
-docker rm -f "$name" >/dev/null
+
+# Runs the image with the given options and expects it to refuse to start, naming the setting in its last words.
+expect_refusal() {
+    local reason="$1" setting="$2"
+    shift 2
+    docker run -d --name "$name" -e "ConnectionStrings__VitalStream=$database" "$@" "$image" >/dev/null
+    for _ in $(seq 1 30); do
+        [[ "$(state Running)" == true ]] || break
+        sleep 1
+    done
+    [[ "$(state Running)" == false && "$(state ExitCode)" != 0 ]] || fail "the image started $reason"
+    docker logs "$name" 2>&1 | grep -q 'OptionsValidationException' || fail "it stopped for another reason than $reason"
+    docker logs "$name" 2>&1 | grep -q "$setting" || fail "the refusal $reason does not name $setting"
+    docker rm -f "$name" >/dev/null
+}
+
+expect_refusal "without a public origin" "PublicOrigin" "${mount_keys[@]}" --ulimit memlock=-1
+expect_refusal "without the instance key file" "VitalStream:Keys:File" \
+    -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test --ulimit memlock=-1
+expect_refusal "without lockable memory" "memlock" "${mount_keys[@]}" \
+    -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test --ulimit memlock=0
 
 # Requests through a published port reach the container from the default bridge network.
 bridge="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Subnet}}')"
 docker run -d --name "$name" \
-    --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --read-only --cap-drop ALL --security-opt no-new-privileges --ulimit memlock=-1 "${mount_keys[@]}" \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test \
     -e "ConnectionStrings__VitalStream=$database" \
     -e "VitalStream__Hosting__TrustedProxies__0=$bridge" \

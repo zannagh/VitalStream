@@ -17,6 +17,19 @@ public static class RootKeyWraps
     public static WrappedKey WrapWithPassphrase(RootKey rootKey, WrapHeader header, string passphrase, Pepper pepper) =>
         WrapWithPassphrase(rootKey, header, passphrase, pepper, KdfParameters.Default, RandomNumberGenerator.GetBytes(KekDerivation.SaltSize), nonce: null);
 
+    /// <summary>
+    /// Wraps the root key under a passphrase with the given parameters and a fresh salt. Parameters outside the range an
+    /// unwrap accepts are refused, so no wrap is written that could never be opened again.
+    /// </summary>
+    /// <exception cref="CryptographicException">The parameters are outside the allowed range.</exception>
+    public static WrappedKey WrapWithPassphrase(RootKey rootKey, WrapHeader header, string passphrase, Pepper pepper, KdfParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        parameters.EnsureAllowed();
+        var salt = RandomNumberGenerator.GetBytes(KekDerivation.SaltSize);
+        return WrapWithPassphrase(rootKey, header, passphrase, pepper, parameters, salt, nonce: null);
+    }
+
     /// <summary>Unwraps the root key with the KDF parameters stored with the wrap and the pepper its pepper id names.</summary>
     /// <exception cref="CryptographicException">The parameters are out of range, or the wrap does not open.</exception>
     public static RootKey UnwrapWithPassphrase(WrapHeader header, string passphrase, KdfParameters parameters, Pepper pepper, WrappedKey wrapped)
