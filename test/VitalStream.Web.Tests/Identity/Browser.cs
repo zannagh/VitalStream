@@ -9,20 +9,42 @@ using VitalStream.Authentication.Sessions;
 namespace VitalStream.Web.Tests.Identity;
 
 /// <summary>
-/// One browser: keeps the session cookie by hand (so a test can read, plant or drop it) and sends the instance's own
-/// Origin unless told otherwise.
+/// One browser: keeps its cookies by hand (so a test can read, plant or drop them) and sends the instance's own Origin
+/// unless told otherwise.
 /// </summary>
 internal sealed class Browser(HttpClient client) : IDisposable
 {
-    private const string Prefix = SessionPolicy.CookieName + "=";
+    private readonly Dictionary<string, string> cookies = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, string> lastSetCookie = new(StringComparer.Ordinal);
 
     /// <summary>Gets or sets the session cookie's value, or null.</summary>
-    public string? Session { get; set; }
+    public string? Session
+    {
+        get => Cookie(SessionPolicy.CookieName);
+        set => SetCookie(SessionPolicy.CookieName, value);
+    }
 
     /// <summary>Gets the last Set-Cookie line for the session cookie, with its attributes.</summary>
-    public string? LastSetCookie { get; private set; }
+    public string? LastSetCookie => LastSetCookieFor(SessionPolicy.CookieName);
 
     public string? Origin { get; set; } = TestHost.PublicOrigin;
+
+    public string? Cookie(string name) => cookies.GetValueOrDefault(name);
+
+    public string? LastSetCookieFor(string name) => lastSetCookie.GetValueOrDefault(name);
+
+    public void SetCookie(string name, string? value)
+    {
+        if (value is null)
+        {
+            cookies.Remove(name);
+        }
+        else
+        {
+            cookies[name] = value;
+        }
+    }
 
     public Task<HttpResponseMessage> PostAsync(string path, object? body = null)
     {
@@ -48,9 +70,9 @@ internal sealed class Browser(HttpClient client) : IDisposable
     {
         using (request)
         {
-            if (Session is not null)
+            if (cookies.Count > 0)
             {
-                request.Headers.Add("Cookie", Prefix + Session);
+                request.Headers.Add("Cookie", string.Join("; ", cookies.Select(c => $"{c.Key}={c.Value}")));
             }
 
             if (Origin is not null && request.Method != HttpMethod.Get)
@@ -71,11 +93,14 @@ internal sealed class Browser(HttpClient client) : IDisposable
             return;
         }
 
-        foreach (var line in lines.Where(l => l.StartsWith(Prefix, StringComparison.Ordinal)))
+        foreach (var line in lines)
         {
-            LastSetCookie = line;
-            var value = line[Prefix.Length..].Split(';')[0];
-            Session = value.Length == 0 ? null : value;
+            var pair = line.Split(';')[0];
+            var equals = pair.IndexOf('=', StringComparison.Ordinal);
+            var name = pair[..equals];
+            var value = pair[(equals + 1)..];
+            lastSetCookie[name] = line;
+            SetCookie(name, value.Length == 0 ? null : value);
         }
     }
 }

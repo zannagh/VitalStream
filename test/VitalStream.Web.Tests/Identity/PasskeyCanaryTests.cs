@@ -3,6 +3,7 @@
 
 using System.Net.Http.Json;
 using System.Text.Json;
+using VitalStream.Authentication.Passkeys;
 using VitalStream.Core.Tests;
 
 namespace VitalStream.Web.Tests.Identity;
@@ -25,12 +26,12 @@ public sealed class PasskeyCanaryTests
         var secrets = new List<string> { Marker, await host.SetupTokenAsync() };
 
         var claim = await PasskeyFlows.StartClaimAsync(browser, secrets[1], $"Owner {Marker}");
-        Remember(secrets, claim);
+        Remember(secrets, claim, browser);
         (await PasskeyFlows.FinishRegistrationAsync(browser, authenticator, claim)).EnsureSuccessStatusCode();
         secrets.Add(browser.Session!);
 
         var login = await PasskeyFlows.StartLoginAsync(browser);
-        Remember(secrets, login);
+        Remember(secrets, login, browser);
         (await PasskeyFlows.FinishLoginAsync(browser, authenticator, login)).EnsureSuccessStatusCode();
         secrets.Add(browser.Session!);
         secrets.Add(SoftwareAuthenticator.Encode(authenticator.CredentialId));
@@ -55,8 +56,9 @@ public sealed class PasskeyCanaryTests
         Assert.Contains("Microsoft.EntityFrameworkCore", host.Logs.Text, StringComparison.Ordinal);
     }
 
-    private static void Remember(List<string> secrets, JsonElement started)
+    private static void Remember(List<string> secrets, JsonElement started, Browser browser)
     {
+        secrets.Add(browser.Cookie(CeremonyCookie.Name)!);
         secrets.Add(started.GetProperty("ceremony").GetString()!);
         secrets.Add(started.GetProperty("options").GetProperty("challenge").GetString()!);
     }

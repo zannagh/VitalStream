@@ -2,6 +2,9 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Passkeys;
+using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Tests;
 
 namespace VitalStream.Web.Tests.Identity;
@@ -38,6 +41,77 @@ public sealed class LoginTests
 
         Assert.Equal(HttpStatusCode.BadRequest, replayed.StatusCode);
         Assert.Null(attacker.Session);
+    }
+
+    [PostgresFact]
+    public async Task LoginCeremony_CannotBeReplayed_EvenWithItsCookie()
+    {
+        await using var host = IdentityHost.Start();
+        using var authenticator = await ClaimedAsync(host);
+        using var browser = host.NewBrowser();
+        var started = await PasskeyFlows.StartLoginAsync(browser);
+        var binding = browser.Cookie(CeremonyCookie.Name);
+        var body = PasskeyFlows.Finish(started, authenticator.Get(started.GetProperty("options")));
+        (await browser.PostAsync("/auth/login", body)).EnsureSuccessStatusCode();
+
+        browser.SetCookie(CeremonyCookie.Name, binding);
+        using var replayed = await browser.PostAsync("/auth/login", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, replayed.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task CeremonyCookie_IsHostOnlyStrictAndShortLived()
+    {
+        await using var host = IdentityHost.Start();
+        using var browser = host.NewBrowser();
+
+        await PasskeyFlows.StartLoginAsync(browser);
+
+        var cookie = browser.LastSetCookieFor(CeremonyCookie.Name)!.ToLowerInvariant();
+        Assert.Contains("secure", cookie, StringComparison.Ordinal);
+        Assert.Contains("httponly", cookie, StringComparison.Ordinal);
+        Assert.Contains("samesite=strict", cookie, StringComparison.Ordinal);
+        Assert.Contains("path=/", cookie, StringComparison.Ordinal);
+        Assert.Contains($"max-age={(int)CeremonySealer.Lifetime.TotalSeconds}", cookie, StringComparison.Ordinal);
+        Assert.DoesNotContain("domain=", cookie, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task ExpiredCeremony_IsRefused()
+    {
+        await using var host = IdentityHost.Start();
+        using var authenticator = await ClaimedAsync(host);
+        using var browser = host.NewBrowser();
+        var started = await PasskeyFlows.StartLoginAsync(browser);
+        var credential = authenticator.Get(started.GetProperty("options"));
+
+        host.Clock.Advance(CeremonySealer.Lifetime);
+        using var response = await browser.PostAsync("/auth/login", PasskeyFlows.Finish(started, credential));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task SignIns_BeyondTheCap_EndTheOldestSessions()
+    {
+        await using var host = IdentityHost.Start();
+        using var authenticator = await ClaimedAsync(host);
+        using var first = host.NewBrowser();
+        (await PasskeyFlows.LoginAsync(first, authenticator)).EnsureSuccessStatusCode();
+        for (var i = 0; i < SessionPolicy.MaxPerUser; i++)
+        {
+            // A minute apart: one new window of the sign-in budget each, far from the idle limit.
+            host.Clock.Advance(TimeSpan.FromMinutes(1));
+            using var other = host.NewBrowser();
+            (await PasskeyFlows.LoginAsync(other, authenticator)).EnsureSuccessStatusCode();
+        }
+
+        using var oldest = await first.GetAsync("/auth/me");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, oldest.StatusCode);
+        await using var context = host.Contexts.For(null);
+        Assert.Equal(SessionPolicy.MaxPerUser, await context.Sessions.IgnoreQueryFilters().CountAsync());
     }
 
     [PostgresFact]

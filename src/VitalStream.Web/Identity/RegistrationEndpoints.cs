@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Fido2NetLib;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Passkeys;
@@ -24,7 +25,8 @@ public static class RegistrationEndpoints
 
     /// <summary>Begins a registration ceremony for a new account with the given grant.</summary>
     public static IResult Start(
-        CeremonyStore ceremonies,
+        HttpContext http,
+        CeremonySealer ceremonies,
         PasskeyCeremonies passkeys,
         string name,
         TokenPurpose? grant,
@@ -32,15 +34,15 @@ public static class RegistrationEndpoints
     {
         var userId = Guid.NewGuid();
         var options = passkeys.CreationOptions(userId, name);
-        var handle = ceremonies.Begin(new RegistrationCeremony(options, userId, name, grant, grantHash));
-        return handle is null
-            ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
-            : Results.Ok(new CeremonyStarted<CredentialCreateOptions>(handle, options));
+        var sealedCeremony = ceremonies.SealRegistration(new RegistrationCeremony(options, userId, name, grant, grantHash));
+        CeremonyCookie.Write(http.Response, sealedCeremony);
+        return Results.Ok(new CeremonyStarted<CredentialCreateOptions>(sealedCeremony.Handle, options));
     }
 
     private static async Task<IResult> ClaimAsync(
+        HttpContext http,
         ClaimStart body,
-        CeremonyStore ceremonies,
+        CeremonySealer ceremonies,
         PasskeyCeremonies passkeys,
         AccountCreator accounts,
         CancellationToken cancellationToken)
@@ -56,34 +58,36 @@ public static class RegistrationEndpoints
             return Results.BadRequest();
         }
 
-        return Start(ceremonies, passkeys, name, TokenPurpose.Setup, hash);
+        return Start(http, ceremonies, passkeys, name, TokenPurpose.Setup, hash);
     }
 
     private static async Task<IResult> FinishAsync(
         HttpContext http,
         RegistrationFinish body,
-        CeremonyStore ceremonies,
+        CeremonySealer ceremonies,
         PasskeyCeremonies passkeys,
         AccountCreator accounts,
         SessionStore sessions,
+        IOptions<SetupOptions> setup,
         CancellationToken cancellationToken)
     {
-        var ceremony = ceremonies.Take<RegistrationCeremony>(body.Ceremony);
+        var ceremony = ceremonies.OpenRegistration(body.Ceremony, CeremonyCookie.Read(http.Request));
+        CeremonyCookie.Clear(http.Response);
         if (ceremony is null || body.Credential is null || !RegistrationGate.Allows(http, ceremony))
         {
             return Results.BadRequest();
         }
 
         var passkey = await passkeys.VerifyRegistrationAsync(ceremony, body.Credential, cancellationToken);
-        if (passkey is null)
+        var issued = passkey is null ? null : await accounts.CreateAsync(ceremony, passkey, cancellationToken);
+        if (issued is null)
         {
             return Results.BadRequest();
         }
 
-        var issued = await accounts.CreateAsync(ceremony, passkey, cancellationToken);
-        if (issued is null)
+        if (ceremony.Grant == TokenPurpose.Setup)
         {
-            return Results.BadRequest();
+            SetupTokenFile.Delete(Path.GetFullPath(setup.Value.TokenFile));
         }
 
         http.Request.Cookies.TryGetValue(SessionPolicy.CookieName, out var previous);

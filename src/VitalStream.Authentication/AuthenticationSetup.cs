@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Fido2NetLib;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -27,7 +28,11 @@ public static class AuthenticationSetup
         services.AddScoped<SessionStore>();
         services.AddHostedService<ExpiredRowPurge>();
 
-        services.AddSingleton<CeremonyStore>();
+        services.AddSingleton<SpentCeremonies>();
+        services.AddSingleton(provider => new CeremonySealer(
+            new EphemeralDataProtectionProvider().CreateProtector(CeremonySealer.Purpose),
+            provider.GetRequiredService<SpentCeremonies>(),
+            provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IFido2>(provider => CreateFido2(provider.GetRequiredService<IOptions<PasskeyOptions>>().Value));
         services.AddScoped<PasskeyCeremonies>();
 
@@ -47,7 +52,7 @@ public static class AuthenticationSetup
             RPID = origin?.Host ?? "invalid",
             RPName = "VitalStream",
             Origins = origin is null ? new HashSet<string>() : new HashSet<string>(StringComparer.Ordinal) { options.Origin! },
-            Timeout = (uint)CeremonyStore.Lifetime.TotalMilliseconds,
+            Timeout = (uint)CeremonySealer.Lifetime.TotalMilliseconds,
         });
     }
 }

@@ -29,7 +29,8 @@ public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time
 
     /// <summary>
     /// Signs <paramref name="userId"/> in: a fresh session, never the one the browser came with, which is ended (so a
-    /// planted cookie cannot become a signed-in session).
+    /// planted cookie cannot become a signed-in session). Beyond <see cref="SessionPolicy.MaxPerUser"/> sessions, the
+    /// oldest are ended.
     /// </summary>
     public async Task<IssuedSession> RotateAsync(Guid userId, string? presentedToken, CancellationToken cancellationToken)
     {
@@ -38,6 +39,12 @@ public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time
         await using var context = contexts.For(userId);
         context.Sessions.Add(issued.Session);
         await context.SaveChangesAsync(cancellationToken);
+        var newest = context.Sessions
+            .OrderByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.Id)
+            .Take(SessionPolicy.MaxPerUser)
+            .Select(s => s.Id);
+        await context.Sessions.Where(s => !newest.Contains(s.Id)).ExecuteDeleteAsync(cancellationToken);
         return issued;
     }
 
