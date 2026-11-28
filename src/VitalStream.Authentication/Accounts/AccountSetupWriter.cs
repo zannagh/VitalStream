@@ -46,7 +46,7 @@ public sealed class AccountSetupWriter(BoundContextFactory contexts, TimeProvide
         user.Name = pending.Keys.Name;
         user.ConsentVersion = pending.Keys.ConsentVersion;
         user.ConsentedAt = now;
-        user.KeyEpoch = PreparedSetup.KeyEpoch;
+        user.KeyEpoch = setup.KeyEpoch;
         user.IdentityPublicKey = setup.IdentityPublicKey;
         user.WrappedIdentityKey = setup.WrappedIdentityKey;
         user.ManifestCounter = counters[0];

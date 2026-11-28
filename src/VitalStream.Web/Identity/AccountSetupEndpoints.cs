@@ -86,7 +86,8 @@ public static class AccountSetupEndpoints
             return Results.BadRequest();
         }
 
-        if (await checks.RefuseAsync(user, cancellationToken) is { } refusal)
+        var (refusal, keyEpoch) = await checks.RefuseAsync(user, cancellationToken);
+        if (refusal is not null)
         {
             return refusal;
         }
@@ -94,7 +95,7 @@ public static class AccountSetupEndpoints
         var (status, created) = await queue.RunAsync(
             userId,
             KdfJob.Setup,
-            () => Prepare(userId, name, body, offers, instance, kdf),
+            () => Prepare(userId, keyEpoch, name, body, offers, instance, kdf),
             cancellationToken);
         if (status != KdfQueueStatus.Done)
         {
@@ -114,6 +115,7 @@ public static class AccountSetupEndpoints
     // Runs in the queue: zxcvbn is CPU work on client text too.
     private static (PreparedSetup Setup, string RecoveryCode)? Prepare(
         Guid userId,
+        int keyEpoch,
         string name,
         SetupStart body,
         PassphraseOffers offers,
@@ -122,7 +124,7 @@ public static class AccountSetupEndpoints
     {
         var passphrase = body.Passphrase!;
         var accepted = offers.WasOffered(userId, passphrase, body.OfferToken) || PassphrasePolicy.IsStrongEnough(passphrase, name);
-        return accepted ? PreparedSetup.Create(userId, name, ConsentText.Version, passphrase, instance, kdf.Target) : null;
+        return accepted ? PreparedSetup.Create(userId, keyEpoch, name, ConsentText.Version, passphrase, instance, kdf.Target) : null;
     }
 
     private static async Task<IResult> ConfirmAsync(

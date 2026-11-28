@@ -20,17 +20,20 @@ public sealed class SetupStartChecks(
     IdentityLimiters limiters,
     TimeProvider time)
 {
-    /// <summary>The refusal, or null when the start may go ahead (the budget is then charged).</summary>
-    public async Task<IResult?> RefuseAsync(RequestUser user, CancellationToken cancellationToken)
+    /// <summary>
+    /// The refusal, or null when the start may go ahead (the budget is then charged), with the key epoch the new keys
+    /// get: one more than the account's current one, which is above 0 only after a reset.
+    /// </summary>
+    public async Task<(IResult? Refusal, int KeyEpoch)> RefuseAsync(RequestUser user, CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId || user.SessionId is not { } sessionId || user.SignedInAt is not { } signedInAt)
         {
-            return Results.Unauthorized();
+            return (Results.Unauthorized(), 0);
         }
 
         if (time.GetUtcNow() - signedInAt >= PendingSetups.RecentSignIn)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return (Results.StatusCode(StatusCodes.Status403Forbidden), 0);
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
@@ -38,19 +41,20 @@ public sealed class SetupStartChecks(
         {
             if (await SessionLiveness.IsLiveAsync(context, holder, time.GetUtcNow(), cancellationToken))
             {
-                return Results.Conflict();
+                return (Results.Conflict(), 0);
             }
 
             pending.DropSession(holder);
         }
 
-        if (await context.Users.AnyAsync(u => u.IdentityPublicKey != null, cancellationToken))
+        var account = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+        if (account.IdentityPublicKey is not null)
         {
-            return Results.Conflict();
+            return (Results.Conflict(), 0);
         }
 
         return limiters.SetupStarts.TryAcquire(IdentityLimiters.AccountKey(userId))
-            ? null
-            : Results.StatusCode(StatusCodes.Status429TooManyRequests);
+            ? (null, account.KeyEpoch + 1)
+            : (Results.StatusCode(StatusCodes.Status429TooManyRequests), 0);
     }
 }

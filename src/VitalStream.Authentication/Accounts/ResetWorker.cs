@@ -1,0 +1,119 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Notices;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Accounts;
+
+/// <summary>
+/// Carries out due resets, every <see cref="Interval"/>: one account per transaction, each bulk statement bound to that
+/// account. The account keeps its sign-in, sessions, passkeys, devices and notices; everything encrypted and everything
+/// derived from it goes: samples (tombstones included), data keys, upload results, queued writes, pending deletes, API
+/// credentials, key wraps, group keys, the identity key, the manifest and pairing codes. Its sessions are locked. Setup
+/// then makes new keys in the next key epoch, whose manifest carries no cross-signature, so phones stop and ask their
+/// owner before uploading again. Because nothing of the old samples or upload results is kept, the phone may upload the
+/// same sample UUIDs and batch ids again.
+/// </summary>
+public sealed partial class ResetWorker(
+    IServiceScopeFactory scopes,
+    KeyVault vault,
+    TimeProvider time,
+    ILogger<ResetWorker> logger) : BackgroundService
+{
+    public const string Category = "VitalStream.Authentication.Accounts.ResetWorker";
+
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+
+    public async Task RunOnceAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
+        var now = time.GetUtcNow();
+        List<Guid> due;
+        await using (var context = contexts.For(null))
+        {
+            due = await context.Users.IgnoreQueryFilters()
+                .Where(u => u.ResetDueAt != null && u.ResetDueAt <= now)
+                .Select(u => u.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        foreach (var userId in due)
+        {
+            if (await WipeAsync(contexts, userId, now, cancellationToken))
+            {
+                vault.LockUser(userId);
+            }
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await Task.Delay(Interval, time, stoppingToken);
+            try
+            {
+                await RunOnceAsync(stoppingToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                LogFailed(exception.GetType().FullName ?? "unknown");
+            }
+        }
+    }
+
+    // The claim clears the due time with the keys, so a cancelled reset is skipped and a repeat after a lost commit
+    // reply finds nothing due.
+    private async Task<bool> WipeAsync(BoundContextFactory contexts, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            var claimed = await context.Users
+                .Where(u => u.ResetDueAt != null && u.ResetDueAt <= now)
+                .ExecuteUpdateAsync(
+                    u => u.SetProperty(x => x.ResetDueAt, (DateTimeOffset?)null)
+                        .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
+                        .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
+                        .SetProperty(x => x.Manifest, (byte[]?)null),
+                    cancellationToken);
+            if (claimed == 0)
+            {
+                return false;
+            }
+
+            await DeleteDataAsync(context, cancellationToken);
+            context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        });
+    }
+
+    // In foreign-key order; the context's filter binds every statement to the one account.
+    private static async Task DeleteDataAsync(VitalStreamDbContext context, CancellationToken cancellationToken)
+    {
+        await context.PendingDeletes.ExecuteDeleteAsync(cancellationToken);
+        await context.WriteQueue.ExecuteDeleteAsync(cancellationToken);
+        await context.UploadBatches.ExecuteDeleteAsync(cancellationToken);
+        await context.Samples.ExecuteDeleteAsync(cancellationToken);
+        await context.DataKeys.ExecuteDeleteAsync(cancellationToken);
+        await context.KeyWraps.ExecuteDeleteAsync(cancellationToken);
+        await context.GroupKeys.ExecuteDeleteAsync(cancellationToken);
+        await context.ApiCredentials.ExecuteDeleteAsync(cancellationToken);
+        await context.OneTimeTokens.Where(t => t.Purpose == TokenPurpose.Pairing).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Carrying out due resets failed ({ThrownType})")]
+    private partial void LogFailed(string thrownType);
+}

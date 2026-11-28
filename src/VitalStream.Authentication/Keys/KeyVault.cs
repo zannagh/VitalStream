@@ -125,6 +125,9 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
     public bool HasRecentPassphrase(Guid sessionId, Guid userId) =>
         Peek(sessionId, userId) is { } unlockedAt && time.GetUtcNow() - unlockedAt < StepUpWindow;
 
+    /// <summary>Ends the entries of every session of the account and refuses its unlocks still running, after its keys are gone.</summary>
+    public void LockUser(Guid userId) => LockOthers(userId, Guid.Empty);
+
     /// <summary>
     /// Ends the entries of the account's other sessions, after a change their keys do not reflect, and refuses every
     /// unlock of the account that started before (in any session, this one included).
