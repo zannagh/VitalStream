@@ -14,5 +14,11 @@ public sealed class NoticeConfiguration : IEntityTypeConfiguration<Notice>
         builder.ToTable("notices");
         builder.HasKey(e => e.Id);
         builder.HasIndex(e => new { e.UserId, e.CreatedAt });
+
+        // Includes user_id, so a notice can only name a device of its own account.
+        builder.HasOne<Device>().WithMany()
+            .HasForeignKey(e => new { e.UserId, e.DeviceId })
+            .HasPrincipalKey(e => new { e.UserId, e.Id })
+            .OnDelete(DeleteBehavior.NoAction);
     }
 }

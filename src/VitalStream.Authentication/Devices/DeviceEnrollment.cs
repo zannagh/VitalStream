@@ -1,0 +1,107 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Notices;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+using VitalStream.Crypto.Devices;
+
+namespace VitalStream.Authentication.Devices;
+
+/// <summary>
+/// Enrolls a phone with a pairing code: the code is spent, the device row and an enrollment notice are written, all in
+/// one transaction. The phone chose its first secret and sent its hash, so a retry after a lost reply (with the same code
+/// and hash) is recognised and answered with the same device, while another phone presenting the spent code is refused.
+/// </summary>
+public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider time)
+{
+    public async Task<EnrollmentResult> EnrollAsync(Enrollment request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!SecretTokens.IsPlausible(request.Code) || !DeviceKeys.IsAcceptable(request.PublicKey)
+            || request.SecretHash.Length != DeviceCredential.HashSize)
+        {
+            return EnrollmentResult.Refused;
+        }
+
+        var codeHash = SecretTokens.Hash(request.Code);
+        Guid? userId;
+        await using (var lookup = contexts.For(null))
+        {
+            userId = await lookup.OneTimeTokens.IgnoreQueryFilters()
+                .Where(t => t.IdHash == codeHash && t.Purpose == TokenPurpose.Pairing)
+                .Select(t => t.UserId)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        if (userId is not { } owner)
+        {
+            return EnrollmentResult.Refused;
+        }
+
+        await using var outer = contexts.For(owner);
+        try
+        {
+            return await outer.Database.CreateExecutionStrategy()
+                .ExecuteAsync(() => AttemptAsync(owner, codeHash, request, cancellationToken));
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // The secret hash is already some device's: not a fresh random secret, so not accepted.
+            return EnrollmentResult.Refused;
+        }
+    }
+
+    private async Task<EnrollmentResult> AttemptAsync(Guid userId, byte[] codeHash, Enrollment request, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        await using var context = contexts.For(userId);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // Taken before anything is counted, so two enrollments cannot both pass the device limit.
+        await AccountLock.TakeAsync(context, userId, cancellationToken);
+        var claimed = await context.OneTimeTokens
+            .Where(t => t.IdHash == codeHash && t.UsedAt == null && t.ExpiresAt > now)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), cancellationToken);
+        if (claimed == 0)
+        {
+            // Spent already: by this phone (a retry, maybe after a lost commit reply) or by another one.
+            var earlier = await context.Devices.AsNoTracking()
+                .Where(d => d.TokenHash == request.SecretHash && d.RevokedAt == null)
+                .Select(d => new { d.Id, d.ExpiresAt })
+                .SingleOrDefaultAsync(cancellationToken);
+            return earlier is null ? EnrollmentResult.Refused : new EnrollmentResult(EnrollmentOutcome.Enrolled, earlier.Id, earlier.ExpiresAt);
+        }
+
+        var hasKeys = await context.Users.AnyAsync(u => u.IdentityPublicKey != null, cancellationToken);
+        if (!hasKeys)
+        {
+            return EnrollmentResult.Refused;
+        }
+
+        if (await context.Devices.CountAsync(d => d.RevokedAt == null, cancellationToken) >= DevicePolicy.MaxDevices)
+        {
+            return new EnrollmentResult(EnrollmentOutcome.TooManyDevices);
+        }
+
+        var device = new Device
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Model = request.Model,
+            OsVersion = request.OsVersion,
+            PublicKey = request.PublicKey,
+            TokenHash = request.SecretHash,
+            CreatedAt = now,
+            ExpiresAt = now + DevicePolicy.CredentialLifetime,
+        };
+        context.Devices.Add(device);
+        context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceEnrolled, now, deviceId: device.Id));
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return new EnrollmentResult(EnrollmentOutcome.Enrolled, device.Id, device.ExpiresAt);
+    }
+}

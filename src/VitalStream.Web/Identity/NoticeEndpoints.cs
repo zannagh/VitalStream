@@ -24,6 +24,26 @@ public static class NoticeEndpoints
         account.MapPost("/notices/{id:guid}/read", MarkReadAsync);
     }
 
+    /// <summary>The feed of the account <paramref name="context"/> is bound to; the sync API serves the same one to devices.</summary>
+    internal static async Task<NoticeFeed> FeedAsync(VitalStreamDbContext context, CancellationToken cancellationToken)
+    {
+        var resetDueAt = await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
+        var notices = await context.Notices.AsNoTracking()
+            .OrderByDescending(n => n.CreatedAt)
+            .ThenByDescending(n => n.Id)
+            .Take(PageSize)
+            .Select(n => new { Notice = n, Device = context.Devices.Where(d => d.Id == n.DeviceId).Select(d => new { d.Model, d.CreatedAt }).FirstOrDefault() })
+            .ToListAsync(cancellationToken);
+        var views = notices.Select(row => new NoticeView(
+            row.Notice.Id,
+            row.Notice.Kind.ToString(),
+            row.Notice.Group is { } group ? TypeGroupNames.NameOf(group) : null,
+            row.Device is { } device ? new NoticeDevice(device.Model, device.CreatedAt) : null,
+            row.Notice.CreatedAt,
+            row.Notice.ReadAt is not null));
+        return new NoticeFeed(resetDueAt, [.. views]);
+    }
+
     private static async Task<IResult> ListAsync(
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
@@ -35,19 +55,7 @@ public static class NoticeEndpoints
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-        var resetDueAt = await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
-        var notices = await context.Notices.AsNoTracking()
-            .OrderByDescending(n => n.CreatedAt)
-            .ThenByDescending(n => n.Id)
-            .Take(PageSize)
-            .ToListAsync(cancellationToken);
-        var views = notices.Select(n => new NoticeView(
-            n.Id,
-            n.Kind.ToString(),
-            n.Group is { } group ? TypeGroupNames.NameOf(group) : null,
-            n.CreatedAt,
-            n.ReadAt is not null));
-        return Results.Ok(new NoticeFeed(resetDueAt, [.. views]));
+        return Results.Ok(await FeedAsync(context, cancellationToken));
     }
 
     private static async Task<IResult> MarkReadAsync(
