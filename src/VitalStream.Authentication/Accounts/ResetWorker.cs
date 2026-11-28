@@ -16,7 +16,8 @@ namespace VitalStream.Authentication.Accounts;
 /// Carries out due resets, every <see cref="Interval"/>: one account per transaction, each bulk statement bound to that
 /// account. The account keeps its sign-in, sessions, passkeys, devices and notices; everything encrypted and everything
 /// derived from it goes: samples (tombstones included), data keys, upload results, queued writes, pending deletes, API
-/// credentials, key wraps, group keys, the identity key, the manifest and pairing codes. Its sessions are locked. Setup
+/// credentials, key wraps, group keys, the identity key, the manifest and pairing codes. Its sessions are locked and its
+/// devices are marked to need their owner's confirmation before they upload again (<see cref="DeviceUploads"/>). Setup
 /// then makes new keys in the next key epoch, whose manifest carries no cross-signature, so phones stop and ask their
 /// owner before uploading again. Because nothing of the old samples or upload results is kept, the phone may upload the
 /// same sample UUIDs and batch ids again.
@@ -45,12 +46,12 @@ public sealed partial class ResetWorker(
                 .ToListAsync(cancellationToken);
         }
 
+        // Locked whatever the wipe reports: also after an attempt whose commit reply was lost, the keys are gone.
         foreach (var userId in due)
         {
-            if (await WipeAsync(contexts, userId, now, cancellationToken))
-            {
-                vault.LockUser(userId);
-            }
+            vault.LockUser(userId);
+            await WipeAsync(contexts, userId, now, cancellationToken);
+            vault.LockUser(userId);
         }
     }
 
@@ -112,6 +113,7 @@ public sealed partial class ResetWorker(
         await context.GroupKeys.ExecuteDeleteAsync(cancellationToken);
         await context.ApiCredentials.ExecuteDeleteAsync(cancellationToken);
         await context.OneTimeTokens.Where(t => t.Purpose == TokenPurpose.Pairing).ExecuteDeleteAsync(cancellationToken);
+        await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true), cancellationToken);
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Carrying out due resets failed ({ThrownType})")]

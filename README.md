@@ -277,11 +277,14 @@ then holds the new keys; the account's other sessions are locked). The old recov
 **Reset.** With both the passphrase and the recovery code lost, the account can be reset. Asking needs **no passphrase**
 (that is the point), only a session whose passkey sign-in is at most 10 minutes old and the word typed out:
 `POST /account/reset` with `{"confirm":"erase"}` answers 202 with the due time, 72 hours later. Until then any session of
-the account (and, with pairing, any paired device) can cancel it with `DELETE /account/reset`; `GET /account/reset`
-shows the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
+the account that is unlocked (and, with pairing, any enrolled device) can cancel it with `DELETE /account/reset`; a
+session that only signed in cannot. A full rotation or recovery also cancels it. `GET /account/reset` and the notice
+feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
 (tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, pairing codes, key
 wraps, group keys, identity key and manifest, and its sessions are locked. The account, its passkeys, sessions, devices
-and notices stay. Setup then makes new keys in the next key epoch; their manifest carries no cross-signature, so phones
+and notices stay; its devices must be confirmed by their owner before they upload again. Setup then makes new keys in
+the next key epoch; **whoever signs in first after the wipe sets it up**, so a passkey held by someone else would let them
+claim the empty account (residual: check the notices and your devices during the 72 hours); their manifest carries no cross-signature, so phones
 stop and ask their owner before uploading again. Nothing of the old samples or upload results is kept, so a phone may
 upload the same sample UUIDs and batch ids again; they are new data.
 
