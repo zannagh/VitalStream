@@ -9,22 +9,25 @@ namespace VitalStream.Web.Limits;
 /// A fixed window of <c>permits</c> per client key, tracking at most <c>maxClients</c> keys so memory stays bounded.
 /// A client brings its keys finest first (<see cref="ClientKey"/>). A key already tracked is used. A new key gets a
 /// window only while the table has room for its level: the finest level may fill 80% of it, the next 90%, the coarsest
-/// all of it. Expired windows are swept (at most once a second) when that runs out. Past that, new clients share one
-/// overflow window; clients already tracked keep theirs.
+/// all of it. Expired windows are swept (at most once a second) when that runs out. Past that, the oldest tracked
+/// window is evicted (in order of creation) and the new client gets a window at its coarsest key, so a flood from one
+/// large IPv6 allocation still ends up in one /32 window. There is no shared overflow window: a flood of new addresses
+/// cannot lock out every other new client, at the price of resetting the counts of the oldest clients.
 /// </summary>
 public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, TimeProvider time)
 {
-    public const string Overflow = "(overflow)";
-
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(1);
 
     private readonly ConcurrentDictionary<string, (DateTimeOffset Start, int Count)> windows = new(StringComparer.Ordinal);
+
+    // Keys in order of creation, for eviction; may hold keys swept since, which eviction skips.
+    private readonly ConcurrentQueue<string> created = new();
 
     private DateTimeOffset lastSweep = DateTimeOffset.MinValue;
 
     public int Permits => permits;
 
-    /// <summary>Gets the number of keys tracked now, the overflow window included.</summary>
+    /// <summary>Gets the number of keys tracked now.</summary>
     public int TrackedClients => windows.Count;
 
     /// <summary>Takes one permit; false when the client's window is used up.</summary>
@@ -33,9 +36,9 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
     /// <summary>Whether the client's window has a permit left, without taking it.</summary>
     public bool HasPermit(IReadOnlyList<string> keys)
     {
-        var key = keys.FirstOrDefault(windows.ContainsKey) ?? (windows.Count < maxClients ? keys[0] : Overflow);
+        var key = keys.FirstOrDefault(windows.ContainsKey);
         var now = time.GetUtcNow();
-        return !windows.TryGetValue(key, out var current) || now - current.Start >= window || current.Count < permits;
+        return key is null || !windows.TryGetValue(key, out var current) || now - current.Start >= window || current.Count < permits;
     }
 
     /// <summary>The key whose window this client draws from: see the class summary.</summary>
@@ -56,7 +59,13 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
             free = FreeLevel(keys);
         }
 
-        return free ?? Overflow;
+        if (free is not null)
+        {
+            return free;
+        }
+
+        EvictOldest();
+        return keys[^1];
     }
 
     private string? FreeLevel(IReadOnlyList<string> keys)
@@ -81,6 +90,7 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
             _ =>
             {
                 granted = true;
+                created.Enqueue(key);
                 return (now, 1);
             },
             (_, current) =>
@@ -89,6 +99,30 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
                 return now - current.Start >= window ? (now, 1) : (current.Start, current.Count + (granted ? 1 : 0));
             });
         return granted;
+    }
+
+    private void EvictOldest()
+    {
+        lock (created)
+        {
+            if (created.Count > 2 * maxClients)
+            {
+                // Swept keys pile up in the queue; rebuild it from what is tracked, oldest window first.
+                created.Clear();
+                foreach (var key in windows.OrderBy(w => w.Value.Start).Select(w => w.Key))
+                {
+                    created.Enqueue(key);
+                }
+            }
+
+            while (created.TryDequeue(out var oldest))
+            {
+                if (windows.TryRemove(oldest, out _))
+                {
+                    return;
+                }
+            }
+        }
     }
 
     private void Sweep(DateTimeOffset now)

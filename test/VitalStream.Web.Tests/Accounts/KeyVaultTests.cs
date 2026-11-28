@@ -107,7 +107,7 @@ public sealed class KeyVaultTests
         EndpointFilterDelegate next = _ => ValueTask.FromResult<object?>("allowed");
 
         Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
-        user.SignIn(userId, session);
+        user.SignIn(userId, session, clock.GetUtcNow());
         Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
         Assert.True(vault.Store(session, userId, Unlocked(userId), vault.BeginUnlock()));
         Assert.Equal("allowed", await filter.InvokeAsync(context, next));
@@ -123,6 +123,10 @@ public sealed class KeyVaultTests
         var early = vault.BeginUnlock();
         vault.Lock(session);
         var keys = Unlocked(user);
+
+        // However long the unlock runs (retried database writes), sweeps keep the lock while it is running.
+        clock.Advance(TimeSpan.FromHours(1));
+        vault.Sweep();
 
         Assert.False(vault.Store(session, user, keys, early));
         Assert.False(vault.IsUnlocked(session, user));

@@ -14,6 +14,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="VitalStream.Crypto.Tests" />
+    <!-- Only for the canary test that looks for root key bytes in logs. -->
+    <InternalsVisibleTo Include="VitalStream.Web.Tests" />
   </ItemGroup>
 
 </Project>
