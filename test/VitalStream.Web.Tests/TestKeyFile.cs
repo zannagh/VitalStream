@@ -17,6 +17,11 @@ internal static class TestKeyFile
     {
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vitalstream-keys-" + Guid.NewGuid().ToString("N"));
         System.IO.File.WriteAllLines(path, lines);
+        if (!OperatingSystem.IsWindows())
+        {
+            System.IO.File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
         return path;
     }
 

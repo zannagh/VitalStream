@@ -7,7 +7,9 @@ using Microsoft.Extensions.Options;
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
-/// Process settings for key material. Core dumps are switched off (core size limit 0). Keys live in libsodium memory,
+/// Process settings for key material. Core dumps are switched off (core size limit 0) and, on Linux, the process is
+/// marked not dumpable, which also stops other processes of the same user from attaching to it or reading its memory
+/// through <c>/proc</c>. Keys live in libsodium memory,
 /// which is locked against swapping when the process may lock memory; libsodium does not report a failure, so this
 /// checks once at start that a lock of <see cref="ProbeBytes"/> succeeds, and refuses to start otherwise unless
 /// <see cref="InstanceKeyOptions.AllowUnlockedMemory"/> is set. The managed heap (passphrase strings, request bodies)
@@ -24,6 +26,8 @@ public static class MemoryGuard
 
     private const int CoreLimit = 4;
 
+    private const int SetDumpable = 4;
+
     /// <summary>Switches core dumps off and checks memory locking.</summary>
     /// <exception cref="OptionsValidationException">Memory cannot be locked and that was not allowed.</exception>
     public static void Apply(bool allowUnlockedMemory)
@@ -31,6 +35,11 @@ public static class MemoryGuard
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
             _ = setrlimit(CoreLimit, [0, 0]);
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            _ = prctl(SetDumpable, 0, 0, 0, 0);
         }
 
         if (!allowUnlockedMemory && !CanLockMemory())
@@ -76,5 +85,8 @@ public static class MemoryGuard
 
     [DllImport("libc", SetLastError = true)]
     private static extern int setrlimit(int resource, [In] ulong[] limits);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int prctl(int option, nuint arg2, nuint arg3, nuint arg4, nuint arg5);
 #pragma warning restore SA1300, IDE1006
 }

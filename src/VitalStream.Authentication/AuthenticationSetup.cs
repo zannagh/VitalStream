@@ -55,6 +55,7 @@ public static class AuthenticationSetup
         services.AddOptions<InstanceKeyOptions>().BindConfiguration(InstanceKeyOptions.SectionName).ValidateOnStart();
         services.AddSingleton<IValidateOptions<InstanceKeyOptions>, InstanceKeysValidation>();
         services.AddSingleton(provider => InstanceKeys.Load(provider.GetRequiredService<IOptions<InstanceKeyOptions>>().Value.File));
+        services.AddHostedService<KeyFileWarnings>();
         services.TryAddSingleton(_ => new KdfPolicy());
         services.AddSingleton(_ => new KdfQueue());
     }

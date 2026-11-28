@@ -190,14 +190,17 @@ sudo chown 1654 vitalstream-keys   # the image's user (APP_UID); for a Kubernete
 
 Mount it read-only at `VitalStream:Keys:File` (a Kubernetes or Docker secret, or a config volume that is not backed
 up), readable by the service user only, and keep an offline copy: without the pepper, passphrases no longer unlock
-and every account needs its recovery code. Without the file, or with a malformed one, the host does not start. The
-`pepper-id` is stored with each passphrase wrap; it is not secret.
+and every account needs its recovery code. Without the file, or with a malformed one, the host does not start. It
+logs a warning when the file can be read by its group or others, or lies on the data volume (the setup token's
+directory). The `pepper-id` is stored with each passphrase wrap; it is not secret. In the process, the pepper and the
+queue-signing key are held in libsodium memory.
 
 Unlocked keys live in libsodium memory, which is locked against swapping. The host checks at start that it may lock
 memory (4 MiB) and refuses to start otherwise (raise the container's memlock limit, for example `--ulimit memlock=-1`,
 or set `VitalStream:Keys:AllowUnlockedMemory`). Each unlocked session locks about 44 KiB (176 KiB with 16 KiB pages), and
-locks beyond the limit fail silently, so prefer an unlimited memlock limit. It also switches core dumps off for itself. Passphrases and request bodies
-pass through the managed heap, which is not locked; run without swap.
+locks beyond the limit fail silently, so prefer an unlimited memlock limit. It also switches core dumps off for itself
+and, on Linux, marks itself not dumpable, so other processes of the same user cannot attach to it or read its memory.
+Passphrases and request bodies pass through the managed heap, which is not locked; run without swap.
 
 ## Container
 

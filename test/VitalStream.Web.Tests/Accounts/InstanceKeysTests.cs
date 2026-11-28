@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
 using VitalStream.Crypto.Keys;
@@ -47,6 +48,23 @@ public sealed class InstanceKeysTests
     }
 
     [Fact]
+    public void Host_Warns_WhenTheKeyFileIsSharedOrOnTheDataVolume()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var dataVolume = Directory.CreateTempSubdirectory("vitalstream-data-").FullName;
+        var shared = Path.Combine(dataVolume, "keys");
+        File.WriteAllLines(shared, TestKeyFile.ValidLines());
+        File.SetUnixFileMode(shared, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+        Assert.Equal(["other users", "data volume"], WarningsFor(shared, Path.Combine(dataVolume, "setup-token")));
+        Assert.Empty(WarningsFor(TestKeyFile.Path, Path.Combine(dataVolume, "setup-token")));
+    }
+
+    [Fact]
     public void Host_DoesNotStart_WithoutTheKeyFile()
     {
         var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -55,5 +73,14 @@ public sealed class InstanceKeysTests
         var refused = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
 
         Assert.Contains("VitalStream:Keys:File", refused.Message, StringComparison.Ordinal);
+    }
+
+    private static List<string> WarningsFor(string keyFile, string tokenFile)
+    {
+        var logs = new LogCapture();
+        using var factory = TestHost.Create("Production", ("VitalStream:Keys:File", keyFile), ("VitalStream:Setup:TokenFile", tokenFile))
+            .WithWebHostBuilder(builder => builder.ConfigureTestServices(logs.Register));
+        using var client = factory.CreateClient();
+        return new[] { "other users", "data volume" }.Where(w => logs.Text.Contains(w, StringComparison.Ordinal)).ToList();
     }
 }
