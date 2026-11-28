@@ -5,8 +5,8 @@ namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// Account setups waiting for the recovery code to be confirmed, one per account, held in this process for
-/// <see cref="Lifetime"/>. A setup belongs to the session that started it: only that session can replace it with a
-/// newer one or confirm it, so another signed-in session of the account (a synced passkey elsewhere, say) can neither
+/// <see cref="Lifetime"/>, and never longer than the session that started it. A setup belongs to that session: only it
+/// can replace it with a newer one or confirm it, so another signed-in session of the account (a synced passkey elsewhere, say) can neither
 /// swap in its own passphrase nor take over the confirmation. After <see cref="MaxConfirmations"/> wrong answers the
 /// setup is dropped and has to start again with a new code. Nothing here is persisted, so a restart drops setups in
 /// progress.
@@ -22,13 +22,29 @@ public sealed class PendingSetups(TimeProvider time) : IDisposable
 
     private readonly Dictionary<Guid, PendingSetup> pending = [];
 
-    /// <summary>Whether another session of the account has a setup in progress (checked before any Argon2id work).</summary>
-    public bool HeldByOtherSession(Guid userId, Guid sessionId)
+    /// <summary>
+    /// The other session of the account that holds a setup in progress, or null (checked before any Argon2id work). The
+    /// caller drops it with <see cref="DropSession"/> if that session no longer exists: a setup never outlives its session.
+    /// </summary>
+    public Guid? OtherHolder(Guid userId, Guid sessionId)
     {
         lock (pending)
         {
             SweepLocked();
-            return pending.TryGetValue(userId, out var entry) && entry.SessionId != sessionId;
+            return pending.TryGetValue(userId, out var entry) && entry.SessionId != sessionId ? entry.SessionId : null;
+        }
+    }
+
+    /// <summary>Drops and disposes the setup held by <paramref name="sessionId"/>, if any: on sign-out, revocation, or when that session is gone.</summary>
+    public void DropSession(Guid sessionId)
+    {
+        lock (pending)
+        {
+            foreach (var (userId, entry) in pending.Where(p => p.Value.SessionId == sessionId).ToList())
+            {
+                pending.Remove(userId);
+                entry.Setup.Dispose();
+            }
         }
     }
 
