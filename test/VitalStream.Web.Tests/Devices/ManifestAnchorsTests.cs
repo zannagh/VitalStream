@@ -42,7 +42,7 @@ public sealed class ManifestAnchorsTests : IDisposable
         }
     }
 
-    private static byte[] Signed(Guid userId, long counter)
+    internal static byte[] Signed(Guid userId, long counter)
     {
         var (rootKey, user, groups) = SyntheticKeys.Create(userId);
         using var owned = rootKey;
