@@ -36,7 +36,7 @@ public sealed class SetupStartChecks(
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         if (pending.OtherHolder(userId, sessionId) is { } holder)
         {
-            if (await IsLiveAsync(context, holder, cancellationToken))
+            if (await SessionLiveness.IsLiveAsync(context, holder, time.GetUtcNow(), cancellationToken))
             {
                 return Results.Conflict();
             }
@@ -52,15 +52,5 @@ public sealed class SetupStartChecks(
         return limiters.SetupStarts.TryAcquire(IdentityLimiters.AccountKey(userId))
             ? null
             : Results.StatusCode(StatusCodes.Status429TooManyRequests);
-    }
-
-    // The context is bound to the account, so only its own sessions are visible.
-    private async Task<bool> IsLiveAsync(VitalStreamDbContext context, Guid sessionId, CancellationToken cancellationToken)
-    {
-        var now = time.GetUtcNow();
-        var idleSince = now - SessionPolicy.IdleTimeout;
-        return await context.Sessions.AnyAsync(
-            s => s.Id == sessionId && s.ExpiresAt > now && s.LastSeenAt > idleSince,
-            cancellationToken);
     }
 }

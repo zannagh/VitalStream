@@ -89,6 +89,33 @@ public static class RootKeyWraps
         }
     }
 
+    /// <summary>Unwraps with the recovery code; false only when the wrap fails authentication (another code).</summary>
+    /// <exception cref="CryptographicException">The wrap is malformed.</exception>
+    public static bool TryUnwrapWithRecoveryCode(WrapHeader header, RecoveryCode code, WrappedKey wrapped, [NotNullWhen(true)] out RootKey? rootKey)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        ArgumentNullException.ThrowIfNull(wrapped);
+        rootKey = null;
+        Span<byte> kek = stackalloc byte[WrapAead.KeySize];
+        Span<byte> raw = stackalloc byte[RootKey.Size];
+        try
+        {
+            KekDerivation.FromRecoveryCode(code, header.WrapId, kek);
+            if (!WrapAead.TryOpenWithKek(kek, RecoveryAad(header), wrapped, raw))
+            {
+                return false;
+            }
+
+            rootKey = RootKey.FromBytes(raw);
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(kek);
+            CryptographicOperations.ZeroMemory(raw);
+        }
+    }
+
     public static WrappedKey WrapWithRecoveryCode(RootKey rootKey, WrapHeader header, RecoveryCode code) =>
         WrapWithRecoveryCode(rootKey, header, code, nonce: null);
 
