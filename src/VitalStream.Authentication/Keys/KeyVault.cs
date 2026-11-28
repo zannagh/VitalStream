@@ -27,6 +27,10 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
     // rewrap may be retried by the execution strategy), and forgotten once none is.
     private readonly ConcurrentDictionary<Guid, long> locks = new();
 
+    // The same per account: locking an account (after its keys changed) refuses every unlock of it still running, in any
+    // session, also one whose session held no entry yet; it would otherwise store the keys it read before the change.
+    private readonly ConcurrentDictionary<Guid, long> accountLocks = new();
+
     private readonly SortedSet<long> running = [];
 
     private long tickets;
@@ -57,12 +61,12 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
 
     /// <summary>
     /// Holds <paramref name="keys"/> for the session, replacing (and disposing) keys it held before. False, with the keys
-    /// disposed, when the session was locked after <paramref name="ticket"/> was taken.
+    /// disposed, when the session or the account was locked after <paramref name="ticket"/> was taken.
     /// </summary>
     public bool Store(Guid sessionId, Guid userId, UnlockedKeys keys, long ticket)
     {
         var entry = new VaultEntry(userId, keys, time.GetUtcNow());
-        if (LockedSince(sessionId, ticket))
+        if (LockedSince(sessionId, userId, ticket))
         {
             keys.Dispose();
             return false;
@@ -75,7 +79,7 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
         });
 
         // A lock between the check and the store came after this unlock started: it wins.
-        if (LockedSince(sessionId, ticket))
+        if (LockedSince(sessionId, userId, ticket))
         {
             if (entries.TryRemove(new KeyValuePair<Guid, VaultEntry>(sessionId, entry)))
             {
@@ -121,6 +125,26 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
     public bool HasRecentPassphrase(Guid sessionId, Guid userId) =>
         Peek(sessionId, userId) is { } unlockedAt && time.GetUtcNow() - unlockedAt < StepUpWindow;
 
+    /// <summary>
+    /// Ends the entries of the account's other sessions, after a change their keys do not reflect, and refuses every
+    /// unlock of the account that started before (in any session, this one included).
+    /// </summary>
+    public void LockOthers(Guid userId, Guid sessionId)
+    {
+        lock (running)
+        {
+            accountLocks[userId] = Interlocked.Increment(ref tickets);
+        }
+
+        foreach (var (other, entry) in entries)
+        {
+            if (entry.UserId == userId && other != sessionId)
+            {
+                Lock(other);
+            }
+        }
+    }
+
     /// <summary>Ends the session's entry, if it has one, and refuses unlocks of the session that are still running.</summary>
     public void Lock(Guid sessionId)
     {
@@ -163,6 +187,14 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
                     locks.TryRemove(new KeyValuePair<Guid, long>(sessionId, locked));
                 }
             }
+
+            foreach (var (userId, locked) in accountLocks)
+            {
+                if (locked < oldest)
+                {
+                    accountLocks.TryRemove(new KeyValuePair<Guid, long>(userId, locked));
+                }
+            }
         }
     }
 
@@ -177,7 +209,9 @@ public sealed class KeyVault(TimeProvider time) : IDisposable
         }
     }
 
-    private bool LockedSince(Guid sessionId, long ticket) => locks.TryGetValue(sessionId, out var locked) && locked > ticket;
+    private bool LockedSince(Guid sessionId, Guid userId, long ticket) =>
+        (locks.TryGetValue(sessionId, out var locked) && locked > ticket)
+        || (accountLocks.TryGetValue(userId, out var accountLocked) && accountLocked > ticket);
 
     private DateTimeOffset? Peek(Guid sessionId, Guid userId)
     {

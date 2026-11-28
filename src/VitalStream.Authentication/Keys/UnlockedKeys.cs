@@ -10,13 +10,15 @@ using VitalStream.Crypto.Keys;
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
-/// An unlocked account's keys: the root key, the identity key and the current key of each group, all in libsodium
-/// memory. Every opened private key is checked against the public key stored beside it, so a database writer who swaps
+/// An unlocked account's keys: the root key, the identity key and every epoch of each group's key (older epochs
+/// stay readable after a rotation, for data sealed to them), all in libsodium memory. Every opened private key is checked against the public key stored beside it, so a database writer who swaps
 /// <c>group_keys.public_key</c> (to have new data sealed to a key they hold) is caught at unlock. Disposing zeroes and
 /// frees all of them.
 /// </summary>
 public sealed class UnlockedKeys : IDisposable
 {
+    private readonly Dictionary<(TypeGroup Group, int Epoch), Key> all = [];
+
     private readonly Dictionary<TypeGroup, (int Epoch, Key Key)> groups = [];
 
     private UnlockedKeys(RootKey rootKey) => RootKey = rootKey;
@@ -25,10 +27,20 @@ public sealed class UnlockedKeys : IDisposable
 
     public Key? IdentityKey { get; private set; }
 
+    /// <summary>Gets the key epoch these keys belong to, as the account row said when they were opened.</summary>
+    public int KeyEpoch { get; private set; }
+
+    /// <summary>Gets the identity public key of that epoch.</summary>
+    public byte[] IdentityPublicKey { get; private set; } = [];
+
+    /// <summary>Gets the newest key of each group, the one new data is sealed to.</summary>
     public IReadOnlyDictionary<TypeGroup, (int Epoch, Key Key)> Groups => groups;
 
+    /// <summary>Gets every epoch of every group's key, for data sealed before a rotation.</summary>
+    public IReadOnlyDictionary<(TypeGroup Group, int Epoch), Key> AllGroupKeys => all;
+
     /// <summary>
-    /// Opens the identity key and the newest key of every group under <paramref name="rootKey"/>, which the result then
+    /// Opens the identity key and every group key under <paramref name="rootKey"/>, which the result then
     /// owns (also when this throws, it is disposed).
     /// </summary>
     /// <exception cref="CryptographicException">A key does not open, or does not match its stored public key.</exception>
@@ -44,11 +56,13 @@ public sealed class UnlockedKeys : IDisposable
 
             keys.IdentityKey = rootKey.OpenPrivateKey(RootSealSlot.Identity(user.Id, user.KeyEpoch), user.WrappedIdentityKey);
             Expect(SigningKeys.PublicKeyBytes(keys.IdentityKey), user.IdentityPublicKey);
-            foreach (var row in groupKeys.GroupBy(g => g.Group).Select(g => g.MaxBy(k => k.GroupEpoch)!))
+            keys.KeyEpoch = user.KeyEpoch;
+            keys.IdentityPublicKey = user.IdentityPublicKey;
+            foreach (var row in groupKeys.OrderBy(g => g.GroupEpoch))
             {
                 var slot = RootSealSlot.Group(user.Id, user.KeyEpoch, TypeGroupNames.NameOf(row.Group), row.GroupEpoch);
                 var key = rootKey.OpenPrivateKey(slot, row.WrappedPrivateKey);
-                keys.groups[row.Group] = (row.GroupEpoch, key);
+                keys.Add(row.Group, row.GroupEpoch, key);
                 Expect(GroupKeys.PublicKeyBytes(key), row.PublicKey);
             }
 
@@ -61,15 +75,38 @@ public sealed class UnlockedKeys : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether these are the account's current keys: same key epoch and identity key as <paramref name="user"/>. Keys a
+    /// session opened before a rotation, recovery or reset are stale and must not be used to change anything.
+    /// </summary>
+    public bool AreCurrentFor(User user) =>
+        user.KeyEpoch == KeyEpoch && user.IdentityPublicKey is not null && user.IdentityPublicKey.AsSpan().SequenceEqual(IdentityPublicKey);
+
+    /// <summary>Takes over a group key made by a rotation in this session; it becomes the group's newest key.</summary>
+    public void Add(TypeGroup group, int epoch, Key key)
+    {
+        if (!all.TryAdd((group, epoch), key))
+        {
+            key.Dispose();
+            throw new InvalidOperationException("The group key epoch is already held.");
+        }
+
+        if (!groups.TryGetValue(group, out var current) || current.Epoch < epoch)
+        {
+            groups[group] = (epoch, key);
+        }
+    }
+
     public void Dispose()
     {
         RootKey.Dispose();
         IdentityKey?.Dispose();
-        foreach (var (_, key) in groups.Values)
+        foreach (var key in all.Values)
         {
             key.Dispose();
         }
 
+        all.Clear();
         groups.Clear();
     }
 

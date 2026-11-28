@@ -6,6 +6,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.Wraps;
 
 namespace VitalStream.Web.Tests.Accounts;
@@ -42,8 +43,16 @@ internal static class SyntheticKeys
         return (rootKey, user, groups);
     }
 
-    /// <summary>Gives a seeded account keys whose passphrase wrap uses <paramref name="kdf"/>; returns the wrap's id.</summary>
-    public static async Task<Guid> SeedAsync(BoundContextFactory contexts, Guid userId, string passphrase, KdfParameters kdf)
+    /// <summary>
+    /// Gives a seeded account keys whose passphrase wrap uses <paramref name="kdf"/>; returns the wrap's id. With
+    /// <paramref name="queueSigningPublicKey"/>, it also gets manifest 1 listing that queue-signing key.
+    /// </summary>
+    public static async Task<Guid> SeedAsync(
+        BoundContextFactory contexts,
+        Guid userId,
+        string passphrase,
+        KdfParameters kdf,
+        byte[]? queueSigningPublicKey = null)
     {
         var (rootKey, made, groups) = Create(userId);
         using var owned = rootKey;
@@ -53,6 +62,13 @@ internal static class SyntheticKeys
         await using var context = contexts.For(userId);
         var user = await context.Users.SingleAsync();
         (user.KeyEpoch, user.IdentityPublicKey, user.WrappedIdentityKey) = (1, made.IdentityPublicKey, made.WrappedIdentityKey);
+        if (queueSigningPublicKey is not null)
+        {
+            using var identity = rootKey.OpenPrivateKey(RootSealSlot.Identity(userId, 1), made.WrappedIdentityKey!);
+            user.Manifest = ManifestSigner.Sign(ManifestRows.Build(user, 1, queueSigningPublicKey, groups, null), identity);
+            user.ManifestCounter = 1;
+        }
+
         context.GroupKeys.AddRange(groups);
         context.KeyWraps.Add(new KeyWrap
         {

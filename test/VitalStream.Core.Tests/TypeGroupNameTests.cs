@@ -25,7 +25,7 @@ public sealed class TypeGroupNameTests
             .ToList();
         var cryptoNames = Vs1TypeGroups.Groups.Order(StringComparer.Ordinal).ToList();
 
-        Assert.Equal(4, columns.Count);
+        Assert.Equal(5, columns.Count);
         Assert.All(columns, column =>
         {
             var converter = column.GetTypeMapping().Converter!;
@@ -66,9 +66,10 @@ public sealed class TypeGroupNameTests
             $"""
             SELECT "group" AS "Value" FROM group_keys UNION ALL SELECT "group" FROM key_wraps
             UNION ALL SELECT "group" FROM data_keys UNION ALL SELECT "group" FROM samples
+            UNION ALL SELECT "group" FROM notices
             """).ToListAsync();
 
-        Assert.Equal(8, stored.Count);
+        Assert.Equal(10, stored.Count);
         Assert.All(stored, name => Assert.Equal("activity", name, StringComparer.Ordinal));
     }
 }

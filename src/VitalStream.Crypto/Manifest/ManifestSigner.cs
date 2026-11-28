@@ -57,6 +57,17 @@ public static class ManifestSigner
     public static long NextCounter(long storedCounter, DateTimeOffset now) =>
         Math.Max(checked(storedCounter + 1), now.ToUnixTimeMilliseconds());
 
+    /// <summary>
+    /// Reads a manifest this server stored, checking its encoding and rules but not its signature. Only for the
+    /// server's own <c>users.manifest</c> (to see which keys it lists); phones and clients use <see cref="ManifestVerifier"/>.
+    /// </summary>
+    /// <exception cref="CryptographicException">The bytes are not a well-formed signed manifest.</exception>
+    public static KeyManifest Decode(byte[] signedManifest)
+    {
+        ArgumentNullException.ThrowIfNull(signedManifest);
+        return SignedManifest.Parse(signedManifest).Manifest;
+    }
+
     internal static bool HasValidCrossSignature(KeyManifest manifest) =>
         manifest.PreviousIdentityPublicKey is null
         || SigningKeys.Verify(

@@ -1,0 +1,78 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Data;
+
+namespace VitalStream.Web.Identity;
+
+/// <summary>
+/// The account's notice feed: key changes, resets and the like, newest first, and the due time of a pending reset,
+/// which a page shows as a banner whatever was read. Read through a context bound to the session's account, so another
+/// account's notice is simply not found. Marking one read needs an unlocked session, so a session that only signed in
+/// (a synced passkey elsewhere, say) cannot hide the notices from the owner.
+/// </summary>
+public static class NoticeEndpoints
+{
+    public const int PageSize = 100;
+
+    public static void MapNotices(this RouteGroupBuilder account)
+    {
+        account.MapGet("/notices", ListAsync);
+        account.MapPost("/notices/{id:guid}/read", MarkReadAsync);
+    }
+
+    private static async Task<IResult> ListAsync(
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var resetDueAt = await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
+        var notices = await context.Notices.AsNoTracking()
+            .OrderByDescending(n => n.CreatedAt)
+            .ThenByDescending(n => n.Id)
+            .Take(PageSize)
+            .ToListAsync(cancellationToken);
+        var views = notices.Select(n => new NoticeView(
+            n.Id,
+            n.Kind.ToString(),
+            n.Group is { } group ? TypeGroupNames.NameOf(group) : null,
+            n.CreatedAt,
+            n.ReadAt is not null));
+        return Results.Ok(new NoticeFeed(resetDueAt, [.. views]));
+    }
+
+    private static async Task<IResult> MarkReadAsync(
+        Guid id,
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        KeyVault vault,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!vault.IsUnlocked(sessionId, userId))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var now = time.GetUtcNow();
+        var marked = await context.Notices
+            .Where(n => n.Id == id)
+            .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, n => n.ReadAt ?? now), cancellationToken);
+        return marked == 0 ? Results.NotFound() : Results.NoContent();
+    }
+}

@@ -69,6 +69,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<Session> Sessions => Set<Session>();
 
+    public DbSet<Notice> Notices => Set<Notice>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ChangeTracker.EnsureOwnedChanges(CurrentUserId);
@@ -90,6 +92,7 @@ public partial class VitalStreamDbContext : DbContext
         configurationBuilder.Properties<WriteTier>().HaveConversion<string>();
         configurationBuilder.Properties<ConfirmationMode>().HaveConversion<string>();
         configurationBuilder.Properties<WriteStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<NoticeKind>().HaveConversion<string>();
 
         // Groups are the exception: their stored names come from the crypto suite.
         configurationBuilder.Properties<TypeGroup>().HaveConversion<TypeGroupConverter>();
