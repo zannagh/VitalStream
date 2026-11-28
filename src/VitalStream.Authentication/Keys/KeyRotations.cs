@@ -115,23 +115,35 @@ public sealed class KeyRotations(
             return KeyConfirmOutcome.KeysChanged;
         }
 
-        // Locked first: every unlock of the account still running read the old keys and must not store them.
+        // Locked first: every unlock of the account still running read the old keys and must not store them. The
+        // session's own ticket is taken before the new keys are read, so a sign-out meanwhile wins over storing them.
         vault.LockOthers(userId, sessionId);
-        await using var context = contexts.For(userId);
-        var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
-        var groups = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
-        var keys = UnlockedKeys.Open(rotation.TakeRootKey(), user, groups);
         var ticket = vault.BeginUnlock();
         try
         {
-            vault.Store(sessionId, userId, keys, ticket);
+            await using var context = contexts.For(userId);
+            var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+            var groups = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
+            var keys = UnlockedKeys.Open(rotation.TakeRootKey(), user, groups);
+            if (!vault.Store(sessionId, userId, keys, ticket))
+            {
+                return KeyConfirmOutcome.SavedSessionLocked;
+            }
+
+            // Signed out while the keys were made: sign-out ends the row before it locks, so a gone row means the
+            // lock may already have passed, and this session must not keep the keys.
+            if (!await SessionLiveness.IsLiveAsync(context, sessionId, time.GetUtcNow(), cancellationToken))
+            {
+                vault.Lock(sessionId);
+                return KeyConfirmOutcome.SavedSessionLocked;
+            }
+
+            return KeyConfirmOutcome.Saved;
         }
         finally
         {
             vault.EndUnlock(ticket);
         }
-
-        return KeyConfirmOutcome.Saved;
     }
 
     // Repeat-safe: a repeat after a lost commit reply finds the notice by its id.
