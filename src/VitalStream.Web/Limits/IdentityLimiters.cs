@@ -10,8 +10,8 @@ public sealed class IdentityLimiters(TimeProvider time)
     public const int AuthRequestsPerMinute = 30;
 
     /// <summary>
-    /// Requests per client and minute that carry a session cookie, counted before the cookie is looked up, so that
-    /// random cookies cannot turn into unlimited database reads.
+    /// Session cookies per client and minute that named no live session. Checked before the cookie is looked up, so
+    /// random cookies cannot turn into unlimited database reads; valid sessions are never charged.
     /// </summary>
     public const int SessionLookupsPerMinute = 300;
 

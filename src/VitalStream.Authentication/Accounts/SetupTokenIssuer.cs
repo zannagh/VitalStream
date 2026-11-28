@@ -23,21 +23,31 @@ public sealed partial class SetupTokenIssuer(
 
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
+    /// <summary>After a failed round: soon, so that a token whose file could not be written is replaced quickly.</summary>
+    public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
+
+    // Set when a token was committed but its file could not be written: nobody knows that token, so the next round
+    // replaces it even though it is still live.
+    private volatile bool mustReplace;
+
     /// <summary>One round. <paramref name="replaceLive"/> is set at start, when the old token is no longer known.</summary>
     /// <returns>True once the instance is claimed: then nothing is left to do.</returns>
     public async Task<bool> RunOnceAsync(bool replaceLive, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var tokens = scope.ServiceProvider.GetRequiredService<SetupTokens>();
-        var outcome = await tokens.IssueIfUnclaimedAsync(replaceLive, cancellationToken);
+        var outcome = await tokens.IssueIfUnclaimedAsync(replaceLive || mustReplace, cancellationToken);
         var path = Path.GetFullPath(options.Value.TokenFile);
         if (outcome.Claimed)
         {
+            mustReplace = false;
             SetupTokenFile.Delete(path);
         }
         else if (outcome.Token is not null)
         {
+            mustReplace = true;
             SetupTokenFile.Write(path, outcome.Token);
+            mustReplace = false;
             LogIssued(path);
         }
 
@@ -49,6 +59,7 @@ public sealed partial class SetupTokenIssuer(
         var first = true;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var delay = Interval;
             try
             {
                 if (await RunOnceAsync(first, stoppingToken))
@@ -61,9 +72,10 @@ public sealed partial class SetupTokenIssuer(
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 LogFailed(exception.GetType().FullName ?? "unknown");
+                delay = RetryInterval;
             }
 
-            await Task.Delay(Interval, time, stoppingToken);
+            await Task.Delay(delay, time, stoppingToken);
         }
     }
 

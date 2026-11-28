@@ -7,18 +7,20 @@ using System.Net.Sockets;
 namespace VitalStream.Web.Limits;
 
 /// <summary>
-/// The rate-limit key of a client address: an IPv4 address as itself (/32), an IPv6 address by its /64, which is what a
-/// single subscriber usually gets. IPv4-mapped IPv6 addresses count as IPv4.
+/// The rate-limit keys of a client address, finest first. An IPv4 address is one key (/32). An IPv6 address is its /64,
+/// which is what a single subscriber usually gets, then its /48 and /32: under table pressure the limiter falls back to
+/// the coarser ones, so a flood from one large IPv6 allocation ends up sharing one window. IPv4-mapped IPv6 addresses
+/// count as IPv4.
 /// </summary>
 public static class ClientKey
 {
     public const string Unknown = "unknown";
 
-    public static string For(IPAddress? address)
+    public static IReadOnlyList<string> For(IPAddress? address)
     {
         if (address is null)
         {
-            return Unknown;
+            return [Unknown];
         }
 
         if (address.IsIPv4MappedToIPv6)
@@ -28,11 +30,16 @@ public static class ClientKey
 
         if (address.AddressFamily != AddressFamily.InterNetworkV6)
         {
-            return address.ToString();
+            return [address.ToString()];
         }
 
+        return [Prefix(address, 64), Prefix(address, 48), Prefix(address, 32)];
+    }
+
+    private static string Prefix(IPAddress address, int bits)
+    {
         var bytes = address.GetAddressBytes();
-        Array.Clear(bytes, 8, 8);
-        return new IPAddress(bytes).ToString() + "/64";
+        Array.Clear(bytes, bits / 8, 16 - (bits / 8));
+        return $"{new IPAddress(bytes)}/{bits}";
     }
 }

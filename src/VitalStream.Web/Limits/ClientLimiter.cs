@@ -6,10 +6,11 @@ using System.Collections.Concurrent;
 namespace VitalStream.Web.Limits;
 
 /// <summary>
-/// A fixed window of <c>permits</c> per client key. At most <c>maxClients</c> keys are tracked: when that many are live,
-/// expired windows are swept (at most once a second) and, if none can go, new clients share one overflow window. Memory
-/// stays bounded however many addresses a flood comes from; the price is that, during such a flood, new clients are
-/// limited together.
+/// A fixed window of <c>permits</c> per client key, tracking at most <c>maxClients</c> keys so memory stays bounded.
+/// A client brings its keys finest first (<see cref="ClientKey"/>). A key already tracked is used. A new key gets a
+/// window only while the table has room for its level: the finest level may fill 80% of it, the next 90%, the coarsest
+/// all of it. Expired windows are swept (at most once a second) when that runs out. Past that, new clients share one
+/// overflow window; clients already tracked keep theirs.
 /// </summary>
 public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, TimeProvider time)
 {
@@ -26,22 +27,57 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
     /// <summary>Gets the number of keys tracked now, the overflow window included.</summary>
     public int TrackedClients => windows.Count;
 
-    /// <summary>Takes one permit for <paramref name="client"/>; false when its window is used up.</summary>
-    public bool TryAcquire(string client)
+    /// <summary>Takes one permit; false when the client's window is used up.</summary>
+    public bool TryAcquire(IReadOnlyList<string> keys) => Take(Resolve(keys), time.GetUtcNow());
+
+    /// <summary>Whether the client's window has a permit left, without taking it.</summary>
+    public bool HasPermit(IReadOnlyList<string> keys)
     {
+        var key = keys.FirstOrDefault(windows.ContainsKey) ?? (windows.Count < maxClients ? keys[0] : Overflow);
         var now = time.GetUtcNow();
-        if (!windows.ContainsKey(client) && windows.Count >= maxClients)
+        return !windows.TryGetValue(key, out var current) || now - current.Start >= window || current.Count < permits;
+    }
+
+    /// <summary>The key whose window this client draws from: see the class summary.</summary>
+    public string Resolve(IReadOnlyList<string> keys)
+    {
+        foreach (var key in keys)
         {
-            Sweep(now);
-            if (windows.Count >= maxClients)
+            if (windows.ContainsKey(key))
             {
-                client = Overflow;
+                return key;
             }
         }
 
+        var free = FreeLevel(keys);
+        if (free is null)
+        {
+            Sweep(time.GetUtcNow());
+            free = FreeLevel(keys);
+        }
+
+        return free ?? Overflow;
+    }
+
+    private string? FreeLevel(IReadOnlyList<string> keys)
+    {
+        for (var level = 0; level < keys.Count; level++)
+        {
+            var share = 1.0 - (0.1 * (keys.Count - 1 - level));
+            if (windows.Count < maxClients * share)
+            {
+                return keys[level];
+            }
+        }
+
+        return null;
+    }
+
+    private bool Take(string key, DateTimeOffset now)
+    {
         var granted = false;
         windows.AddOrUpdate(
-            client,
+            key,
             _ =>
             {
                 granted = true;

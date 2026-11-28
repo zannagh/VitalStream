@@ -130,7 +130,7 @@ the health port: when the public port is full, a probe sent there fails and a he
 
 **Claiming a new instance.** While no owner account exists, the host writes a single-use setup token (256 bits, valid
 for 24 hours) to `VitalStream:Setup:TokenFile`, readable by the service user only, and logs only the file's path. Each
-start replaces it, and an expired one is replaced within 5 minutes, until the instance is claimed; then the file is
+start replaces it, an expired one is replaced within 5 minutes, one whose file could not be written within 30 seconds, until the instance is claimed; then the file is
 deleted. Whoever presents it creates the owner account, so keep
 the file private and claim the instance soon after the first start.
 
@@ -149,8 +149,9 @@ issues a new session and ends the one the browser came with.
 Expired and idle sessions, and used or expired single-use tokens, are deleted every 15 minutes.
 
 **Limits.** A client is an IPv4 address, or an IPv6 /64. Each may send 30 requests per minute to `/auth`, not counting
-reads with a valid session, and 300 requests per minute that carry a session cookie, counted before the cookie is looked
-up. Each limit tracks at most 50,000 clients; beyond that, new clients share one window. Like every state change, the
+reads with a valid session, and 300 session cookies per minute that name no live session; that limit is checked before a
+cookie is looked up, and valid sessions are never charged. Each limit tracks at most 50,000 clients. As that table
+fills, new IPv6 clients are counted by their /48 and then their /32; once it is full, new clients share one window. Like every state change, the
 `/auth` endpoints need the public origin in `Origin`.
 
 ## Container

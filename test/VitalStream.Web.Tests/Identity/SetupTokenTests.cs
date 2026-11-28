@@ -57,6 +57,24 @@ public sealed class SetupTokenTests
     }
 
     [PostgresFact]
+    public async Task TokenWhoseFileCouldNotBeWritten_IsReplacedOnTheNextRound()
+    {
+        await using var host = IdentityHost.Start();
+        await host.SetupTokenAsync();
+        var issuer = Issuer(host);
+        File.Delete(host.TokenFile);
+        Directory.CreateDirectory(host.TokenFile);
+        host.Clock.Advance(SetupTokens.Lifetime);
+
+        await Assert.ThrowsAnyAsync<SystemException>(() => issuer.RunOnceAsync(replaceLive: false, CancellationToken.None));
+        Directory.Delete(host.TokenFile);
+        await issuer.RunOnceAsync(replaceLive: false, CancellationToken.None);
+
+        var token = (await File.ReadAllTextAsync(host.TokenFile)).Trim();
+        Assert.Equal(SecretTokens.Hash(token), Assert.Single(await SetupRowsAsync(host)).IdHash);
+    }
+
+    [PostgresFact]
     public async Task IssuingAtStart_ReplacesALiveSetupToken()
     {
         await using var host = IdentityHost.Start();
