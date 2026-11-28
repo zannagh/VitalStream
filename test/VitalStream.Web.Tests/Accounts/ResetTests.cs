@@ -32,7 +32,9 @@ public sealed class ResetTests
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/reset", new { confirm = "Erase" })).StatusCode);
         var requests = await Task.WhenAll(RequestAsync(browser), RequestAsync(other));
         var due = requests[0];
-        Assert.Equal(host.Clock.GetUtcNow() + AccountReset.Delay, due);
+
+        // Postgres keeps microseconds, the test clock has ticks.
+        Assert.Equal((host.Clock.GetUtcNow() + AccountReset.Delay).ToUnixTimeMilliseconds(), due.ToUnixTimeMilliseconds());
         Assert.Equal(due, requests[1]);
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "ResetRequested"));
         Assert.Equal(due, (await FeedAsync(browser)).GetProperty("resetDueAt").GetDateTimeOffset());
