@@ -94,6 +94,28 @@ public sealed class ClientLimiterTests
     }
 
     [Fact]
+    public void Eviction_UsesTheCurrentPositionOfAKeyThatWasSweptAndMadeAgain()
+    {
+        var limiter = new ClientLimiter(1, TimeSpan.FromMinutes(1), 4, clock);
+        foreach (var key in new[] { "a", "b", "c" })
+        {
+            limiter.TryAcquire([key]);
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+        limiter.TryAcquire(["d"]);
+        limiter.TryAcquire(["e"]); // full: sweeps a, b and c
+        limiter.TryAcquire(["a"]); // made again, now newer than d and e
+        limiter.TryAcquire(["f"]);
+
+        limiter.TryAcquire(["g"]); // full again: evicts the oldest live window, d, not a by its old position
+
+        Assert.Equal(4, limiter.TrackedClients);
+        Assert.False(limiter.HasPermit(["a"]));
+        Assert.True(limiter.HasPermit(["d"]));
+    }
+
+    [Fact]
     public void ExpiredWindows_MakeRoomForNewClients()
     {
         var limiter = new ClientLimiter(1, TimeSpan.FromMinutes(1), 10, clock);

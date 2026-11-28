@@ -18,10 +18,14 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
 {
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(1);
 
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Start, int Count)> windows = new(StringComparer.Ordinal);
+    // Created is a stamp given when the key's window is made; a rollover keeps it, a key swept and made again gets a new one.
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Start, int Count, long Created)> windows = new(StringComparer.Ordinal);
 
-    // Keys in order of creation, for eviction; may hold keys swept since, which eviction skips.
-    private readonly ConcurrentQueue<string> created = new();
+    // Keys with their stamp in order of creation, for eviction. An entry whose stamp no longer matches (the key was
+    // swept, maybe made again later) is skipped, so a recreated key is evicted by its new position, not its old one.
+    private readonly ConcurrentQueue<(string Key, long Created)> created = new();
+
+    private long stamps;
 
     private DateTimeOffset lastSweep = DateTimeOffset.MinValue;
 
@@ -90,13 +94,16 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
             _ =>
             {
                 granted = true;
-                created.Enqueue(key);
-                return (now, 1);
+                var stamp = Interlocked.Increment(ref stamps);
+                created.Enqueue((key, stamp));
+                return (now, 1, stamp);
             },
             (_, current) =>
             {
                 granted = now - current.Start >= window || current.Count < permits;
-                return now - current.Start >= window ? (now, 1) : (current.Start, current.Count + (granted ? 1 : 0));
+                return now - current.Start >= window
+                    ? (now, 1, current.Created)
+                    : (current.Start, current.Count + (granted ? 1 : 0), current.Created);
             });
         return granted;
     }
@@ -109,17 +116,21 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
             {
                 // Swept keys pile up in the queue; rebuild it from what is tracked, oldest window first.
                 created.Clear();
-                foreach (var key in windows.OrderBy(w => w.Value.Start).Select(w => w.Key))
+                foreach (var (key, value) in windows.OrderBy(w => w.Value.Created))
                 {
-                    created.Enqueue(key);
+                    created.Enqueue((key, value.Created));
                 }
             }
 
             while (created.TryDequeue(out var oldest))
             {
-                if (windows.TryRemove(oldest, out _))
+                // Retried while the window is still the one queued but changed its count meanwhile.
+                while (windows.TryGetValue(oldest.Key, out var value) && value.Created == oldest.Created)
                 {
-                    return;
+                    if (windows.TryRemove(new KeyValuePair<string, (DateTimeOffset, int, long)>(oldest.Key, value)))
+                    {
+                        return;
+                    }
                 }
             }
         }
