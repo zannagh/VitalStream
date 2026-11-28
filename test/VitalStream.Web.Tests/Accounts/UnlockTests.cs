@@ -19,7 +19,7 @@ namespace VitalStream.Web.Tests.Accounts;
 [Trait("Db", "Postgres")]
 public sealed class UnlockTests
 {
-    private const string Passphrase = "vq8 Lantern-orbit 3 fizzled ##mauve";
+    internal const string Passphrase = "vq8 Lantern-orbit 3 fizzled ##mauve";
 
     [PostgresFact]
     public async Task Unlock_HoldsTheKeysForTheSession_UntilLockOrLogout()

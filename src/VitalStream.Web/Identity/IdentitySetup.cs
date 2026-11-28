@@ -61,5 +61,7 @@ public static class IdentitySetup
         var account = app.MapGroup("/account").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
         account.MapAccountSetup();
         account.MapUnlock();
+        account.MapKeyLifecycle();
+        account.MapNotices();
     }
 }

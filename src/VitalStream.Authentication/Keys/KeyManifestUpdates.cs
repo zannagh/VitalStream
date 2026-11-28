@@ -1,0 +1,151 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using NSec.Cryptography;
+using VitalStream.Authentication.Notices;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.Manifest;
+
+namespace VitalStream.Authentication.Keys;
+
+/// <summary>
+/// Key changes that keep the root and identity keys and publish a new manifest: a group rotation (a new key epoch
+/// for one group, for example when a credential of that group may have leaked) and the switch to a new queue-signing
+/// key. Older group keys stay, sealed under the root key, so data sealed to them stays readable; someone who already
+/// holds an old key keeps what they could read (accepted residual), new data is sealed to the new key. Both need the
+/// session's unlocked keys and run as one transaction inside the execution strategy, safe to repeat.
+/// </summary>
+public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault vault, InstanceKeys instance, TimeProvider time)
+{
+    /// <summary>
+    /// Rotates <paramref name="group"/>. The new key joins this session's keys; the account's other sessions are
+    /// locked, since they do not hold it. False when the session is not unlocked or the keys changed meanwhile.
+    /// </summary>
+    public async Task<bool> RotateGroupAsync(Guid userId, Guid sessionId, TypeGroup group, CancellationToken cancellationToken)
+    {
+        var (user, rows) = await LoadAsync(userId, cancellationToken);
+        if (user?.IdentityPublicKey is null)
+        {
+            return false;
+        }
+
+        var epoch = rows.Where(r => r.Group == group).Select(r => r.GroupEpoch).DefaultIfEmpty(0).Max() + 1;
+        Key? key = GroupKeys.Create();
+        try
+        {
+            var slot = RootSealSlot.Group(userId, user.KeyEpoch, TypeGroupNames.NameOf(group), epoch);
+            if (!vault.TryUse(sessionId, userId, k => k.RootKey.SealPrivateKey(key, slot), out var sealedKey))
+            {
+                return false;
+            }
+
+            var row = new GroupKey { UserId = userId, Group = group, GroupEpoch = epoch, PublicKey = GroupKeys.PublicKeyBytes(key), WrappedPrivateKey = sealedKey! };
+            if (!await PublishAsync(user, sessionId, row, NoticeRows.New(userId, NoticeKind.GroupRotated, time.GetUtcNow(), group), cancellationToken))
+            {
+                return false;
+            }
+
+            var held = key;
+            if (vault.TryUse(sessionId, userId, k => Hand(k, group, epoch, held), out _))
+            {
+                key = null;
+            }
+
+            vault.LockOthers(userId, sessionId);
+            return true;
+        }
+        finally
+        {
+            key?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Publishes a manifest with the instance's current queue-signing key if the stored one lists another (the operator
+    /// replaced the key file's <c>qsk</c>). Runs after an unlock; phones accept a new queue-signing key within one key epoch.
+    /// </summary>
+    public async Task RefreshQueueSigningKeyAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken)
+    {
+        var (user, _) = await LoadAsync(userId, cancellationToken);
+        var stored = user is null ? null : ManifestRows.Stored(user);
+        if (user is null || stored is null || stored.QueueSigningPublicKey.AsSpan().SequenceEqual(instance.QueueSigningPublicKey))
+        {
+            return;
+        }
+
+        await PublishAsync(user, sessionId, null, NoticeRows.New(userId, NoticeKind.QueueSigningKeyChanged, time.GetUtcNow()), cancellationToken);
+    }
+
+    private static bool Hand(UnlockedKeys keys, TypeGroup group, int epoch, Key key)
+    {
+        keys.Add(group, epoch, key);
+        return true;
+    }
+
+    private static GroupKey Copy(GroupKey g) => new()
+    {
+        UserId = g.UserId,
+        Group = g.Group,
+        GroupEpoch = g.GroupEpoch,
+        PublicKey = g.PublicKey,
+        WrappedPrivateKey = g.WrappedPrivateKey,
+    };
+
+    private async Task<(User? User, List<GroupKey> Rows)> LoadAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return (user, await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken));
+    }
+
+    // The counter update locks the account's row first, so a concurrent change of the same account waits, then sees
+    // this one's rows. A repeat after a lost commit reply finds its own group key and reports success.
+    private async Task<bool> PublishAsync(User user, Guid sessionId, GroupKey? added, Notice notice, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(user.Id);
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(user.Id);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            var counter = await ManifestRows.NextCounterAsync(context, user.Id, user.KeyEpoch, user.IdentityPublicKey!, time.GetUtcNow(), cancellationToken);
+            if (counter is null)
+            {
+                return false;
+            }
+
+            var rows = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
+            if (added is not null)
+            {
+                if (rows.SingleOrDefault(r => r.Group == added.Group && r.GroupEpoch == added.GroupEpoch) is { } existing)
+                {
+                    return existing.PublicKey.AsSpan().SequenceEqual(added.PublicKey);
+                }
+
+                rows.Add(added);
+                context.GroupKeys.Add(Copy(added));
+            }
+
+            var current = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+            var stored = ManifestRows.Stored(current);
+            if (added is null && stored is not null && stored.QueueSigningPublicKey.AsSpan().SequenceEqual(instance.QueueSigningPublicKey))
+            {
+                return true;
+            }
+
+            var manifest = ManifestRows.Build(current, counter.Value, instance.QueueSigningPublicKey, rows, stored);
+            if (!vault.TryUse(sessionId, user.Id, k => ManifestSigner.Sign(manifest, k.IdentityKey!), out var signed))
+            {
+                return false;
+            }
+
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, signed), cancellationToken);
+            context.Notices.Add(new Notice { Id = notice.Id, UserId = notice.UserId, Kind = notice.Kind, Group = notice.Group, CreatedAt = notice.CreatedAt });
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        });
+    }
+}

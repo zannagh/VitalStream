@@ -23,6 +23,7 @@ public sealed partial class PassphraseUnlock(
     KdfPolicy policy,
     InstanceKeys instance,
     KeyVault vault,
+    KeyManifestUpdates manifests,
     ILogger<PassphraseUnlock> logger)
 {
     /// <summary>
@@ -104,7 +105,13 @@ public sealed partial class PassphraseUnlock(
             throw;
         }
 
-        return vault.Store(sessionId, userId, keys, ticket) ? UnlockOutcome.Unlocked : UnlockOutcome.LockedMeanwhile;
+        if (!vault.Store(sessionId, userId, keys, ticket))
+        {
+            return UnlockOutcome.LockedMeanwhile;
+        }
+
+        await manifests.RefreshQueueSigningKeyAsync(userId, sessionId, cancellationToken);
+        return UnlockOutcome.Unlocked;
     }
 
     private async Task<(UnlockOutcome Outcome, StoredKeys? Stored)> LoadAsync(Guid userId, CancellationToken cancellationToken)

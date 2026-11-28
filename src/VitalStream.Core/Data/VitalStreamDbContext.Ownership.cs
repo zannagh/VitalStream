@@ -35,5 +35,6 @@ public partial class VitalStreamDbContext
             nameof(PendingDelete.UserId),
             e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<Session>().OwnedBy(nameof(Session.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<Notice>().OwnedBy(nameof(Notice.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
     }
 }
