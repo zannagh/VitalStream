@@ -44,4 +44,13 @@ public enum NoticeKind
 
     /// <summary>A phone proposed a second next secret while the first one was still unused; the request was refused.</summary>
     DeviceSecretConflict,
+
+    /// <summary>A phone's owner confirmed it on the phone after a reset, so it may upload again.</summary>
+    DeviceConfirmed,
+
+    /// <summary>A phone asked to delete more samples than its daily cap allows; the rest wait for the owner's decision.</summary>
+    DeletesPending,
+
+    /// <summary>A phone deleted more than 50 of its samples within a day (within its cap); one per device and day.</summary>
+    ManyDeletes,
 }

@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
+using VitalStream.Authentication.Uploads;
 using VitalStream.Web.Hosting;
 
 namespace VitalStream.Web.Logging;
@@ -28,6 +29,7 @@ public static class AllowedLogFields
         [(ExpiredRowPurge.Category, "ThrownType")] = value => value is string,
         [(KeyVaultSweeper.Category, "ThrownType")] = value => value is string,
         [(ResetWorker.Category, "ThrownType")] = value => value is string,
+        [(DeletedSamplePurge.Category, "ThrownType")] = value => value is string,
 
         // The configured path of the setup token file, never the token.
         [(SetupTokenIssuer.Category, "TokenFile")] = value => value is string,

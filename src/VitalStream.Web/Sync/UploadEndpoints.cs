@@ -1,0 +1,58 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Authentication.Uploads;
+
+namespace VitalStream.Web.Sync;
+
+/// <summary>
+/// <c>POST /sync/v1/batches</c> and <c>POST /sync/v1/deletes</c>. A device waiting for its owner's confirmation after a
+/// reset, or unpaired, gets 403 for both; the services check that again inside their transaction.
+/// </summary>
+public static class UploadEndpoints
+{
+    public static void MapUploads(this RouteGroupBuilder device)
+    {
+        device.MapPost("/batches", UploadAsync);
+        device.MapPost("/deletes", DeleteAsync);
+    }
+
+    private static async Task<IResult> UploadAsync(BatchUpload body, DeviceCaller caller, BatchUploads uploads, CancellationToken cancellationToken)
+    {
+        if (caller.NeedsReconfirm)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (!BatchRules.IsWellFormed(body))
+        {
+            return Results.UnprocessableEntity();
+        }
+
+        var result = await uploads.UploadAsync(caller.UserId, caller.DeviceId, body, cancellationToken);
+        return result.Outcome switch
+        {
+            UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [])),
+            UploadOutcome.NotAllowed => Results.StatusCode(StatusCodes.Status403Forbidden),
+            UploadOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            _ => Results.Conflict(),
+        };
+    }
+
+    private static async Task<IResult> DeleteAsync(DeleteRequest body, DeviceCaller caller, DeviceDeletes deletes, CancellationToken cancellationToken)
+    {
+        if (caller.NeedsReconfirm)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (body.Uuids is not { Count: > 0 and <= DeviceDeletes.MaxPerRequest } uuids)
+        {
+            return Results.UnprocessableEntity();
+        }
+
+        return await deletes.RequestAsync(caller.UserId, caller.DeviceId, uuids, cancellationToken) is { } result
+            ? Results.Ok(result)
+            : Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+}

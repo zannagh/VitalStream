@@ -29,11 +29,13 @@ internal sealed class IdentityHost : IAsyncDisposable
         options.UseVitalStreamPostgres(Database.ConnectionString);
         Contexts = new BoundContextFactory(options.Options);
         TokenFile = Path.Combine(directory, "setup-token");
+        AnchorFile = Path.Combine(directory, "manifest-anchors.json");
         Factory = TestHost.Create("Production", settings)
             .WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("ConnectionStrings:VitalStream", Database.ConnectionString);
                 builder.UseSetting("VitalStream:Setup:TokenFile", TokenFile);
+                builder.UseSetting("VitalStream:Keys:AnchorFile", AnchorFile);
                 builder.UseSetting("Logging:LogLevel:Default", "Trace");
                 builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Trace");
                 builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Trace");
@@ -62,6 +64,8 @@ internal sealed class IdentityHost : IAsyncDisposable
     public SpanCapture Spans { get; } = new();
 
     public string TokenFile { get; }
+
+    public string AnchorFile { get; }
 
     public static IdentityHost Start(params (string Key, string Value)[] settings) => Start(null, settings);
 

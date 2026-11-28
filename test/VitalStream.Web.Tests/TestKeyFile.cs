@@ -10,7 +10,12 @@ internal static class TestKeyFile
 {
     private static readonly Lazy<string> File = new(Write);
 
+    private static readonly Lazy<string> Anchors = new(() => WriteLines("{}"));
+
     public static string Path => File.Value;
+
+    /// <summary>Gets an empty anchor file for hosts without a database, which never write it.</summary>
+    public static string AnchorPath => Anchors.Value;
 
     /// <summary>A key file with the given lines, in a fresh directory, for tests of the file format.</summary>
     public static string WriteLines(params string[] lines)
