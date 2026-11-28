@@ -67,6 +67,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<PendingDelete> PendingDeletes => Set<PendingDelete>();
 
+    public DbSet<Session> Sessions => Set<Session>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ChangeTracker.EnsureOwnedChanges(CurrentUserId);

@@ -2,8 +2,8 @@
 
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
-**Status:** early. The web host has its security baseline and health endpoints, and there is a database schema that
-the host does not use yet. It does not collect, store or serve any health data.
+**Status:** early. The web host has its security baseline, health endpoints and server-side sessions on a PostgreSQL
+database. It does not collect, store or serve any health data.
 
 ## Layout
 
@@ -45,7 +45,7 @@ docker stop vitalstream-testpg
 
 `VitalStream.Core` uses an external PostgreSQL server. `AddVitalStreamData` reads the connection string from
 `ConnectionStrings:VitalStream` (environment variable `ConnectionStrings__VitalStream`, for example from an existing
-Kubernetes secret). There is no default, and the web host does not use the database yet.
+Kubernetes secret). There is no default; the web host does not start without it.
 
 Migrations are not applied at startup, so that the app can run with a database role that cannot change the schema. To add
 one after changing the model, with the `dotnet-ef` tool:
@@ -102,6 +102,9 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Hosting:HealthPort` | `8081` | The only port on which `/health` exists. The host must also listen on it. Never publish it |
 | `VitalStream:Hosting:MaxConcurrentConnections` | `256` | Open connections on each public listener, WebSockets included. The health port has no limit |
 | `VitalStream:Hosting:MaxConcurrentUpgradedConnections` | `64` | Open WebSocket connections |
+| `VitalStream:Hosting:Replicas` | `1` | How many copies of the host run. Only 1 is supported, because rate limits and sign-in state live in the process; any other value stops the start. A deployment should pass its replica count here |
+| `ConnectionStrings:VitalStream` | none, required | The PostgreSQL database (see Database) |
+| `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite. Nothing reads it yet |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
@@ -123,17 +126,49 @@ public host name must serve HTTPS too.
 For example, listen on both ports with `ASPNETCORE_HTTP_PORTS="8080;8081"` and publish only 8080. Point every probe at
 the health port: when the public port is full, a probe sent there fails and a healthy container gets restarted.
 
+## Sign-in
+
+**Claiming a new instance.** While no owner account exists, the host writes a single-use setup token (256 bits, valid
+for 24 hours) to `VitalStream:Setup:TokenFile`, readable by the service user only, and logs only the file's path. Each
+start replaces it, an expired one is replaced within 5 minutes, one whose file could not be written within 30 seconds, until the instance is claimed; then the file is
+deleted. Whoever presents it creates the owner account, so keep
+the file private and claim the instance soon after the first start.
+
+**Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
+domain), a random 256-bit value. The server stores only its SHA-256 hash. A session ends after 12 hours, or after 60
+minutes without a request, or when it is ended at `POST /auth/logout` or `DELETE /auth/sessions/{id}`. Sign-in always
+issues a new session and ends the one the browser came with.
+
+| Endpoint | Meaning |
+| --- | --- |
+| `GET /auth/me` | The signed-in account, or 401 |
+| `GET /auth/sessions` | The account's live sessions, by handle |
+| `DELETE /auth/sessions/{id}` | Ends one of the account's sessions; another account's is not found (404) |
+| `POST /auth/logout` | Ends the current session |
+
+Expired and idle sessions, and used or expired single-use tokens, are deleted every 15 minutes.
+
+**Limits.** A client is an IPv4 address, or an IPv6 /64. Each may send 30 requests per minute to `/auth`, not counting
+reads with a valid session, and 300 session cookies per minute that name no live session; that limit is checked before a
+cookie is looked up, and valid sessions are never charged. Each limit tracks at most 50,000 clients. As that table
+fills, new IPv6 clients are counted by their /48 and then their /32; once it is full, new clients share one window. Like every state change, the
+`/auth` endpoints need the public origin in `Origin`.
+
 ## Container
 
 ```bash
 docker build -f docker/Dockerfile -t vitalstream .
 docker run --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  -v vitalstream-data:/var/lib/vitalstream \
+  -e ConnectionStrings__VitalStream="Host=db.example.org;Username=vitalstream;Password=..." \
   -e VitalStream__Hosting__PublicOrigin=https://health.example.org \
   -e VitalStream__Hosting__TrustedProxies__0=172.18.0.2 \
   -p 127.0.0.1:8080:8080 vitalstream
 ```
 
-Replace both example values. The proxy address is the one the container sees connections come from, which for a proxy
+Replace the example values, and pass the connection string from a secret rather than typing it on a command line. The
+named volume holds the setup token until the instance is claimed.
+The proxy address is the one the container sees connections come from, which for a proxy
 on the Docker host is usually the network's gateway.
 
 The image runs as a non-root user, contains no shell and no secrets, and switches off .NET diagnostics and crash
