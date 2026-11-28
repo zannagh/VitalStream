@@ -15,6 +15,9 @@ public sealed class Notice
     /// <summary>The group a <see cref="NoticeKind.GroupRotated"/> notice is about; null otherwise.</summary>
     public TypeGroup? Group { get; set; }
 
+    /// <summary>The device a device notice is about; null otherwise. Feeds show only its model and enrollment date.</summary>
+    public Guid? DeviceId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? ReadAt { get; set; }

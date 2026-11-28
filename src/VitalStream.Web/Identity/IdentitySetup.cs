@@ -7,8 +7,10 @@ using VitalStream.Authentication;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
+using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Sync;
 
 namespace VitalStream.Web.Identity;
 
@@ -27,6 +29,7 @@ public static class IdentitySetup
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
         builder.Services.AddSingleton<OpenSignUpLimiter>();
         builder.Services.AddScoped<SetupStartChecks>();
+        builder.Services.AddScoped<DeviceCaller>();
 
         // Nothing posts a form yet; when something does, its token cookie follows the same rules as the session cookie.
         builder.Services.AddAntiforgery(antiforgery =>
@@ -38,14 +41,18 @@ public static class IdentitySetup
     }
 
     /// <summary>
-    /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery.
+    /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery. The
+    /// sync API skips the session: it accepts device credentials only, checked by its own middleware, and a cookie there
+    /// must not count.
     /// </summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
         app.UseDefaultFiles();
         app.UseStaticFiles();
-        app.UseMiddleware<SessionLookupLimitMiddleware>();
-        app.UseMiddleware<SessionMiddleware>();
+        app.UseWhen(
+            http => !SyncPaths.IsSync(http.Request.Path),
+            branch => branch.UseMiddleware<SessionLookupLimitMiddleware>().UseMiddleware<SessionMiddleware>());
+        app.UseWhen(http => SyncPaths.IsSync(http.Request.Path), branch => branch.UseMiddleware<DeviceAuthMiddleware>());
         app.UseAntiforgery();
     }
 
@@ -65,5 +72,6 @@ public static class IdentitySetup
         account.MapKeyRotation();
         account.MapReset();
         account.MapNotices();
+        account.MapDevices();
     }
 }
