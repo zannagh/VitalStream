@@ -69,6 +69,7 @@ public static class AuthenticationSetup
         services.AddScoped<CredentialRevocation>();
         services.AddScoped<CredentialRewraps>();
         services.AddScoped<CredentialAuthenticator>();
+        services.AddScoped<CredentialUsage>();
         services.AddScoped<CredentialKeyring>();
         return services;
     }
