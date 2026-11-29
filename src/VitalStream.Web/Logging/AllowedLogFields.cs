@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
@@ -30,6 +31,10 @@ public static class AllowedLogFields
         [(KeyVaultSweeper.Category, "ThrownType")] = value => value is string,
         [(ResetWorker.Category, "ThrownType")] = value => value is string,
         [(DeletedSamplePurge.Category, "ThrownType")] = value => value is string,
+
+        // Only the documented event types or "other"; never the user identifier or an address from the payload.
+        [(AppleNotifications.Category, "EventType")] = value => value is string text &&
+            (AppleNotifications.KnownTypes.Contains(text) || text == AppleNotifications.OtherType),
 
         // The configured path of the setup token file, never the token.
         [(SetupTokenIssuer.Category, "TokenFile")] = value => value is string,
