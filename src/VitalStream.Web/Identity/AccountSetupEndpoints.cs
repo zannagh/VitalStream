@@ -38,7 +38,7 @@ public static class AccountSetupEndpoints
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static async Task<IResult> ViewAsync(
+    internal static async Task<IResult> ViewAsync(
         HttpContext http,
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
@@ -62,7 +62,7 @@ public static class AccountSetupEndpoints
         return Results.Ok(new SetupView(true, account.Name, ConsentText.Version, ConsentText.Text, passphrase, token));
     }
 
-    private static async Task<IResult> StartAsync(
+    internal static async Task<IResult> StartAsync(
         HttpContext http,
         SetupStart body,
         RequestUser user,
@@ -112,22 +112,7 @@ public static class AccountSetupEndpoints
             : Results.Conflict();
     }
 
-    // Runs in the queue: zxcvbn is CPU work on client text too.
-    private static (PreparedSetup Setup, string RecoveryCode)? Prepare(
-        Guid userId,
-        int keyEpoch,
-        string name,
-        SetupStart body,
-        PassphraseOffers offers,
-        InstanceKeys instance,
-        KdfPolicy kdf)
-    {
-        var passphrase = body.Passphrase!;
-        var accepted = offers.WasOffered(userId, passphrase, body.OfferToken) || PassphrasePolicy.IsStrongEnough(passphrase, name);
-        return accepted ? PreparedSetup.Create(userId, keyEpoch, name, ConsentText.Version, passphrase, instance, kdf.Target) : null;
-    }
-
-    private static async Task<IResult> ConfirmAsync(
+    internal static async Task<IResult> ConfirmAsync(
         HttpContext http,
         SetupConfirm body,
         RequestUser user,
@@ -152,5 +137,20 @@ public static class AccountSetupEndpoints
         {
             return await writer.SaveAsync(confirmed, cancellationToken) ? Results.NoContent() : Results.Conflict();
         }
+    }
+
+    // Runs in the queue: zxcvbn is CPU work on client text too.
+    private static (PreparedSetup Setup, string RecoveryCode)? Prepare(
+        Guid userId,
+        int keyEpoch,
+        string name,
+        SetupStart body,
+        PassphraseOffers offers,
+        InstanceKeys instance,
+        KdfPolicy kdf)
+    {
+        var passphrase = body.Passphrase!;
+        var accepted = offers.WasOffered(userId, passphrase, body.OfferToken) || PassphrasePolicy.IsStrongEnough(passphrase, name);
+        return accepted ? PreparedSetup.Create(userId, keyEpoch, name, ConsentText.Version, passphrase, instance, kdf.Target) : null;
     }
 }

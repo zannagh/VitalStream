@@ -8,6 +8,7 @@ using VitalStream.Web.Logging;
 using VitalStream.Web.Security;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Telemetry;
+using VitalStream.Web.Ui;
 
 CrashExit.Register();
 
@@ -16,6 +17,7 @@ builder.AddVitalStreamLogging();
 builder.AddVitalStreamHosting();
 builder.AddVitalStreamTelemetry();
 builder.AddVitalStreamIdentity();
+builder.AddVitalStreamUi();
 
 var app = builder.Build();
 
@@ -31,9 +33,11 @@ app.UseMiddleware<InternalPortMiddleware>();
 app.UseMiddleware<RequireHttpsMiddleware>();
 app.UseMiddleware<OriginCheckMiddleware>();
 app.UseVitalStreamIdentity();
+app.UseMiddleware<PageAccessMiddleware>();
 app.MapVitalStreamHealthEndpoints();
 app.MapVitalStreamIdentityEndpoints();
 app.MapVitalStreamSyncEndpoints();
 app.MapVitalStreamApiEndpoints();
+app.MapVitalStreamUi();
 
 await app.RunAsync();

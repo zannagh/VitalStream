@@ -43,8 +43,12 @@ expect_refusal() {
         sleep 1
     done
     [[ "$(state Running)" == false && "$(state ExitCode)" != 0 ]] || fail "the image started $reason"
-    docker logs "$name" 2>&1 | grep -q 'OptionsValidationException' || fail "it stopped for another reason than $reason"
-    docker logs "$name" 2>&1 | grep -q "$setting" || fail "the refusal $reason does not name $setting"
+    # Read first, then search: with pipefail, "docker logs | grep -q" fails when grep matches early and the writer
+    # gets a broken pipe.
+    local logs
+    logs="$(docker logs "$name" 2>&1)"
+    grep -q 'OptionsValidationException' <<<"$logs" || fail "it stopped for another reason than $reason"
+    grep -q "$setting" <<<"$logs" || fail "the refusal $reason does not name $setting"
     docker rm -f "$name" >/dev/null
 }
 

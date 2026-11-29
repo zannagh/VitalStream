@@ -1,0 +1,45 @@
+@page "/signin"
+@attribute [PublicPage]
+@inject RequestUser Viewer
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in · VitalStream</PageTitle>
+<HeadContent>
+    <script src="/js/passkeys.js" defer></script>
+</HeadContent>
+
+<h1>Sign in</h1>
+<p>Your health data stays on your own server, encrypted with keys that only your passphrase opens.</p>
+<noscript><p class="alert">Passkeys need JavaScript. Switch it on to sign in.</p></noscript>
+<p id="status" class="alert" role="alert"></p>
+<button type="button" id="login" class="primary">Sign in with a passkey</button>
+
+<details>
+    <summary>Create an account</summary>
+    <p>With an invite code from the owner. Without one, this works only where public sign-up is on.</p>
+    <label for="invite-code">Invite code</label>
+    <input id="invite-code" autocomplete="off" spellcheck="false" />
+    <label for="signup-name">Your name</label>
+    <input id="signup-name" autocomplete="name" maxlength="64" />
+    <button type="button" id="signup">Create account with a passkey</button>
+</details>
+
+<details>
+    <summary>Claim a new server</summary>
+    <p>Only for a server nobody owns yet. The setup token is in the server's data volume.</p>
+    <label for="setup-token">Setup token</label>
+    <input id="setup-token" autocomplete="off" spellcheck="false" />
+    <label for="claim-name">Your name</label>
+    <input id="claim-name" autocomplete="name" maxlength="64" />
+    <button type="button" id="claim">Create owner account with a passkey</button>
+</details>
+
+@code {
+    protected override void OnInitialized()
+    {
+        if (Viewer.UserId is not null)
+        {
+            Navigation.NavigateTo("/");
+        }
+    }
+}

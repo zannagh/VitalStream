@@ -1,0 +1,115 @@
+@page "/sessions"
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject SessionStore Store
+@inject PendingSetups Setups
+@inject PendingRotations Rotations
+@inject KeyVault Vault
+@inject Invites InviteCodes
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Sessions · VitalStream</PageTitle>
+
+<h1>Sessions</h1>
+<Alert Text="@error" />
+<p>Browsers and apps signed in to this account. End any you do not recognise.</p>
+<form method="post" @formname="end-session" @onsubmit="EndAsync">
+    <AntiforgeryToken />
+    <ul class="rows">
+        @foreach (var session in sessions)
+        {
+            <li>
+                <p>
+                    Signed in <Moment At="session.CreatedAt" />
+                    @if (session.Current)
+                    {
+                        <span class="tag">This one</span>
+                    }
+                </p>
+                <p class="meta">Last used <Moment At="session.LastSeenAt" />. Ends <Moment At="session.ExpiresAt" />.</p>
+                @if (!session.Current)
+                {
+                    <button type="submit" name="Session" value="@session.Id">End this session</button>
+                }
+            </li>
+        }
+    </ul>
+</form>
+
+<form method="post" @formname="sign-out" @onsubmit="SignOutAsync">
+    <AntiforgeryToken />
+    <button type="submit">Sign out</button>
+</form>
+
+<form method="post" @formname="invite" @onsubmit="InviteAsync">
+    <AntiforgeryToken />
+    @if (isOwner)
+    {
+        <h2>Invite someone</h2>
+        <p>An invite code works once, for 7 days. Share it privately.</p>
+        <button type="submit">Create an invite code</button>
+        @if (invite is not null)
+        {
+            <p role="status">Shown only now: <span class="secret" translate="no">@invite</span></p>
+        }
+    }
+</form>
+
+@code {
+    private IReadOnlyList<SessionView> sessions = [];
+    private bool isOwner;
+    private string? invite;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromForm(Name = "Session", FormName = "end-session")]
+    private Guid Session { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var listed = await AccountEndpoints.ListSessionsAsync(Viewer, Store, Http.RequestAborted);
+        sessions = [.. PageOutcome.From(listed).Value as IEnumerable<SessionView> ?? []];
+        await using var context = await Contexts.CreateDbContextAsync();
+        isOwner = await context.Users.AnyAsync(u => u.IsOwner);
+    }
+
+    private async Task EndAsync()
+    {
+        var outcome = await Actions.PostAsync(
+            Http,
+            () => AccountEndpoints.RevokeSessionAsync(Session, Http, Viewer, Store, Setups, Rotations, Vault, Http.RequestAborted));
+        Finish(outcome, "/sessions");
+    }
+
+    private async Task SignOutAsync()
+    {
+        var outcome = await Actions.PostAsync(
+            Http,
+            () => AccountEndpoints.LogoutAsync(Http, Viewer, Store, Setups, Rotations, Vault, Http.RequestAborted));
+        Finish(outcome, PageAccessMiddleware.SignInPath);
+    }
+
+    private async Task InviteAsync()
+    {
+        var outcome = await Actions.PostAsync(Http, () => SignUpEndpoints.CreateInviteAsync(Viewer, Contexts, InviteCodes, Http.RequestAborted));
+        invite = (outcome.Value as IssuedInvite)?.Code;
+        if (invite is null)
+        {
+            error = CommonMessages.For(outcome.Status);
+        }
+    }
+
+    private void Finish(PageOutcome outcome, string then)
+    {
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo(then);
+            return;
+        }
+
+        error = CommonMessages.For(outcome.Status);
+    }
+}
