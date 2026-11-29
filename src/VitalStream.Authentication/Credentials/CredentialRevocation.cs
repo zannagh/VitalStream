@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -22,8 +23,15 @@ namespace VitalStream.Authentication.Credentials;
 /// holder of its secret and an older backup (accepted residual). The leaked mark is set only once every rotation is
 /// done, and is never a reason to skip: every leaked revoke rotates the groups again, so a mark set by a database
 /// writer cannot turn the owner's leaked revoke into a no-op (the database also allows the mark only on a revoked row).
+/// Its entry in <see cref="WriteGrants"/> is removed before the revocation commits, so it can never write again, even if
+/// its row is later put back in the database.
 /// </summary>
-public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManifestUpdates manifests, CredentialIntegrity integrity, TimeProvider time)
+public sealed class CredentialRevocation(
+    BoundContextFactory contexts,
+    KeyManifestUpdates manifests,
+    CredentialIntegrity integrity,
+    WriteGrants grants,
+    TimeProvider time)
 {
     public async Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken)
     {
@@ -71,6 +79,8 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
                 return (null, []);
             }
 
+            // Outside Postgres and before the commit, so a row put back later cannot write again.
+            grants.Withdraw(credentialId, userId);
             var groups = await ReadableGroupsAsync(context, credential, cancellationToken);
             await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)

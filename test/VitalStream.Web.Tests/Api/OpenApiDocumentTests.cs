@@ -33,14 +33,16 @@ public sealed class OpenApiDocumentTests
     }
 
     [Fact]
-    public async Task Document_HasOnlyReads_AndRequiresTheBearerCredential()
+    public async Task Document_HasReadsAndTheWriteQueue_AndRequiresTheBearerCredential()
     {
         var generated = await GenerateAsync();
 
         Assert.Contains("\"/api/v1/samples\"", generated, StringComparison.Ordinal);
         Assert.Contains("\"/api/v1/changes\"", generated, StringComparison.Ordinal);
+        Assert.Contains("\"/api/v1/writes\"", generated, StringComparison.Ordinal);
         Assert.Contains("\"bearer\"", generated, StringComparison.Ordinal);
-        foreach (var verb in new[] { "\"post\"", "\"put\"", "\"patch\"", "\"delete\"" })
+        Assert.Equal(1, Count(generated, "\"post\""));
+        foreach (var verb in new[] { "\"put\"", "\"patch\"", "\"delete\"" })
         {
             Assert.DoesNotContain(verb, generated, StringComparison.Ordinal);
         }
@@ -48,6 +50,8 @@ public sealed class OpenApiDocumentTests
         Assert.DoesNotContain("/account/", generated, StringComparison.Ordinal);
         Assert.DoesNotContain("/sync/", generated, StringComparison.Ordinal);
     }
+
+    private static int Count(string text, string part) => (text.Length - text.Replace(part, string.Empty, StringComparison.Ordinal).Length) / part.Length;
 
     private static async Task<string> GenerateAsync()
     {
