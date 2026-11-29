@@ -34,6 +34,7 @@ public static class NoticeText
         [NoticeKind.CredentialsStale] = "API credentials stopped working because the keys changed. Create them again to restore access.",
         [NoticeKind.AppleLinked] = "An Apple account was linked. It can now be used to sign in.",
         [NoticeKind.SignInMethodsTaggedAtUpgrade] = "An update marked your existing passkeys and Apple link as trusted. Check that you recognise every one of them.",
+        [NoticeKind.WriteUnverified] = "A phone reported an API write as done, but the written sample has not come back from the phone for a day.",
     };
 
     public static string For(string kind) =>

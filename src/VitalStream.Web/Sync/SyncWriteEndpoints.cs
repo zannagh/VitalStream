@@ -1,0 +1,82 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Authentication.Writes;
+using VitalStream.Core.Entities;
+using VitalStream.Crypto.Writes;
+
+namespace VitalStream.Web.Sync;
+
+/// <summary>
+/// <c>GET /sync/v1/writes</c> leases the phone's next queued writes; <c>POST /sync/v1/writes/{id}/ack</c> reports one
+/// applied or rejected. A device waiting for its owner's confirmation after a reset gets 403 for both.
+/// </summary>
+public static class SyncWriteEndpoints
+{
+    public static void MapSyncWrites(this RouteGroupBuilder device)
+    {
+        device.MapGet("/writes", FetchAsync);
+        device.MapPost("/writes/{id:guid}/ack", AckAsync);
+    }
+
+    private static async Task<IResult> FetchAsync(DeviceCaller caller, WriteLeases leases, CancellationToken cancellationToken)
+    {
+        if (caller.NeedsReconfirm)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var writes = await leases.LeaseAsync(caller.UserId, caller.DeviceId, cancellationToken);
+        return Results.Ok(new { writes = writes.Select(View).ToList() });
+    }
+
+    private static async Task<IResult> AckAsync(Guid id, AckRequest body, DeviceCaller caller, WriteLeases leases, CancellationToken cancellationToken)
+    {
+        if (caller.NeedsReconfirm)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (ToAck(body) is not { } ack)
+        {
+            return Results.UnprocessableEntity();
+        }
+
+        return await leases.AckAsync(caller.UserId, caller.DeviceId, id, ack, cancellationToken) switch
+        {
+            AckOutcome.Recorded => Results.NoContent(),
+            AckOutcome.NotFound => Results.NotFound(),
+            AckOutcome.Conflict => Results.Conflict(),
+            _ => Results.UnprocessableEntity(),
+        };
+    }
+
+    private static WriteAck? ToAck(AckRequest body) => body.Outcome switch
+    {
+        "applied" when body.Reason is null => new WriteAck(true, body.SampleUuid, null),
+        "rejected" when body.SampleUuid is null && Reason(body.Reason) is { } reason => new WriteAck(false, null, reason),
+        _ => null,
+    };
+
+    private static WriteRejection? Reason(string? reason) => reason switch
+    {
+        "declined" => WriteRejection.Declined,
+        "bad-signature" => WriteRejection.BadSignature,
+        "not-allowed" => WriteRejection.NotAllowed,
+        "target-mismatch" => WriteRejection.TargetMismatch,
+        "failed" => WriteRejection.Failed,
+        _ => null,
+    };
+
+    private static SyncWriteView View(QueuedWrite write) => new(
+        write.Id,
+        write.CredentialId,
+        WriteSigning.Operation(write.Operation),
+        write.Type,
+        write.Tier == WriteTier.Restricted ? WriteItemSigner.Restricted : WriteItemSigner.Standard,
+        WriteSigning.Confirmation(write.Confirmation),
+        write.ExpiresAt.ToUnixTimeMilliseconds(),
+        write.HpkeEnc,
+        write.PayloadCiphertext,
+        write.Signature);
+}

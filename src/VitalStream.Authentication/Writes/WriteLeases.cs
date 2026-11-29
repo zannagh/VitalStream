@@ -1,0 +1,116 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Writes;
+
+/// <summary>
+/// The phone's side of the queue. A phone fetches only writes addressed to it that have not expired, each leased for
+/// <see cref="LeaseTime"/> (a fetch after that hands it out again). It reports each one applied or rejected, once; the
+/// same report again is a no-op, a different one is refused. Expired writes are marked so on fetch. Everything runs
+/// under the account lock, like uploads, so a report and the upload that verifies it cannot race.
+/// </summary>
+public sealed class WriteLeases(BoundContextFactory contexts, TimeProvider time)
+{
+    public const int MaxPerFetch = 20;
+
+    public static readonly TimeSpan LeaseTime = TimeSpan.FromMinutes(5);
+
+    /// <summary>Leases the phone's next writes, oldest first.</summary>
+    public async Task<IReadOnlyList<QueuedWrite>> LeaseAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            await AccountLock.TakeAsync(context, userId, cancellationToken);
+            var now = time.GetUtcNow();
+            await context.WriteQueue
+                .Where(w => w.DeviceId == deviceId && (w.Status == WriteStatus.Pending || w.Status == WriteStatus.Leased) && w.ExpiresAt <= now)
+                .ExecuteUpdateAsync(u => u.SetProperty(w => w.Status, WriteStatus.Expired), cancellationToken);
+            var due = await context.WriteQueue
+                .Where(w => w.DeviceId == deviceId && w.ExpiresAt > now
+                            && (w.Status == WriteStatus.Pending || (w.Status == WriteStatus.Leased && w.LeaseExpiresAt <= now)))
+                .OrderBy(w => w.CreatedAt)
+                .Take(MaxPerFetch)
+                .ToListAsync(cancellationToken);
+            foreach (var write in due)
+            {
+                (write.Status, write.LeaseExpiresAt) = (WriteStatus.Leased, now + LeaseTime);
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return due;
+        });
+    }
+
+    /// <summary>Records the phone's report on one of its writes.</summary>
+    public async Task<AckOutcome> AckAsync(Guid userId, Guid deviceId, Guid writeId, WriteAck ack, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(ack);
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            await AccountLock.TakeAsync(context, userId, cancellationToken);
+            var write = await context.WriteQueue.SingleOrDefaultAsync(w => w.Id == writeId && w.DeviceId == deviceId, cancellationToken);
+            if (write is null)
+            {
+                return AckOutcome.NotFound;
+            }
+
+            var outcome = Record(write, ack, time.GetUtcNow());
+            if (outcome == AckOutcome.Recorded)
+            {
+                await context.SaveChangesAsync(cancellationToken);
+                await VerifyAsync(context, write, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return outcome;
+        });
+    }
+
+    // Applies the report to the tracked row; Recorded also when the same report was there already.
+    private static AckOutcome Record(QueuedWrite write, WriteAck ack, DateTimeOffset now)
+    {
+        var isCreate = write.Operation == WriteOperation.Create;
+        if (ack.Applied ? isCreate != ack.SampleUuid.HasValue || ack.Rejection is not null : ack.Rejection is null || ack.SampleUuid is not null)
+        {
+            return AckOutcome.Invalid;
+        }
+
+        if (write.Status is WriteStatus.Applied or WriteStatus.Rejected)
+        {
+            var same = ack.Applied
+                ? write.Status == WriteStatus.Applied && write.AppliedSampleUuid == ack.SampleUuid
+                : write.Status == WriteStatus.Rejected && write.Rejection == ack.Rejection;
+            return same ? AckOutcome.Recorded : AckOutcome.Conflict;
+        }
+
+        if (write.Status != WriteStatus.Leased || write.ExpiresAt <= now)
+        {
+            return AckOutcome.Conflict;
+        }
+
+        write.Status = ack.Applied ? WriteStatus.Applied : WriteStatus.Rejected;
+        write.AppliedAt = ack.Applied ? now : null;
+        write.AppliedSampleUuid = ack.SampleUuid;
+        write.Rejection = ack.Rejection;
+        write.LeaseExpiresAt = null;
+        return AckOutcome.Recorded;
+    }
+
+    // The sample may already have come back (the phone uploaded before it reported).
+    private Task VerifyAsync(VitalStreamDbContext context, QueuedWrite write, CancellationToken cancellationToken) =>
+        write.Status != WriteStatus.Applied ? Task.CompletedTask
+        : write.Operation == WriteOperation.Create ? WriteVerification.MatchCreatesAsync(context, write.DeviceId, time.GetUtcNow(), cancellationToken)
+        : WriteVerification.MatchDeletesAsync(context, write.DeviceId, time.GetUtcNow(), cancellationToken);
+}

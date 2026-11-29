@@ -4,6 +4,7 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -60,6 +61,11 @@ public sealed class DeviceDeletes(BoundContextFactory contexts, TimeProvider tim
                 u => u.SetProperty(s => s.DeletedAt, now).SetProperty(s => s.DeleteRequestedAt, now),
                 cancellationToken);
             await DigestAsync(context, userId, deviceId, today, deleting.Count, cancellationToken);
+            if (deleting.Count > 0)
+            {
+                await WriteVerification.MatchDeletesAsync(context, deviceId, now, cancellationToken);
+            }
+
             if (waiting.Count > 0)
             {
                 var hadPending = await queued.AnyAsync(cancellationToken);

@@ -42,7 +42,8 @@ public sealed class OpenApiDocumentTests
         Assert.Contains("\"/api/v1/writes\"", generated, StringComparison.Ordinal);
         Assert.Contains("\"bearer\"", generated, StringComparison.Ordinal);
         Assert.Equal(1, Count(generated, "\"post\""));
-        foreach (var verb in new[] { "\"put\"", "\"patch\"", "\"delete\"" })
+        Assert.Equal(1, Count(generated, "\"delete\""));
+        foreach (var verb in new[] { "\"put\"", "\"patch\"" })
         {
             Assert.DoesNotContain(verb, generated, StringComparison.Ordinal);
         }

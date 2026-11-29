@@ -14,11 +14,14 @@ namespace VitalStream.Web.Api;
 
 /// <summary>
 /// The writes of <c>/api/v1</c>: <c>POST writes</c> queues a sample for the owner's phone (see <see cref="WriteQueue"/>),
+/// <c>DELETE samples/{uuid}</c> queues the deletion of a sample the same credential wrote (any other answers 404),
 /// <c>GET writes/{id}</c> shows a write to the credential that made it, if it holds <c>writes:read</c>. Writes never go by
 /// what the presented secret opens. Problem titles are fixed texts; nothing the client sent is echoed.
 /// </summary>
 public static class ApiWriteEndpoints
 {
+    private const string IdempotencyHeader = "Idempotency-Key";
+
     public static void MapApiWriteEndpoints(this RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -28,6 +31,15 @@ public static class ApiWriteEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status429TooManyRequests)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
+        api.MapDelete("/samples/{uuid:guid}", DeleteAsync)
+            .Produces<ApiWrite>(StatusCodes.Status202Accepted)
+            .Produces<ApiWrite>()
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status429TooManyRequests)
             .Produces(StatusCodes.Status503ServiceUnavailable);
         api.MapGet("/writes/{id:guid}", GetAsync)
@@ -55,7 +67,38 @@ public static class ApiWriteEndpoints
         }
 
         var result = await queue.EnqueueAsync(caller.Credential, new WriteRequest(body.IdempotencyKey!, body.Type, start, end, value, body.Unit), cancellationToken);
-        return result.Outcome switch
+        return ToResult(result);
+    }
+
+    /// <summary>
+    /// Queues the deletion of a sample this credential wrote. The optional <c>Idempotency-Key</c> header defaults to one
+    /// per sample, so a retry returns the same write.
+    /// </summary>
+    private static async Task<IResult> DeleteAsync(
+        Guid uuid,
+        HttpRequest request,
+        ApiCaller caller,
+        IdentityLimiters limiters,
+        WriteQueue queue,
+        CancellationToken cancellationToken)
+    {
+        if (!limiters.CredentialWrites.TryAcquire(IdentityLimiters.CredentialKey(caller.Credential.Id)))
+        {
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        var header = request.Headers[IdempotencyHeader];
+        var key = header.Count == 0 ? "delete:" + uuid.ToString("N") : header.Count == 1 ? header[0] : null;
+        if (!WritePolicy.IsIdempotencyKey(key))
+        {
+            return Problem(StatusCodes.Status422UnprocessableEntity, "The idempotency key is malformed.");
+        }
+
+        return ToResult(await queue.EnqueueDeleteAsync(caller.Credential, uuid, key!, cancellationToken));
+    }
+
+    private static IResult ToResult(WriteResult result) =>
+        result.Outcome switch
         {
             WriteOutcome.Queued => Results.Json(View(result.Write!), statusCode: StatusCodes.Status202Accepted),
             WriteOutcome.Repeated => Results.Ok(View(result.Write!)),
@@ -64,9 +107,9 @@ public static class ApiWriteEndpoints
             WriteOutcome.NoDevice => Problem(StatusCodes.Status409Conflict, "No paired phone can apply writes."),
             WriteOutcome.OverBudget or WriteOutcome.TooManyPending => Results.StatusCode(StatusCodes.Status429TooManyRequests),
             WriteOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            WriteOutcome.NotFound => Results.NotFound(),
             _ => Results.StatusCode(StatusCodes.Status403Forbidden),
         };
-    }
 
     private static async Task<IResult> GetAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
     {
