@@ -12,14 +12,16 @@ namespace VitalStream.Web.Api;
 /// <summary>
 /// Authenticates every <c>/api</c> request before its body is read or bound: a declared body above the limit gets 413,
 /// a missing or wrong credential 401, and only then does the endpoint run. The credential is always checked first (one
-/// lookup by id and an HKDF), so a correct one is never refused for someone else's failures. Failures are charged
+/// lookup by id and an HKDF), so a correct one is never refused for someone else's wrong secrets. Failures are charged
 /// afterwards: for an existing credential per client address and credential, otherwise per client address; past the
-/// limit the answer is 429. Accepted requests count against the credential's own per-minute budget. The presented
-/// secret is zeroed when the request ends.
+/// limit the answer is 429. An address that has used up its budget for unknown credentials gets 429 before any lookup,
+/// so it cannot turn random ids into database reads (a correct credential from that address waits for the window too).
+/// Accepted requests count against the credential's own per-minute budget, and the groups the secret actually opens
+/// are worked out once for the request. The presented secret is zeroed when the request ends.
 /// </summary>
 public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters limiters)
 {
-    public async Task InvokeAsync(HttpContext http, CredentialAuthenticator authenticator, CredentialUsage usage, ApiCaller caller)
+    public async Task InvokeAsync(HttpContext http, CredentialAuthenticator authenticator, CredentialUsage usage, CredentialKeyring keyring, ApiCaller caller)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (!RequestBodyLimit.TryApply(http, ApiPaths.BodyLimit))
@@ -29,6 +31,12 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
         }
 
         var client = ClientKey.For(http.Connection.RemoteIpAddress);
+        if (!limiters.UnknownCredentials.HasPermit(client))
+        {
+            http.Response.StatusCode = Unauthorized(http, withinLimit: false);
+            return;
+        }
+
         if (!ApiCredentialToken.TryParse(BearerToken.Read(http.Request), out var credentialId, out var secret))
         {
             http.Response.StatusCode = Unauthorized(http, limiters.UnknownCredentials.TryAcquire(client));
@@ -45,7 +53,7 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
             }
 
             await usage.RecordAsync(result.Credential!, CredentialNetwork.Of(http.Connection.RemoteIpAddress), http.RequestAborted);
-            caller.Set(result.Credential!, secret);
+            caller.Set(result.Credential!, secret, await keyring.ReadableGroupsAsync(result.Credential!, secret, http.RequestAborted));
             await next(http);
         }
         finally
