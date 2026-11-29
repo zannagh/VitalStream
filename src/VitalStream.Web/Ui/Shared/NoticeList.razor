@@ -1,0 +1,46 @@
+@* Rows of the notice feed, inside the page's one form: each button names its notice. *@
+@if (Notices.Count == 0)
+{
+    <p class="empty">No notices yet. Changes to keys and phones will show up here.</p>
+}
+else
+{
+    <ul class="rows">
+        @foreach (var notice in Notices)
+        {
+            <li class="@(notice.Read ? "read" : "unread")">
+                <p>
+                    @if (!notice.Read)
+                    {
+                        <span class="tag">New</span>
+                    }
+                    @NoticeText.For(notice.Kind)
+                </p>
+                <p class="meta">
+                    <Moment At="notice.CreatedAt" />
+                    @if (notice.Group is not null)
+                    {
+                        <span>, group @notice.Group</span>
+                    }
+                    @if (notice.Device is { } device)
+                    {
+                        <span>, phone <bdi>@device.Model</bdi> paired <Moment At="device.EnrolledAt" /></span>
+                    }
+                    @if (notice.Credential is { } credential)
+                    {
+                        <span>, credential <bdi>@credential.Name</bdi></span>
+                    }
+                </p>
+                @if (!notice.Read)
+                {
+                    <button type="submit" name="Notice" value="@notice.Id">Mark as read</button>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NoticeView> Notices { get; set; } = [];
+}

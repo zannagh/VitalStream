@@ -7,13 +7,13 @@ using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Ui;
 
-/// <summary>Text a client chose (names, device models, notices) is data on a page, never markup.</summary>
+/// <summary>Text a client chose (names, device models, credential names) is data on a page, never markup.</summary>
 public sealed class UntrustedTextTests
 {
     private const string Hostile = "\"><img src=x onerror=alert(1)><script>alert(2)</script>";
 
     [PostgresFact]
-    public async Task HostileNameAndDeviceModel_AreShownAsText()
+    public async Task HostileClientText_IsShownAsText()
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
@@ -29,6 +29,8 @@ public sealed class UntrustedTextTests
             Assert.Contains(Hostile, page.Text, StringComparison.Ordinal);
             MarkupAssert.NothingInline(page.Html);
         }
+
+        Assert.Contains("credential " + Hostile, (await browser.OpenAsync("/")).Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -52,10 +54,17 @@ public sealed class UntrustedTextTests
             Id = Guid.NewGuid(), UserId = userId, Model = Hostile, OsVersion = Hostile, PublicKey = new byte[32], TokenHash = new byte[32],
             CreatedAt = now, ExpiresAt = now.AddDays(30),
         };
+        var credential = new ApiCredential
+        {
+            Id = Guid.NewGuid(), UserId = userId, Name = "credential " + Hostile, Verifier = new byte[32], Scopes = [],
+            CreatedAt = now, ExpiresAt = now.AddDays(30),
+        };
         await using var context = host.Contexts.For(userId);
         var user = context.Users.Single();
         user.Name = Hostile;
         context.Devices.Add(device);
+        context.ApiCredentials.Add(credential);
+        context.Notices.Add(new Notice { Id = Guid.NewGuid(), UserId = userId, Kind = NoticeKind.CredentialCreated, CredentialId = credential.Id, CreatedAt = now });
         context.Notices.Add(new Notice { Id = Guid.NewGuid(), UserId = userId, Kind = NoticeKind.DeviceEnrolled, DeviceId = device.Id, CreatedAt = now });
         await context.SaveChangesAsync();
     }

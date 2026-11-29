@@ -25,17 +25,7 @@ public static class UnlockEndpoints
     public static RouteHandlerBuilder RequireRecentPassphrase(this RouteHandlerBuilder endpoint) =>
         endpoint.AddEndpointFilter(new RecentPassphraseFilter());
 
-    private static IResult View(RequestUser user, KeyVault vault)
-    {
-        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
-        {
-            return Results.Unauthorized();
-        }
-
-        return Results.Ok(new UnlockView(vault.IsUnlocked(sessionId, userId), vault.HasRecentPassphrase(sessionId, userId)));
-    }
-
-    private static IResult Lock(RequestUser user, KeyVault vault)
+    internal static IResult Lock(RequestUser user, KeyVault vault)
     {
         if (user.SessionId is not { } sessionId)
         {
@@ -46,7 +36,7 @@ public static class UnlockEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> UnlockAsync(
+    internal static async Task<IResult> UnlockAsync(
         HttpContext http,
         UnlockRequest body,
         RequestUser user,
@@ -89,5 +79,15 @@ public static class UnlockEndpoints
             UnlockOutcome.TimedOut => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
             _ => Results.Conflict(),
         };
+    }
+
+    private static IResult View(RequestUser user, KeyVault vault)
+    {
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        {
+            return Results.Unauthorized();
+        }
+
+        return Results.Ok(new UnlockView(vault.IsUnlocked(sessionId, userId), vault.HasRecentPassphrase(sessionId, userId)));
     }
 }

@@ -1,10 +1,22 @@
 @inherits LayoutComponentBase
 @inject RequestUser Viewer
+@inject KeyVault Vault
+@inject AccountReset Reset
 
 <a class="skip" href="#main">Skip to content</a>
-<header class="top">
+<header class="@(unlocked ? "top is-unlocked" : "top")">
     <div class="wrap">
         <span class="brand">VitalStream</span>
+        @if (Viewer.UserId is not null)
+        {
+            <a class="lockstate" href="/unlock">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                    <rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" />
+                    <path d="@(unlocked ? "M5 7V5a3 3 0 0 1 6-.5" : "M5 7V5a3 3 0 0 1 6 0v2")" fill="none" stroke="currentColor" stroke-width="1.6" />
+                </svg>
+                @(unlocked ? "Data unlocked" : "Data locked")
+            </a>
+        }
     </div>
     @if (Viewer.UserId is not null)
     {
@@ -14,6 +26,33 @@
         </nav>
     }
 </header>
+@if (resetDueAt is { } due)
+{
+    <div class="banner" role="region" aria-label="Pending reset">
+        <div class="wrap">
+            <strong>This account will be erased after <Moment At="due" />.</strong>
+            All stored data and keys will be deleted. If you did not ask for this, <a href="/">cancel it on the overview page</a>.
+        </div>
+    </div>
+}
 <main id="main" class="wrap" tabindex="-1">
     @Body
 </main>
+
+@code {
+    private bool unlocked;
+    private DateTimeOffset? resetDueAt;
+
+    // Read when the layout renders, which in static rendering is before a form handler of the page runs. Pages that
+    // change either one redirect afterwards, so the next render shows the new state.
+    protected override async Task OnInitializedAsync()
+    {
+        if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
+        {
+            return;
+        }
+
+        unlocked = Vault.IsUnlocked(sessionId, userId);
+        resetDueAt = await Reset.DueAsync(userId, CancellationToken.None);
+    }
+}

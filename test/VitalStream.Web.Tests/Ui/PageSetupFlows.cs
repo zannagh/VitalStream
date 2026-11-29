@@ -5,7 +5,7 @@ using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Ui;
 
-/// <summary>Account setup through the forms.</summary>
+/// <summary>Account setup and unlock through the forms.</summary>
 internal static class PageSetupFlows
 {
     /// <summary>Submits the setup form with the suggested passphrase; the answer shows the recovery code.</summary>
@@ -34,4 +34,7 @@ internal static class PageSetupFlows
         Assert.Equal("/?done=setup", confirmed.Location);
         return (passphrase, code);
     }
+
+    public static Task<PageResult> UnlockThroughPageAsync(this Browser browser, string passphrase, string path = "/unlock") =>
+        browser.SubmitAsync(path, "unlock", ("Passphrase", passphrase));
 }
