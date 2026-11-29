@@ -8,6 +8,7 @@ using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 using VitalStream.Web.Api;
+using VitalStream.Web.Apple;
 using VitalStream.Web.Credentials;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
@@ -34,11 +35,13 @@ public static class IdentitySetup
         builder.Services.AddScoped<DeviceCaller>();
         builder.Services.AddScoped<ApiCaller>();
 
-        // Every page form carries a token; its cookie follows the same rules as the session cookie. Development serves
+        // Every page form carries a token, and linking Apple sends one in the header (GET /auth/antiforgery hands it
+        // out). Apple's sign-in state has a key ring of its own and leaves the default data protection alone. The cookie follows the same rules as the session cookie. Development serves
         // plain HTTP, where a cookie that must be Secure (and so the __Host- name) cannot work.
         var development = builder.Environment.IsDevelopment();
         builder.Services.AddAntiforgery(antiforgery =>
         {
+            antiforgery.HeaderName = "X-CSRF-TOKEN";
             antiforgery.Cookie.Name = development ? "vs_antiforgery" : "__Host-vs_antiforgery";
             antiforgery.Cookie.SecurePolicy = development ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
             antiforgery.Cookie.SameSite = SameSiteMode.Strict;
@@ -69,6 +72,7 @@ public static class IdentitySetup
         auth.MapLogin();
         auth.MapSignUp();
         auth.MapAccount();
+        auth.MapApple(app.Services);
 
         var account = app.MapGroup("/account").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
         account.MapAccountSetup();

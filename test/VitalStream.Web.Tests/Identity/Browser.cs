@@ -30,6 +30,9 @@ internal sealed class Browser(HttpClient client) : IDisposable
 
     public string? Origin { get; set; } = TestHost.PublicOrigin;
 
+    /// <summary>Gets headers sent with every request, such as an antiforgery token.</summary>
+    public Dictionary<string, string> Headers { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public string? Cookie(string name) => cookies.GetValueOrDefault(name);
 
     public string? LastSetCookieFor(string name) => lastSetCookie.GetValueOrDefault(name);
@@ -80,6 +83,11 @@ internal sealed class Browser(HttpClient client) : IDisposable
             if (cookies.Count > 0)
             {
                 request.Headers.Add("Cookie", string.Join("; ", cookies.Select(c => $"{c.Key}={c.Value}")));
+            }
+
+            foreach (var (name, value) in Headers)
+            {
+                request.Headers.Add(name, value);
             }
 
             if (Origin is not null && request.Method != HttpMethod.Get)
