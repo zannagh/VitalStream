@@ -7,6 +7,7 @@ using VitalStream.Authentication;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
+using VitalStream.Web.Credentials;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
@@ -74,5 +75,6 @@ public static class IdentitySetup
         account.MapNotices();
         account.MapDevices();
         account.MapDeviceData();
+        account.MapCredentials();
     }
 }
