@@ -15,7 +15,7 @@
     are deleted for good. You keep your sign-in and set the account up again. An unlocked session or a paired phone can
     cancel it until then.
 </p>
-<p>Check your <a href="devices">phones</a> and <a href="sessions">sessions</a> during the wait: whoever signs in first afterwards sets the account up.</p>
+<p>Check your <a href="/devices">phones</a> and <a href="/sessions">sessions</a> during the wait: whoever signs in first afterwards sets the account up.</p>
 
 <form method="post" @formname="reset" @onsubmit="RequestAsync">
     <AntiforgeryToken />
@@ -42,7 +42,7 @@
         var outcome = await Actions.PostAsync(Http, () => ResetEndpoints.RequestAsync(body, Viewer, Pending, Time, Http.RequestAborted));
         if (outcome.Succeeded)
         {
-            Navigation.NavigateTo("security/reset?done=requested");
+            Navigation.NavigateTo("/security/reset?done=requested");
             return;
         }
 

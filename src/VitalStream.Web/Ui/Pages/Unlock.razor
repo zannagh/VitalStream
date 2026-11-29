@@ -24,7 +24,7 @@
     <button type="submit" class="primary">@(unlocked ? "Enter passphrase again" : "Unlock")</button>
 </form>
 
-<p><a href="security/recover">Lost the passphrase?</a></p>
+<p><a href="/security/recover">Lost the passphrase?</a></p>
 
 <form method="post" @formname="lock" @onsubmit="LockAsync">
     <AntiforgeryToken />

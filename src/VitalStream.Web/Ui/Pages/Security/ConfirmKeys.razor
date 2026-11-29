@@ -9,8 +9,8 @@
 <h1>Confirm your new recovery code</h1>
 <Alert Text="@error" />
 <p>Type the last group from your written copy. The code is not shown again.</p>
-<ConfirmCodeForm Action="security/keys/confirm" Label="Save my keys" OnSubmit="ConfirmAsync" />
-<p><a href="security">Back to security. Until you confirm, the old keys and recovery code stay in force.</a></p>
+<ConfirmCodeForm Action="/security/keys/confirm" Label="Save my keys" OnSubmit="ConfirmAsync" />
+<p><a href="/security">Back to security. Until you confirm, the old keys and recovery code stay in force.</a></p>
 
 @code {
     private string? error;
@@ -27,7 +27,7 @@
         var outcome = await Actions.PostAsync(Http, () => KeyRotationEndpoints.ConfirmAsync(Http, body, Viewer, Rotations, Http.RequestAborted));
         if (outcome.Succeeded)
         {
-            Navigation.NavigateTo("security?done=keys");
+            Navigation.NavigateTo("/security?done=keys");
             return;
         }
 
