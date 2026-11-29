@@ -100,6 +100,30 @@ public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time
         await context.Sessions.IgnoreQueryFilters().Where(s => s.IdHash == hash).ExecuteDeleteAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Ends the session whose token hashes to <paramref name="hash"/>, whoever it belongs to. For callbacks that cannot
+    /// see the session cookie (Apple's cross-site form post): the hash was taken from the cookie when the flow started.
+    /// </summary>
+    public async Task EndHashAsync(byte[]? hash, CancellationToken cancellationToken)
+    {
+        if (hash is not { Length: > 0 })
+        {
+            return;
+        }
+
+        await using var context = contexts.For(null);
+        await context.Sessions.IgnoreQueryFilters().Where(s => s.IdHash == hash).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>Whether <paramref name="userId"/> still has the live (unexpired, not idle) session that hashes to <paramref name="hash"/>.</summary>
+    public async Task<bool> IsLiveAsync(Guid userId, byte[] hash, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        var idleSince = now - SessionPolicy.IdleTimeout;
+        await using var context = contexts.For(userId);
+        return await context.Sessions.AnyAsync(s => s.IdHash == hash && s.ExpiresAt > now && s.LastSeenAt > idleSince, cancellationToken);
+    }
+
     /// <summary>Ends one of <paramref name="userId"/>'s sessions. False if that user has no such session.</summary>
     public async Task<bool> RevokeAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken)
     {
