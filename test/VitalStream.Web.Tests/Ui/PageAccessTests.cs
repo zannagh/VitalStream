@@ -14,7 +14,7 @@ namespace VitalStream.Web.Tests.Ui;
 /// <summary>Who reaches which page, and what protects their forms.</summary>
 public sealed class PageAccessTests
 {
-    private static readonly string[] Protected = ["/", "/setup", "/setup/confirm", "/sessions"];
+    private static readonly string[] Protected = ["/", "/setup", "/setup/confirm", "/unlock", "/sessions"];
 
     public static TheoryData<string> ProtectedPages() => new(Protected);
 

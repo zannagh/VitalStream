@@ -50,21 +50,7 @@ public static class NoticeEndpoints
         return new NoticeFeed(resetDueAt, [.. views]);
     }
 
-    private static async Task<IResult> ListAsync(
-        RequestUser user,
-        IDbContextFactory<VitalStreamDbContext> contexts,
-        CancellationToken cancellationToken)
-    {
-        if (user.UserId is null)
-        {
-            return Results.Unauthorized();
-        }
-
-        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-        return Results.Ok(await FeedAsync(context, cancellationToken));
-    }
-
-    private static async Task<IResult> MarkReadAsync(
+    internal static async Task<IResult> MarkReadAsync(
         Guid id,
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
@@ -88,5 +74,19 @@ public static class NoticeEndpoints
             .Where(n => n.Id == id)
             .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, n => n.ReadAt ?? now), cancellationToken);
         return marked == 0 ? Results.NotFound() : Results.NoContent();
+    }
+
+    private static async Task<IResult> ListAsync(
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        return Results.Ok(await FeedAsync(context, cancellationToken));
     }
 }
