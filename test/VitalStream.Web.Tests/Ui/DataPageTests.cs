@@ -1,0 +1,106 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Core.Tests;
+using VitalStream.Web.Limits;
+using VitalStream.Web.Tests.Devices;
+using VitalStream.Web.Tests.Identity;
+using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
+
+namespace VitalStream.Web.Tests.Ui;
+
+/// <summary>Browsing data through the page. Every payload is made up.</summary>
+public sealed class DataPageTests
+{
+    // Looked for in logs, so it must be text that no timestamp, id or token can contain by chance.
+    private const string Canary = "vs-canary-unit";
+
+    private const string Hostile = "<img src=x onerror=alert(1)></code><script>alert(2)</script>";
+
+    [PostgresFact]
+    public async Task AnUnlockedSession_SeesTypesValuesAndAChart_ALockedOneNothing()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => $$"""{"v":1,"synthetic":true,"value":{{40 + i}}.5,"unit":"{{Canary}}"}""");
+
+        var listed = await browser.OpenAsync("/data");
+        var shown = await ShowAsync(browser);
+        await browser.SubmitAsync("/unlock", "lock");
+        var locked = await browser.OpenAsync("/data");
+        var posted = await browser.SubmitAsync("/data", "show", ("Type", SyntheticBatch.StepType));
+
+        Assert.Contains(SyntheticBatch.StepType, listed.Text, StringComparison.Ordinal);
+        Assert.Contains("41.5 " + Canary, shown.Text, StringComparison.Ordinal);
+        Assert.Contains("class=\"chart-line\"", shown.Html, StringComparison.Ordinal);
+        Assert.Equal(System.Net.HttpStatusCode.OK, shown.Status);
+        MarkupAssert.NothingInline(shown.Html);
+        Assert.All([locked, posted], page => Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal));
+        Assert.Contains("The session is locked", posted.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, posted.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task AHostilePayload_IsShownAsText()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var unit = Hostile[..20].Replace("\"", string.Empty, StringComparison.Ordinal);
+        await UploadAsync(host, userId, phone, i => i == 0 ? Hostile : $$"""{"value":{{i}},"unit":"{{unit}}"}""");
+
+        var shown = await ShowAsync(browser);
+
+        Assert.DoesNotContain("<img", shown.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", shown.Html, StringComparison.Ordinal);
+        Assert.Contains(Hostile, shown.Text, StringComparison.Ordinal);
+        MarkupAssert.NothingInline(shown.Html);
+    }
+
+    [PostgresFact]
+    public async Task TheDaysFilter_AndABadRangeIsRefused()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => "synthetic" + i);
+
+        var outside = await ShowAsync(browser, ("FirstDay", "1971-01-01"));
+        var inside = await ShowAsync(browser, ("FirstDay", "1970-01-01"), ("LastDay", "1970-01-01"));
+        var backwards = await ShowAsync(browser, ("FirstDay", "1971-01-01"), ("LastDay", "1970-01-01"));
+
+        Assert.Contains("0 samples", outside.Text, StringComparison.Ordinal);
+        Assert.Contains("3 samples", inside.Text, StringComparison.Ordinal);
+        Assert.Contains("No chart", inside.Text, StringComparison.Ordinal);
+        Assert.Contains("not after the last", backwards.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task TheTypeList_IsChargedToTheClientsBudget()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => "synthetic" + i);
+        var page = await browser.OpenAsync("/data");
+        Assert.Contains(SyntheticBatch.StepType, page.Text, StringComparison.Ordinal);
+
+        for (var visit = 0; visit < IdentityLimiters.AuthRequestsPerMinute && page.Html.Contains(SyntheticBatch.StepType, StringComparison.Ordinal); visit++)
+        {
+            page = await browser.OpenAsync("/data");
+        }
+
+        Assert.Contains("Too many attempts", page.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unlock with your passphrase", page.Text, StringComparison.Ordinal);
+    }
+
+    private static Task<PageResult> ShowAsync(Browser browser, params (string Name, string Value)[] days) =>
+        browser.SubmitAsync("/data", "show", [("Type", SyntheticBatch.StepType), .. days]);
+
+    private static async Task UploadAsync(IdentityHost host, Guid userId, SyntheticPhone phone, Func<int, string> payload)
+    {
+        var uuids = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, uuids, payload: payload);
+        using var owned = dataKey;
+        await Devices.UploadTests.UploadAsync(phone, batch);
+    }
+}

@@ -1,0 +1,50 @@
+@* Decrypted samples. The payload is untrusted text: shown encoded, never as markup. *@
+@using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Ui.Browsing
+
+<div class="scroll" role="region" aria-label="Samples" tabindex="0">
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Start (UTC)</th>
+                <th scope="col">End (UTC)</th>
+                <th scope="col">Value</th>
+                <th scope="col">Stored content</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var sample in Samples)
+            {
+                <tr>
+                    <td>@SampleTime.Text(sample.StartUs)</td>
+                    <td>@SampleTime.Text(sample.EndUs)</td>
+                    @if (sample.TooLarge)
+                    {
+                        <td colspan="2">This sample is too large to show here.</td>
+                    }
+                    else if (sample.Payload is null)
+                    {
+                        <td colspan="2">This sample could not be read.</td>
+                    }
+                    else
+                    {
+                        <td><bdi>@(SampleValue.Read(sample.Payload)?.Text ?? "No number")</bdi></td>
+                        <td><code><bdi>@Short(sample)</bdi></code></td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private const int ShownChars = 200;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DecryptedSample> Samples { get; set; } = [];
+
+    private static string Short(DecryptedSample sample) =>
+        sample.Payload!.Length > ShownChars || sample.Shortened
+            ? PayloadText.Prefix(sample.Payload, ShownChars) + " (shortened)"
+            : sample.Payload;
+}
