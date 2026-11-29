@@ -11,7 +11,10 @@ public sealed class ApiCredentialConfiguration : IEntityTypeConfiguration<ApiCre
 {
     public void Configure(EntityTypeBuilder<ApiCredential> builder)
     {
-        builder.ToTable("api_credentials");
+        // A revoked credential keeps no key material, so its secret opens nothing even in a later backup.
+        builder.ToTable("api_credentials", table => table.HasCheckConstraint(
+            "ck_api_credentials_revoked_keys",
+            "revoked_at IS NULL OR (access_wrap_nonce IS NULL AND access_wrap_ciphertext IS NULL AND sealed_access_key IS NULL)"));
         builder.HasKey(e => e.Id);
         builder.HasAlternateKey(e => new { e.UserId, e.Id });
     }

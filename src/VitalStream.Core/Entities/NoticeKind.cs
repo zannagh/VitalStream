@@ -56,4 +56,13 @@ public enum NoticeKind
 
     /// <summary>A phone's upload was refused by a daily budget or the account's storage cap; one unread per device.</summary>
     UploadLimitReached,
+
+    /// <summary>An API credential was created; <see cref="Notice.CredentialId"/> names it.</summary>
+    CredentialCreated,
+
+    /// <summary>An API credential was revoked; as leaked, its groups were rotated too (with their own notices).</summary>
+    CredentialRevoked,
+
+    /// <summary>An API credential was used from a network it had not been used from before, its first use included.</summary>
+    CredentialNewNetwork,
 }
