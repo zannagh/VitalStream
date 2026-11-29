@@ -56,6 +56,29 @@ public sealed class AppleAppAndNotificationTests
     }
 
     [PostgresFact]
+    public async Task App_ATokenWithABadSignatureDoesNotUseUpTheNonce()
+    {
+        await using var apple = AppleHost.Start();
+        var userId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
+        var subject = AppleHost.NewSubject();
+        await apple.LinkDirectlyAsync(userId, subject);
+        using var app = apple.Host.NewBrowser();
+        var (nonce, handle) = await NonceAsync(app);
+        var now = apple.Host.Clock.Now;
+        var token = apple.Apple.IdToken(subject, FakeApple.BundleId, nonce, now);
+        var parts = token.Split('.');
+
+        // The same header and claims, signed with a key that is not Apple's.
+        var badSignature = apple.Apple.Sign(new { }, key: apple.Apple.StrangerKey).Split('.')[2];
+
+        using var forged = await app.PostAsync("/auth/apple/app", new { identityToken = $"{parts[0]}.{parts[1]}.{badSignature}", handle });
+        using var signIn = await app.PostAsync("/auth/apple/app", new { identityToken = token, handle });
+
+        Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, signIn.StatusCode);
+    }
+
+    [PostgresFact]
     public async Task Notification_VerifiedOnesLogOnlyTheirType()
     {
         await using var apple = AppleHost.Start();

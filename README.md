@@ -261,9 +261,10 @@ equal to the one sent. Apple documents no PKCE; the nonce and the cookie-bound s
 
 **Key ring.** The sealed state uses a data protection key ring of its own in `VitalStream:Apple:KeyRingDirectory`,
 persistent so a restart does not break a sign-in in progress, and encrypted at rest (AES-256-GCM) under a key derived
-from the instance pepper, so a copied volume alone does not open it. It has its own application name; the host's
-default data protection (which antiforgery uses) is unchanged. Changing the pepper voids the key ring, which only
-drops sign-ins in progress. The app path's nonces use a key held in the process and live 2 minutes.
+from the instance pepper, so a copied volume alone does not open it. A key file that is not encrypted that way (a
+planted plaintext key, say) is ignored, and a warning names only its key id. It has its own application name; the
+host's default data protection (which antiforgery uses) is unchanged. Changing the pepper voids the key ring, which
+only drops sign-ins in progress. The app path's nonces use a key held in the process and live 2 minutes.
 
 **Security notes.**
 
@@ -274,8 +275,10 @@ drops sign-ins in progress. The app path's nonces use a key held in the process 
   started with through the hash in the sealed state, and a link checks that the starting session is still live.
 * Linking needs a POST with an antiforgery token (cookie `__Host-vs_antiforgery`, Strict, and header), the instance's
   `Origin`, and step-up; the link intent is sealed with the state and the provider, so a sign-in callback cannot link.
-* Single use: states and app nonces are spent in memory. After a restart, a state could be presented again within its
-  10 minutes, but only with the same browser's cookie and an unused code, which Apple accepts once.
+* Single use: states and app nonces are spent in memory, in a list of Apple's own (20,000 entries) apart from the
+  passkey one, so filling it cannot block passkey sign-in. An app nonce is spent only after the identity token has
+  verified (signature, audience, nonce and the other checks above). After a restart, a state could be presented again
+  within its 10 minutes, but only with the same browser's cookie and an unused code, which Apple accepts once.
 * The callback and the notification URL are exempt from the origin check: the callback accepts Origin
   `https://appleid.apple.com`, `null` or none, and the notification URL any; both take no cookie authority.
 * No access or refresh token from Apple is kept.
