@@ -32,6 +32,7 @@ public static class NoticeText
         [NoticeKind.CredentialNewNetwork] = "An API credential was used from a new network, or for the first time.",
         [NoticeKind.CredentialKeyUnusable] = "An API credential did not get a group's new key, because its stored key data failed a check.",
         [NoticeKind.CredentialsStale] = "API credentials stopped working because the keys changed. Create them again to restore access.",
+        [NoticeKind.AppleLinked] = "An Apple account was linked. It can now be used to sign in.",
     };
 
     public static string For(string kind) =>
