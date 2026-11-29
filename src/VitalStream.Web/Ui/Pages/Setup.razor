@@ -15,13 +15,13 @@
 <Alert Text="@error" />
 @if (recoveryCode is not null)
 {
-    <RecoveryCodeStep Code="@recoveryCode" ConfirmAction="setup/confirm" />
+    <RecoveryCodeStep Code="@recoveryCode" ConfirmAction="/setup/confirm" />
 }
 else
 {
     @if (view is { Required: false })
     {
-        <p>This account already has its keys. <a href="">Go to the overview.</a></p>
+        <p>This account already has its keys. <a href="/">Go to the overview.</a></p>
     }
     <form method="post" @formname="setup" @onsubmit="StartAsync">
         <AntiforgeryToken />

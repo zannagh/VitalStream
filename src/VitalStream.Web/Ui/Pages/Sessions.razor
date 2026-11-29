@@ -81,7 +81,7 @@
         var outcome = await Actions.PostAsync(
             Http,
             () => AccountEndpoints.RevokeSessionAsync(Session, Http, Viewer, Store, Setups, Rotations, Vault, Http.RequestAborted));
-        Finish(outcome, "sessions");
+        Finish(outcome, "/sessions");
     }
 
     private async Task SignOutAsync()

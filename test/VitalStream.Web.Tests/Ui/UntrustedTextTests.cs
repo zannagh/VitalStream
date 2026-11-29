@@ -34,7 +34,7 @@ public sealed class UntrustedTextTests
     [Fact]
     public void NoPageSource_TurnsTextIntoMarkup()
     {
-        var root = Path.Combine(RepositoryRoot(), "src", "VitalStream.Web");
+        var root = Path.Combine(RepositoryPaths.Root(), "src", "VitalStream.Web");
         var sources = Directory.EnumerateFiles(Path.Combine(root, "Ui"), "*.*", SearchOption.AllDirectories)
             .Concat(Directory.EnumerateFiles(Path.Combine(root, "wwwroot"), "*.js", SearchOption.AllDirectories))
             .ToList();
@@ -42,18 +42,6 @@ public sealed class UntrustedTextTests
         Assert.NotEmpty(sources);
         string[] banned = ["MarkupString", "AddMarkupContent", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("];
         Assert.All(sources, file => Assert.DoesNotContain(banned, word => File.ReadAllText(file).Contains(word, StringComparison.Ordinal)));
-    }
-
-    // Found from the test output, not from the compiler's source paths: CI builds rewrite those.
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Directory.Packages.props")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("The tests do not run inside the repository.");
     }
 
     private static async Task SeedHostileAsync(IdentityHost host, Guid userId)

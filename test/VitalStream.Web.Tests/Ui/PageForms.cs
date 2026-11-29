@@ -54,7 +54,9 @@ internal static partial class PageForms
         var location = response.Headers.Location is { } target
             ? target.IsAbsoluteUri ? target.PathAndQuery : target.OriginalString
             : null;
-        return new PageResult(response.StatusCode, location, await response.Content.ReadAsStringAsync());
+        var html = await response.Content.ReadAsStringAsync();
+        MarkupAssert.AddressesFromRoot(location, html);
+        return new PageResult(response.StatusCode, location, html);
     }
 
     [GeneratedRegex("<input[^>]*>")]
