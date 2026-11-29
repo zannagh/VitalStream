@@ -10,10 +10,30 @@ namespace VitalStream.Core.Migrations
 {
     /// <summary>
     /// Key material, use and revoke reason of API credentials (access key wrapped under the secret and sealed under the
-    /// root key), and notices that name a credential; a revoked credential keeps no key material.
+    /// root key), and notices that name a credential; a revoked credential keeps no key material, and a trigger refuses
+    /// new or changed key wraps for it. <c>row_mac</c> is the integrity tag the server keeps over the credential's
+    /// authorising fields, under a key that is not in the database.
     /// </summary>
     public partial class ApiCredentials : Migration
     {
+        // A revoked credential must never get key material back, whatever writes the row; the check constraint covers the
+        // credential row itself, this covers its group wraps.
+        private const string RejectRevokedWraps = """
+            CREATE FUNCTION vitalstream_reject_revoked_credential_wrap() RETURNS trigger LANGUAGE plpgsql
+                SET search_path = pg_catalog, public, pg_temp AS $$
+            BEGIN
+                IF EXISTS (SELECT 1 FROM api_credentials c
+                           WHERE c.id = NEW.credential_id AND c.revoked_at IS NOT NULL) THEN
+                    RAISE EXCEPTION 'A revoked credential holds no key wraps.'
+                        USING ERRCODE = 'check_violation';
+                END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER trg_key_wraps_revoked_credential BEFORE INSERT OR UPDATE ON key_wraps
+                FOR EACH ROW WHEN (NEW.credential_id IS NOT NULL)
+                EXECUTE FUNCTION vitalstream_reject_revoked_credential_wrap();
+            """;
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
@@ -68,6 +88,12 @@ namespace VitalStream.Core.Migrations
                 type: "bytea",
                 nullable: true);
 
+            migrationBuilder.AddColumn<byte[]>(
+                name: "row_mac",
+                table: "api_credentials",
+                type: "bytea",
+                nullable: true);
+
             migrationBuilder.CreateIndex(
                 name: "IX_notices_user_id_credential_id",
                 table: "notices",
@@ -84,11 +110,18 @@ namespace VitalStream.Core.Migrations
                 columns: new[] { "user_id", "credential_id" },
                 principalTable: "api_credentials",
                 principalColumns: new[] { "user_id", "id" });
+
+            migrationBuilder.Sql(RejectRevokedWraps);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                DROP TRIGGER trg_key_wraps_revoked_credential ON key_wraps;
+                DROP FUNCTION vitalstream_reject_revoked_credential_wrap();
+                """);
+
             migrationBuilder.DropForeignKey(
                 name: "FK_notices_api_credentials_user_id_credential_id",
                 table: "notices");
@@ -131,6 +164,10 @@ namespace VitalStream.Core.Migrations
 
             migrationBuilder.DropColumn(
                 name: "sealed_access_key",
+                table: "api_credentials");
+
+            migrationBuilder.DropColumn(
+                name: "row_mac",
                 table: "api_credentials");
         }
     }

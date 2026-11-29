@@ -47,4 +47,10 @@ public sealed class ApiCredential
 
     /// <summary>Gets or sets a value indicating whether it was revoked as leaked and its groups were rotated.</summary>
     public bool RevokedForCause { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server's integrity tag over the fields that authorise the credential (id, owner, verifier, scopes,
+    /// expiry, revocation, key epoch), keyed outside the database; a row a database writer made or changed fails it.
+    /// </summary>
+    public byte[]? RowMac { get; set; }
 }

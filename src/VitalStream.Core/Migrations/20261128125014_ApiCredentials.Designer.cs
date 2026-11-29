@@ -74,6 +74,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("revoked_for_cause");
 
+                    b.Property<byte[]>("RowMac")
+                        .HasColumnType("bytea")
+                        .HasColumnName("row_mac");
+
                     b.PrimitiveCollection<string[]>("Scopes")
                         .IsRequired()
                         .HasColumnType("text[]")
