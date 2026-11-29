@@ -78,6 +78,18 @@ public sealed class SchemaConstraintTests
     }
 
     [PostgresFact]
+    public async Task LeakedMarkOnALiveCredential_IsRejectedByTheDatabase()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        await using var context = accounts.Database.CreateContext(accounts.Alice.User.Id);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => context.ApiCredentials
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedForCause, true)));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+    }
+
+    [PostgresFact]
     public async Task ChangingAWrapOfARevokedCredential_IsRejectedByTheDatabase()
     {
         using var accounts = await TwoAccounts.CreateAsync();

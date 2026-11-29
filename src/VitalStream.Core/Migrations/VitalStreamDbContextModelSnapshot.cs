@@ -98,6 +98,8 @@ namespace VitalStream.Core.Migrations
 
                     b.ToTable("api_credentials", null, t =>
                         {
+                            t.HasCheckConstraint("ck_api_credentials_cause_revoked", "NOT revoked_for_cause OR revoked_at IS NOT NULL");
+
                             t.HasCheckConstraint("ck_api_credentials_revoked_keys", "revoked_at IS NULL OR (access_wrap_nonce IS NULL AND access_wrap_ciphertext IS NULL AND sealed_access_key IS NULL)");
                         });
 

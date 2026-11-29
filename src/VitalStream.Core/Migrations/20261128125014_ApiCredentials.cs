@@ -104,6 +104,11 @@ namespace VitalStream.Core.Migrations
                 table: "api_credentials",
                 sql: "revoked_at IS NULL OR (access_wrap_nonce IS NULL AND access_wrap_ciphertext IS NULL AND sealed_access_key IS NULL)");
 
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_api_credentials_cause_revoked",
+                table: "api_credentials",
+                sql: "NOT revoked_for_cause OR revoked_at IS NOT NULL");
+
             migrationBuilder.AddForeignKey(
                 name: "FK_notices_api_credentials_user_id_credential_id",
                 table: "notices",
@@ -132,6 +137,10 @@ namespace VitalStream.Core.Migrations
 
             migrationBuilder.DropCheckConstraint(
                 name: "ck_api_credentials_revoked_keys",
+                table: "api_credentials");
+
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_api_credentials_cause_revoked",
                 table: "api_credentials");
 
             migrationBuilder.DropColumn(
