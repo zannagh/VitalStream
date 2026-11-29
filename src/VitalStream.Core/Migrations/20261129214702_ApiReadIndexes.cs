@@ -16,7 +16,7 @@ namespace VitalStream.Core.Migrations
     /// </summary>
     public partial class ApiReadIndexes : Migration
     {
-        // Queries must spell the span exactly like this to use the index (see SampleSpans in the API reads).
+        // Queries must spell the span exactly like this to use the index (see SampleQueries in the API reads).
         private const string SpanExpression = "numrange(start_us::numeric, end_us::numeric, '()')";
 
         // btree_gist adds GiST operator classes for uuid and text. It is a trusted extension, so the role that applies

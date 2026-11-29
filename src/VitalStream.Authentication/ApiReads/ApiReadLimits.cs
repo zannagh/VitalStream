@@ -31,7 +31,7 @@ public static class ApiReadLimits
     /// </summary>
     public const string StatementTimeout = "5s";
 
-    /// <summary>A stored key wrap longer than this (nonce and ciphertext together) is not loaded and does not open.</summary>
+    /// <summary>A stored key wrap longer than this (nonce and ciphertext together, or its salt or KDF description alone) is not loaded and does not open.</summary>
     public const int MaxKeyWrapBytes = 256;
 
     /// <summary>What listing types or the sync status costs against the credential's row budget.</summary>
