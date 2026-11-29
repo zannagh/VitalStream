@@ -12,7 +12,9 @@ namespace VitalStream.Web.Api;
 /// <summary>
 /// The data reads of <c>/api/v1</c>. Each one goes by the groups the presented secret actually opens (see
 /// <see cref="ApiCaller.Access"/>) and decrypts with the credential's own keys. Before reading, a request is charged
-/// against the credential's row budget: a page its requested size, the type list and sync status a fixed amount.
+/// against the credential's row budget: a page its requested size (at least what the largest row costs), a single
+/// sample what the largest row costs, the type list and sync status a fixed amount. A page then holds only as much
+/// ciphertext as that charge pays for (<see cref="ApiReadLimits.RowUnits"/>).
 /// Problem titles are fixed texts; nothing the client sent is echoed.
 /// </summary>
 public static class ApiReadEndpoints
@@ -70,7 +72,7 @@ public static class ApiReadEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        if (!Charge(caller, limiters, size))
+        if (!Charge(caller, limiters, ApiReadLimits.PageCost(size)))
         {
             return TooMany();
         }
@@ -82,7 +84,7 @@ public static class ApiReadEndpoints
     /// <summary>One sample; 404 also when it belongs to a group the credential cannot read, or to another account.</summary>
     private static async Task<IResult> SampleAsync(ApiCaller caller, IdentityLimiters limiters, ApiSampleReader reader, Guid uuid, CancellationToken cancellationToken)
     {
-        if (!Charge(caller, limiters, 1))
+        if (!Charge(caller, limiters, ApiReadLimits.MaxRowUnits))
         {
             return TooMany();
         }
@@ -99,7 +101,7 @@ public static class ApiReadEndpoints
             return Bad("Page size out of range.");
         }
 
-        if (!Charge(caller, limiters, size))
+        if (!Charge(caller, limiters, ApiReadLimits.PageCost(size)))
         {
             return TooMany();
         }

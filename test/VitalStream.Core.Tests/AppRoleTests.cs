@@ -31,6 +31,20 @@ public sealed class AppRoleTests
         Assert.True(deleted > inserted);
     }
 
+    [PostgresFact]
+    public async Task TheAppRole_CanReadWhatTheChangeSequenceHandedOut()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        using var role = new AppRole(accounts.Database);
+        await using var context = await role.CreateContextAsync(accounts.Alice.User.Id);
+
+        var issued = await context.Database
+            .SqlQuery<long?>($"SELECT pg_sequence_last_value('public.samples_change_seq') AS \"Value\"")
+            .SingleAsync();
+
+        Assert.True(issued >= accounts.Bob.Sample.ChangeSeq);
+    }
+
     [PostgresTheory]
     [InlineData("ALTER TABLE samples DISABLE TRIGGER trg_samples_change_seq")]
     [InlineData("ALTER TABLE passkeys DISABLE TRIGGER ALL")]

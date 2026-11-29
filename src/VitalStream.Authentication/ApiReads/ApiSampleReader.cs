@@ -1,8 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Linq.Expressions;
-using Microsoft.EntityFrameworkCore;
 using VitalStream.Contracts.Api;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -10,28 +8,15 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.ApiReads;
 
 /// <summary>
-/// Sample reads for the API. Every query runs in a context bound to the credential's account and is filtered to the
-/// groups its secret opens; payloads are decrypted with the credential's own keys (<see cref="SampleOpener"/>). Only
-/// the columns a reply needs are loaded, oversized ciphertexts are left in the database, and a page holds at most
-/// <see cref="ApiReadLimits.MaxPageSize"/> rows. Pages go by an opaque cursor (<see cref="ApiCursors"/>).
+/// Sample reads for the API. Every read runs in one read-only snapshot bound to the credential's account, under a
+/// statement timeout (<see cref="ApiReadScope"/>), and is filtered to the groups its secret opens; payloads are
+/// decrypted with the credential's own keys (<see cref="SampleOpener"/>). A page holds at most
+/// <see cref="ApiReadLimits.MaxPageSize"/> rows and no more ciphertext than its charge pays for
+/// (<see cref="SampleQueries.Fit"/>); oversized ciphertexts are left in the database. Pages go by an opaque cursor
+/// (<see cref="ApiCursors"/>).
 /// </summary>
 public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cursors, TimeProvider time)
 {
-    private static readonly Expression<Func<Sample, ReadRow>> Columns = s => new ReadRow(
-        s.Uuid,
-        s.Type,
-        s.Group,
-        s.StartUs,
-        s.EndUs,
-        s.SourceId,
-        s.PayloadVersion,
-        s.DataKeyId,
-        s.Nonce,
-        s.DeletedAt == null && s.Ciphertext != null && s.Ciphertext.Length <= ApiReadLimits.MaxCiphertextBytes ? s.Ciphertext : null,
-        s.Ciphertext != null && s.Ciphertext.Length > ApiReadLimits.MaxCiphertextBytes,
-        s.DeletedAt != null,
-        s.ChangeSeq);
-
     /// <summary>A page of live samples of one type, by start time; null when the cursor is not one issued for this credential and range.</summary>
     public async Task<ApiSamplePage?> PageAsync(ApiReadAccess access, TypeGroup group, SampleRange range, string? cursor, int limit, CancellationToken cancellationToken)
     {
@@ -48,22 +33,14 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
             return new ApiSamplePage([], null);
         }
 
-        // Samples longer than the span that started earlier are left out, so the query never walks all older history.
-        var earliestStart = range.FromUs < long.MinValue + ApiReadLimits.MaxSampleSpanUs ? long.MinValue : range.FromUs - ApiReadLimits.MaxSampleSpanUs;
-
-        await using var context = contexts.For(access.Credential.UserId);
-        var rows = await context.Samples.AsNoTracking()
-            .Where(s => s.Group == group && s.Type == range.Type && s.DeletedAt == null && s.StartUs < range.ToUs && s.EndUs > range.FromUs)
-            .Where(s => s.StartUs > earliestStart)
-            .Where(s => s.StartUs > afterStart || (s.StartUs == afterStart && s.ChangeSeq > afterSeq))
-            .OrderBy(s => s.StartUs).ThenBy(s => s.ChangeSeq)
-            .Take(limit + 1)
-            .Select(Columns)
-            .ToListAsync(cancellationToken);
-        var page = rows.Take(limit).ToList();
-        using var opener = await SampleOpener.LoadAsync(context, access, page, cancellationToken);
-        var next = rows.Count > limit ? cursors.SealSamples(access.Credential.Id, range, page[^1].StartUs, page[^1].ChangeSeq) : null;
-        return new ApiSamplePage([.. page.Select(opener.Read)], next);
+        return await ApiReadScope.RunAsync(contexts, access.Credential.UserId, async (context, token) =>
+        {
+            var rows = await SampleQueries.RangeAsync(context, group, range, (afterStart, afterSeq), limit + 1, token);
+            var page = await SampleQueries.WithPayloadsAsync(context, SampleQueries.Fit(rows, limit), token);
+            using var opener = await SampleOpener.LoadAsync(context, access, page, token);
+            var next = page.Count < rows.Count ? cursors.SealSamples(access.Credential.Id, range, page[^1].StartUs, page[^1].ChangeSeq) : null;
+            return new ApiSamplePage([.. page.Select(opener.Read)], next);
+        }, cancellationToken);
     }
 
     /// <summary>One live sample of a readable group; null when there is none (also when it exists in another group or account).</summary>
@@ -71,25 +48,24 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
     {
         ArgumentNullException.ThrowIfNull(access);
         var groups = access.Groups.ToList();
-        await using var context = contexts.For(access.Credential.UserId);
-        var row = await context.Samples.AsNoTracking()
-            .Where(s => s.Uuid == uuid && s.DeletedAt == null && groups.Contains(s.Group))
-            .Select(Columns)
-            .SingleOrDefaultAsync(cancellationToken);
-        if (row is null)
+        return await ApiReadScope.RunAsync<ApiSample?>(contexts, access.Credential.UserId, async (context, token) =>
         {
-            return null;
-        }
+            if (await SampleQueries.FindAsync(context, groups, uuid, token) is not { } row)
+            {
+                return null;
+            }
 
-        using var opener = await SampleOpener.LoadAsync(context, access, [row], cancellationToken);
-        return opener.Read(row);
+            var page = await SampleQueries.WithPayloadsAsync(context, [row], token);
+            using var opener = await SampleOpener.LoadAsync(context, access, page, token);
+            return opener.Read(page[0]);
+        }, cancellationToken);
     }
 
     /// <summary>
     /// Changes of readable groups after the cursor's position, oldest first. The page goes up to the account's newest
-    /// change at the start of the read; when nothing more is waiting, the next cursor moves to that change, so rows of
-    /// other groups are not scanned again on the next poll. Changes of one account become visible in sequence order,
-    /// so none below that change can show up later.
+    /// change at the start of the read (<see cref="SampleQueries.NewestChangeAsync"/>); when nothing more is waiting,
+    /// the next cursor moves to that change. Changes of one account become visible in sequence order, so none below
+    /// that change can show up later.
     /// </summary>
     public async Task<ApiChangeRead> ChangesAsync(ApiReadAccess access, string? cursor, int limit, CancellationToken cancellationToken)
     {
@@ -107,22 +83,19 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
         }
 
         var groups = access.Groups.ToList();
-        await using var context = contexts.For(access.Credential.UserId);
-        var newest = await context.Samples.MaxAsync(s => (long?)s.ChangeSeq, cancellationToken) ?? 0;
-        var rows = await context.Samples.AsNoTracking()
-            .Where(s => s.ChangeSeq > after && s.ChangeSeq <= newest && groups.Contains(s.Group))
-            .OrderBy(s => s.ChangeSeq)
-            .Take(limit + 1)
-            .Select(Columns)
-            .ToListAsync(cancellationToken);
-        var page = rows.Take(limit).ToList();
-        using var opener = await SampleOpener.LoadAsync(context, access, page, cancellationToken);
-        var changes = page.Select(r => new ApiChange(r.Uuid, r.Type, TypeGroupNames.NameOf(r.Group), r.Deleted, r.Deleted ? null : opener.Read(r)));
-        var hasMore = rows.Count > limit;
-        var next = hasMore
-            ? cursors.SealChanges(access.Credential.Id, page[^1].ChangeSeq, caughtUpAt)
-            : cursors.SealChanges(access.Credential.Id, Math.Max(after, newest), now);
-        return new ApiChangeRead(new ApiChangePage([.. changes], next, hasMore), false);
+        return await ApiReadScope.RunAsync(contexts, access.Credential.UserId, async (context, token) =>
+        {
+            var newest = await SampleQueries.NewestChangeAsync(context, token);
+            var rows = await SampleQueries.ChangesAsync(context, groups, after, newest, limit + 1, token);
+            var page = await SampleQueries.WithPayloadsAsync(context, SampleQueries.Fit(rows, limit), token);
+            using var opener = await SampleOpener.LoadAsync(context, access, page, token);
+            ApiChange[] changes = [.. page.Select(r => new ApiChange(r.Uuid, r.Type, TypeGroupNames.NameOf(r.Group), r.Deleted, r.Deleted ? null : opener.Read(r)))];
+            var hasMore = page.Count < rows.Count;
+            var next = hasMore
+                ? cursors.SealChanges(access.Credential.Id, page[^1].ChangeSeq, caughtUpAt)
+                : cursors.SealChanges(access.Credential.Id, Math.Max(after, newest), now);
+            return new ApiChangeRead(new ApiChangePage(changes, next, hasMore), false);
+        }, cancellationToken);
     }
 
     public override string ToString() => nameof(ApiSampleReader);

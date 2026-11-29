@@ -16,6 +16,9 @@ public static class DataKeySealer
 {
     public const int DataKeySize = 32;
 
+    /// <summary>The size of a sealed data key's commitment tag.</summary>
+    public const int CommitTagSize = KeyCommitment.TagSize;
+
     private const string OpenFailed = "The data key could not be opened.";
 
     /// <summary>Creates a random data key and seals it to <paramref name="groupKey"/>.</summary>

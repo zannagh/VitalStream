@@ -731,6 +731,8 @@ namespace VitalStream.Core.Migrations
 
                     b.HasIndex("UserId", "DataKeyId", "Group");
 
+                    b.HasIndex("UserId", "Group", "ChangeSeq");
+
                     b.HasIndex("UserId", "Type", "EndUs");
 
                     b.HasIndex("UserId", "Type", "StartUs");
