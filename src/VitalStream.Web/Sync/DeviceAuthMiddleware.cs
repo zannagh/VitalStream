@@ -2,9 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Buffers.Text;
-using Microsoft.AspNetCore.Http.Features;
 using VitalStream.Authentication.Devices;
+using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Security;
 
 namespace VitalStream.Web.Sync;
 
@@ -17,12 +18,10 @@ namespace VitalStream.Web.Sync;
 /// </summary>
 public sealed class DeviceAuthMiddleware(RequestDelegate next, IdentityLimiters limiters)
 {
-    private const string Scheme = "Bearer ";
-
     public async Task InvokeAsync(HttpContext http, DeviceAuthenticator authenticator, DeviceCaller caller)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!LimitBody(http))
+        if (!RequestBodyLimit.TryApply(http, SyncPaths.BodyLimit(http.Request)))
         {
             http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
             return;
@@ -40,7 +39,7 @@ public sealed class DeviceAuthMiddleware(RequestDelegate next, IdentityLimiters 
             return;
         }
 
-        var result = await authenticator.AuthenticateAsync(Bearer(http.Request), nextHash, http.RequestAborted);
+        var result = await authenticator.AuthenticateAsync(BearerToken.Read(http.Request), nextHash, http.RequestAborted);
         if (Refusal(http, result) is { } status)
         {
             http.Response.StatusCode = status;
@@ -73,31 +72,6 @@ public sealed class DeviceAuthMiddleware(RequestDelegate next, IdentityLimiters 
     {
         http.Response.Headers.WWWAuthenticate = "Bearer";
         return withinLimit ? StatusCodes.Status401Unauthorized : StatusCodes.Status429TooManyRequests;
-    }
-
-    // A declared length above the limit is refused at once; a chunked body is cut off at the limit by the server.
-    private static bool LimitBody(HttpContext http)
-    {
-        var limit = SyncPaths.BodyLimit(http.Request);
-        if (http.Request.ContentLength > limit)
-        {
-            return false;
-        }
-
-        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature)
-        {
-            feature.MaxRequestBodySize = limit;
-        }
-
-        return true;
-    }
-
-    private static string? Bearer(HttpRequest request)
-    {
-        var values = request.Headers.Authorization;
-        return values.Count == 1 && values[0] is { } value && value.StartsWith(Scheme, StringComparison.Ordinal)
-            ? value[Scheme.Length..]
-            : null;
     }
 
     private static bool TryReadNextHash(HttpRequest request, out byte[]? hash)

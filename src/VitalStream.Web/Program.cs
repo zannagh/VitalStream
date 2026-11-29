@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Web.Api;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Logging;
@@ -33,5 +34,6 @@ app.UseVitalStreamIdentity();
 app.MapVitalStreamHealthEndpoints();
 app.MapVitalStreamIdentityEndpoints();
 app.MapVitalStreamSyncEndpoints();
+app.MapVitalStreamApiEndpoints();
 
 await app.RunAsync();
