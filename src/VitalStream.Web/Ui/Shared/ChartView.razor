@@ -1,0 +1,17 @@
+@* The chart with its scale as text. The table next to it holds every value, which is the accessible form. *@
+@using VitalStream.Web.Ui.Browsing
+
+<figure class="chart">
+    <p class="meta">Highest: @SampleValue.Format(Chart.Highest) <bdi>@Chart.Unit</bdi></p>
+    <svg viewBox="0 0 @SampleChart.Width @SampleChart.Height" role="img" aria-label="Line chart of @Chart.Count values over time. The table below lists each value.">
+        <path class="chart-line" d="@Chart.Line" />
+        <path class="chart-points" d="@Chart.Points" />
+    </svg>
+    <p class="meta">Lowest: @SampleValue.Format(Chart.Lowest) <bdi>@Chart.Unit</bdi></p>
+    <figcaption class="meta">From @SampleTime.Text(Chart.FirstUs) to @SampleTime.Text(Chart.LastUs) UTC</figcaption>
+</figure>
+
+@code {
+    [Parameter, EditorRequired]
+    public SampleChart Chart { get; set; } = null!;
+}

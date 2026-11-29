@@ -27,7 +27,8 @@ internal static class SyntheticBatch
         IReadOnlyList<Guid> uuids,
         string payloadMarker = "synthetic",
         string group = "activity",
-        string type = StepType)
+        string type = StepType,
+        Func<int, string>? payload = null)
     {
         await using var context = host.Contexts.For(userId);
         var keyEpoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync();
@@ -38,7 +39,7 @@ internal static class SyntheticBatch
         var samples = uuids.Select((uuid, i) =>
         {
             var aad = new SampleAad(userId, uuid, type, 1_000_000 * i, (1_000_000 * i) + 500, Guid.Empty, 1);
-            var box = SamplePayloadCipher.Seal(dataKey, aad, Encoding.UTF8.GetBytes(payloadMarker + i));
+            var box = SamplePayloadCipher.Seal(dataKey, aad, Encoding.UTF8.GetBytes(payload?.Invoke(i) ?? payloadMarker + i));
             return new SampleUpload(uuid, type, aad.StartUs, aad.EndUs, aad.SourceId, 1, box[..SamplePayloadCipher.NonceSize], box[SamplePayloadCipher.NonceSize..]);
         }).ToList();
         var batch = new BatchUpload(

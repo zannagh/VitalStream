@@ -1,0 +1,66 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Authentication.Browsing;
+using VitalStream.Web.Ui.Browsing;
+
+namespace VitalStream.Web.Tests.Ui;
+
+/// <summary>Numbers, times and the chart made from whatever a device sent.</summary>
+public sealed class SampleDisplayTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("[1]")]
+    [InlineData("""{"value":"12"}""")]
+    [InlineData("""{"value":1e999}""")]
+    [InlineData("""{"unit":"count"}""")]
+    public void APayloadWithoutAFiniteNumber_HasNoValue(string? payload) => Assert.Null(SampleValue.Read(payload));
+
+    [Fact]
+    public void AValue_KeepsItsUnit_UnlessItIsNotOne()
+    {
+        Assert.Equal("61.5 count/min", SampleValue.Read("""{"value":61.5,"unit":"count/min"}""")!.Text);
+        Assert.Equal("2", SampleValue.Read("""{"value":2,"unit":7}""")!.Text);
+        Assert.Equal("2", SampleValue.Read($$"""{"value":2,"unit":"{{new string('u', 33)}}"}""")!.Text);
+    }
+
+    [Theory]
+    [InlineData(long.MinValue)]
+    [InlineData(long.MaxValue)]
+    public void AnyTime_Renders(long microseconds) => Assert.NotEmpty(SampleTime.Text(microseconds));
+
+    [Theory]
+    [InlineData("1970-01-02", "1970-01-01")]
+    [InlineData("yesterday", null)]
+    [InlineData(null, "1970-13-01")]
+    public void ABadRange_IsRefused(string? first, string? last) => Assert.False(SampleTime.TryRange(first, last, out _, out _));
+
+    [Fact]
+    public void ARange_IncludesBothDays()
+    {
+        Assert.True(SampleTime.TryRange("1970-01-01", "1970-01-02", out var from, out var before));
+        Assert.Equal((0L, 172_800_000_000L), (from, before));
+        Assert.True(SampleTime.TryRange(null, "9999-12-31", out from, out before));
+        Assert.Equal((long.MinValue, long.MaxValue), (from, before));
+    }
+
+    [Fact]
+    public void TheChart_HoldsOnlyPathNumbers_AndRefusesWhatItCannotScale()
+    {
+        var chart = SampleChart.For([Sample(0, 1), Sample(10, 3)])!;
+
+        Assert.Equal("M6 194L594 6", chart.Line);
+        Assert.Matches("^[ML0-9. h]+$", chart.Points);
+        Assert.NotNull(SampleChart.For([Sample(5, 2), Sample(5, 2)]));
+        Assert.NotNull(SampleChart.For([Sample(long.MinValue, 1), Sample(long.MaxValue, 2)]));
+        Assert.Null(SampleChart.For([Sample(0, 1)]));
+        Assert.Null(SampleChart.For([Sample(0, 1e308), Sample(1, -1e308)]));
+        Assert.Null(SampleChart.For([Sample(0, 1), new DecryptedSample(1, 1, """{"value":1,"unit":"m"}""", false)]));
+    }
+
+    private static DecryptedSample Sample(long at, double value) =>
+        new(at, at, "{\"value\":" + value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "}", false);
+}
