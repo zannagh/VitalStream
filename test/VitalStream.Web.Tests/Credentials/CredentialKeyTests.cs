@@ -57,6 +57,57 @@ public sealed class CredentialKeyTests
     }
 
     [PostgresFact]
+    public async Task ScopeAddedInTheDatabase_EarnsNoWrapAtTheNextRotation()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (id, credential) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        await SetScopesAsync(host, userId, id, ["read:sleep", "read:vitals"]);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+
+        Assert.DoesNotContain(await WrapsAsync(host, userId, id), w => w.Group == TypeGroup.Vitals);
+        Assert.DoesNotContain("vitals", await ReadableGroupsAsync(host, userId, id, credential));
+    }
+
+    [PostgresFact]
+    public async Task ScopeRemovedInTheDatabase_LeakedRevokeStillRotatesThatGroup()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (id, _) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"]));
+        await SetScopesAsync(host, userId, id, ["read:sleep"]);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id, "leaked")).StatusCode);
+
+        Assert.Equal(2, await NewestEpochAsync(host, userId, TypeGroup.Vitals));
+        Assert.Equal(2, await NewestEpochAsync(host, userId, TypeGroup.Sleep));
+    }
+
+    [PostgresFact]
+    public async Task CorruptKeyMaterialOfOneCredential_IsSkippedAndNoticed_AndTheRotationGoesOn()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (brokenId, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
+        var (goodId, good) = await CreatedAsync(browser, Body(read: ["vitals"]));
+        await using (var context = host.Contexts.For(userId))
+        {
+            var sealedKey = (await RowAsync(host, userId, brokenId)).SealedAccessKey!;
+            sealedKey[^1] ^= 1;
+            await context.ApiCredentials.Where(c => c.Id == brokenId)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.SealedAccessKey, sealedKey));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+
+        Assert.Equal([1], (await WrapsAsync(host, userId, brokenId)).Select(w => w.GroupEpoch!.Value));
+        Assert.Equal([1, 2], (await WrapsAsync(host, userId, goodId)).Select(w => w.GroupEpoch!.Value).Order());
+        Assert.Equal(["vitals"], await ReadableGroupsAsync(host, userId, goodId, good));
+        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "CredentialKeyUnusable"));
+    }
+
+    [PostgresFact]
     public async Task GroupRotation_WrapsTheNewKeyForLiveCredentialsOfThatGroup()
     {
         await using var host = IdentityHost.Start();
@@ -115,5 +166,18 @@ public sealed class CredentialKeyTests
 
         Assert.True((await RowAsync(host, userId, id)).RevokedForCause);
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "GroupRotated"));
+    }
+
+    // What someone who can write the database, but not read the instance key file, can do to the scopes.
+    private static async Task SetScopesAsync(IdentityHost host, Guid userId, Guid id, string[] scopes)
+    {
+        await using var context = host.Contexts.For(userId);
+        await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u.SetProperty(c => c.Scopes, scopes));
+    }
+
+    private static async Task<int> NewestEpochAsync(IdentityHost host, Guid userId, TypeGroup group)
+    {
+        await using var context = host.Contexts.For(userId);
+        return await context.GroupKeys.Where(g => g.Group == group).MaxAsync(g => g.GroupEpoch);
     }
 }
