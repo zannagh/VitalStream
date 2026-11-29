@@ -77,6 +77,41 @@ jobs:
           VITALSTREAM_TEST_PG: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Username=postgres
         run: dotnet test -c Release --no-build
 
+  openapi:
+    name: OpenAPI breaking changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The target branch's copy of the document is read from history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Get the target branch's document
+        id: base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git show "origin/$BASE_REF:docs/openapi/v1.json" > base-openapi.json 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The target branch has no OpenAPI document yet; nothing to compare."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Runs in a container on the runner. No review link and no token: the specs are not sent anywhere.
+      - name: Fail on breaking changes
+        if: steps.base.outputs.exists == 'true'
+        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
+        with:
+          base: base-openapi.json
+          revision: docs/openapi/v1.json
+          fail-on: ERR
+          review: 'false'
+          github-token: ''
+
   image:
     name: Container image
     needs: build

@@ -1,0 +1,75 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Text;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.OpenApi;
+using VitalStream.Web.Api;
+
+namespace VitalStream.Web.Tests.Api;
+
+/// <summary>
+/// The checked-in OpenAPI document matches the endpoints. After an intended API change, run the tests once with
+/// <c>VITALSTREAM_WRITE_OPENAPI=1</c> to rewrite it, and commit the result; CI compares it with the target branch.
+/// </summary>
+public sealed class OpenApiDocumentTests
+{
+    private const string RewriteVar = "VITALSTREAM_WRITE_OPENAPI";
+
+    [Fact]
+    public async Task CheckedInDocument_MatchesTheEndpoints()
+    {
+        var generated = await GenerateAsync();
+        var path = Path.Combine(RepositoryRoot(), ApiDocument.RepositoryPath);
+        if (Environment.GetEnvironmentVariable(RewriteVar) == "1")
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, generated);
+        }
+
+        Assert.True(File.Exists(path), $"{ApiDocument.RepositoryPath} is missing; run the tests with {RewriteVar}=1.");
+        Assert.Equal(generated, (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public async Task Document_HasOnlyReads_AndRequiresTheBearerCredential()
+    {
+        var generated = await GenerateAsync();
+
+        Assert.Contains("\"/api/v1/samples\"", generated, StringComparison.Ordinal);
+        Assert.Contains("\"/api/v1/changes\"", generated, StringComparison.Ordinal);
+        Assert.Contains("\"bearer\"", generated, StringComparison.Ordinal);
+        foreach (var verb in new[] { "\"post\"", "\"put\"", "\"patch\"", "\"delete\"" })
+        {
+            Assert.DoesNotContain(verb, generated, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("/account/", generated, StringComparison.Ordinal);
+        Assert.DoesNotContain("/sync/", generated, StringComparison.Ordinal);
+    }
+
+    private static async Task<string> GenerateAsync()
+    {
+        await using var factory = TestHost.Create();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider.GetRequiredKeyedService<IOpenApiDocumentProvider>(ApiDocument.Name);
+        var document = await provider.GetOpenApiDocumentAsync();
+        await using var stream = new MemoryStream();
+        await document.SerializeAsJsonAsync(stream, ApiDocument.SpecVersion);
+        return Encoding.UTF8.GetString(stream.ToArray()).ReplaceLineEndings("\n") + "\n";
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "VitalStream.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Repository root not found.");
+    }
+}
