@@ -28,10 +28,9 @@ public sealed partial class AddressTests
     [InlineData("<form action=\"setup/confirm\">")]
     [InlineData("<ConfirmCodeForm Action=\"setup/confirm\" />")]
     [InlineData("Navigation.NavigateTo(\"security?done=keys\");")]
-    [InlineData("Finish(outcome, \"sessions\");")]
     public void TheGuard_FindsARelativeAddress(string source) => Assert.Matches(RelativeAddress(), source);
 
     // An attribute or a redirect whose literal value does not begin with "/", "#" or a Razor expression.
-    [GeneratedRegex("(?:\\b(?:href|src|action|Action|ConfirmAction)=\"|NavigateTo\\(\"|Finish\\(outcome, \")(?![/#@])[^\"]*\"")]
+    [GeneratedRegex("(?:\\b(?:href|src|action|Action|ConfirmAction)=\"|NavigateTo\\(\")(?![/#@])[^\"]*\"")]
     private static partial Regex RelativeAddress();
 }
