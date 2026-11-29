@@ -1,0 +1,108 @@
+@page "/devices"
+@using Microsoft.Extensions.Options
+@using VitalStream.Authentication.Devices
+@using VitalStream.Web.Devices
+@using VitalStream.Web.Hosting
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject PairingCodes Codes
+@inject InstanceKeys Instance
+@inject SessionStore Sessions
+@inject PendingSetups Setups
+@inject PendingRotations Rotations
+@inject KeyVault Vault
+@inject IOptions<HostingOptions> Hosting
+@inject DeviceUnpairing Unpairing
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Phones · VitalStream</PageTitle>
+
+<h1>Phones</h1>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" Next="devices" />
+<Alert Text="@(Done == "unpaired" ? "The phone was unpaired." : null)" Success="true" />
+
+<form method="post" @formname="unpair" @onsubmit="UnpairAsync">
+    <AntiforgeryToken />
+    <DeviceList Devices="devices" />
+</form>
+
+<section aria-labelledby="pair-title">
+    <h2 id="pair-title">Pair a phone</h2>
+    <p>The code works once, for 10 minutes. Only scan it with your own phone, and do not share a picture of it.</p>
+    <form method="post" @formname="pair" @onsubmit="PairAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="primary">Show a pairing code</button>
+    </form>
+    @if (qr is not null)
+    {
+        <svg class="qr" viewBox="0 0 @qr.Size @qr.Size" role="img" aria-label="Pairing QR code. Scan it with the VitalStream app.">
+            <rect width="@qr.Size" height="@qr.Size" fill="#ffffff" />
+            <path d="@qr.Path" fill="#000000" />
+        </svg>
+        <p>Valid until <Moment At="validUntil" />. Without a camera, sign in on the phone with your passkey instead.</p>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<DeviceView> devices = [];
+    private PairingQrCode? qr;
+    private DateTimeOffset validUntil;
+    private string? error;
+    private bool stepUpNeeded;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    [SupplyParameterFromForm(Name = "Device", FormName = "unpair")]
+    private Guid Device { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var listed = await DeviceEndpoints.ListAsync(Viewer, Contexts, Http.RequestAborted);
+        devices = PageOutcome.From(listed).Value as IReadOnlyList<DeviceView> ?? [];
+    }
+
+    private async Task PairAsync()
+    {
+        var outcome = await Actions.StepUpAsync(
+            Http,
+            () => DeviceEndpoints.PairAsync(Http, null, Viewer, Codes, Instance, Sessions, Setups, Rotations, Vault, Hosting, Http.RequestAborted));
+        if (outcome.Value is PairingOffer offer)
+        {
+            (qr, validUntil) = (PairingQrCode.For(offer), offer.ExpiresAt);
+            return;
+        }
+
+        Refuse(outcome, outcome.Status switch
+        {
+            StatusCodes.Status429TooManyRequests => "Too many unused codes or too many requests. Wait 10 minutes and try again.",
+            StatusCodes.Status409Conflict => "This server has no public address set, so phones cannot be paired.",
+            var status => CommonMessages.For(status),
+        });
+    }
+
+    private async Task UnpairAsync()
+    {
+        var outcome = await Actions.StepUpAsync(Http, () => DeviceEndpoints.UnpairAsync(Device, Viewer, Unpairing, Http.RequestAborted));
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo("/devices?done=unpaired");
+            return;
+        }
+
+        Refuse(outcome, outcome.Status == StatusCodes.Status409Conflict
+            ? "This is the last phone while a reset or deletion is pending. It stays paired so that it can cancel it."
+            : CommonMessages.For(outcome.Status));
+    }
+
+    private void Refuse(PageOutcome outcome, string message)
+    {
+        stepUpNeeded = outcome.StepUpRequired;
+        error = stepUpNeeded ? null : message;
+    }
+}
