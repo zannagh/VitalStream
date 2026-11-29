@@ -101,16 +101,17 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # Runs in a container on the runner. No review link and no token: the specs are not sent anywhere.
+      # oasdiff v1.41.0, pinned by the digest of its multi-platform image. It runs without network, sees only the two
+      # documents (read-only) and gets no token, so nothing is sent anywhere.
       - name: Fail on breaking changes
         if: steps.base.outputs.exists == 'true'
-        uses: oasdiff/oasdiff-action/breaking@533dbf3adf9462a3f4fe58bd61231c977d837342 # v0.2.3
-        with:
-          base: base-openapi.json
-          revision: docs/openapi/v1.json
-          fail-on: ERR
-          review: 'false'
-          github-token: ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/openapi"
+          cp base-openapi.json "$RUNNER_TEMP/openapi/base.json"
+          cp docs/openapi/v1.json "$RUNNER_TEMP/openapi/revision.json"
+          docker run --rm --network none -v "$RUNNER_TEMP/openapi:/specs:ro" \
+            tufin/oasdiff@sha256:cb7cd2acde680a724c9d08c27bc687c83628c02c5869ead033b857935fb4e9f4 \
+            breaking /specs/base.json /specs/revision.json --fail-on ERR
 
   image:
     name: Container image
