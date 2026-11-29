@@ -3,7 +3,12 @@
 
 namespace VitalStream.Core.Entities;
 
-/// <summary>An API consumer's credential. Only a verifier derived from the secret is stored.</summary>
+/// <summary>
+/// An API consumer's credential <c>vs_&lt;id&gt;_&lt;secret&gt;</c>. The secret is never stored: only a verifier derived
+/// from it and its access key, wrapped under a key derived from it. The access key wraps the granted groups' keys
+/// (rows of <see cref="KeyWrap"/> with this credential id) and is also sealed under the root key, so a group rotation
+/// in an unlocked session can wrap the new group key for it. Revoking removes both copies and every group wrap.
+/// </summary>
 public sealed class ApiCredential
 {
     public Guid Id { get; set; }
@@ -14,11 +19,38 @@ public sealed class ApiCredential
 
     public required byte[] Verifier { get; set; }
 
+    /// <summary>Gets or sets the scopes: <c>read:&lt;group&gt;</c>, <c>write:&lt;group&gt;</c>, <c>write:&lt;restricted type&gt;</c>, <c>writes:read</c>.</summary>
     public required string[] Scopes { get; set; }
+
+    /// <summary>Gets or sets the key epoch of the account when the credential was made; part of its wraps' AAD.</summary>
+    public int KeyEpoch { get; set; }
+
+    /// <summary>Gets or sets the nonce of the access key wrapped under the secret's KEK; null once revoked.</summary>
+    public byte[]? AccessWrapNonce { get; set; }
+
+    /// <summary>Gets or sets the access key wrapped under the secret's KEK; null once revoked.</summary>
+    public byte[]? AccessWrapCiphertext { get; set; }
+
+    /// <summary>Gets or sets the access key sealed under the root key of <see cref="KeyEpoch"/>; null once revoked.</summary>
+    public byte[]? SealedAccessKey { get; set; }
+
+    /// <summary>Gets or sets the networks (IPv4 /24, IPv6 /48) the credential was used from, oldest first, at most a few.</summary>
+    public string[] KnownNetworks { get; set; } = [];
+
+    public DateTimeOffset? LastUsedAt { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset ExpiresAt { get; set; }
 
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it was revoked as leaked and its groups were rotated.</summary>
+    public bool RevokedForCause { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server's integrity tag over the fields that authorise the credential (id, owner, verifier, scopes,
+    /// expiry, revocation, key epoch), keyed outside the database; a row a database writer made or changed fails it.
+    /// </summary>
+    public byte[]? RowMac { get; set; }
 }

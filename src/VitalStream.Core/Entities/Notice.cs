@@ -18,6 +18,9 @@ public sealed class Notice
     /// <summary>The device a device notice is about; null otherwise. Feeds show only its model and enrollment date.</summary>
     public Guid? DeviceId { get; set; }
 
+    /// <summary>The API credential a credential notice is about; null otherwise.</summary>
+    public Guid? CredentialId { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset? ReadAt { get; set; }
