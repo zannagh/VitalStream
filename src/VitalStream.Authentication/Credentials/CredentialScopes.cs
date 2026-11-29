@@ -9,8 +9,9 @@ namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
 /// The scopes of a credential: <c>read:&lt;group&gt;</c> (enforced by the group keys it is given),
-/// <c>write:&lt;group&gt;</c> for the group's standard-tier types, <c>write:&lt;type&gt;</c> for one restricted type the
-/// owner consented to, and <c>writes:read</c> for the status of its own writes. Blocked types cannot be granted.
+/// <c>write:&lt;group&gt;</c> for the group's standard types only (a group without any cannot be granted),
+/// <c>write:&lt;type&gt;</c> for one standard type or one restricted type the owner consented to, and <c>writes:read</c>
+/// for the status of its own writes. Blocked types cannot be granted, alone or through a group.
 /// </summary>
 public static class CredentialScopes
 {
@@ -37,17 +38,14 @@ public static class CredentialScopes
         var restricted = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var write in writes)
         {
-            if (TypeGroupNames.TryParse(write, out _))
+            switch (TierOf(write))
             {
-                continue;
+                case WriteGrant.Refused:
+                    return null;
+                case WriteGrant.Restricted:
+                    restricted.Add(write!);
+                    break;
             }
-
-            if (write is null || !Vs1TypeGroups.TryGetGroup(write, out _) || WriteTiers.IsBlocked(write) || !WriteTiers.IsRestricted(write))
-            {
-                return null;
-            }
-
-            restricted.Add(write);
         }
 
         if (!restricted.SetEquals(consented))
@@ -66,6 +64,19 @@ public static class CredentialScopes
         return scopes.Count == 0 ? null : [.. scopes];
     }
 
+    /// <summary>
+    /// The types a credential with <paramref name="scopes"/> may write: each group scope expanded to its standard types,
+    /// plus each single type scope that is not blocked. Sorted.
+    /// </summary>
+    public static IReadOnlyList<string> WritableTypes(IEnumerable<string> scopes) =>
+        [.. scopes
+            .Where(s => s.StartsWith(WritePrefix, StringComparison.Ordinal))
+            .Select(s => s[WritePrefix.Length..])
+            .SelectMany(w => TypeGroupNames.TryParse(w, out _) ? WriteTiers.StandardTypes(w)
+                : Vs1TypeGroups.TryGetGroup(w, out _) && !WriteTiers.IsBlocked(w) ? [w] : [])
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
+
     /// <summary>The groups a credential with <paramref name="scopes"/> may read.</summary>
     public static IReadOnlyList<TypeGroup> ReadGroups(IEnumerable<string> scopes) =>
         [.. scopes
@@ -73,4 +84,26 @@ public static class CredentialScopes
             .Select(s => TypeGroupNames.TryParse(s[ReadPrefix.Length..], out var group) ? group : (TypeGroup?)null)
             .OfType<TypeGroup>()
             .Distinct()];
+
+    private static WriteGrant TierOf(string? write)
+    {
+        if (write is null)
+        {
+            return WriteGrant.Refused;
+        }
+
+        if (TypeGroupNames.TryParse(write, out _))
+        {
+            return WriteTiers.StandardTypes(write).Count > 0 ? WriteGrant.Standard : WriteGrant.Refused;
+        }
+
+        if (WriteTiers.IsStandard(write))
+        {
+            return WriteGrant.Standard;
+        }
+
+        return Vs1TypeGroups.TryGetGroup(write, out _) && !WriteTiers.IsBlocked(write) && WriteTiers.IsRestricted(write)
+            ? WriteGrant.Restricted
+            : WriteGrant.Refused;
+    }
 }
