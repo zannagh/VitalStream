@@ -14,15 +14,15 @@
 <Alert Text="@(Done switch { "passphrase" => "The passphrase was changed. Other sessions must unlock with the new one.", "keys" => "Your new keys and recovery code are saved. The old recovery code no longer works.", _ => null })" Success="true" />
 
 <ul>
-    <li><a href="security/keys">Replace keys</a>, for one data group or all of them</li>
-    <li><a href="security/recover">Use the recovery code</a> if you lost the passphrase</li>
-    <li><a href="security/reset">Erase the account</a> if you lost both</li>
+    <li><a href="/security/keys">Replace keys</a>, for one data group or all of them</li>
+    <li><a href="/security/recover">Use the recovery code</a> if you lost the passphrase</li>
+    <li><a href="/security/reset">Erase the account</a> if you lost both</li>
 </ul>
 
 <h2>Change the passphrase</h2>
 <p>
     The recovery code stays valid and no other key changes. Database backups made earlier still open with the old
-    passphrase. If it may have leaked, <a href="security/keys">replace all keys</a> instead.
+    passphrase. If it may have leaked, <a href="/security/keys">replace all keys</a> instead.
 </p>
 <form method="post" @formname="change-passphrase" @onsubmit="ChangeAsync">
     <AntiforgeryToken />
@@ -61,14 +61,14 @@
             () => KeyLifecycleEndpoints.ChangeAsync(Http, body, Viewer, Change, Queue, Http.RequestAborted));
         if (outcome.Succeeded)
         {
-            Navigation.NavigateTo("security?done=passphrase");
+            Navigation.NavigateTo("/security?done=passphrase");
             return;
         }
 
-        stepUpNeeded = outcome.Status == StatusCodes.Status403Forbidden;
+        stepUpNeeded = outcome.StepUpRequired;
         error = outcome.Status switch
         {
-            StatusCodes.Status403Forbidden => null,
+            _ when outcome.StepUpRequired => null,
             StatusCodes.Status400BadRequest => CommonMessages.ChoosePassphrase,
             StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,
             StatusCodes.Status409Conflict => "The keys changed meanwhile. Unlock again, then retry.",

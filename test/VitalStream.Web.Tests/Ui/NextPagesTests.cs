@@ -10,6 +10,8 @@ public sealed class NextPagesTests
 {
     [Theory]
     [InlineData("devices", "/devices")]
+    [InlineData("security", "/security")]
+    [InlineData("security-keys", "/security/keys")]
     [InlineData("/devices", "/fallback")]
     [InlineData("https://evil.test", "/fallback")]
     [InlineData("//evil.test", "/fallback")]
