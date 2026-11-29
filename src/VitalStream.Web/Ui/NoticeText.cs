@@ -1,0 +1,39 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Web.Ui;
+
+/// <summary>The sentence a notice is shown as. The group name, device and credential are added by the page.</summary>
+public static class NoticeText
+{
+    private static readonly Dictionary<NoticeKind, string> Texts = new()
+    {
+        [NoticeKind.PassphraseChanged] = "The passphrase was changed.",
+        [NoticeKind.GroupRotated] = "A data group got a new key.",
+        [NoticeKind.KeysRotated] = "All keys were replaced, signed by the previous identity key.",
+        [NoticeKind.RecoveryUsed] = "The recovery code was used to set a new passphrase.",
+        [NoticeKind.RecoveryFailed] = "Someone signed in to this account tried a wrong recovery code.",
+        [NoticeKind.QueueSigningKeyChanged] = "The server's queue-signing key changed.",
+        [NoticeKind.ResetRequested] = "A reset of the account was requested.",
+        [NoticeKind.ResetCancelled] = "A requested reset was cancelled.",
+        [NoticeKind.ResetDone] = "The account was reset. Its data and keys were erased.",
+        [NoticeKind.DeviceEnrolled] = "A phone was paired.",
+        [NoticeKind.DeviceUnpaired] = "A phone was unpaired.",
+        [NoticeKind.DeviceSecretReused] = "A phone used a replaced secret. A copy of it may be in other hands.",
+        [NoticeKind.DeviceSecretConflict] = "A phone proposed a second new secret. The request was refused.",
+        [NoticeKind.DeviceConfirmed] = "A phone was confirmed again after a reset.",
+        [NoticeKind.DeletesPending] = "A phone wants to delete more samples than its daily limit. They wait for your decision.",
+        [NoticeKind.ManyDeletes] = "A phone deleted many samples today.",
+        [NoticeKind.UploadLimitReached] = "A phone's upload was refused because a limit was reached.",
+        [NoticeKind.CredentialCreated] = "An API credential was created.",
+        [NoticeKind.CredentialRevoked] = "An API credential was revoked.",
+        [NoticeKind.CredentialNewNetwork] = "An API credential was used from a new network, or for the first time.",
+        [NoticeKind.CredentialKeyUnusable] = "An API credential did not get a group's new key, because its stored key data failed a check.",
+        [NoticeKind.CredentialsStale] = "API credentials stopped working because the keys changed. Create them again to restore access.",
+    };
+
+    public static string For(string kind) =>
+        Enum.TryParse<NoticeKind>(kind, out var parsed) && Texts.TryGetValue(parsed, out var text) ? text : "A security event happened.";
+}
