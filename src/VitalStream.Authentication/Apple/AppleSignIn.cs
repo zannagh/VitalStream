@@ -15,6 +15,7 @@ public sealed class AppleSignIn(
     AppleTokenValidator validator,
     AppleAccounts accounts,
     SessionStore sessions,
+    AppleAppNonces appNonces,
     IOptions<AppleSecrets> secrets,
     IOptions<AppleOptions> options)
 {
@@ -33,11 +34,11 @@ public sealed class AppleSignIn(
             : await SignInAsync(identity, flow.PreviousSessionHash, cancellationToken);
     }
 
-    /// <summary>The app: checks the identity token against the bundle id and the nonce it was issued.</summary>
-    public async Task<AppleResult> CompleteAppAsync(string? idToken, string nonce, byte[]? previousSessionHash, CancellationToken cancellationToken)
+    /// <summary>The app: checks the identity token against the bundle id and the nonce it was issued, then uses the nonce up.</summary>
+    public async Task<AppleResult> CompleteAppAsync(string? idToken, AppleAppNonce nonce, byte[]? previousSessionHash, CancellationToken cancellationToken)
     {
-        var identity = await validator.ValidateIdentityAsync(idToken, options.Value.AppBundleId, nonce, cancellationToken);
-        return identity is null
+        var identity = await validator.ValidateIdentityAsync(idToken, options.Value.AppBundleId, nonce.Nonce, cancellationToken);
+        return identity is null || !appNonces.TrySpend(nonce)
             ? new AppleResult(AppleOutcome.Refused)
             : await SignInAsync(identity, previousSessionHash, cancellationToken);
     }

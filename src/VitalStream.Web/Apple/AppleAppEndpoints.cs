@@ -33,7 +33,7 @@ public static class AppleAppEndpoints
         AppleSignIn signIn,
         CancellationToken cancellationToken)
     {
-        if (nonces.Redeem(body.Handle) is not { } nonce)
+        if (nonces.Open(body.Handle) is not { } nonce)
         {
             return Results.BadRequest();
         }
