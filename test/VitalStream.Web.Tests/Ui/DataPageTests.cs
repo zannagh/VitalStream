@@ -11,6 +11,9 @@ namespace VitalStream.Web.Tests.Ui;
 /// <summary>Browsing data through the page. Every payload is made up.</summary>
 public sealed class DataPageTests
 {
+    // Looked for in logs, so it must be text that no timestamp, id or token can contain by chance.
+    private const string Canary = "vs-canary-unit";
+
     private const string Hostile = "<img src=x onerror=alert(1)></code><script>alert(2)</script>";
 
     [PostgresFact]
@@ -18,7 +21,7 @@ public sealed class DataPageTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await PairedAsync(host);
-        await UploadAsync(host, userId, phone, i => $$"""{"v":1,"synthetic":true,"value":{{4100 + i}}.5,"unit":"count"}""");
+        await UploadAsync(host, userId, phone, i => $$"""{"v":1,"synthetic":true,"value":{{40 + i}}.5,"unit":"{{Canary}}"}""");
 
         var listed = await browser.OpenAsync("/data");
         var shown = await ShowAsync(browser);
@@ -27,14 +30,14 @@ public sealed class DataPageTests
         var posted = await browser.SubmitAsync("/data", "show", ("Type", SyntheticBatch.StepType));
 
         Assert.Contains(SyntheticBatch.StepType, listed.Text, StringComparison.Ordinal);
-        Assert.Contains("4101.5 count", shown.Text, StringComparison.Ordinal);
+        Assert.Contains("41.5 " + Canary, shown.Text, StringComparison.Ordinal);
         Assert.Contains("class=\"chart-line\"", shown.Html, StringComparison.Ordinal);
         Assert.Equal(System.Net.HttpStatusCode.OK, shown.Status);
         MarkupAssert.NothingInline(shown.Html);
         Assert.All([locked, posted], page => Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal));
         Assert.Contains("The session is locked", posted.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("4101", posted.Html, StringComparison.Ordinal);
-        Assert.DoesNotContain("4101", host.Logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, posted.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
     }
 
     [PostgresFact]
