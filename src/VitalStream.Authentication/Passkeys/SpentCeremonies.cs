@@ -12,10 +12,11 @@ namespace VitalStream.Authentication.Passkeys;
 /// </summary>
 /// <remarks>
 /// Failing closed is deliberate and is a denial-of-service residual: a client that starts and finishes ceremonies faster
-/// than <see cref="Capacity"/> per ceremony lifetime (from many addresses, past the per-client limits) blocks every
-/// sign-in and registration for up to that lifetime. Failing open instead would let a sealed handle be replayed.
+/// than the capacity per ceremony lifetime (from many addresses, past the per-client limits) blocks every
+/// sign-in and registration that uses the list for up to that lifetime. Failing open instead would let a sealed handle be
+/// replayed. Sign in with Apple has a list of its own, so filling that one does not block passkeys.
 /// </remarks>
-public sealed class SpentCeremonies(TimeProvider time)
+public sealed class SpentCeremonies(TimeProvider time, int capacity = SpentCeremonies.Capacity)
 {
     public const int Capacity = 100_000;
 
@@ -28,10 +29,10 @@ public sealed class SpentCeremonies(TimeProvider time)
     /// <summary>True the first time an id is presented; false if it was spent before or there is no room.</summary>
     public bool TrySpend(Guid id, DateTimeOffset expiresAt)
     {
-        if (spent.Count >= Capacity)
+        if (spent.Count >= capacity)
         {
             Sweep(time.GetUtcNow());
-            if (spent.Count >= Capacity)
+            if (spent.Count >= capacity)
             {
                 return false;
             }

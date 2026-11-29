@@ -2,6 +2,9 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.XmlEncryption;
+using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.Apple.KeyRing;
 using VitalStream.Crypto.Wraps;
@@ -61,6 +64,24 @@ public sealed class AppleKeyRingTests : IDisposable
         Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => other.Unprotect(sealedText));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlantedPlaintextKey_IsIgnored(bool namesThePassThroughDecryptor)
+    {
+        var (planted, sealedText) = PlantKey(namesThePassThroughDecryptor);
+        var log = new ListLogger<AppleKeyRing>();
+
+        using var ring = new AppleKeyRing(directory, pepper, log);
+
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Protector(ring).Unprotect(sealedText));
+        var fresh = Protector(ring).Protect("synthetic state");
+        Assert.Equal("synthetic state", Protector(ring).Unprotect(fresh));
+        Assert.Equal(2, Directory.GetFiles(directory, "*.xml").Length);
+        Assert.NotEmpty(log.Messages);
+        Assert.All(log.Messages, message => Assert.Equal($"Ignored Apple key ring key {planted}: it is not encrypted by this key ring.", message));
+    }
+
     public void Dispose()
     {
         pepper.Dispose();
@@ -68,6 +89,24 @@ public sealed class AppleKeyRingTests : IDisposable
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    /// <summary>Writes a key into the directory the way someone without the pepper could, and seals a payload with it.</summary>
+    private (Guid Id, string Sealed) PlantKey(bool namesThePassThroughDecryptor)
+    {
+        var services = new ServiceCollection();
+        services.AddDataProtection()
+            .SetApplicationName(AppleKeyRing.ApplicationName)
+            .PersistKeysToFileSystem(new DirectoryInfo(directory));
+        if (namesThePassThroughDecryptor)
+        {
+            services.Configure<KeyManagementOptions>(options => options.XmlEncryptor = new NullXmlEncryptor());
+        }
+
+        using var stranger = services.BuildServiceProvider();
+        var sealedText = stranger.GetRequiredService<IDataProtectionProvider>().CreateProtector(AppleFlowSealer.Purpose).Protect("planted state");
+        Assert.Equal("planted state", stranger.GetRequiredService<IDataProtectionProvider>().CreateProtector(AppleFlowSealer.Purpose).Unprotect(sealedText));
+        return (Assert.Single(stranger.GetRequiredService<IKeyManager>().GetAllKeys()).KeyId, sealedText);
     }
 
     private static IDataProtector Protector(AppleKeyRing ring) => ring.Provider.CreateProtector(AppleFlowSealer.Purpose);

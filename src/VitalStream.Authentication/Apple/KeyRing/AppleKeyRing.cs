@@ -4,7 +4,10 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using VitalStream.Crypto.Wraps;
 
 namespace VitalStream.Authentication.Apple.KeyRing;
@@ -12,7 +15,8 @@ namespace VitalStream.Authentication.Apple.KeyRing;
 /// <summary>
 /// A data protection key ring of its own for sealing Sign in with Apple state, kept in
 /// <see cref="AppleOptions.KeyRingDirectory"/> (persistent, outside the database and its backups) and encrypted at rest
-/// with a key derived from the instance pepper. It lives in a separate container with its own application name, so
+/// with a key derived from the instance pepper (a key not encrypted that way is ignored, see
+/// <see cref="AppleKeyRingRepository"/>). It lives in a separate container with its own application name, so
 /// the host's default data protection (antiforgery) and its keys are untouched, and neither key ring opens the
 /// other's payloads.
 /// </summary>
@@ -22,7 +26,7 @@ public sealed class AppleKeyRing : IDisposable
 
     private readonly ServiceProvider container;
 
-    public AppleKeyRing(string directory, Pepper pepper)
+    public AppleKeyRing(string directory, Pepper pepper, ILogger<AppleKeyRing>? logger = null)
     {
         if (!Directory.Exists(directory))
         {
@@ -40,9 +44,15 @@ public sealed class AppleKeyRing : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton(key);
         services.AddDataProtection()
-            .SetApplicationName(ApplicationName)
-            .PersistKeysToFileSystem(new DirectoryInfo(directory));
-        services.Configure<KeyManagementOptions>(options => options.XmlEncryptor = new AppleKeyRingEncryptor(key));
+            .SetApplicationName(ApplicationName);
+        var repository = new AppleKeyRingRepository(
+            new FileSystemXmlRepository(new DirectoryInfo(directory), NullLoggerFactory.Instance),
+            logger ?? NullLogger<AppleKeyRing>.Instance);
+        services.Configure<KeyManagementOptions>(options =>
+        {
+            options.XmlRepository = repository;
+            options.XmlEncryptor = new AppleKeyRingEncryptor(key);
+        });
         container = services.BuildServiceProvider();
         Provider = container.GetRequiredService<IDataProtectionProvider>();
         Key = key;
