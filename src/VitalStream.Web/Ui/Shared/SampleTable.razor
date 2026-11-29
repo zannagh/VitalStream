@@ -18,7 +18,11 @@
                 <tr>
                     <td>@SampleTime.Text(sample.StartUs)</td>
                     <td>@SampleTime.Text(sample.EndUs)</td>
-                    @if (sample.Payload is null)
+                    @if (sample.TooLarge)
+                    {
+                        <td colspan="2">This sample is too large to show here.</td>
+                    }
+                    else if (sample.Payload is null)
                     {
                         <td colspan="2">This sample could not be read.</td>
                     }
@@ -41,6 +45,6 @@
 
     private static string Short(DecryptedSample sample) =>
         sample.Payload!.Length > ShownChars || sample.Shortened
-            ? sample.Payload[..Math.Min(ShownChars, sample.Payload.Length)] + " (shortened)"
+            ? PayloadText.Prefix(sample.Payload, ShownChars) + " (shortened)"
             : sample.Payload;
 }

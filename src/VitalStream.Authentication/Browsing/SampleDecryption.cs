@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
-using VitalStream.Core.Entities;
 using VitalStream.Crypto.DataKeys;
 using VitalStream.Crypto.Payload;
 using DataKey = VitalStream.Core.Entities.DataKey;
@@ -18,15 +17,16 @@ internal sealed class SampleDecryption(Guid userId, UnlockedKeys keys, IReadOnly
 {
     private readonly Dictionary<Guid, OpenedDataKey?> opened = [];
 
-    public DecryptedSample Read(Sample sample)
+    public DecryptedSample Read(SampleRow sample)
     {
-        var payload = Open(sample);
+        var payload = sample.TooLarge ? null : Open(sample);
         var shortened = payload?.Length > SampleBrowser.MaxPayloadChars;
         return new DecryptedSample(
             sample.StartUs,
             sample.EndUs,
-            shortened ? payload![..SampleBrowser.MaxPayloadChars] : payload,
-            shortened);
+            shortened ? PayloadText.Prefix(payload!, SampleBrowser.MaxPayloadChars) : payload,
+            shortened,
+            sample.TooLarge);
     }
 
     public void Dispose()
@@ -40,7 +40,7 @@ internal sealed class SampleDecryption(Guid userId, UnlockedKeys keys, IReadOnly
     }
 
     // A row that does not open, whatever the reason in it, is one unreadable sample, not a failed page.
-    private string? Open(Sample sample)
+    private string? Open(SampleRow sample)
     {
         if (DataKeyFor(sample.DataKeyId) is not { } dataKey || sample.Nonce is null || sample.Ciphertext is null)
         {

@@ -151,7 +151,7 @@ redirect starts at the root.
 | `/` | Overview: security notices and cancelling a pending reset |
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
-| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address |
+| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG |
 | `/security` | Passphrase change |
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |

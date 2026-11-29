@@ -3,19 +3,24 @@
 @using VitalStream.Web.Ui.Browsing
 @inject RequestUser Viewer
 @inject SampleBrowser Browser
+@inject KeyVault Vault
 @inject PageActions Actions
 
 <PageTitle>Data · VitalStream</PageTitle>
 
 <h1>Your data</h1>
 <Alert Text="@error" />
-@if (types is null)
+@if (limited)
 {
-    <p>Your data is encrypted. <a href="unlock?next=data">Unlock with your passphrase</a> to read it.</p>
+    <p>The list of types is not shown right now.</p>
+}
+else if (types is null)
+{
+    <p>Your data is encrypted. <a href="/unlock?next=data">Unlock with your passphrase</a> to read it.</p>
 }
 else if (types.Count == 0)
 {
-    <p class="empty">No samples yet. They appear here after a paired phone uploads them. <a href="devices">Pair a phone.</a></p>
+    <p class="empty">No samples yet. They appear here after a paired phone uploads them. <a href="/devices">Pair a phone.</a></p>
 }
 else
 {
@@ -69,6 +74,7 @@ else
     private IReadOnlyList<SampleTypeSummary>? types;
     private DecryptedSamples? shown;
     private string? error;
+    private bool limited;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
@@ -85,9 +91,20 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        if (Viewer is { UserId: { } userId, SessionId: { } sessionId })
+        if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
         {
-            types = await Browser.TypesAsync(userId, sessionId, Http.RequestAborted);
+            return;
+        }
+
+        // The list groups every sample of the account, so each visit counts against the same budget as a form post.
+        var outcome = await Actions.PostAsync(
+            Http,
+            async () => Results.Ok(await Browser.TypesAsync(userId, sessionId, Http.RequestAborted)));
+        types = outcome.Value as IReadOnlyList<SampleTypeSummary>;
+        limited = outcome.Status == StatusCodes.Status429TooManyRequests;
+        if (limited)
+        {
+            error = CommonMessages.For(outcome.Status);
         }
     }
 

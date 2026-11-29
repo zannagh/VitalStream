@@ -82,6 +82,34 @@ public sealed class SampleBrowserTests
         Assert.Equal([null, "synthetic2"], samples!.Samples.Select(s => s.Payload));
     }
 
+    [PostgresFact]
+    public async Task ALargeCiphertext_StaysInTheDatabase_AndIsShownAsTooLarge()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, phone) = await PairedAsync(host);
+        var large = new string('x', SampleBrowser.MaxCiphertextBytes);
+        await UploadSyntheticAsync(host, userId, phone, 2, i => i == 0 ? large : "synthetic");
+        await using var context = host.Contexts.For(userId);
+        var query = SampleBrowser.Rows(context, userId, new SampleQuery(SyntheticBatch.StepType));
+
+        var rows = await query.ToListAsync();
+        var (_, samples) = await ReadAsync(host, userId, Session(host, userId));
+
+        Assert.Contains("CASE", query.ToQueryString(), StringComparison.Ordinal);
+        Assert.Contains("length(", query.ToQueryString(), StringComparison.Ordinal);
+        Assert.Equal([(false, true), (true, false)], rows.Select(r => (r.TooLarge, r.Ciphertext is not null)));
+        Assert.Equal([(true, null), (false, "synthetic")], samples!.Samples.Select(s => (s.TooLarge, s.Payload)));
+    }
+
+    [Theory]
+    [InlineData("abc", 5, "abc")]
+    [InlineData("abc", 2, "ab")]
+    [InlineData("a\U0001F600b", 2, "a")]
+    [InlineData("a\U0001F600b", 3, "a\U0001F600")]
+    [InlineData("\U0001F600", 0, "")]
+    public void ShortenedText_NeverEndsInHalfACharacter(string text, int length, string expected) =>
+        Assert.Equal(expected, PayloadText.Prefix(text, length));
+
     private static async Task UploadSyntheticAsync(
         IdentityHost host,
         Guid userId,
