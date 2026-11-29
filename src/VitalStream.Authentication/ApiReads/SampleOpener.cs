@@ -10,6 +10,7 @@ using VitalStream.Contracts.Api;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.DataKeys;
+using VitalStream.Crypto.Hpke;
 using VitalStream.Crypto.Payload;
 using VitalStream.Crypto.Wraps;
 using OpenedDataKey = VitalStream.Crypto.DataKeys.DataKey;
@@ -45,10 +46,16 @@ internal sealed class SampleOpener(ApiReadAccess access, Dictionary<Guid, Stored
             return new SampleOpener(access, [], []);
         }
 
-        var keys = await context.DataKeys.AsNoTracking().Where(k => ids.Contains(k.Id)).ToListAsync(cancellationToken);
+        // Key material of another size than VS1's is not loaded, so a row enlarged in the database cannot make a read
+        // load it; such a key does not open and its samples read as unreadable.
+        var keys = await context.DataKeys.AsNoTracking()
+            .Where(k => ids.Contains(k.Id) && k.HpkeEnc.Length == Vs1Hpke.EncapsulatedKeySize
+                && k.WrappedDek.Length == DataKeySealer.DataKeySize + Vs1Hpke.TagSize && k.CommitTag.Length == DataKeySealer.CommitTagSize)
+            .ToListAsync(cancellationToken);
         var credentialId = access.Credential.Id;
         var wraps = await context.KeyWraps.AsNoTracking()
-            .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credentialId)
+            .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credentialId
+                && w.Nonce.Length + w.Ciphertext.Length <= ApiReadLimits.MaxKeyWrapBytes && (w.Salt == null || w.Salt.Length <= ApiReadLimits.MaxKeyWrapBytes))
             .ToListAsync(cancellationToken);
         return new SampleOpener(
             access,

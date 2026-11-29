@@ -46,8 +46,7 @@ public sealed class SampleCatalog(BoundContextFactory contexts)
         }
 
         var userId = access.Credential.UserId;
-        await using var context = contexts.For(userId);
-        return await context.Database.SqlQuery<TypeSpanRow>($"""
+        return await ApiReadScope.RunAsync(contexts, userId, (context, token) => context.Database.SqlQuery<TypeSpanRow>($"""
             SELECT t.type AS "Type", o.start_us AS "EarliestStartUs", n.end_us AS "LatestEndUs", n.uploaded_at AS "LatestUploadedAt"
             FROM unnest({types}) AS t(type)
             CROSS JOIN LATERAL (
@@ -58,6 +57,6 @@ public sealed class SampleCatalog(BoundContextFactory contexts)
                 SELECT s.start_us FROM samples s
                 WHERE s.user_id = {userId} AND s.type = t.type AND s."group" = ANY({groups}) AND s.deleted_at IS NULL
                 ORDER BY s.start_us LIMIT 1) AS o
-            """).ToListAsync(cancellationToken);
+            """).ToListAsync(token), cancellationToken);
     }
 }

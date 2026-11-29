@@ -56,6 +56,9 @@ one after changing the model, with the `dotnet-ef` tool:
 dotnet ef migrations add <Name> --project src/VitalStream.Core --output-dir Migrations
 ```
 
+The migrations create the `btree_gist` extension (shipped with PostgreSQL, and trusted, so the role that applies
+migrations needs `CREATE` on the database, not superuser).
+
 Every row belongs to one user. A database context is bound to the signed-in user (`ICurrentUser`): queries only return
 that user's rows, saves can only change them, and with nobody signed in nothing is visible. Code that has to look across
 users, such as finding a credential by its hash, must say so with `IgnoreQueryFilters()`. Purge jobs use bulk
@@ -551,23 +554,29 @@ returns the credential's id, name, scopes, expiry and those readable groups.
 | `samples/{uuid}` | One live sample |
 | `changes?limit=&cursor=` | Stores and deletes of readable groups since the cursor, oldest first; `hasMore` says if more wait |
 
-(\*) A sample that started more than 31 days before `fromUs` is not found by a range query, so the query never reads
-all older history; it is still in the change feed and readable by its id. `sync-status` reports the upload time of the
-sample with the latest end, so a late upload of older data does not move it.
+(\*) Samples that started before `fromUs` and still run at it (a pregnancy, say) come first, however long ago they
+started; a GiST index on each sample's span finds them without reading older history. `sync-status` reports the upload
+time of the sample with the latest end, so a late upload of older data does not move it.
 
 Payloads are decrypted on the server with the credential's own keys: its secret opens its access key, which opens its
 wraps of the readable groups' keys (every epoch it was given), which open the data keys. A type of a group the secret
 does not open answers 403; a sample of such a group, of another account, or deleted answers 404, so ids cannot be
-probed. A payload whose ciphertext is above 8 KiB is not loaded (`payloadStatus: TooLarge`); one that does not open is
-`Unreadable` and does not fail the page. Pages hold 1 to 500 rows (default 100, 400 outside). Each request is charged
-against a row budget of 10,000 per credential and minute before anything is read: a page its requested size, a single
-sample 1, `types` and `sync-status` 100 each; past that the answer is 429.
+probed. A payload whose ciphertext is above the upload limit of 64 KiB is not loaded (`payloadStatus: TooLarge`); one
+that does not open, or whose nonce or data key has another size than VS1's, is `Unreadable` and does not fail the page.
+Pages hold 1 to 500 rows (default 100, 400 outside). Each request is charged against a row budget of 10,000 per
+credential and minute before anything is read: a page its requested size but at least 8, a single sample 8, `types` and
+`sync-status` 100 each; past that the answer is 429. A row uses one unit of its page's charge per started 8 KiB of
+ciphertext, and a page ends early (with a cursor) once the next row would not fit, so large samples such as ECGs and
+workout routes are readable but a page never loads more ciphertext than its charge pays for. Every read runs in one
+read-only snapshot with a statement timeout of 5 seconds.
 
 Cursors are opaque: the position is sealed (XChaCha20-Poly1305 under a key derived from the instance pepper) and bound
 to the credential and the query (feed, type and range), so a cursor cannot be read, moved, or used by another
 credential, account or query (400). Every query still filters by account and readable groups by itself. The change
-cursor always comes back; keep it to ask later what changed since. Once nothing more is waiting it moves to the
-account's newest change, so rows of groups the credential cannot read are not scanned again. Deletions are kept for 30
+cursor always comes back; keep it to ask later what changed since. The feed reads each readable group along its own
+index, so rows of groups the credential cannot read are never scanned. Once nothing more is waiting the cursor moves to
+the account's newest change, but never past what the change sequence has handed out, so a number set by hand in the
+database cannot make it skip later changes. Deletions are kept for 30
 days, so a change cursor whose client was last caught up more than 29 days ago answers 410: start again without one.
 Replacing the pepper invalidates all cursors: clients then start their change feed from the beginning.
 

@@ -12,12 +12,15 @@ using static VitalStream.Web.Tests.Api.ApiReadFlows;
 namespace VitalStream.Web.Tests.Api;
 
 /// <summary>
-/// Change cursors move past other groups' rows once nothing more is waiting, and expire before the deletions a client
-/// has not seen yet could be purged. Range queries look back a bounded span for samples that began earlier.
+/// Change cursors move past other groups' rows once nothing more is waiting, expire before the deletions a client has
+/// not seen yet could be purged, and never move past what the change sequence has handed out. Range queries find
+/// samples that began long before the range.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class ApiChangeCursorTests
 {
+    private const long Forged = 9_000_000_000_000_000;
+
     [PostgresFact]
     public async Task CaughtUpCursor_MovesPastRowsOfGroupsItCannotRead()
     {
@@ -69,23 +72,57 @@ public sealed class ApiChangeCursorTests
     }
 
     [PostgresFact]
-    public async Task RangeQuery_LooksBackOnlyTheMaximumSampleSpan()
+    public async Task CaughtUpCursor_StopsAtTheNewestIssuedChange_WhenARowCarriesALargerNumber()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await AccountAsync(host);
         using var owned = phone;
-        var uuids = await UploadAsync(host, userId, phone, 1);
-        const long Start = -2 * ApiReadLimits.MaxSampleSpanUs;
+        var uuids = await UploadAsync(host, userId, phone, 2);
         await using (var context = host.Contexts.For(userId))
         {
-            await context.Samples.Where(s => s.Uuid == uuids[0]).ExecuteUpdateAsync(u => u.SetProperty(s => s.StartUs, Start));
+            // As someone who can write the database and switch the change trigger off.
+            await context.Database.OpenConnectionAsync();
+            await context.Database.ExecuteSqlRawAsync("SET session_replication_role = replica");
+            await context.Database.ExecuteSqlAsync($"UPDATE samples SET change_seq = {Forged} WHERE uuid = {uuids[0]}");
+            await context.Database.ExecuteSqlRawAsync("SET session_replication_role = origin");
+        }
+
+        var (id, consumer) = await ConsumerAsync(host, browser, "activity");
+        using var c = consumer;
+        var first = await OkAsync(consumer, ChangesPath());
+        var cursors = host.Factory.Services.GetRequiredService<ApiCursors>();
+        Assert.True(cursors.TryOpenChanges(id, first.GetProperty("nextCursor").GetString()!, out var position, out _));
+
+        Assert.Equal(new[] { uuids[1] }, Uuids(first.GetProperty("changes")));
+        Assert.True(position < Forged);
+        var later = await UploadAsync(host, userId, phone, 1);
+        Assert.Equal(later, Uuids((await OkAsync(consumer, ChangesPath(cursor: first.GetProperty("nextCursor").GetString()))).GetProperty("changes")));
+    }
+
+    [PostgresFact]
+    public async Task RangeQuery_FindsSamplesThatStartedLongBefore_WithoutAFixedLookback()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await AccountAsync(host);
+        using var owned = phone;
+        var uuids = await UploadAsync(host, userId, phone, 3);
+        const long From = 1_500_000;
+        const long LongAgo = From - (200L * 24 * 60 * 60 * 1_000_000);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Samples.Where(s => s.Uuid == uuids[0]).ExecuteUpdateAsync(u => u.SetProperty(s => s.StartUs, LongAgo).SetProperty(s => s.EndUs, From + 1));
+            await context.Samples.Where(s => s.Uuid == uuids[1]).ExecuteUpdateAsync(u => u.SetProperty(s => s.StartUs, LongAgo).SetProperty(s => s.EndUs, From));
         }
 
         var (_, consumer) = await ConsumerAsync(host, browser, "activity");
         using var c = consumer;
+        var first = await OkAsync(consumer, SamplesPath(limit: 1, fromUs: From));
+        var second = await OkAsync(consumer, SamplesPath(limit: 1, fromUs: From, cursor: first.GetProperty("nextCursor").GetString()));
 
-        Assert.Empty((await OkAsync(consumer, SamplesPath(fromUs: 0))).GetProperty("samples").EnumerateArray());
-        Assert.Equal(uuids, Uuids((await OkAsync(consumer, SamplesPath(fromUs: Start))).GetProperty("samples")));
-        Assert.Equal(uuids, Uuids((await OkAsync(consumer, SamplesPath())).GetProperty("samples")));
+        Assert.Equal([uuids[0], uuids[2]], Uuids(first.GetProperty("samples")).Concat(Uuids(second.GetProperty("samples"))));
+        Assert.Null(second.GetProperty("nextCursor").GetString());
+        Assert.Equal(new[] { uuids[0], uuids[2] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: From, toUs: 3_000_000))).GetProperty("samples")));
+        Assert.Equal(new[] { uuids[0] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: From, toUs: From + 1))).GetProperty("samples")));
+        Assert.Equal(uuids[..2].Order(), Uuids((await OkAsync(consumer, SamplesPath(fromUs: LongAgo, toUs: LongAgo + 1))).GetProperty("samples")).Order());
     }
 }

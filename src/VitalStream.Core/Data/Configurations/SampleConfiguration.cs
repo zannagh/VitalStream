@@ -17,7 +17,12 @@ public sealed class SampleConfiguration : IEntityTypeConfiguration<Sample>
         builder.Property(e => e.ChangeSeq).ValueGeneratedOnAddOrUpdate();
         builder.HasIndex(e => new { e.UserId, e.ChangeSeq });
 
-        // An overlap query is "start < to and end > from". The end index spares it from reading all history before "to".
+        // The API change feed reads each readable group on its own, so rows of other groups are never walked.
+        builder.HasIndex(e => new { e.UserId, e.Group, e.ChangeSeq });
+
+        // An overlap query is "start < to and end > from". Samples that start inside the range come from the start index;
+        // those that started before it and still run come from a GiST index on the open span (start, end), created in
+        // the ApiReadIndexes migration, so no query walks older history. The end index serves the latest end of a type.
         builder.HasIndex(e => new { e.UserId, e.Type, e.StartUs });
         builder.HasIndex(e => new { e.UserId, e.Type, e.EndUs });
 
