@@ -540,6 +540,7 @@
         "type": "Project",
         "dependencies": {
           "Fido2": "[4.3.3, )",
+          "VitalStream.Contracts": "[0.0.1, )",
           "VitalStream.Core": "[0.0.1, )",
           "zxcvbn-core": "[7.0.92, )"
         }
