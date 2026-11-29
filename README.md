@@ -4,7 +4,8 @@ A self-hostable open-source application that collects Apple HealthKit data and p
 
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
 PostgreSQL database, account setup with the encryption keys, phone pairing and upload of encrypted samples, API
-credentials and the web pages for the account. The REST API serves no health data yet.
+credentials and the web pages for the account, where the owner can read their samples. The REST API serves no health
+data yet.
 
 ## Layout
 
@@ -150,6 +151,7 @@ redirect starts at the root.
 | `/` | Overview: security notices and cancelling a pending reset |
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
+| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG |
 | `/security` | Passphrase change |
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |

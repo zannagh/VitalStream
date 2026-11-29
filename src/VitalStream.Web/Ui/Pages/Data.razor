@@ -1,0 +1,117 @@
+@page "/data"
+@using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Ui.Browsing
+@inject RequestUser Viewer
+@inject SampleBrowser Browser
+@inject PageActions Actions
+
+<PageTitle>Data · VitalStream</PageTitle>
+
+<h1>Your data</h1>
+<Alert Text="@error" />
+@if (types is null)
+{
+    <p>Your data is encrypted. <a href="unlock?next=data">Unlock with your passphrase</a> to read it.</p>
+}
+else if (types.Count == 0)
+{
+    <p class="empty">No samples yet. They appear here after a paired phone uploads them. <a href="devices">Pair a phone.</a></p>
+}
+else
+{
+    <TypeTable Types="types" />
+}
+
+<form method="post" @formname="show" @onsubmit="ShowAsync">
+    <AntiforgeryToken />
+    @if (types is { Count: > 0 })
+    {
+        <h2>Show samples</h2>
+        <label for="type">Type</label>
+        <select id="type" name="Type">
+            @foreach (var type in types)
+            {
+                <option value="@type.Type" selected="@(type.Type == Type)">@type.Type</option>
+            }
+        </select>
+        <label for="first-day">First day (UTC, optional)</label>
+        <input id="first-day" type="date" name="FirstDay" value="@FirstDay" />
+        <label for="last-day">Last day (UTC, optional)</label>
+        <input id="last-day" type="date" name="LastDay" value="@LastDay" />
+        <button type="submit" class="primary">Show</button>
+    }
+</form>
+
+@if (shown is not null)
+{
+    <section aria-labelledby="result-title">
+        <h2 id="result-title">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples") of <bdi>@Type</bdi></h2>
+        @if (shown.MoreExist)
+        {
+            <p>Only the newest @SampleBrowser.MaxRows are shown. Pick an earlier last day to see older ones.</p>
+        }
+        @if (SampleChart.For(shown.Samples) is { } chart)
+        {
+            <ChartView Chart="chart" />
+        }
+        else if (shown.Samples.Count > 1)
+        {
+            <p class="hint">No chart: it needs at least two numbers in the same unit.</p>
+        }
+        @if (shown.Samples.Count > 0)
+        {
+            <SampleTable Samples="shown.Samples" />
+        }
+    </section>
+}
+
+@code {
+    private IReadOnlyList<SampleTypeSummary>? types;
+    private DecryptedSamples? shown;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    // A POST, so that the type and the days, which are health information, stay out of addresses and their logs.
+    [SupplyParameterFromForm(Name = "Type", FormName = "show")]
+    private string? Type { get; set; }
+
+    [SupplyParameterFromForm(Name = "FirstDay", FormName = "show")]
+    private string? FirstDay { get; set; }
+
+    [SupplyParameterFromForm(Name = "LastDay", FormName = "show")]
+    private string? LastDay { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Viewer is { UserId: { } userId, SessionId: { } sessionId })
+        {
+            types = await Browser.TypesAsync(userId, sessionId, Http.RequestAborted);
+        }
+    }
+
+    private async Task ShowAsync()
+    {
+        if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(Type) || !SampleTime.TryRange(FirstDay, LastDay, out var from, out var before))
+        {
+            error = "Choose a type, and dates where the first day is not after the last.";
+            return;
+        }
+
+        var outcome = await Actions.PostAsync(Http, async () =>
+            await Browser.ReadAsync(userId, sessionId, new SampleQuery(Type, from, before), Http.RequestAborted) is { } samples
+                ? Results.Ok(samples)
+                : Results.StatusCode(StatusCodes.Status403Forbidden));
+        shown = outcome.Value as DecryptedSamples;
+        if (shown is null)
+        {
+            error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
+        }
+    }
+}
