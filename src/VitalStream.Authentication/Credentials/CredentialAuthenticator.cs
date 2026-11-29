@@ -9,25 +9,39 @@ namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
 /// Checks a presented API credential: one lookup by id across accounts, then the verifier
-/// <c>HKDF(secret, "verify", id)</c> compared in constant time. The verifier is kept after revocation, so a revoked or
-/// expired credential with the right secret and one with a wrong secret are both refused (not unknown), and their
-/// failures count against that credential.
+/// <c>HKDF(secret, "verify", id)</c> compared in constant time. The row is trusted only if its integrity tag
+/// (<see cref="CredentialIntegrity"/>) holds, so a row a database writer made, revived or widened is refused. A
+/// credential made under an earlier account key epoch is stale (a full key change or recovery left it behind) and is
+/// refused too. The verifier is kept after revocation, so a revoked, expired or stale credential with the right secret
+/// and one with a wrong secret are all refused (not unknown), and their failures count against that credential. An
+/// unknown id still costs one HKDF, so the answer takes about as long either way.
 /// </summary>
-public sealed class CredentialAuthenticator(BoundContextFactory contexts, TimeProvider time)
+public sealed class CredentialAuthenticator(BoundContextFactory contexts, CredentialIntegrity integrity, TimeProvider time)
 {
+    private static readonly byte[] NoVerifier = new byte[CredentialWraps.VerifierSize];
+
     public async Task<CredentialAuthResult> AuthenticateAsync(Guid credentialId, byte[] secret, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(secret);
         await using var lookup = contexts.For(null);
-        var credential = await lookup.ApiCredentials.IgnoreQueryFilters().AsNoTracking()
-            .SingleOrDefaultAsync(c => c.Id == credentialId, cancellationToken);
-        if (credential is null)
+        var found = await lookup.ApiCredentials.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == credentialId)
+            .Select(c => new
+            {
+                Credential = c,
+                AccountEpoch = lookup.Users.IgnoreQueryFilters().Where(u => u.Id == c.UserId).Select(u => (int?)u.KeyEpoch).FirstOrDefault(),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (found is null)
         {
+            CredentialWraps.VerifierMatches(secret, credentialId, NoVerifier);
             return CredentialAuthResult.Unknown;
         }
 
-        var live = credential.RevokedAt is null && time.GetUtcNow() < credential.ExpiresAt;
-        var outcome = CredentialWraps.VerifierMatches(secret, credentialId, credential.Verifier) && live
+        var credential = found.Credential;
+        var matches = CredentialWraps.VerifierMatches(secret, credentialId, credential.Verifier);
+        var live = credential.RevokedAt is null && time.GetUtcNow() < credential.ExpiresAt && found.AccountEpoch == credential.KeyEpoch;
+        var outcome = matches && live && integrity.Verify(credential)
             ? CredentialAuthOutcome.Accepted
             : CredentialAuthOutcome.Refused;
         return new CredentialAuthResult(outcome, credential);

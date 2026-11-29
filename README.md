@@ -3,8 +3,8 @@
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
-PostgreSQL database, account setup with the encryption keys, and phone pairing. It does not collect, store or serve any
-health data yet.
+PostgreSQL database, account setup with the encryption keys, phone pairing and upload, and API credentials. The REST API
+serves no health data yet.
 
 ## Layout
 
@@ -387,6 +387,60 @@ and the tombstones after 30, one account per transaction.
 once and a notice is raised. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
 neither from the web nor by itself nor by a replaced secret, so one device that can cancel it remains. A device whose
 credential expired does not count.
+
+## API credentials
+
+**Credential.** `vs_<credential id, 32 hex>_<secret, 43 base64url>`, sent as `Authorization: Bearer` to `/api/v1`. The
+server makes the 256-bit secret, shows it once in the response that creates it, and never stores it. It stores the
+verifier `HKDF-SHA256(secret, info = canon("VS1","verify",id))`, compared in constant time, and an **access key**
+(256 random bits) twice: wrapped under the credential KEK `HKDF-SHA256(secret, info = canon("VS1","kek",id))` and sealed
+under the account's root key. The access key wraps every epoch of the key of each group the credential may read, and
+nothing else: no root key, identity key or other group. Read scopes are therefore enforced by the keys: a scope string
+added in the database opens nothing, and the verifier in a backup cannot derive the KEK. The copy under the root key
+lets an unlocked session give a rotated group's new key to the remaining credentials without their secrets; the root key
+already opens every group key, and it cannot be used to act as the credential, which needs the secret.
+
+**Integrity tag.** Every credential row carries an HMAC-SHA256 tag over its id, account, verifier, scopes, expiry,
+revocation and key epoch, under a key derived from the instance pepper (`canon("VS1","credential-row")`), which is not in
+the database or its backups. A row someone made, revived, extended or widened in the database fails the tag and is
+refused; a leaked revoke of such a row rotates every group. Replacing the pepper therefore invalidates every credential:
+make them again afterwards. Group rotations carry a credential along only if its wrap of the previous epoch opens to the
+stored key; one whose key material does not open is skipped and named in a notice, and the rotation goes on.
+
+**Scopes.** `read:<group>`; `write:<group>` for exactly the group's standard-tier types (refused for a group that has
+none, such as reproductive); `write:<type>` for one standard type, or for one restricted type (glucose, blood pressure,
+carbohydrates, alcohol, every reproductive and cycle type) only when the request's `consentedRestrictedTypes` names
+exactly the restricted types asked for; `writes:read`. Insulin delivery, medication dose events and medication records
+cannot be granted, alone or through a group.
+Writes themselves are not served yet; the scopes are stored for the write queue. A credential expires after 90 days
+unless asked otherwise, at most after 365.
+
+**Management** (web session only; the API cannot reach it). `GET /account/credentials` lists them without secrets, with
+last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
+`readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes` and `expiresInDays` needs the passphrase within 10
+minutes, because the server wraps the group keys from the unlocked session. `POST /account/credentials/{id}/revoke` with
+`reason` `routine` needs only a sign-in, so a credential can be stopped at once; `leaked` needs the passphrase within 10
+minutes. Revoking deletes the access key (both copies) and every group wrap, so the secret opens nothing in a later
+backup either. As `leaked`, every group it could read is rotated: data uploaded afterwards is sealed to keys it never
+had, and the remaining credentials of those groups get the new keys. What it could already read stays readable to whoever
+holds the secret and an older backup. If a rotation fails, the request gets 409 and asking again rotates again. A group
+rotated by hand (`POST /account/groups/{group}/rotate`) also carries the credentials of that group along. Creation,
+revocation and the first use from a network (the very first use included) raise a notice naming the credential.
+
+**Full rotation and recovery** give the account a new root key, and credentials are not carried into it yet: the live
+ones become stale. A stale credential is refused, shows `stale: true` in the list, and the key change raises one notice.
+Make them again afterwards.
+
+**API** (`/api/v1`, bearer only, paths matched ignoring case). Like the sync API it skips the Origin check and the
+session middleware: a cookie sent there is ignored. Its middleware checks the credential before a body is read (64 KiB
+limit, 413 above). The credential is checked first, then refusals are charged: per client address and credential for an
+existing one with a wrong secret, or revoked or expired (30 per 15 minutes), per client address for malformed or unknown
+ones (shared with device credentials, 300 per 15 minutes); past that the answer is 429. An address that has used up the
+unknown budget gets 429 before any lookup until its window ends. An unknown id costs the same HKDF as a known one. The
+scheme name `Bearer` is matched ignoring case. Accepted requests count against the credential (120 per minute). Data
+reads go by the groups whose newest key the presented secret actually opens, worked out once per request, never by the
+scopes text; and every `/api/v1` endpoint answers 401 if it is ever reached without an authenticated caller. `GET me`
+returns the credential's id, name, scopes, expiry and those readable groups.
 
 ## Container
 

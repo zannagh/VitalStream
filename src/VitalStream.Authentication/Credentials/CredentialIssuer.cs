@@ -20,7 +20,7 @@ namespace VitalStream.Authentication.Credentials;
 /// all there are, so a group rotation that committed meanwhile is never missed (it would otherwise leave the credential
 /// unable to read later uploads); the caller then simply asks again.
 /// </summary>
-public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, TimeProvider time)
+public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, CredentialIntegrity integrity, TimeProvider time)
 {
     public async Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
         Guid userId,
@@ -58,6 +58,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
                 return (CreateOutcome.NoKeys, null);
             }
 
+            credential.RowMac = integrity.Tag(credential);
             if (!await SaveAsync(credential, wraps, groups, cancellationToken))
             {
                 return (CreateOutcome.KeysChanged, null);
@@ -128,7 +129,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     {
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
         AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
-        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt,
+        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac,
     };
 
     private static KeyWrap Copy(KeyWrap w) => new()

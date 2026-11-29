@@ -7,6 +7,7 @@ using VitalStream.Authentication;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
+using VitalStream.Web.Api;
 using VitalStream.Web.Credentials;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
@@ -31,6 +32,7 @@ public static class IdentitySetup
         builder.Services.AddSingleton<OpenSignUpLimiter>();
         builder.Services.AddScoped<SetupStartChecks>();
         builder.Services.AddScoped<DeviceCaller>();
+        builder.Services.AddScoped<ApiCaller>();
 
         // Nothing posts a form yet; when something does, its token cookie follows the same rules as the session cookie.
         builder.Services.AddAntiforgery(antiforgery =>
@@ -43,17 +45,18 @@ public static class IdentitySetup
 
     /// <summary>
     /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery. The
-    /// sync API skips the session: it accepts device credentials only, checked by its own middleware, and a cookie there
-    /// must not count.
+    /// sync API and the REST API skip the session: they accept bearer credentials only (device and API credentials),
+    /// each checked by its own middleware, and a cookie there must not count.
     /// </summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
         app.UseDefaultFiles();
         app.UseStaticFiles();
         app.UseWhen(
-            http => !SyncPaths.IsSync(http.Request.Path),
+            http => !SyncPaths.IsSync(http.Request.Path) && !ApiPaths.IsApi(http.Request.Path),
             branch => branch.UseMiddleware<SessionLookupLimitMiddleware>().UseMiddleware<SessionMiddleware>());
         app.UseWhen(http => SyncPaths.IsSync(http.Request.Path), branch => branch.UseMiddleware<DeviceAuthMiddleware>());
+        app.UseWhen(http => ApiPaths.IsApi(http.Request.Path), branch => branch.UseMiddleware<ApiAuthMiddleware>());
         app.UseAntiforgery();
     }
 

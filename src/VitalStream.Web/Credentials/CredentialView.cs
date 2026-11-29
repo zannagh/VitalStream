@@ -3,7 +3,10 @@
 
 namespace VitalStream.Web.Credentials;
 
-/// <summary>One credential of the account's list; never its secret or key material.</summary>
+/// <summary>
+/// One credential of the account's list; never its secret or key material. <see cref="Stale"/> marks a live credential
+/// a full key change or recovery left behind: it no longer authenticates and must be made again.
+/// </summary>
 public sealed record CredentialView(
     Guid Id,
     string Name,
@@ -13,4 +16,5 @@ public sealed record CredentialView(
     DateTimeOffset? LastUsedAt,
     IReadOnlyList<string> KnownNetworks,
     DateTimeOffset? RevokedAt,
-    bool RevokedAsLeaked);
+    bool RevokedAsLeaked,
+    bool Stale);
