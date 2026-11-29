@@ -111,6 +111,10 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `false` | Refuse to start when the anchor file is missing although accounts have manifests; otherwise only an error is logged |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
+| `VitalStream:Apple:Enabled` | `false` | Offer Sign in with Apple (see Sign in with Apple). Off, its endpoints do not exist and its secrets are not needed |
+| `VitalStream:Apple:AppBundleId` | `me.zannagh.vitalstream` | The iOS app's bundle id: the audience of identity tokens the app sends |
+| `VitalStream:Apple:KeyRingDirectory` | `/var/lib/vitalstream/apple-keyring` | The key ring that seals Apple sign-in state. Writable, persistent, outside the database and its backups |
+| `APPLE_SIGNIN_PRIVATE_KEY`, `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_TEAM_ID`, `APPLE_SIGNIN_SERVICES_ID` | none | The Sign in with Apple key (PEM of the .p8), its key id, the team id and the Services ID, as environment variables. Required when Apple is enabled |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
@@ -210,6 +214,71 @@ cookie is looked up, and valid sessions are never charged. Each limit tracks at 
 fills, new IPv6 clients are counted by their /48 and then their /32; once it is full, the oldest tracked client is
 forgotten to make room, and the new one is counted by its coarsest key. Like every state change, the
 `/auth` endpoints need the public origin in `Origin`.
+
+## Sign in with Apple
+
+Off unless `VitalStream:Apple:Enabled` is set. Only an account that already exists can use it: the owner links an
+Apple account to their account first, and from then on can sign in with Apple. An Apple account that is not linked
+signs in nowhere, and nothing is created for it.
+
+**Apple setup.** Team `5MAFJY995R`. The web uses the Services ID `me.zannagh.vitalstream.web`, grouped under the App ID
+`me.zannagh.vitalstream`, with the return URL `https://vitalstream.zannagh.me/auth/apple/callback` (the public origin
+and `/auth/apple/callback`) and the server-to-server notification URL `https://vitalstream.zannagh.me/auth/apple/notifications`.
+In Kubernetes the four secrets come from the Secret `vitalstream-apple-signin` through `envFrom`; the host reads exactly
+`APPLE_SIGNIN_PRIVATE_KEY`, `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_TEAM_ID` and `APPLE_SIGNIN_SERVICES_ID`, checks them
+at start (the key must be a P-256 key, the ids ten letters or digits) and names a bad one without its value.
+
+**Which user is which.** An Apple user is identified by the `sub` of its identity token only. Apple documents `sub` as
+a "unique, stable string" that "uses the same identifier across all of the apps in the development team", and says
+that apps in an app group share the primary app's credentials; so the app and the web should see the same `sub`. If
+they did not, nothing bad happens: the app path looks the `sub` up and refuses an unknown one. The email address
+(often a private relay address, marked as such) is stored for the owner to see and never used to find or match an
+account.
+
+**Web flow.** `POST /auth/apple/start` (sign-in) or `POST /auth/apple/link/start` (link) returns Apple's
+authorization URL: the code flow with `response_mode=form_post`, the email scope, a random `state` and the SHA-256 of a
+random nonce. The state, the raw nonce, the purpose, and for a link the account and the hash of the session that
+started it, are sealed into the cookie `__Host-vs_apple` (HttpOnly, Secure, SameSite=None, 10 minutes). Apple posts
+the result to `/auth/apple/callback`: the callback clears the cookie, opens the sealed state only with the posted
+`state`, refuses it if expired or used before, exchanges the code at Apple's token endpoint (client secret: an ES256
+JWT signed with the key, 15 minutes, cached), and checks the identity token (below) against the Services ID and the
+nonce. It answers with a redirect to `/?apple=signedin`, `linked`, `notlinked`, `linkrefused`, `cancelled` or `refused`.
+
+| Endpoint | Meaning |
+| --- | --- |
+| `POST /auth/apple/start` | Starts a sign-in with Apple; returns the URL to send the browser to |
+| `GET /auth/antiforgery` | An antiforgery token, for the header it names (`X-CSRF-TOKEN`) |
+| `POST /auth/apple/link/start` | Starts linking Apple to the signed-in account; needs the antiforgery header and a passphrase typed within 10 minutes |
+| `POST /auth/apple/callback` | Where Apple posts the authorization (not for pages) |
+| `GET /auth/apple` | Whether the account has an Apple account linked, and its address |
+| `POST /auth/apple/app/nonce`, `POST /auth/apple/app` | The iOS app's sign-in: a nonce to set on its Apple request, then the identity token with the nonce's handle |
+| `POST /auth/apple/notifications` | Apple's server-to-server notifications; verified, and only the event type is logged (acting on them comes with account deletion) |
+
+**Identity tokens.** RS256 only, with a key from Apple's JWKS (cached; an unknown key id fetches again, at most every
+30 seconds; refreshed after 24 hours; RSA keys of at least 2048 bits). `iss` must be `https://appleid.apple.com`, `aud`
+exactly the Services ID (web) or the bundle id (app), `exp` in the future, `iat` at most 5 minutes ahead, and the nonce
+equal to the one sent. Apple documents no PKCE; the nonce and the cookie-bound state cover what it would.
+
+**Key ring.** The sealed state uses a data protection key ring of its own in `VitalStream:Apple:KeyRingDirectory`,
+persistent so a restart does not break a sign-in in progress, and encrypted at rest (AES-256-GCM) under a key derived
+from the instance pepper, so a copied volume alone does not open it. It has its own application name; the host's
+default data protection (which antiforgery uses) is unchanged. Changing the pepper voids the key ring, which only
+drops sign-ins in progress. The app path's nonces use a key held in the process and live 2 minutes.
+
+**Security notes.**
+
+* Login CSRF: a callback opens only the state sealed in the same browser's cookie, so an attacker's authorization
+  posted into a victim's browser is refused. `__Host-` stops sibling subdomains from planting the cookie.
+* SameSite: Apple's callback is a cross-site form post, so the correlation cookie must be SameSite=None. It carries no
+  authority. The session cookie stays Lax and is not sent to the callback; the sign-in ends the session the browser
+  started with through the hash in the sealed state, and a link checks that the starting session is still live.
+* Linking needs a POST with an antiforgery token (cookie `__Host-vs_antiforgery`, Strict, and header), the instance's
+  `Origin`, and step-up; the link intent is sealed with the state and the provider, so a sign-in callback cannot link.
+* Single use: states and app nonces are spent in memory. After a restart, a state could be presented again within its
+  10 minutes, but only with the same browser's cookie and an unused code, which Apple accepts once.
+* The callback and the notification URL are exempt from the origin check: the callback accepts Origin
+  `https://appleid.apple.com`, `null` or none, and the notification URL any; both take no cookie authority.
+* No access or refresh token from Apple is kept.
 
 ## Instance keys
 
@@ -509,9 +578,10 @@ dumps where your platform allows it.
   the render mode, and the framework assets switched on again (`RequiresAspNetWebAssets`).
 * **Text on pages:** names, device models and anything else a client chose, and later every decrypted value, is
   untrusted. Let Razor encode it; never use `MarkupString` or write HTML from a script. A test searches the sources.
-* **Origin check:** state changes and WebSocket handshakes need the instance's own `Origin`. The one exemption is
-  `/sync`, which takes bearer device credentials only and never reads the session cookie; another bearer API needs
-  the same: an explicit exemption and no cookies.
+* **Origin check:** state changes and WebSocket handshakes need the instance's own `Origin`. The exemptions are
+  `/sync` and `/api`, which take bearer credentials only and never read the session cookie, and Apple's callback and
+  notification URLs (see Sign in with Apple). Another exemption needs the same: an explicit rule and no cookie
+  authority.
 
 ## Conventions
 
