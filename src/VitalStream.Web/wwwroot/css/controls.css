@@ -128,3 +128,11 @@ summary {
   border-radius: 0.5rem;
   user-select: all;
 }
+
+/* A QR code stays black on white in both themes: scanners expect it. */
+.qr {
+    display: block;
+    width: min(100%, 18rem);
+    height: auto;
+    margin: 1rem 0;
+}
