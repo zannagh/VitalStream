@@ -1,0 +1,32 @@
+@* The sample types the account holds. *@
+@using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Ui.Browsing
+
+<div class="scroll" role="region" aria-label="Sample types" tabindex="0">
+    <table>
+        <thead>
+            <tr>
+                <th scope="col">Type</th>
+                <th scope="col">Samples</th>
+                <th scope="col">First start (UTC)</th>
+                <th scope="col">Last start (UTC)</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var type in Types)
+            {
+                <tr>
+                    <th scope="row"><bdi>@type.Type</bdi></th>
+                    <td>@type.Count</td>
+                    <td>@SampleTime.Text(type.FirstStartUs)</td>
+                    <td>@SampleTime.Text(type.LastStartUs)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<SampleTypeSummary> Types { get; set; } = [];
+}

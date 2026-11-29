@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
@@ -63,6 +64,7 @@ public static class AuthenticationSetup
         services.AddOptions<UploadLimits>().BindConfiguration(UploadLimits.SectionName);
         services.AddScoped<DeviceDeletes>();
         services.AddScoped<OwnerDeletes>();
+        services.AddScoped<SampleBrowser>();
         services.AddHostedService<DeletedSamplePurge>();
 
         services.AddSingleton<CredentialIntegrity>();

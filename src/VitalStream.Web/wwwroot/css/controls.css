@@ -142,3 +142,58 @@ summary {
     flex-wrap: wrap;
     gap: 0.5rem;
 }
+
+/* Wide tables scroll inside their own box, so the page never does. */
+.scroll {
+    overflow-x: auto;
+}
+
+table {
+    border-collapse: collapse;
+    font-size: 0.875rem;
+    overflow-wrap: normal;
+    font-variant-numeric: tabular-nums;
+}
+
+th, td {
+    padding: 0.4rem 0.75rem 0.4rem 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+/* Dates and values stay whole; headings wrap at spaces and only stored content wraps anywhere. */
+td {
+    white-space: nowrap;
+}
+
+td code {
+    display: block;
+    min-width: 12rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.chart {
+    margin: 1rem 0;
+}
+
+.chart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: var(--surface);
+}
+
+.chart-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+}
+
+.chart-points {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 6;
+    stroke-linecap: round;
+}
