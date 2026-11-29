@@ -1,0 +1,27 @@
+@page "/"
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+
+<PageTitle>Overview · VitalStream</PageTitle>
+
+<h1>Hello, <bdi>@name</bdi></h1>
+<Alert Text="@(Done == "setup" ? "Your keys are saved." : null)" Success="true" />
+@if (needsSetup)
+{
+    <p>This account has no keys yet.</p>
+    <p><a class="button primary" href="/setup">Set up the account</a></p>
+}
+
+@code {
+    private string name = string.Empty;
+    private bool needsSetup;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var context = await Contexts.CreateDbContextAsync();
+        var account = await context.Users.AsNoTracking().SingleAsync();
+        (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
+    }
+}

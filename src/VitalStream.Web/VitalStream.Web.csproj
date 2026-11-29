@@ -2,6 +2,11 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- A redirect from a page is a plain return, not an exception that the exception boundary would answer. -->
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <!-- Static rendering only: no Blazor script is served, so the SDK's framework asset package (versioned with
+         the SDK patch, which would break the locked restore on another one) is not needed. -->
+    <RequiresAspNetWebAssets>false</RequiresAspNetWebAssets>
   </PropertyGroup>
 
   <ItemGroup>

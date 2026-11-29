@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 
 namespace VitalStream.Authentication.Sessions;
@@ -23,6 +24,12 @@ public sealed class SessionMiddleware(RequestDelegate next)
             else
             {
                 user.SignIn(session.UserId, session.Id, session.CreatedAt);
+
+                // Antiforgery binds a form token to this identity, so a token served to one session is refused for
+                // any other, also after sign-out and a new sign-in in the same browser. Nothing else reads it.
+                context.User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim(ClaimTypes.NameIdentifier, session.Id.ToString("N"))],
+                    SessionPolicy.CookieName));
             }
         }
 

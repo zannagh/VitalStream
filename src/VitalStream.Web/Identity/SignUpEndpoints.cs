@@ -27,7 +27,7 @@ public static class SignUpEndpoints
         auth.MapPost("/signup", StartAsync);
     }
 
-    private static async Task<IResult> CreateInviteAsync(
+    internal static async Task<IResult> CreateInviteAsync(
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
         Invites invites,

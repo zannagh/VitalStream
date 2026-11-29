@@ -3,8 +3,8 @@
 A self-hostable open-source application that collects Apple HealthKit data and provides it via a secure REST API.
 
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
-PostgreSQL database, account setup with the encryption keys, phone pairing and upload, and API credentials. The REST API
-serves no health data yet.
+PostgreSQL database, account setup with the encryption keys, phone pairing and upload of encrypted samples, API
+credentials and the first web pages. The REST API serves no health data yet.
 
 ## Layout
 
@@ -131,6 +131,29 @@ public host name must serve HTTPS too.
 For example, listen on both ports with `ASPNETCORE_HTTP_PORTS="8080;8081"` and publish only 8080. Point every probe at
 the health port: when the public port is full, a probe sent there fails and a healthy container gets restarted.
 
+## Web pages
+
+The browser UI is Blazor with static server rendering only: each page is plain HTML and each action a form post with an
+antiforgery token. There is no interactive render mode, so no circuit, WebSocket or framework script, and no account
+data is held between requests. The only script is `wwwroot/js/passkeys.js` on the sign-in page. Every page needs a
+session unless it is marked `[PublicPage]` (only `/signin` is); without one the request is redirected before anything
+of the page runs. A form calls the same handler as the matching JSON route, behind the same per-client limit, so the
+answers and limits below apply to the pages too. The keys for antiforgery tokens live in memory, so a form left open
+across a restart has to be loaded again. A token belongs to the session it was served to. That in-memory key ring
+replaces data protection for the whole host: anything added later that must read protected data after a restart needs
+persisted keys of its own. Pages have no `<base>` element (the policy forbids it), so every link, form target and
+redirect starts at the root.
+
+| Page | Purpose |
+| --- | --- |
+| `/signin` | Passkey sign-in, account creation and claiming a new server |
+| `/` | Overview |
+| `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
+| `/sessions` | Live sessions, sign-out and, for the owner, invites |
+
+In Development, which serves plain HTTP, the antiforgery cookie has no `__Host-` prefix and is not marked Secure. To
+sign in there, set `VitalStream__Hosting__PublicOrigin` to the address you open, such as `http://localhost:5080`.
+
 ## Sign-in
 
 **Claiming a new instance.** While no owner account exists, the host writes a single-use setup token (256 bits, valid
@@ -138,8 +161,7 @@ for 24 hours) to `VitalStream:Setup:TokenFile`, readable by the service user onl
 start replaces it, an expired one is replaced within 5 minutes, one whose file could not be written within 30 seconds, until the instance is claimed; then the file is
 deleted. Whoever presents it creates the owner account, so keep
 the file private and claim the instance soon after the first start. Open the public origin in a browser, enter the
-token and a name, and create a passkey: that passkey is how the owner signs in from then on. The sign-in page is a
-static file with its script in `wwwroot/js`, within the content security policy.
+token and a name, and create a passkey: that passkey is how the owner signs in from then on.
 
 **Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). The relying party id is the host name of the public
 origin, and only that exact origin is accepted, so a passkey made for one host name does not work on another: choose the
@@ -473,9 +495,12 @@ dumps where your platform allows it.
   new way of getting data in to it.
 * **Traces:** only the tags listed in `Telemetry/SpanAllowListProcessor.cs` are kept, and a span with events or
   links is not exported. Review span names and the processor before adding an activity source.
-* **Content-Security-Policy:** no `unsafe-*` and no foreign sources. A Blazor UI therefore needs a reconnect dialog
-  with its own stylesheet (the .NET 10 template's `ReconnectModal`), no inline import map without a nonce, and
-  `frame-ancestors` set to `'none'` on its render mode.
+* **Content-Security-Policy:** no `unsafe-*` and no foreign sources, so pages have no inline script, style element or
+  `style` attribute. Adding an interactive Blazor render mode needs a reconnect dialog with its own stylesheet (the
+  .NET 10 template's `ReconnectModal`), no inline import map without a nonce, `frame-ancestors` set to `'none'` on
+  the render mode, and the framework assets switched on again (`RequiresAspNetWebAssets`).
+* **Text on pages:** names, device models and anything else a client chose, and later every decrypted value, is
+  untrusted. Let Razor encode it; never use `MarkupString` or write HTML from a script. A test searches the sources.
 * **Origin check:** state changes and WebSocket handshakes need the instance's own `Origin`. The one exemption is
   `/sync`, which takes bearer device credentials only and never reads the session cookie; another bearer API needs
   the same: an explicit exemption and no cookies.

@@ -1,0 +1,98 @@
+@page "/setup"
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject PassphraseOffers Offers
+@inject KdfQueue Queue
+@inject KdfPolicy Kdf
+@inject InstanceKeys Instance
+@inject PendingSetups Pending
+@inject SetupStartChecks Checks
+@inject PageActions Actions
+
+<PageTitle>Account setup · VitalStream</PageTitle>
+
+<h1>Set up your account</h1>
+<Alert Text="@error" />
+@if (recoveryCode is not null)
+{
+    <RecoveryCodeStep Code="@recoveryCode" ConfirmAction="/setup/confirm" />
+}
+else
+{
+    @if (view is { Required: false })
+    {
+        <p>This account already has its keys. <a href="/">Go to the overview.</a></p>
+    }
+    <form method="post" @formname="setup" @onsubmit="StartAsync">
+        <AntiforgeryToken />
+        @if (view is { Required: true })
+        {
+            <label for="name">Your name</label>
+            <input id="name" name="Name" value="@(Name ?? view.Name)" autocomplete="name" maxlength="64" required />
+            <fieldset>
+                <legend>Consent to processing health data</legend>
+                <p>@view.ConsentText</p>
+                <input type="hidden" name="ConsentVersion" value="@view.ConsentVersion" />
+                <label class="check"><input type="checkbox" name="Consent" value="true" /> <span>I agree.</span></label>
+            </fieldset>
+            <NewPassphraseFields Suggested="@(Choice?.Suggested ?? view.OfferedPassphrase)" OfferToken="@(Choice?.OfferToken ?? view.OfferToken)" />
+            <p class="hint">Next you get a recovery code. Have something to write it down with.</p>
+            <button type="submit" class="primary">Create my keys</button>
+        }
+    </form>
+}
+
+@code {
+    private SetupView? view;
+    private string? recoveryCode;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromForm(Name = "Name", FormName = "setup")]
+    private string? Name { get; set; }
+
+    [SupplyParameterFromForm(Name = "Consent", FormName = "setup")]
+    private bool Consent { get; set; }
+
+    [SupplyParameterFromForm(Name = "ConsentVersion", FormName = "setup")]
+    private string? ConsentVersion { get; set; }
+
+    [SupplyParameterFromForm(Name = "Choice", FormName = "setup")]
+    private NewPassphraseForm? Choice { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await AccountSetupEndpoints.ViewAsync(Http, Viewer, Contexts, Offers, Http.RequestAborted);
+        view = PageOutcome.From(result).Value as SetupView;
+    }
+
+    private async Task StartAsync()
+    {
+        if (Choice is null || !Choice.TryChoose(out var passphrase, out var token))
+        {
+            error = "Choose a passphrase. If you type your own, both entries must match.";
+            return;
+        }
+
+        var body = new SetupStart(Name, Consent, ConsentVersion, passphrase, token);
+        var outcome = await Actions.PostAsync(
+            Http,
+            () => AccountSetupEndpoints.StartAsync(Http, body, Viewer, Offers, Queue, Kdf, Instance, Pending, Checks, Http.RequestAborted));
+        recoveryCode = (outcome.Value as SetupStarted)?.RecoveryCode;
+        if (recoveryCode is null)
+        {
+            error = Explain(outcome.Status);
+        }
+    }
+
+    private static string Explain(int status) => status switch
+    {
+        StatusCodes.Status400BadRequest => "Enter your name, agree to the consent and choose a passphrase.",
+        StatusCodes.Status403Forbidden => "Setup needs a sign-in from the last 10 minutes. Sign out under Sessions, then sign in again.",
+        StatusCodes.Status409Conflict => "This account already has keys, or another session is setting it up.",
+        StatusCodes.Status422UnprocessableEntity => "That passphrase is too easy to guess. Use more unrelated words, or the suggested one.",
+        _ => CommonMessages.For(status),
+    };
+}

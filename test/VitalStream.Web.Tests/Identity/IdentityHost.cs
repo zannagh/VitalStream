@@ -82,6 +82,7 @@ internal sealed class IdentityHost : IAsyncDisposable
         var client = Factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             HandleCookies = false,
+            AllowAutoRedirect = false,
             BaseAddress = new Uri(TestHost.PublicOrigin),
         });
         return new Browser(client);
