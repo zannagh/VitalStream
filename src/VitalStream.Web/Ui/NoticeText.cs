@@ -5,7 +5,7 @@ using VitalStream.Core.Entities;
 
 namespace VitalStream.Web.Ui;
 
-/// <summary>The sentence a notice is shown as. The group name and the device are added by the page.</summary>
+/// <summary>The sentence a notice is shown as. The group name, device and credential are added by the page.</summary>
 public static class NoticeText
 {
     private static readonly Dictionary<NoticeKind, string> Texts = new()
@@ -27,6 +27,11 @@ public static class NoticeText
         [NoticeKind.DeletesPending] = "A phone wants to delete more samples than its daily limit. They wait for your decision.",
         [NoticeKind.ManyDeletes] = "A phone deleted many samples today.",
         [NoticeKind.UploadLimitReached] = "A phone's upload was refused because a limit was reached.",
+        [NoticeKind.CredentialCreated] = "An API credential was created.",
+        [NoticeKind.CredentialRevoked] = "An API credential was revoked.",
+        [NoticeKind.CredentialNewNetwork] = "An API credential was used from a new network, or for the first time.",
+        [NoticeKind.CredentialKeyUnusable] = "An API credential did not get a group's new key, because its stored key data failed a check.",
+        [NoticeKind.CredentialsStale] = "API credentials stopped working because the keys changed. Create them again to restore access.",
     };
 
     public static string For(string kind) =>
