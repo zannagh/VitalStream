@@ -27,6 +27,12 @@ public sealed class InstanceKeyOptions
     public string DeviceGrantFile { get; set; } = "/var/lib/vitalstream/device-grants.json";
 
     /// <summary>
+    /// Gets or sets the file that lists the API credentials allowed to queue writes (<see cref="Writes.WriteGrants"/>).
+    /// Writable, outside the database and its backups, like the anchor file.
+    /// </summary>
+    public string WriteGrantFile { get; set; } = "/var/lib/vitalstream/write-grants.json";
+
+    /// <summary>
     /// Gets or sets a value indicating whether the host refuses to start when the anchor file is missing although
     /// accounts have manifests. On by default. Off, it starts, logs an error and marks the anchor lost
     /// (<see cref="ManifestAnchors.IsLost"/>): resets, recoveries and pairing stay refused until the operator deletes the

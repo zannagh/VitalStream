@@ -616,6 +616,11 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("payload_hash");
 
+                    b.Property<byte[]>("RequestMac")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request_mac");
+
                     b.Property<byte[]>("Signature")
                         .IsRequired()
                         .HasColumnType("bytea")

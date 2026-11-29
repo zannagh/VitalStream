@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Wraps;
@@ -18,9 +19,10 @@ namespace VitalStream.Authentication.Credentials;
 /// (older epochs too, for data sealed before a rotation) under the access key. Other groups' keys, the root key and the
 /// identity key are never wrapped for it. The save takes the account lock and checks that the wrapped epochs are still
 /// all there are, so a group rotation that committed meanwhile is never missed (it would otherwise leave the credential
-/// unable to read later uploads); the caller then simply asks again.
+/// unable to read later uploads); the caller then simply asks again. A credential that may write is also recorded in
+/// <see cref="WriteGrants"/>, outside Postgres, before its row commits.
 /// </summary>
-public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, CredentialIntegrity integrity, TimeProvider time)
+public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, CredentialIntegrity integrity, WriteGrants grants, TimeProvider time)
 {
     public async Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
         Guid userId,
@@ -113,6 +115,12 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
             if (stored.Count != wrapped.Count || !stored.All(wrapped.Contains))
             {
                 return false;
+            }
+
+            // Recorded outside Postgres before the commit; a credential with no write scope is never recorded.
+            if (CredentialScopes.WritableTypes(credential.Scopes).Count > 0)
+            {
+                grants.Grant(credential.Id, credential.UserId);
             }
 
             context.ApiCredentials.Add(Copy(credential));

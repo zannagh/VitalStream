@@ -33,6 +33,7 @@ internal sealed class IdentityHost : IAsyncDisposable
         TokenFile = Path.Combine(directory, "setup-token");
         AnchorFile = Path.Combine(directory, "manifest-anchors.json");
         DeviceGrantFile = Path.Combine(directory, "device-grants.json");
+        WriteGrantFile = Path.Combine(directory, "write-grants.json");
         Factory = TestHost.Create("Production", settings)
             .WithWebHostBuilder(builder =>
             {
@@ -40,6 +41,7 @@ internal sealed class IdentityHost : IAsyncDisposable
                 builder.UseSetting("VitalStream:Setup:TokenFile", TokenFile);
                 builder.UseSetting("VitalStream:Keys:AnchorFile", AnchorFile);
                 builder.UseSetting("VitalStream:Keys:DeviceGrantFile", DeviceGrantFile);
+                builder.UseSetting("VitalStream:Keys:WriteGrantFile", WriteGrantFile);
                 builder.UseSetting("Logging:LogLevel:Default", "Trace");
                 builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Trace");
                 builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Trace");
@@ -72,6 +74,8 @@ internal sealed class IdentityHost : IAsyncDisposable
     public string AnchorFile { get; }
 
     public string DeviceGrantFile { get; }
+
+    public string WriteGrantFile { get; }
 
     /// <summary>Gets the host's keyed token hash, to arrange or check stored session and code rows.</summary>
     public TokenHashes TokenHashes => Factory.Services.GetRequiredService<TokenHashes>();

@@ -17,6 +17,7 @@ using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
+using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication;
@@ -91,6 +92,10 @@ public static class AuthenticationSetup
         services.AddSingleton<ApiCursors>();
         services.AddScoped<ApiSampleReader>();
         services.AddScoped<SampleCatalog>();
+        services.AddSingleton<WriteGrants>();
+        services.AddSingleton<WriteSigning>();
+        services.AddSingleton<WriteRequestMac>();
+        services.AddScoped<WriteQueue>();
         return services;
     }
 

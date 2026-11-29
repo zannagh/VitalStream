@@ -40,6 +40,12 @@ public sealed class QueuedWrite
 
     public required byte[] Signature { get; set; }
 
+    /// <summary>
+    /// Gets or sets the server's keyed fingerprint of the request (keyed outside the database), so a repeated
+    /// idempotency key can be told apart from a different request without storing a guessable hash of the value.
+    /// </summary>
+    public byte[] RequestMac { get; set; } = [];
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset ExpiresAt { get; set; }
