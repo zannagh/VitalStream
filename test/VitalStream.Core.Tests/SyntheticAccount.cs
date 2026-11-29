@@ -61,7 +61,7 @@ public sealed class SyntheticAccount
     {
         await using var context = database.CreateContext(User.Id);
         context.AddRange(User, GroupKey, Credential, Device, DataKey, Sample);
-        context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession(), NewNotice());
+        context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession(), NewNotice(), NewAppleAccount());
         await context.SaveChangesAsync();
     }
 
@@ -89,6 +89,11 @@ public sealed class SyntheticAccount
     private Notice NewNotice() => new()
     {
         Id = Guid.NewGuid(), UserId = User.Id, Kind = NoticeKind.GroupRotated, Group = TypeGroup.Activity, CreatedAt = Now,
+    };
+
+    private AppleAccount NewAppleAccount() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, Subject = "000000.synthetic." + Guid.NewGuid().ToString("N"), LinkedAt = Now,
     };
 
     private UploadBatch NewBatch() => new()
