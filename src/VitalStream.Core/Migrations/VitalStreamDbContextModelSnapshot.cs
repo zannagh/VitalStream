@@ -29,6 +29,14 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<byte[]>("AccessWrapCiphertext")
+                        .HasColumnType("bytea")
+                        .HasColumnName("access_wrap_ciphertext");
+
+                    b.Property<byte[]>("AccessWrapNonce")
+                        .HasColumnType("bytea")
+                        .HasColumnName("access_wrap_nonce");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -36,6 +44,19 @@ namespace VitalStream.Core.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
+
+                    b.Property<int>("KeyEpoch")
+                        .HasColumnType("integer")
+                        .HasColumnName("key_epoch");
+
+                    b.PrimitiveCollection<string[]>("KnownNetworks")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("known_networks");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -46,10 +67,22 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
 
+                    b.Property<bool>("RevokedForCause")
+                        .HasColumnType("boolean")
+                        .HasColumnName("revoked_for_cause");
+
+                    b.Property<byte[]>("RowMac")
+                        .HasColumnType("bytea")
+                        .HasColumnName("row_mac");
+
                     b.PrimitiveCollection<string[]>("Scopes")
                         .IsRequired()
                         .HasColumnType("text[]")
                         .HasColumnName("scopes");
+
+                    b.Property<byte[]>("SealedAccessKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_access_key");
 
                     b.Property<Guid>("UserId")
                         .IsConcurrencyToken()
@@ -63,7 +96,12 @@ namespace VitalStream.Core.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("api_credentials", (string)null);
+                    b.ToTable("api_credentials", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_api_credentials_cause_revoked", "NOT revoked_for_cause OR revoked_at IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_api_credentials_revoked_keys", "revoked_at IS NULL OR (access_wrap_nonce IS NULL AND access_wrap_ciphertext IS NULL AND sealed_access_key IS NULL)");
+                        });
 
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
@@ -306,6 +344,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid?>("CredentialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credential_id");
+
                     b.Property<Guid?>("DeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
@@ -331,6 +373,8 @@ namespace VitalStream.Core.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId", "CreatedAt");
+
+                    b.HasIndex("UserId", "CredentialId");
 
                     b.HasIndex("UserId", "DeviceId");
 
@@ -910,6 +954,12 @@ namespace VitalStream.Core.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("VitalStream.Core.Entities.ApiCredential", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "CredentialId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("VitalStream.Core.Entities.Device", null)
                         .WithMany()

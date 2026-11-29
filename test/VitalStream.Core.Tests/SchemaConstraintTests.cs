@@ -64,6 +64,46 @@ public sealed class SchemaConstraintTests
     }
 
     [PostgresFact]
+    public async Task WrapForARevokedCredential_IsRejectedByTheDatabase()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        await RevokeAliceCredentialAsync(accounts);
+        var wrap = new KeyWrap
+        {
+            Id = Guid.NewGuid(), UserId = accounts.Alice.User.Id, Kind = KeyWrapKind.Credential, Group = TypeGroup.Activity,
+            GroupEpoch = 1, CredentialId = accounts.Alice.Credential.Id, Kdf = "{}", Nonce = [1], Ciphertext = [1],
+        };
+
+        await AssertRejectedAsync(accounts, wrap, PostgresErrorCodes.CheckViolation);
+    }
+
+    [PostgresFact]
+    public async Task LeakedMarkOnALiveCredential_IsRejectedByTheDatabase()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        await using var context = accounts.Database.CreateContext(accounts.Alice.User.Id);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => context.ApiCredentials
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedForCause, true)));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+    }
+
+    [PostgresFact]
+    public async Task ChangingAWrapOfARevokedCredential_IsRejectedByTheDatabase()
+    {
+        using var accounts = await TwoAccounts.CreateAsync();
+        await RevokeAliceCredentialAsync(accounts);
+        await using var context = accounts.Database.CreateContext(accounts.Alice.User.Id);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => context.KeyWraps
+            .Where(w => w.CredentialId == accounts.Alice.Credential.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(w => w.GroupEpoch, 7)));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+    }
+
+    [PostgresFact]
     public async Task RejectedRow_DoesNotQuoteValuesInTheError()
     {
         using var accounts = await TwoAccounts.CreateAsync();
@@ -89,6 +129,13 @@ public sealed class SchemaConstraintTests
             var remaining = await EntitySets.OwnersAsync(context, entityType, unfiltered: true);
             Assert.Equal([accounts.Bob.User.Id], remaining);
         }
+    }
+
+    // Marks Alice's credential revoked without touching its existing wrap (the database writer's view).
+    private static async Task RevokeAliceCredentialAsync(TwoAccounts accounts)
+    {
+        await using var context = accounts.Database.CreateContext(accounts.Alice.User.Id);
+        await context.ApiCredentials.ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedAt, DateTimeOffset.UtcNow));
     }
 
     private static async Task AssertRejectedAsync(TwoAccounts accounts, object row, string sqlState)

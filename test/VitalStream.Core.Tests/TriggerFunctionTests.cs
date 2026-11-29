@@ -24,6 +24,7 @@ public sealed class TriggerFunctionTests
             [
                 "vitalstream_count_stored: search_path=pg_catalog, public, pg_temp",
                 "vitalstream_reject_owner_change: search_path=pg_catalog, public, pg_temp",
+                "vitalstream_reject_revoked_credential_wrap: search_path=pg_catalog, public, pg_temp",
                 "vitalstream_stamp_sample_change: search_path=pg_catalog, public, pg_temp",
             ],
             settings);

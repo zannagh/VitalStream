@@ -20,5 +20,9 @@ public sealed class NoticeConfiguration : IEntityTypeConfiguration<Notice>
             .HasForeignKey(e => new { e.UserId, e.DeviceId })
             .HasPrincipalKey(e => new { e.UserId, e.Id })
             .OnDelete(DeleteBehavior.NoAction);
+        builder.HasOne<ApiCredential>().WithMany()
+            .HasForeignKey(e => new { e.UserId, e.CredentialId })
+            .HasPrincipalKey(e => new { e.UserId, e.Id })
+            .OnDelete(DeleteBehavior.NoAction);
     }
 }
