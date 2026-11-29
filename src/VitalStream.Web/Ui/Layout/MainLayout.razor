@@ -1,0 +1,20 @@
+@inherits LayoutComponentBase
+@inject RequestUser Viewer
+@inject NavigationManager Navigation
+
+<a class="skip" href="@(Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0])#main">Skip to content</a>
+<header class="top">
+    <div class="wrap">
+        <span class="brand">VitalStream</span>
+    </div>
+    @if (Viewer.UserId is not null)
+    {
+        <nav class="wrap" aria-label="Main">
+            <NavLink href="" Match="NavLinkMatch.All">Overview</NavLink>
+            <NavLink href="sessions">Sessions</NavLink>
+        </nav>
+    }
+</header>
+<main id="main" class="wrap" tabindex="-1">
+    @Body
+</main>

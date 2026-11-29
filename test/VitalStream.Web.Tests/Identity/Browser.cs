@@ -56,6 +56,13 @@ internal sealed class Browser(HttpClient client) : IDisposable
 
     public Task<HttpResponseMessage> DeleteAsync(string path) => SendAsync(new HttpRequestMessage(HttpMethod.Delete, path));
 
+    /// <summary>Posts a form the way a browser submits one.</summary>
+    public Task<HttpResponseMessage> PostFormAsync(string path, IEnumerable<KeyValuePair<string, string>> fields)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent(fields) };
+        return SendAsync(request);
+    }
+
     /// <summary>Posts and returns the JSON body, failing the test unless the request succeeded.</summary>
     public async Task<JsonElement> PostForJsonAsync(string path, object? body = null)
     {

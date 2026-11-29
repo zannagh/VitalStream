@@ -34,23 +34,24 @@ public static class IdentitySetup
         builder.Services.AddScoped<DeviceCaller>();
         builder.Services.AddScoped<ApiCaller>();
 
-        // Nothing posts a form yet; when something does, its token cookie follows the same rules as the session cookie.
+        // Every page form carries a token; its cookie follows the same rules as the session cookie. Development serves
+        // plain HTTP, where a cookie that must be Secure (and so the __Host- name) cannot work.
+        var development = builder.Environment.IsDevelopment();
         builder.Services.AddAntiforgery(antiforgery =>
         {
-            antiforgery.Cookie.Name = "__Host-vs_antiforgery";
-            antiforgery.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            antiforgery.Cookie.Name = development ? "vs_antiforgery" : "__Host-vs_antiforgery";
+            antiforgery.Cookie.SecurePolicy = development ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
             antiforgery.Cookie.SameSite = SameSiteMode.Strict;
         });
     }
 
     /// <summary>
-    /// Static pages first (they need no session), then the limit on session lookups, the session and antiforgery. The
+    /// Static files first (they need no session), then the limit on session lookups, the session and antiforgery. The
     /// sync API and the REST API skip the session: they accept bearer credentials only (device and API credentials),
     /// each checked by its own middleware, and a cookie there must not count.
     /// </summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
-        app.UseDefaultFiles();
         app.UseStaticFiles();
         app.UseWhen(
             http => !SyncPaths.IsSync(http.Request.Path) && !ApiPaths.IsApi(http.Request.Path),

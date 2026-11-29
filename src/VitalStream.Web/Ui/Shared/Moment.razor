@@ -1,0 +1,8 @@
+<time datetime="@At.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)">@At.UtcDateTime.ToString("d MMM yyyy, HH:mm 'UTC'", CultureInfo.InvariantCulture)</time>
+
+@using System.Globalization
+
+@code {
+    [Parameter, EditorRequired]
+    public DateTimeOffset At { get; set; }
+}
