@@ -85,6 +85,20 @@ public sealed class CredentialKeyTests
     }
 
     [PostgresFact]
+    public async Task ScopeRemovedInTheDatabase_RoutineThenLeakedRevokeStillRotatesThatGroup()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (id, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
+        await SetScopesAsync(host, userId, id, ["read:sleep"]);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id, "leaked")).StatusCode);
+
+        Assert.Equal(2, await NewestEpochAsync(host, userId, TypeGroup.Vitals));
+    }
+
+    [PostgresFact]
     public async Task CorruptKeyMaterialOfOneCredential_IsSkippedAndNoticed_AndTheRotationGoesOn()
     {
         await using var host = IdentityHost.Start();

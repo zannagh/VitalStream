@@ -54,6 +54,7 @@ public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys in
         user.ManifestCounter = counter.Value;
         user.Manifest = rotation.SignManifest(counter.Value, instance.QueueSigningPublicKey);
         context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));
+        await NoticeStaleCredentialsAsync(context, rotation, now, cancellationToken);
 
         // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed.
         if (user.ResetDueAt is not null)
@@ -67,6 +68,16 @@ public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys in
         await transaction.CommitAsync(cancellationToken);
         anchors.Confirm(rotation.UserId, user.Manifest);
         return true;
+    }
+
+    // API credentials are not carried into the new key epoch yet: the live ones stop authenticating (stale), and the
+    // owner is told once per key change.
+    private static async Task NoticeStaleCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (await context.ApiCredentials.AnyAsync(c => c.RevokedAt == null && c.ExpiresAt > now && c.KeyEpoch < rotation.KeyEpoch, cancellationToken))
+        {
+            context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialsStale, now));
+        }
     }
 
     // Every stored group key must be one the rotation sealed again; a key added since (by a rotation elsewhere) refuses.

@@ -65,10 +65,12 @@ public static class AuthenticationSetup
         services.AddScoped<OwnerDeletes>();
         services.AddHostedService<DeletedSamplePurge>();
 
+        services.AddSingleton<CredentialIntegrity>();
         services.AddScoped<CredentialIssuer>();
         services.AddScoped<CredentialRevocation>();
         services.AddScoped<CredentialRewraps>();
         services.AddScoped<CredentialAuthenticator>();
+        services.AddScoped<CredentialUsage>();
         services.AddScoped<CredentialKeyring>();
         return services;
     }
