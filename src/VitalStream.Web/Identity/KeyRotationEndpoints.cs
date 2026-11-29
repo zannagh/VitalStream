@@ -25,7 +25,7 @@ public static class KeyRotationEndpoints
         account.MapPost("/keys/confirm", ConfirmAsync);
     }
 
-    private static async Task<IResult> RotateAsync(
+    internal static async Task<IResult> RotateAsync(
         HttpContext http,
         PassphraseChangeRequest body,
         RequestUser user,
@@ -43,7 +43,7 @@ public static class KeyRotationEndpoints
         return Answer(http, started, queue);
     }
 
-    private static async Task<IResult> RecoverAsync(
+    internal static async Task<IResult> RecoverAsync(
         HttpContext http,
         RecoveryRequest body,
         RequestUser user,
@@ -90,7 +90,7 @@ public static class KeyRotationEndpoints
         }
     }
 
-    private static async Task<IResult> ConfirmAsync(
+    internal static async Task<IResult> ConfirmAsync(
         HttpContext http,
         SetupConfirm body,
         RequestUser user,

@@ -12,6 +12,8 @@ public static class NextPages
     public static string After(string? key, string fallback) => key switch
     {
         "devices" => "/devices",
+        "security" => "/security",
+        "security-keys" => "/security/keys",
         _ => fallback,
     };
 }

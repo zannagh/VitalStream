@@ -72,7 +72,7 @@ else
     {
         if (Choice is null || !Choice.TryChoose(out var passphrase, out var token))
         {
-            error = "Choose a passphrase. If you type your own, both entries must match.";
+            error = CommonMessages.ChoosePassphrase;
             return;
         }
 
@@ -90,9 +90,9 @@ else
     private static string Explain(int status) => status switch
     {
         StatusCodes.Status400BadRequest => "Enter your name, agree to the consent and choose a passphrase.",
-        StatusCodes.Status403Forbidden => "Setup needs a sign-in from the last 10 minutes. Sign out under Sessions, then sign in again.",
+        StatusCodes.Status403Forbidden => CommonMessages.FreshSignIn,
         StatusCodes.Status409Conflict => "This account already has keys, or another session is setting it up.",
-        StatusCodes.Status422UnprocessableEntity => "That passphrase is too easy to guess. Use more unrelated words, or the suggested one.",
+        StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,
         _ => CommonMessages.For(status),
     };
 }
