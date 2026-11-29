@@ -3,7 +3,10 @@
 
 namespace VitalStream.Web.Security;
 
-/// <summary>The token of a single <c>Authorization: Bearer</c> header; null for none, several, or another scheme.</summary>
+/// <summary>
+/// The token of a single <c>Authorization: Bearer</c> header; null for none, several, or another scheme. The scheme
+/// name is matched ignoring case (RFC 7235); the token itself is compared exactly.
+/// </summary>
 public static class BearerToken
 {
     private const string Scheme = "Bearer ";
@@ -12,7 +15,7 @@ public static class BearerToken
     {
         ArgumentNullException.ThrowIfNull(request);
         var values = request.Headers.Authorization;
-        return values.Count == 1 && values[0] is { } value && value.StartsWith(Scheme, StringComparison.Ordinal)
+        return values.Count == 1 && values[0] is { } value && value.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)
             ? value[Scheme.Length..]
             : null;
     }
