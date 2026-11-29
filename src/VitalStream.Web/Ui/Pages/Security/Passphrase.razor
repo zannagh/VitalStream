@@ -1,0 +1,78 @@
+@page "/security"
+@inject RequestUser Viewer
+@inject PassphraseOffers Offers
+@inject PassphraseChange Change
+@inject KdfQueue Queue
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Security · VitalStream</PageTitle>
+
+<h1>Security</h1>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" Next="security" />
+<Alert Text="@(Done switch { "passphrase" => "The passphrase was changed. Other sessions must unlock with the new one.", "keys" => "Your new keys and recovery code are saved. The old recovery code no longer works.", _ => null })" Success="true" />
+
+<ul>
+    <li><a href="security/keys">Replace keys</a>, for one data group or all of them</li>
+    <li><a href="security/recover">Use the recovery code</a> if you lost the passphrase</li>
+    <li><a href="security/reset">Erase the account</a> if you lost both</li>
+</ul>
+
+<h2>Change the passphrase</h2>
+<p>
+    The recovery code stays valid and no other key changes. Database backups made earlier still open with the old
+    passphrase. If it may have leaked, <a href="security/keys">replace all keys</a> instead.
+</p>
+<form method="post" @formname="change-passphrase" @onsubmit="ChangeAsync">
+    <AntiforgeryToken />
+    <NewPassphraseFields Suggested="@(Choice?.Suggested ?? offer?.OfferedPassphrase)" OfferToken="@(Choice?.OfferToken ?? offer?.OfferToken)" />
+    <button type="submit" class="primary">Change the passphrase</button>
+</form>
+
+@code {
+    private PassphraseOfferView? offer;
+    private string? error;
+    private bool stepUpNeeded;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    [SupplyParameterFromForm(Name = "Choice", FormName = "change-passphrase")]
+    private NewPassphraseForm? Choice { get; set; }
+
+    protected override void OnInitialized() =>
+        offer = PageOutcome.From(KeyLifecycleEndpoints.Offer(Http, Viewer, Offers)).Value as PassphraseOfferView;
+
+    private async Task ChangeAsync()
+    {
+        if (Choice is null || !Choice.TryChoose(out var passphrase, out var token))
+        {
+            error = CommonMessages.ChoosePassphrase;
+            return;
+        }
+
+        var body = new PassphraseChangeRequest(passphrase, token);
+        var outcome = await Actions.StepUpAsync(
+            Http,
+            () => KeyLifecycleEndpoints.ChangeAsync(Http, body, Viewer, Change, Queue, Http.RequestAborted));
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo("security?done=passphrase");
+            return;
+        }
+
+        stepUpNeeded = outcome.Status == StatusCodes.Status403Forbidden;
+        error = outcome.Status switch
+        {
+            StatusCodes.Status403Forbidden => null,
+            StatusCodes.Status400BadRequest => CommonMessages.ChoosePassphrase,
+            StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,
+            StatusCodes.Status409Conflict => "The keys changed meanwhile. Unlock again, then retry.",
+            var status => CommonMessages.For(status),
+        };
+    }
+}

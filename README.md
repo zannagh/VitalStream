@@ -151,6 +151,10 @@ redirect starts at the root.
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG |
+| `/security` | Passphrase change |
+| `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
+| `/security/recover` | Recovery with the recovery code |
+| `/security/reset` | Asking for the delayed reset |
 | `/sessions` | Live sessions, sign-out and, for the owner, invites |
 
 In Development, which serves plain HTTP, the antiforgery cookie has no `__Host-` prefix and is not marked Secure. To

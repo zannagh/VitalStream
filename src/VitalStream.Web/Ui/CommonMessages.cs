@@ -6,6 +6,12 @@ namespace VitalStream.Web.Ui;
 /// <summary>The words for refusals that mean the same on every page.</summary>
 public static class CommonMessages
 {
+    public const string ChoosePassphrase = "Choose a passphrase. If you type your own, both entries must match.";
+
+    public const string WeakPassphrase = "That passphrase is too easy to guess. Use more unrelated words, or the suggested one.";
+
+    public const string FreshSignIn = "This needs a sign-in from the last 10 minutes. Sign out under Sessions, then sign in again.";
+
     public static string For(int status) => status switch
     {
         StatusCodes.Status429TooManyRequests => "Too many attempts. Wait a few minutes, then try again.",
