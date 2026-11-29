@@ -4,8 +4,8 @@ A self-hostable open-source application that collects Apple HealthKit data and p
 
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
 PostgreSQL database, account setup with the encryption keys, phone pairing and upload of encrypted samples, API
-credentials and the web pages for the account, where the owner can read their samples. The REST API serves no health
-data yet.
+credentials, the web pages for the account, where the owner can read their samples, and read endpoints of the REST
+API. There are no API writes yet.
 
 ## Layout
 
@@ -540,6 +540,44 @@ scheme name `Bearer` is matched ignoring case. Accepted requests count against t
 reads go by the groups whose newest key the presented secret actually opens, worked out once per request, never by the
 scopes text; and every `/api/v1` endpoint answers 401 if it is ever reached without an authenticated caller. `GET me`
 returns the credential's id, name, scopes, expiry and those readable groups.
+
+**Reads.** All `GET`; times are microseconds since the Unix epoch, UTC.
+
+| Endpoint | Returns |
+| --- | --- |
+| `types` | The readable types that have samples, with their earliest start and latest end |
+| `sync-status` | Per readable group: the latest sample end and when that sample was uploaded |
+| `samples?type=&fromUs=&toUs=&limit=&cursor=` | Live samples of one type overlapping `[fromUs, toUs)`, by start time (\*) |
+| `samples/{uuid}` | One live sample |
+| `changes?limit=&cursor=` | Stores and deletes of readable groups since the cursor, oldest first; `hasMore` says if more wait |
+
+(\*) A sample that started more than 31 days before `fromUs` is not found by a range query, so the query never reads
+all older history; it is still in the change feed and readable by its id. `sync-status` reports the upload time of the
+sample with the latest end, so a late upload of older data does not move it.
+
+Payloads are decrypted on the server with the credential's own keys: its secret opens its access key, which opens its
+wraps of the readable groups' keys (every epoch it was given), which open the data keys. A type of a group the secret
+does not open answers 403; a sample of such a group, of another account, or deleted answers 404, so ids cannot be
+probed. A payload whose ciphertext is above 8 KiB is not loaded (`payloadStatus: TooLarge`); one that does not open is
+`Unreadable` and does not fail the page. Pages hold 1 to 500 rows (default 100, 400 outside). Each request is charged
+against a row budget of 10,000 per credential and minute before anything is read: a page its requested size, a single
+sample 1, `types` and `sync-status` 100 each; past that the answer is 429.
+
+Cursors are opaque: the position is sealed (XChaCha20-Poly1305 under a key derived from the instance pepper) and bound
+to the credential and the query (feed, type and range), so a cursor cannot be read, moved, or used by another
+credential, account or query (400). Every query still filters by account and readable groups by itself. The change
+cursor always comes back; keep it to ask later what changed since. Once nothing more is waiting it moves to the
+account's newest change, so rows of groups the credential cannot read are not scanned again. Deletions are kept for 30
+days, so a change cursor whose client was last caught up more than 29 days ago answers 410: start again without one.
+Replacing the pepper invalidates all cursors: clients then start their change feed from the beginning.
+
+**Reads may rely on the key gate; writes must not.** Someone who can write the database can put back an old credential
+row with its old integrity tag, for example one revoked since. That credential then reads again, but only the groups
+whose keys its old wraps still open, which are the groups not rotated since (revoking as leaked rotates them). Reads
+accept this because it hands out no key that secret did not already hold (to cut a holder off from a group's data,
+revoke the credential as leaked so the group rotates). A write endpoint gains nothing from keys, so the same restored
+row would let a revoked credential write. Future write endpoints must check the credential's current state
+(revocation, scopes, row integrity against something the database cannot roll back) and not what the secret opens.
 
 ## Container
 
