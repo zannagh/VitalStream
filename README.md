@@ -57,7 +57,13 @@ dotnet ef migrations add <Name> --project src/VitalStream.Core --output-dir Migr
 ```
 
 The migrations create the `btree_gist` extension (shipped with PostgreSQL, and trusted, so the role that applies
-migrations needs `CREATE` on the database, not superuser).
+migrations needs `CREATE` on the database, not superuser). Managed hosts may allow only listed extensions: on Azure
+Database for PostgreSQL add `btree_gist` to the server parameter `azure.extensions` first; check your provider's list
+otherwise.
+
+The `ApiReadIndexes` migration builds two indexes on `samples` with a plain `CREATE INDEX`, which blocks writes to the
+table until it is done: uploads and deletes wait for it (or time out), reads go on. The time grows with the number
+of samples, so on a large database apply it at a quiet time.
 
 Every row belongs to one user. A database context is bound to the signed-in user (`ICurrentUser`): queries only return
 that user's rows, saves can only change them, and with nobody signed in nothing is visible. Code that has to look across

@@ -46,14 +46,17 @@ internal sealed class SampleOpener(ApiReadAccess access, Dictionary<Guid, Stored
             return new SampleOpener(access, [], []);
         }
 
-        // Key material of another size than VS1's is not loaded, so a row enlarged in the database cannot make a read
-        // load it; such a key does not open and its samples read as unreadable.
+        // Key material of another size than VS1's, and a wrap whose parts or KDF description are oversized, is not
+        // loaded, so a row enlarged in the database cannot make a read load it; such a key does not open and its
+        // samples read as unreadable.
         var keys = await context.DataKeys.AsNoTracking()
             .Where(k => ids.Contains(k.Id) && k.HpkeEnc.Length == Vs1Hpke.EncapsulatedKeySize
                 && k.WrappedDek.Length == DataKeySealer.DataKeySize + Vs1Hpke.TagSize && k.CommitTag.Length == DataKeySealer.CommitTagSize)
             .ToListAsync(cancellationToken);
         var credentialId = access.Credential.Id;
-        var wraps = await context.KeyWraps.AsNoTracking()
+        var wraps = await context.KeyWraps
+            .FromSql($"SELECT * FROM key_wraps WHERE octet_length(kdf::text) <= {ApiReadLimits.MaxKeyWrapBytes}")
+            .AsNoTracking()
             .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credentialId
                 && w.Nonce.Length + w.Ciphertext.Length <= ApiReadLimits.MaxKeyWrapBytes && (w.Salt == null || w.Salt.Length <= ApiReadLimits.MaxKeyWrapBytes))
             .ToListAsync(cancellationToken);
