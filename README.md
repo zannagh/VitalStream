@@ -644,7 +644,8 @@ dumps where your platform allows it.
 The `Main` workflow restores, builds and tests every pull request and every push to `main`, with the version taken
 from [GitVersion](https://gitversion.net/). It also builds the container image and smoke-tests it with a read-only
 filesystem. On pull requests, `OpenAPI breaking changes` compares `docs/openapi/v1.json` with the target branch's copy
-using [oasdiff](https://github.com/oasdiff/oasdiff) and fails on breaking changes; the specs are not uploaded anywhere.
+using [oasdiff](https://github.com/oasdiff/oasdiff) and fails on breaking changes. oasdiff runs from its image pinned by
+digest, without network and without a token, so the specs are not sent anywhere.
 The `CodeQL` workflow scans the C# code once the repository is public.
 For a private repository with GitHub code security, set the repository variable `CODEQL_ENABLED` to `true`.
 
