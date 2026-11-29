@@ -26,6 +26,10 @@ else
                     {
                         <span>, phone <bdi>@device.Model</bdi> paired <Moment At="device.EnrolledAt" /></span>
                     }
+                    @if (notice.Credential is { } credential)
+                    {
+                        <span>, credential <bdi>@credential.Name</bdi></span>
+                    }
                 </p>
                 @if (!notice.Read)
                 {
