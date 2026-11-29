@@ -1,0 +1,73 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using VitalStream.Authentication.Notices;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Apple;
+
+/// <summary>
+/// Linked Apple accounts. An Apple user is found by its user identifier (<c>sub</c>) only, never by email: an
+/// address can be shared, changed, recycled or relayed, and matching on it would hand an account to whoever controls
+/// an address. Each identifier links to one account, each account has at most one, and a link is never moved.
+/// </summary>
+public sealed class AppleAccounts(BoundContextFactory contexts, TimeProvider time)
+{
+    /// <summary>The account <paramref name="subject"/> is linked to, or null. A read across users: nobody is signed in yet.</summary>
+    public async Task<Guid?> FindUserAsync(string subject, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(null);
+        return await context.AppleAccounts.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.Subject == subject)
+            .Select(a => (Guid?)a.UserId)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>The account's linked Apple account, or null.</summary>
+    public async Task<AppleAccount?> ForUserAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        return await context.AppleAccounts.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>Links <paramref name="identity"/> to <paramref name="userId"/>, with a notice in the same transaction.</summary>
+    public async Task<AppleLinkOutcome> LinkAsync(Guid userId, AppleIdentity identity, CancellationToken cancellationToken)
+    {
+        var owner = await FindUserAsync(identity.Subject, cancellationToken);
+        if (owner is not null)
+        {
+            return owner == userId ? AppleLinkOutcome.AlreadyLinked : AppleLinkOutcome.SubjectTaken;
+        }
+
+        await using var context = contexts.For(userId);
+        if (await context.AppleAccounts.AnyAsync(cancellationToken))
+        {
+            return AppleLinkOutcome.AccountHasOther;
+        }
+
+        var now = time.GetUtcNow();
+        context.AppleAccounts.Add(new AppleAccount
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Subject = identity.Subject,
+            Email = identity.Email,
+            IsPrivateEmail = identity.IsPrivateEmail,
+            LinkedAt = now,
+        });
+        context.Notices.Add(NoticeRows.New(userId, NoticeKind.AppleLinked, now));
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            return AppleLinkOutcome.Linked;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // A concurrent link of the same identifier or for the same account won.
+            return AppleLinkOutcome.SubjectTaken;
+        }
+    }
+}
