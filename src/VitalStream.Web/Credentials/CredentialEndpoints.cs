@@ -1,0 +1,96 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Data;
+using VitalStream.Web.Identity;
+
+namespace VitalStream.Web.Credentials;
+
+/// <summary>
+/// API credentials, managed from a web session only (the API cannot reach these). Listing needs a sign-in. Creating
+/// needs the passphrase typed within the step-up window, since the server wraps group keys for the new credential from
+/// the session's unlocked keys. Revoking needs a sign-in, so a credential can be stopped at once; revoking it as leaked
+/// also rotates its groups and so needs the step-up too. Every lookup goes through a context bound to the session's
+/// account: another account's credential is simply not found.
+/// </summary>
+public static class CredentialEndpoints
+{
+    public static void MapCredentials(this RouteGroupBuilder account)
+    {
+        account.MapGet("/credentials", ListAsync);
+        account.MapPost("/credentials", CreateAsync).RequireRecentPassphrase();
+        account.MapPost("/credentials/{id:guid}/revoke", RevokeAsync);
+    }
+
+    private static async Task<IResult> ListAsync(RequestUser user, IDbContextFactory<VitalStreamDbContext> contexts, CancellationToken cancellationToken)
+    {
+        if (user.UserId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var rows = await context.ApiCredentials.AsNoTracking()
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => new CredentialView(c.Id, c.Name, c.Scopes, c.CreatedAt, c.ExpiresAt, c.LastUsedAt, c.KnownNetworks, c.RevokedAt, c.RevokedForCause))
+            .ToListAsync(cancellationToken);
+        return Results.Ok(rows);
+    }
+
+    private static async Task<IResult> CreateAsync(
+        HttpContext http,
+        CredentialRequest? body,
+        RequestUser user,
+        CredentialIssuer issuer,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var days = body?.ExpiresInDays ?? CredentialPolicy.DefaultLifetimeDays;
+        if (body is null || !AccountNames.TryNormalize(body.Name, out var name) || days is < 1 or > CredentialPolicy.MaxLifetimeDays
+            || CredentialScopes.From(body) is not { } scopes)
+        {
+            return Results.BadRequest();
+        }
+
+        var (outcome, issued) = await issuer.CreateAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, days, cancellationToken);
+        return outcome == CreateOutcome.Created
+            ? Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt))
+            : Results.Conflict();
+    }
+
+    private static async Task<IResult> RevokeAsync(
+        Guid id,
+        RevokeRequest? body,
+        RequestUser user,
+        KeyVault vault,
+        CredentialRevocation revocation,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        {
+            return Results.Unauthorized();
+        }
+
+        var leaked = body?.Reason == RevokeRequest.Leaked;
+        if (!leaked && body?.Reason != RevokeRequest.Routine)
+        {
+            return Results.BadRequest();
+        }
+
+        if (leaked && !vault.HasRecentPassphrase(sessionId, userId))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        return await revocation.RevokeAsync(userId, sessionId, id, leaked, cancellationToken) switch
+        {
+            RevokeOutcome.Revoked => Results.NoContent(),
+            RevokeOutcome.NotFound => Results.NotFound(),
+            _ => Results.Conflict(),
+        };
+    }
+}

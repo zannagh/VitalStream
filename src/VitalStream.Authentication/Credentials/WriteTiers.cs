@@ -1,0 +1,38 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Crypto.TypeGroups;
+
+namespace VitalStream.Authentication.Credentials;
+
+/// <summary>
+/// The safety tier of each type a credential may be granted to write. Blocked types can never be granted. Restricted
+/// types (glucose, blood pressure, carbohydrates, alcohol, and every reproductive and cycle type) are granted only one
+/// by one, each named in the owner's consent. All other types are standard and come with <c>write:&lt;group&gt;</c>.
+/// The phone keeps its own table and is the authority when the write queue applies a write; this one decides what a
+/// credential may be granted.
+/// </summary>
+public static class WriteTiers
+{
+    private static readonly HashSet<string> Blocked = new(StringComparer.Ordinal)
+    {
+        "HKQuantityTypeIdentifierInsulinDelivery",
+    };
+
+    private static readonly HashSet<string> Restricted = new(StringComparer.Ordinal)
+    {
+        "HKQuantityTypeIdentifierBloodGlucose",
+        "HKQuantityTypeIdentifierBloodPressureSystolic",
+        "HKQuantityTypeIdentifierBloodPressureDiastolic",
+        "HKCorrelationTypeIdentifierBloodPressure",
+        "HKQuantityTypeIdentifierDietaryCarbohydrates",
+        "HKQuantityTypeIdentifierBloodAlcoholContent",
+        "HKQuantityTypeIdentifierNumberOfAlcoholicBeverages",
+    };
+
+    public static bool IsBlocked(string type) => Blocked.Contains(type);
+
+    /// <summary>Whether a known type is restricted: listed above, or in the reproductive group.</summary>
+    public static bool IsRestricted(string type) =>
+        Restricted.Contains(type) || (Vs1TypeGroups.TryGetGroup(type, out var group) && group == "reproductive");
+}

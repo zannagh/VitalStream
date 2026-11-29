@@ -47,7 +47,8 @@ public sealed class RootKey : IDisposable
         {
             WrapAead.Open(key, slot.ToAad(), sealedKey[..WrapAead.NonceSize], sealedKey[WrapAead.NonceSize..], privateKey);
             var exportable = new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport };
-            return Key.Import(slot.Algorithm, privateKey, KeyBlobFormat.RawPrivateKey, in exportable);
+            var algorithm = slot.Algorithm ?? throw new CryptographicException(WrapAead.Failed);
+            return Key.Import(algorithm, privateKey, KeyBlobFormat.RawPrivateKey, in exportable);
         }
         finally
         {
@@ -58,6 +59,33 @@ public sealed class RootKey : IDisposable
     public void Dispose() => key.Dispose();
 
     public override string ToString() => nameof(RootKey);
+
+    /// <summary>Seals plain key bytes (an access key) into a credential slot; stored as <c>nonce || ciphertext || tag</c>.</summary>
+    internal byte[] SealBytes(RootSealSlot slot, ReadOnlySpan<byte> value)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        if (!slot.IsCredential)
+        {
+            throw new ArgumentException("Only a credential slot holds plain key bytes.", nameof(slot));
+        }
+
+        var (nonce, ciphertext) = WrapAead.Seal(key, slot.ToAad(), value, nonce: null);
+        return [.. nonce, .. ciphertext];
+    }
+
+    /// <summary>Opens bytes sealed by <see cref="SealBytes"/> into <paramref name="output"/>; the caller zeroes it.</summary>
+    /// <exception cref="CryptographicException">The blob does not open under this root key and slot.</exception>
+    internal void OpenBytes(RootSealSlot slot, byte[] sealedValue, Span<byte> output)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(sealedValue);
+        if (!slot.IsCredential || sealedValue.Length != WrapAead.NonceSize + output.Length + WrapAead.TagSize)
+        {
+            throw new CryptographicException(WrapAead.Failed);
+        }
+
+        WrapAead.Open(key, slot.ToAad(), sealedValue[..WrapAead.NonceSize], sealedValue[WrapAead.NonceSize..], output);
+    }
 
     /// <summary>Imports root key bytes; the caller zeroes its copy.</summary>
     internal static RootKey FromBytes(ReadOnlySpan<byte> value)
