@@ -18,6 +18,7 @@ builder.AddVitalStreamHosting();
 builder.AddVitalStreamTelemetry();
 builder.AddVitalStreamIdentity();
 builder.AddVitalStreamUi();
+builder.Services.AddVitalStreamApiDocument();
 
 var app = builder.Build();
 
