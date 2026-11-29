@@ -37,5 +37,8 @@ public partial class VitalStreamDbContext
         model.Entity<UploadDay>().OwnedBy(nameof(UploadDay.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<Session>().OwnedBy(nameof(Session.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<Notice>().OwnedBy(nameof(Notice.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<AppleAccount>().OwnedBy(
+            nameof(AppleAccount.UserId),
+            e => CurrentUserId != null && e.UserId == CurrentUserId);
     }
 }

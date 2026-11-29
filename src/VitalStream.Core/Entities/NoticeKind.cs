@@ -77,4 +77,7 @@ public enum NoticeKind
     /// as stale; making them again restores access.
     /// </summary>
     CredentialsStale,
+
+    /// <summary>An Apple account was linked for signing in with Apple.</summary>
+    AppleLinked,
 }
