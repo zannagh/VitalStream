@@ -21,7 +21,7 @@ public static class KeyLifecycleEndpoints
         account.MapPost("/groups/{group}/rotate", RotateGroupAsync).RequireRecentPassphrase();
     }
 
-    private static IResult Offer(HttpContext http, RequestUser user, PassphraseOffers offers)
+    internal static IResult Offer(HttpContext http, RequestUser user, PassphraseOffers offers)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (user.UserId is not { } userId)
@@ -33,7 +33,7 @@ public static class KeyLifecycleEndpoints
         return Results.Ok(new PassphraseOfferView(passphrase, token));
     }
 
-    private static async Task<IResult> ChangeAsync(
+    internal static async Task<IResult> ChangeAsync(
         HttpContext http,
         PassphraseChangeRequest body,
         RequestUser user,
@@ -58,7 +58,7 @@ public static class KeyLifecycleEndpoints
         };
     }
 
-    private static async Task<IResult> RotateGroupAsync(
+    internal static async Task<IResult> RotateGroupAsync(
         string group,
         RequestUser user,
         KeyManifestUpdates manifests,

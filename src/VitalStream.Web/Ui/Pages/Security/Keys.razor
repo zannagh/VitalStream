@@ -1,0 +1,114 @@
+@page "/security/keys"
+@using VitalStream.Core.Entities
+@inject RequestUser Viewer
+@inject PassphraseOffers Offers
+@inject KeyManifestUpdates Manifests
+@inject KeyRotations Rotations
+@inject KdfQueue Queue
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Replace keys · VitalStream</PageTitle>
+
+<h1>Replace keys</h1>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" Next="security-keys" />
+<Alert Text="@(Done == "group" ? "That data group has a new key." : null)" Success="true" />
+
+@if (recoveryCode is not null)
+{
+    <RecoveryCodeStep Code="@recoveryCode" ConfirmAction="/security/keys/confirm" />
+}
+else
+{
+    <h2>One data group</h2>
+    <p>New data of the group uses the new key. Whoever already holds an old key can still read the older data.</p>
+    <form method="post" @formname="rotate-group" @onsubmit="RotateGroupAsync">
+        <AntiforgeryToken />
+        <div class="choices">
+            @foreach (var name in Enum.GetValues<TypeGroup>().Select(TypeGroupNames.NameOf))
+            {
+                <button type="submit" name="Group" value="@name">New key for @name</button>
+            }
+        </div>
+    </form>
+
+    <h2>All keys</h2>
+    <p>
+        Use this when the passphrase may have leaked. You choose a new passphrase and get a new recovery code. Paired
+        phones ask you to confirm the new keys. Nothing changes until you confirm the code.
+    </p>
+    <form method="post" @formname="rotate-all" @onsubmit="RotateAllAsync">
+        <AntiforgeryToken />
+        <NewPassphraseFields Suggested="@(Choice?.Suggested ?? offer?.OfferedPassphrase)" OfferToken="@(Choice?.OfferToken ?? offer?.OfferToken)" />
+        <button type="submit" class="primary">Replace all keys</button>
+    </form>
+}
+
+@code {
+    private PassphraseOfferView? offer;
+    private string? recoveryCode;
+    private string? error;
+    private bool stepUpNeeded;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    [SupplyParameterFromForm(Name = "Group", FormName = "rotate-group")]
+    private string? Group { get; set; }
+
+    [SupplyParameterFromForm(Name = "Choice", FormName = "rotate-all")]
+    private NewPassphraseForm? Choice { get; set; }
+
+    protected override void OnInitialized() =>
+        offer = PageOutcome.From(KeyLifecycleEndpoints.Offer(Http, Viewer, Offers)).Value as PassphraseOfferView;
+
+    private async Task RotateGroupAsync()
+    {
+        var outcome = await Actions.StepUpAsync(
+            Http,
+            () => KeyLifecycleEndpoints.RotateGroupAsync(Group ?? string.Empty, Viewer, Manifests, Http.RequestAborted));
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo("/security/keys?done=group");
+            return;
+        }
+
+        Refuse(outcome);
+    }
+
+    private async Task RotateAllAsync()
+    {
+        if (Choice is null || !Choice.TryChoose(out var passphrase, out var token))
+        {
+            error = CommonMessages.ChoosePassphrase;
+            return;
+        }
+
+        var body = new PassphraseChangeRequest(passphrase, token);
+        var outcome = await Actions.StepUpAsync(
+            Http,
+            () => KeyRotationEndpoints.RotateAsync(Http, body, Viewer, Rotations, Queue, Http.RequestAborted));
+        recoveryCode = (outcome.Value as SetupStarted)?.RecoveryCode;
+        if (recoveryCode is null)
+        {
+            Refuse(outcome);
+        }
+    }
+
+    private void Refuse(PageOutcome outcome)
+    {
+        stepUpNeeded = outcome.StepUpRequired;
+        error = outcome.Status switch
+        {
+            _ when outcome.StepUpRequired => null,
+            StatusCodes.Status400BadRequest => CommonMessages.ChoosePassphrase,
+            StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,
+            StatusCodes.Status409Conflict => "The keys could not be changed now. Unlock again, then retry.",
+            var status => CommonMessages.For(status),
+        };
+    }
+}
