@@ -150,6 +150,8 @@ summary {
 
 table {
     border-collapse: collapse;
+    font-size: 0.875rem;
+    overflow-wrap: normal;
     font-variant-numeric: tabular-nums;
 }
 
@@ -160,7 +162,15 @@ th, td {
     vertical-align: top;
 }
 
+/* Dates and values stay whole; headings wrap at spaces and only stored content wraps anywhere. */
+td {
+    white-space: nowrap;
+}
+
 td code {
+    display: block;
+    min-width: 12rem;
+    white-space: normal;
     overflow-wrap: anywhere;
 }
 
