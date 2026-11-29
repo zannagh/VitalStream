@@ -23,7 +23,7 @@ public sealed class SessionsPageTests
         var otherAfter = await other.OpenAsync("/");
         var signedOut = await browser.SubmitAsync("/sessions", "sign-out");
 
-        Assert.Equal("sessions", ended.Location?.TrimStart('/'));
+        Assert.Equal("/sessions", ended.Location);
         Assert.Equal("/signin", otherAfter.Location);
         Assert.Equal("/signin", signedOut.Location);
         Assert.Null(browser.Session);

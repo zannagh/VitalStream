@@ -10,8 +10,8 @@
 <h1>Confirm your recovery code</h1>
 <Alert Text="@error" />
 <p>Type the last group from your written copy. The code is not shown again.</p>
-<ConfirmCodeForm Action="setup/confirm" Label="Save my keys" OnSubmit="ConfirmAsync" />
-<p><a href="setup">Start again with a new code</a></p>
+<ConfirmCodeForm Action="/setup/confirm" Label="Save my keys" OnSubmit="ConfirmAsync" />
+<p><a href="/setup">Start again with a new code</a></p>
 
 @code {
     private string? error;
