@@ -154,7 +154,7 @@ public sealed class CredentialKeyTests
     }
 
     [PostgresFact]
-    public async Task RoutineRevoke_ThenLeaked_StillRotates()
+    public async Task RoutineRevoke_ThenLeaked_RotatesOnEveryLeakedRevoke()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await UnlockedAccountAsync(host);
@@ -165,7 +165,31 @@ public sealed class CredentialKeyTests
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id, "leaked")).StatusCode);
 
         Assert.True((await RowAsync(host, userId, id)).RevokedForCause);
-        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "GroupRotated"));
+        Assert.Equal(2, (await NoticeKindsAsync(browser)).Count(k => k == "GroupRotated"));
+        Assert.Equal(3, await NewestEpochAsync(host, userId, TypeGroup.Sleep));
+    }
+
+    [PostgresFact]
+    public async Task LeakedMarkSetByADatabaseWriter_LeakedRevokeStillRotatesAndDeletesWraps()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (id, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
+        await using (var context = host.Contexts.For(userId))
+        {
+            // The database allows the mark only on a revoked row, so the writer marks it revoked too, keeping its wraps.
+            await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
+                .SetProperty(c => c.RevokedAt, DateTimeOffset.UtcNow)
+                .SetProperty(c => c.RevokedForCause, true)
+                .SetProperty(c => c.AccessWrapNonce, (byte[]?)null)
+                .SetProperty(c => c.AccessWrapCiphertext, (byte[]?)null)
+                .SetProperty(c => c.SealedAccessKey, (byte[]?)null));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id, "leaked")).StatusCode);
+
+        Assert.Equal(2, await NewestEpochAsync(host, userId, TypeGroup.Vitals));
+        Assert.Empty(await WrapsAsync(host, userId, id));
     }
 
     // What someone who can write the database, but not read the instance key file, can do to the scopes.
