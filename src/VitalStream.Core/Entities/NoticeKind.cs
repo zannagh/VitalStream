@@ -67,8 +67,14 @@ public enum NoticeKind
     CredentialNewNetwork,
 
     /// <summary>
-    /// A group rotation skipped an API credential whose stored key material did not open (corrupt, or written outside
-    /// the server); it does not get the group's new key.
+    /// A group rotation skipped an API credential whose stored key material did not open or whose row failed the
+    /// server's integrity check (corrupt or written outside the server); it does not get the group's new key.
     /// </summary>
     CredentialKeyUnusable,
+
+    /// <summary>
+    /// A full key change or recovery left the account's API credentials behind: they no longer authenticate and show
+    /// as stale; making them again restores access.
+    /// </summary>
+    CredentialsStale,
 }

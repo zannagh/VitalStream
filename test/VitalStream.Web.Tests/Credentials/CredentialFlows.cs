@@ -42,6 +42,14 @@ internal static class CredentialFlows
     public static Task<HttpResponseMessage> RevokeAsync(Browser browser, Guid id, string reason = "routine") =>
         browser.PostAsync("/account/credentials/" + id + "/revoke", new { reason });
 
+    /// <summary>The account's credential list as the web session sees it.</summary>
+    public static async Task<JsonElement> ListedAsync(Browser browser)
+    {
+        using var response = await browser.GetAsync("/account/credentials");
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
     public static async Task<ApiCredential> RowAsync(IdentityHost host, Guid userId, Guid id)
     {
         await using var context = host.Contexts.For(userId);

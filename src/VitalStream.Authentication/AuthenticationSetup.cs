@@ -65,6 +65,7 @@ public static class AuthenticationSetup
         services.AddScoped<OwnerDeletes>();
         services.AddHostedService<DeletedSamplePurge>();
 
+        services.AddSingleton<CredentialIntegrity>();
         services.AddScoped<CredentialIssuer>();
         services.AddScoped<CredentialRevocation>();
         services.AddScoped<CredentialRewraps>();

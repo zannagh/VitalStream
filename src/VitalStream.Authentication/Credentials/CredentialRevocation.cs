@@ -17,13 +17,13 @@ namespace VitalStream.Authentication.Credentials;
 /// Revoking as leaked then rotates every group it could read (<see cref="KeyManifestUpdates.RotateGroupAsync"/>): data
 /// uploaded afterwards is sealed to keys it never had, and the remaining credentials of those groups get the new keys.
 /// Which groups it could read is taken from the group wraps it held (read before they are deleted), together with its
-/// read scopes, so a scope removed in the database cannot make a leaked revoke skip a group it held a key of. What it
-/// could already read stays readable to a holder of its secret and an older backup (accepted residual). The leaked
-/// mark is set only once every rotation is done, and is never a reason to skip: every leaked revoke rotates the groups
-/// again, so a mark set by a database writer cannot turn the owner's leaked revoke into a no-op (the database also
-/// allows the mark only on a revoked row).
+/// read scopes when the row's integrity tag holds; when the tag does not hold, every group is rotated. A scope removed
+/// in the database therefore cannot make a leaked revoke skip a group. What it could already read stays readable to a
+/// holder of its secret and an older backup (accepted residual). The leaked mark is set only once every rotation is
+/// done, and is never a reason to skip: every leaked revoke rotates the groups again, so a mark set by a database
+/// writer cannot turn the owner's leaked revoke into a no-op (the database also allows the mark only on a revoked row).
 /// </summary>
-public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManifestUpdates manifests, TimeProvider time)
+public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManifestUpdates manifests, CredentialIntegrity integrity, TimeProvider time)
 {
     public async Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken)
     {
@@ -55,7 +55,8 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
 
     // The credential as it is after revocation and the groups it could read; null when the account has no such
     // credential. Repeat-safe. Wraps are deleted even for a row already marked revoked, so a row a database writer
-    // marked revoked while leaving its wraps in place is cleaned up, and its groups are still counted.
+    // marked revoked while leaving its wraps in place is cleaned up, and its groups are still counted. A row whose tag
+    // did not hold before keeps a failing tag, so a later leaked revoke still rotates every group.
     private async Task<(ApiCredential? Credential, IReadOnlyList<TypeGroup> Groups)> RevokeRowAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
@@ -78,11 +79,13 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
                 return (credential, groups);
             }
 
+            var authentic = integrity.Verify(credential);
             var now = time.GetUtcNow();
             credential.RevokedAt = now;
             credential.AccessWrapNonce = null;
             credential.AccessWrapCiphertext = null;
             credential.SealedAccessKey = null;
+            credential.RowMac = authentic ? integrity.Tag(credential) : null;
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.CredentialRevoked, now, credentialId: credentialId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -90,9 +93,14 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
         });
     }
 
-    // The groups of its wraps (normally none once revoked), plus its read scopes.
-    private static async Task<IReadOnlyList<TypeGroup>> ReadableGroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
+    // The groups of its wraps, plus its read scopes if the row is authentic; every group that has a key otherwise.
+    private async Task<IReadOnlyList<TypeGroup>> ReadableGroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
     {
+        if (!integrity.Verify(credential))
+        {
+            return await context.GroupKeys.Select(g => g.Group).Distinct().OrderBy(g => g).ToListAsync(cancellationToken);
+        }
+
         var wrapped = await context.KeyWraps
             .Where(w => w.CredentialId == credential.Id && w.Group != null)
             .Select(w => w.Group!.Value)
