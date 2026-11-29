@@ -8,6 +8,12 @@ public sealed record PageOutcome(int Status, object? Value)
 {
     public bool Succeeded => Status is >= 200 and < 300;
 
+    /// <summary>
+    /// True only when the step-up check itself refused, so that entering the passphrase helps. A 403 from the handler
+    /// means something else.
+    /// </summary>
+    public bool StepUpRequired { get; init; }
+
     public static PageOutcome From(IResult result) => new(
         (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK,
         (result as IValueHttpResult)?.Value);
