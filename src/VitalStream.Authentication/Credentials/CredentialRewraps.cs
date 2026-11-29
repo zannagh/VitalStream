@@ -17,13 +17,13 @@ namespace VitalStream.Authentication.Credentials;
 /// Gives a rotated group's new key to the credentials that could read the group until now. Runs inside the rotation's
 /// transaction, after the account row is locked, so a credential saved before it is seen and one saved after it
 /// already wraps the new epoch (see <see cref="CredentialIssuer"/>). A credential qualifies only by what it holds, never
-/// by its scopes text: its wrap of the previous epoch opens under its access key (opened from the copy sealed under
-/// this session's root key) to the key stored for that epoch. A scope added in the
+/// by its scopes text: its row's integrity tag holds, and its wrap of the previous epoch opens under its access key
+/// (opened from the copy sealed under this session's root key) to the key stored for that epoch. A scope added in the
 /// database therefore earns nothing. A credential whose key material does not open is skipped and named in a notice;
 /// one bad row never stops the rotation. Revoked credentials hold no access key and get nothing; that is what keeps a
 /// credential revoked as leaked away from data uploaded after the rotation.
 /// </summary>
-public sealed class CredentialRewraps(KeyVault vault, TimeProvider time)
+public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integrity, TimeProvider time)
 {
     /// <summary>Adds the wraps (and notices for skipped credentials) to <paramref name="context"/>; false when the session's keys are not current.</summary>
     public async Task<bool> AddAsync(
@@ -69,7 +69,7 @@ public sealed class CredentialRewraps(KeyVault vault, TimeProvider time)
         return true;
     }
 
-    private static RewrapResult Wrap(UnlockedKeys keys, List<CredentialHolding> holders, byte[] previousKey, int groupEpoch, Key groupKey)
+    private RewrapResult Wrap(UnlockedKeys keys, List<CredentialHolding> holders, byte[] previousKey, int groupEpoch, Key groupKey)
     {
         var result = new RewrapResult();
         foreach (var (credential, held) in holders)
@@ -87,9 +87,14 @@ public sealed class CredentialRewraps(KeyVault vault, TimeProvider time)
         return result;
     }
 
-    // Null when its key material does not open to the previous epoch's key.
-    private static KeyWrap? TryWrap(UnlockedKeys keys, ApiCredential credential, KeyWrap held, byte[] previousKey, int groupEpoch, Key groupKey)
+    // Null when the row is not authentic or its key material does not open to the previous epoch's key.
+    private KeyWrap? TryWrap(UnlockedKeys keys, ApiCredential credential, KeyWrap held, byte[] previousKey, int groupEpoch, Key groupKey)
     {
+        if (!integrity.Verify(credential))
+        {
+            return null;
+        }
+
         try
         {
             using var access = CredentialAccessKey.OpenWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential), credential.SealedAccessKey!);

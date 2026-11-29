@@ -34,9 +34,20 @@ public static class CredentialEndpoints
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
         var rows = await context.ApiCredentials.AsNoTracking()
             .OrderByDescending(c => c.CreatedAt)
-            .Select(c => new CredentialView(c.Id, c.Name, c.Scopes, c.CreatedAt, c.ExpiresAt, c.LastUsedAt, c.KnownNetworks, c.RevokedAt, c.RevokedForCause))
+            .Select(c => new CredentialView(
+                c.Id,
+                c.Name,
+                c.Scopes,
+                c.CreatedAt,
+                c.ExpiresAt,
+                c.LastUsedAt,
+                c.KnownNetworks,
+                c.RevokedAt,
+                c.RevokedForCause,
+                c.RevokedAt == null && c.KeyEpoch != epoch))
             .ToListAsync(cancellationToken);
         return Results.Ok(rows);
     }
