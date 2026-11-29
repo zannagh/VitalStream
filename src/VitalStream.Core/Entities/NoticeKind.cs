@@ -65,4 +65,10 @@ public enum NoticeKind
 
     /// <summary>An API credential was used from a network it had not been used from before, its first use included.</summary>
     CredentialNewNetwork,
+
+    /// <summary>
+    /// A group rotation skipped an API credential whose stored key material did not open (corrupt, or written outside
+    /// the server); it does not get the group's new key.
+    /// </summary>
+    CredentialKeyUnusable,
 }

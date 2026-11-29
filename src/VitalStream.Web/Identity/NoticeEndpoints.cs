@@ -32,13 +32,19 @@ public static class NoticeEndpoints
             .OrderByDescending(n => n.CreatedAt)
             .ThenByDescending(n => n.Id)
             .Take(PageSize)
-            .Select(n => new { Notice = n, Device = context.Devices.Where(d => d.Id == n.DeviceId).Select(d => new { d.Model, d.CreatedAt }).FirstOrDefault() })
+            .Select(n => new
+            {
+                Notice = n,
+                Device = context.Devices.Where(d => d.Id == n.DeviceId).Select(d => new { d.Model, d.CreatedAt }).FirstOrDefault(),
+                Credential = context.ApiCredentials.Where(c => c.Id == n.CredentialId).Select(c => new { c.Id, c.Name }).FirstOrDefault(),
+            })
             .ToListAsync(cancellationToken);
         var views = notices.Select(row => new NoticeView(
             row.Notice.Id,
             row.Notice.Kind.ToString(),
             row.Notice.Group is { } group ? TypeGroupNames.NameOf(group) : null,
             row.Device is { } device ? new NoticeDevice(device.Model, device.CreatedAt) : null,
+            row.Credential is { } credential ? new NoticeCredential(credential.Id, credential.Name) : null,
             row.Notice.CreatedAt,
             row.Notice.ReadAt is not null));
         return new NoticeFeed(resetDueAt, [.. views]);

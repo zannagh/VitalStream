@@ -1,0 +1,81 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Buffers.Text;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Credentials;
+using VitalStream.Core.Entities;
+using VitalStream.Web.Tests.Accounts;
+using VitalStream.Web.Tests.Identity;
+
+namespace VitalStream.Web.Tests.Credentials;
+
+/// <summary>Accounts with keys, and credentials made through the web endpoints.</summary>
+internal static class CredentialFlows
+{
+    /// <summary>An account set up with keys and a session unlocked with its passphrase.</summary>
+    public static async Task<(Guid UserId, Browser Browser, string Passphrase)> UnlockedAccountAsync(IdentityHost host)
+    {
+        var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        (await UnlockTests.UnlockAsync(browser, passphrase)).EnsureSuccessStatusCode();
+        return (userId, browser, passphrase);
+    }
+
+    public static object Body(string[]? read = null, string[]? writes = null, string[]? consent = null, int? days = null, string name = "Synthetic consumer") =>
+        new { name, readGroups = read ?? ["vitals"], writes, readsOwnWrites = false, consentedRestrictedTypes = consent, expiresInDays = days };
+
+    public static Task<HttpResponseMessage> CreateAsync(Browser browser, object? body = null) =>
+        browser.PostAsync("/account/credentials", body ?? Body());
+
+    /// <summary>Makes a credential and returns its id and the credential text shown once.</summary>
+    public static async Task<(Guid Id, string Credential)> CreatedAsync(Browser browser, object? body = null)
+    {
+        using var response = await CreateAsync(browser, body);
+        response.EnsureSuccessStatusCode();
+        var created = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (created.GetProperty("id").GetGuid(), created.GetProperty("credential").GetString()!);
+    }
+
+    public static Task<HttpResponseMessage> RevokeAsync(Browser browser, Guid id, string reason = "routine") =>
+        browser.PostAsync("/account/credentials/" + id + "/revoke", new { reason });
+
+    public static async Task<ApiCredential> RowAsync(IdentityHost host, Guid userId, Guid id)
+    {
+        await using var context = host.Contexts.For(userId);
+        return await context.ApiCredentials.AsNoTracking().SingleAsync(c => c.Id == id);
+    }
+
+    /// <summary>What the server makes of a presented credential, as the API middleware asks it.</summary>
+    public static async Task<CredentialAuthOutcome> AuthenticateAsync(IdentityHost host, string credential)
+    {
+        if (!ApiCredentialToken.TryParse(credential, out var id, out var secret))
+        {
+            return CredentialAuthOutcome.Unknown;
+        }
+
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<CredentialAuthenticator>().AuthenticateAsync(id, secret, CancellationToken.None)).Outcome;
+    }
+
+    /// <summary>The groups whose current key the credential's secret opens.</summary>
+    public static async Task<IReadOnlyList<string>> ReadableGroupsAsync(IdentityHost host, Guid userId, Guid id, string credential)
+    {
+        var row = await RowAsync(host, userId, id);
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<CredentialKeyring>().ReadableGroupsAsync(row, Secret(credential), CancellationToken.None);
+    }
+
+    // The secret starts after "vs_", the 32-hex id and "_"; base64url text may itself contain "_".
+    public static string SecretText(string credential) => credential[(ApiCredentialToken.Prefix.Length + 33)..];
+
+    public static byte[] Secret(string credential) => Base64Url.DecodeFromChars(SecretText(credential));
+
+    public static async Task<List<KeyWrap>> WrapsAsync(IdentityHost host, Guid userId, Guid id)
+    {
+        await using var context = host.Contexts.For(userId);
+        return await context.KeyWraps.AsNoTracking().Where(w => w.CredentialId == id).ToListAsync();
+    }
+}

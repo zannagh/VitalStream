@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -18,11 +19,18 @@ namespace VitalStream.Authentication.Keys;
 /// holds an old key keeps what they could read (accepted residual), new data is sealed to the new key. Both need the
 /// session's unlocked keys and run as one transaction inside the execution strategy, safe to repeat.
 /// </summary>
-public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault vault, InstanceKeys instance, ManifestAnchors anchors, TimeProvider time)
+public sealed class KeyManifestUpdates(
+    BoundContextFactory contexts,
+    KeyVault vault,
+    InstanceKeys instance,
+    ManifestAnchors anchors,
+    CredentialRewraps rewraps,
+    TimeProvider time)
 {
     /// <summary>
     /// Rotates <paramref name="group"/>. The new key joins this session's keys; the account's other sessions are
-    /// locked, since they do not hold it. False when the session is not unlocked or the keys changed meanwhile.
+    /// locked, since they do not hold it. Every live credential that may read the group gets the new key too. False
+    /// when the session is not unlocked or the keys changed meanwhile.
     /// </summary>
     public async Task<bool> RotateGroupAsync(Guid userId, Guid sessionId, TypeGroup group, CancellationToken cancellationToken)
     {
@@ -44,14 +52,15 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
             }
 
             var row = new GroupKey { UserId = userId, Group = group, GroupEpoch = epoch, PublicKey = GroupKeys.PublicKeyBytes(key), WrappedPrivateKey = sealedKey };
-            if (!await PublishAsync(user, sessionId, row, NoticeRows.New(userId, NoticeKind.GroupRotated, time.GetUtcNow(), group), cancellationToken))
+            var notice = NoticeRows.New(userId, NoticeKind.GroupRotated, time.GetUtcNow(), group);
+            Key held = key;
+            if (!await PublishAsync(user, sessionId, row, notice, c => rewraps.AddAsync(c, sessionId, user, group, epoch, held, cancellationToken), cancellationToken))
             {
                 return false;
             }
 
             // Locked first, as after every key change: unlocks still running read the keys without the new group key.
             vault.LockOthers(userId, sessionId);
-            var held = key;
             if (vault.TryUse(sessionId, userId, k => Hand(k, group, epoch, held), out _))
             {
                 key = null;
@@ -78,7 +87,7 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
             return;
         }
 
-        await PublishAsync(user, sessionId, null, NoticeRows.New(userId, NoticeKind.QueueSigningKeyChanged, time.GetUtcNow()), cancellationToken);
+        await PublishAsync(user, sessionId, null, NoticeRows.New(userId, NoticeKind.QueueSigningKeyChanged, time.GetUtcNow()), null, cancellationToken);
     }
 
     private static bool Hand(UnlockedKeys keys, TypeGroup group, int epoch, Key key)
@@ -105,7 +114,13 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
 
     // The counter update locks the account's row first, so a concurrent change of the same account waits, then sees
     // this one's rows. A repeat after a lost commit reply finds its own group key and reports success.
-    private async Task<bool> PublishAsync(User user, Guid sessionId, GroupKey? added, Notice notice, CancellationToken cancellationToken)
+    private async Task<bool> PublishAsync(
+        User user,
+        Guid sessionId,
+        GroupKey? added,
+        Notice notice,
+        Func<VitalStreamDbContext, Task<bool>>? alongside,
+        CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(user.Id);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -128,6 +143,10 @@ public sealed class KeyManifestUpdates(BoundContextFactory contexts, KeyVault va
 
                 rows.Add(added);
                 context.GroupKeys.Add(Copy(added));
+                if (alongside is not null && !await alongside(context))
+                {
+                    return false;
+                }
             }
 
             var current = await context.Users.AsNoTracking().SingleAsync(cancellationToken);

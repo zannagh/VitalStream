@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
@@ -63,6 +64,12 @@ public static class AuthenticationSetup
         services.AddScoped<DeviceDeletes>();
         services.AddScoped<OwnerDeletes>();
         services.AddHostedService<DeletedSamplePurge>();
+
+        services.AddScoped<CredentialIssuer>();
+        services.AddScoped<CredentialRevocation>();
+        services.AddScoped<CredentialRewraps>();
+        services.AddScoped<CredentialAuthenticator>();
+        services.AddScoped<CredentialKeyring>();
         return services;
     }
 
