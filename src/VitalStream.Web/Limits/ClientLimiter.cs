@@ -35,7 +35,14 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
     public int TrackedClients => windows.Count;
 
     /// <summary>Takes one permit; false when the client's window is used up.</summary>
-    public bool TryAcquire(IReadOnlyList<string> keys) => Take(Resolve(keys), time.GetUtcNow());
+    public bool TryAcquire(IReadOnlyList<string> keys) => Take(Resolve(keys), time.GetUtcNow(), 1);
+
+    /// <summary>Takes <paramref name="cost"/> permits at once, or none; false when the window has fewer left.</summary>
+    public bool TryAcquire(IReadOnlyList<string> keys, int cost)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cost);
+        return Take(Resolve(keys), time.GetUtcNow(), cost);
+    }
 
     /// <summary>Whether the client's window has a permit left, without taking it.</summary>
     public bool HasPermit(IReadOnlyList<string> keys)
@@ -86,24 +93,24 @@ public sealed class ClientLimiter(int permits, TimeSpan window, int maxClients, 
         return null;
     }
 
-    private bool Take(string key, DateTimeOffset now)
+    private bool Take(string key, DateTimeOffset now, int cost)
     {
         var granted = false;
         windows.AddOrUpdate(
             key,
             _ =>
             {
-                granted = true;
+                granted = cost <= permits;
                 var stamp = Interlocked.Increment(ref stamps);
                 created.Enqueue((key, stamp));
-                return (now, 1, stamp);
+                return (now, granted ? cost : 0, stamp);
             },
             (_, current) =>
             {
-                granted = now - current.Start >= window || current.Count < permits;
-                return now - current.Start >= window
-                    ? (now, 1, current.Created)
-                    : (current.Start, current.Count + (granted ? 1 : 0), current.Created);
+                var expired = now - current.Start >= window;
+                var used = expired ? 0 : current.Count;
+                granted = used + cost <= permits;
+                return (expired ? now : current.Start, used + (granted ? cost : 0), current.Created);
             });
         return granted;
     }

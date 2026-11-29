@@ -1,6 +1,8 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Authentication.ApiReads;
+using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Web.Api;
@@ -28,6 +30,9 @@ public sealed class ApiCaller
 
     /// <summary>Gets the groups whose newest key the presented secret opens, sorted by name.</summary>
     public IReadOnlyList<string> ReadableGroups => credential is null ? throw new InvalidOperationException("The request has no credential.") : readable;
+
+    /// <summary>Gets what data reads may use: the credential, its secret and the readable groups.</summary>
+    public ApiReadAccess Access => new(Credential, Secret, [.. ReadableGroups.Select(TypeGroupNames.Parse)]);
 
     public bool CanRead(string group) => credential is not null && readable.Contains(group, StringComparer.Ordinal);
 
