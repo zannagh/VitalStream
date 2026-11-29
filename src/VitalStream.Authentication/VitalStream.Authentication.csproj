@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="VitalStream.Web.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Passphrases/eff-large-wordlist.txt" LogicalName="VitalStream.Authentication.eff-large-wordlist.txt" />
   </ItemGroup>
 

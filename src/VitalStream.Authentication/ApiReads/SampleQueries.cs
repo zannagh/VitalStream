@@ -36,25 +36,30 @@ internal static class SampleQueries
     /// </summary>
     public static async Task<List<ReadRow>> RangeAsync(VitalStreamDbContext context, TypeGroup group, SampleRange range, (long Start, long Seq) after, int take, CancellationToken cancellationToken)
     {
-        var (from, to, type) = (range.FromUs, range.ToUs, range.Type);
-        var (afterStart, afterSeq) = after;
-        Expression<Func<Sample, bool>> live = s => s.Group == group && s.Type == type && s.DeletedAt == null;
-        Expression<Func<Sample, bool>> past = s => s.StartUs > afterStart || (s.StartUs == afterStart && s.ChangeSeq > afterSeq);
-        var rows = new List<ReadRow>();
-        if (afterStart < from)
-        {
-            var running = context.Samples.FromSql($"SELECT * FROM samples WHERE numrange(start_us::numeric, end_us::numeric, '()') @> {from}::numeric");
-            rows = await running.AsNoTracking().Where(live).Where(s => s.StartUs < from).Where(past)
-                .OrderBy(s => s.StartUs).ThenBy(s => s.ChangeSeq).Take(take).Select(Columns).ToListAsync(cancellationToken);
-        }
-
+        var rows = after.Start < range.FromUs ? await Running(context, group, range, after, take).ToListAsync(cancellationToken) : [];
         if (rows.Count < take)
         {
-            rows.AddRange(await context.Samples.AsNoTracking().Where(live).Where(s => s.StartUs >= from && s.StartUs < to && s.EndUs > from).Where(past)
-                .OrderBy(s => s.StartUs).ThenBy(s => s.ChangeSeq).Take(take - rows.Count).Select(Columns).ToListAsync(cancellationToken));
+            rows.AddRange(await Starting(context, group, range, after, take - rows.Count).ToListAsync(cancellationToken));
         }
 
         return rows;
+    }
+
+    /// <summary>Live samples that started before the range and still run at its start, after the position; by the span index.</summary>
+    public static IQueryable<ReadRow> Running(VitalStreamDbContext context, TypeGroup group, SampleRange range, (long Start, long Seq) after, int take)
+    {
+        var from = range.FromUs;
+        return context.Samples.FromSql($"SELECT * FROM samples WHERE numrange(start_us::numeric, end_us::numeric, '()') @> {from}::numeric")
+            .AsNoTracking().Where(Live(group, range.Type)).Where(s => s.StartUs < from).Where(Past(after))
+            .OrderBy(s => s.StartUs).ThenBy(s => s.ChangeSeq).Take(take).Select(Columns);
+    }
+
+    /// <summary>Live samples that start inside the range, after the position; by the start index.</summary>
+    public static IQueryable<ReadRow> Starting(VitalStreamDbContext context, TypeGroup group, SampleRange range, (long Start, long Seq) after, int take)
+    {
+        var (from, to) = (range.FromUs, range.ToUs);
+        return context.Samples.AsNoTracking().Where(Live(group, range.Type)).Where(s => s.StartUs >= from && s.StartUs < to && s.EndUs > from).Where(Past(after))
+            .OrderBy(s => s.StartUs).ThenBy(s => s.ChangeSeq).Take(take).Select(Columns);
     }
 
     /// <summary>One live sample of the given groups, or null.</summary>
@@ -141,5 +146,13 @@ internal static class SampleQueries
             .Select(s => new { s.Uuid, s.ChangeSeq, s.Nonce, s.Ciphertext })
             .ToDictionaryAsync(p => p.Uuid, cancellationToken);
         return [.. page.Select(r => payloads.TryGetValue(r.Uuid, out var p) && p.ChangeSeq == r.ChangeSeq ? r with { Nonce = p.Nonce, Ciphertext = p.Ciphertext } : r)];
+    }
+
+    private static Expression<Func<Sample, bool>> Live(TypeGroup group, string type) => s => s.Group == group && s.Type == type && s.DeletedAt == null;
+
+    private static Expression<Func<Sample, bool>> Past((long Start, long Seq) after)
+    {
+        var (afterStart, afterSeq) = after;
+        return s => s.StartUs > afterStart || (s.StartUs == afterStart && s.ChangeSeq > afterSeq);
     }
 }
