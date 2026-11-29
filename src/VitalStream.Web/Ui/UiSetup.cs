@@ -16,8 +16,10 @@ public static class UiSetup
         builder.Services.AddRazorComponents();
         builder.Services.AddScoped<PageActions>();
 
-        // Only antiforgery tokens use this ring. Keys in memory: nothing on disk, and a restart only means a form
-        // that was open across it has to be loaded again.
+        // This replaces data protection for the WHOLE host, not only for antiforgery, which is its one user today: keys
+        // in memory, so a restart only means that a form open across it has to be loaded again. Whatever later has to
+        // read protected data after a restart (an external sign-in such as Sign in with Apple, for example) must not use
+        // this provider: it needs persisted, encrypted keys of its own, or this registration replaced by such a ring.
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
     }
 
