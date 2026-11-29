@@ -25,6 +25,21 @@ public sealed class PageActions(RequestUser user, KeyVault vault, IdentityLimite
             : new PageOutcome(StatusCodes.Status429TooManyRequests, null);
     }
 
-    public Task<PageOutcome> StepUpAsync(HttpContext http, Func<Task<IResult>> handler) =>
-        PostAsync(http, () => RecentPassphraseFilter.Refusal(user, vault) is { } refusal ? Task.FromResult(refusal) : handler());
+    public async Task<PageOutcome> StepUpAsync(HttpContext http, Func<Task<IResult>> handler)
+    {
+        var refusedByStepUp = false;
+        var outcome = await PostAsync(
+            http,
+            () =>
+            {
+                if (RecentPassphraseFilter.Refusal(user, vault) is not { } refusal)
+                {
+                    return handler();
+                }
+
+                refusedByStepUp = true;
+                return Task.FromResult(refusal);
+            });
+        return outcome with { StepUpRequired = refusedByStepUp && outcome.Status == StatusCodes.Status403Forbidden };
+    }
 }

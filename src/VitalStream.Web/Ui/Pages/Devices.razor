@@ -78,7 +78,7 @@
             return;
         }
 
-        Refuse(outcome.Status, outcome.Status switch
+        Refuse(outcome, outcome.Status switch
         {
             StatusCodes.Status429TooManyRequests => "Too many unused codes or too many requests. Wait 10 minutes and try again.",
             StatusCodes.Status409Conflict => "This server has no public address set, so phones cannot be paired.",
@@ -91,18 +91,18 @@
         var outcome = await Actions.StepUpAsync(Http, () => DeviceEndpoints.UnpairAsync(Device, Viewer, Unpairing, Http.RequestAborted));
         if (outcome.Succeeded)
         {
-            Navigation.NavigateTo("devices?done=unpaired");
+            Navigation.NavigateTo("/devices?done=unpaired");
             return;
         }
 
-        Refuse(outcome.Status, outcome.Status == StatusCodes.Status409Conflict
+        Refuse(outcome, outcome.Status == StatusCodes.Status409Conflict
             ? "This is the last phone while a reset or deletion is pending. It stays paired so that it can cancel it."
             : CommonMessages.For(outcome.Status));
     }
 
-    private void Refuse(int status, string message)
+    private void Refuse(PageOutcome outcome, string message)
     {
-        stepUpNeeded = status == StatusCodes.Status403Forbidden;
+        stepUpNeeded = outcome.StepUpRequired;
         error = stepUpNeeded ? null : message;
     }
 }
