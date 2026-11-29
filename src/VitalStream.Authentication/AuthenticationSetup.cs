@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Credentials;
@@ -76,6 +77,9 @@ public static class AuthenticationSetup
         services.AddScoped<CredentialUsage>();
         services.AddScoped<CredentialKeyring>();
         services.AddVitalStreamApple();
+        services.AddSingleton<ApiCursors>();
+        services.AddScoped<ApiSampleReader>();
+        services.AddScoped<SampleCatalog>();
         return services;
     }
 

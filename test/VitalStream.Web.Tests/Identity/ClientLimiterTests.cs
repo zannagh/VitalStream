@@ -75,6 +75,22 @@ public sealed class ClientLimiterTests
     }
 
     [Fact]
+    public void WeightedTake_TakesAllOrNothing_AndRefusesMoreThanAWindowHolds()
+    {
+        var limiter = new ClientLimiter(10, TimeSpan.FromMinutes(1), 10, clock);
+
+        Assert.False(limiter.TryAcquire(["a"], 11));
+        Assert.True(limiter.TryAcquire(["a"], 7));
+        Assert.False(limiter.TryAcquire(["a"], 4));
+        Assert.True(limiter.TryAcquire(["a"], 3));
+        Assert.False(limiter.TryAcquire(["a"]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => limiter.TryAcquire(["a"], 0));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(limiter.TryAcquire(["a"], 10));
+    }
+
+    [Fact]
     public void ManyClients_AreBounded_ByEvictingTheOldest_WithoutASharedWindow()
     {
         var limiter = new ClientLimiter(2, TimeSpan.FromMinutes(1), 100, clock);
