@@ -73,6 +73,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<Notice> Notices => Set<Notice>();
 
+    public DbSet<AppleAccount> AppleAccounts => Set<AppleAccount>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ChangeTracker.EnsureOwnedChanges(CurrentUserId);
