@@ -17,9 +17,11 @@ namespace VitalStream.Authentication.Credentials;
 /// Revoking as leaked then rotates every group it could read (<see cref="KeyManifestUpdates.RotateGroupAsync"/>): data
 /// uploaded afterwards is sealed to keys it never had, and the remaining credentials of those groups get the new keys.
 /// Which groups it could read is taken from the group wraps it held (read before they are deleted), together with its
-/// read scopes, so a scope removed in the database cannot make a leaked revoke skip a group it held a key of. What it could already read stays readable to a
-/// holder of its secret and an older backup (accepted residual). The leaked mark is set only once every rotation is
-/// done, so asking again after a failure rotates again.
+/// read scopes, so a scope removed in the database cannot make a leaked revoke skip a group it held a key of. What it
+/// could already read stays readable to a holder of its secret and an older backup (accepted residual). The leaked
+/// mark is set only once every rotation is done, and is never a reason to skip: every leaked revoke rotates the groups
+/// again, so a mark set by a database writer cannot turn the owner's leaked revoke into a no-op (the database also
+/// allows the mark only on a revoked row).
 /// </summary>
 public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManifestUpdates manifests, TimeProvider time)
 {
@@ -31,7 +33,8 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
             return RevokeOutcome.NotFound;
         }
 
-        if (!asLeaked || revoked.RevokedForCause)
+        // Never skipped on the stored leaked mark: a repeat rotates again, which costs a new group epoch and is safe.
+        if (!asLeaked)
         {
             return RevokeOutcome.Revoked;
         }
@@ -51,7 +54,8 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
     }
 
     // The credential as it is after revocation and the groups it could read; null when the account has no such
-    // credential. Repeat-safe.
+    // credential. Repeat-safe. Wraps are deleted even for a row already marked revoked, so a row a database writer
+    // marked revoked while leaving its wraps in place is cleaned up, and its groups are still counted.
     private async Task<(ApiCredential? Credential, IReadOnlyList<TypeGroup> Groups)> RevokeRowAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
@@ -67,12 +71,13 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
             }
 
             var groups = await ReadableGroupsAsync(context, credential, cancellationToken);
+            await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)
             {
+                await transaction.CommitAsync(cancellationToken);
                 return (credential, groups);
             }
 
-            await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             var now = time.GetUtcNow();
             credential.RevokedAt = now;
             credential.AccessWrapNonce = null;
@@ -85,7 +90,7 @@ public sealed class CredentialRevocation(BoundContextFactory contexts, KeyManife
         });
     }
 
-    // The groups of its wraps (none once revoked), plus its read scopes.
+    // The groups of its wraps (normally none once revoked), plus its read scopes.
     private static async Task<IReadOnlyList<TypeGroup>> ReadableGroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
     {
         var wrapped = await context.KeyWraps
