@@ -9,6 +9,7 @@ namespace VitalStream.Web.Tests.Ui;
 public sealed class NextPagesTests
 {
     [Theory]
+    [InlineData("data", "/data")]
     [InlineData("devices", "/devices")]
     [InlineData("security", "/security")]
     [InlineData("security-keys", "/security/keys")]

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
+using VitalStream.Crypto.Payload;
 
 namespace VitalStream.Authentication.Browsing;
 
@@ -18,7 +19,16 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
 
     public const int MaxPayloadChars = 4096;
 
-    /// <summary>The types the account holds live samples of, or null when the session is locked.</summary>
+    /// <summary>
+    /// The largest ciphertext a view loads and opens: 8 KiB of padded payload and the tag. A device may store far larger
+    /// ones, and a view must not carry all of them out of the database.
+    /// </summary>
+    public const int MaxCiphertextBytes = (8 * 1024) + SamplePayloadCipher.TagSize;
+
+    /// <summary>
+    /// The types the account holds live samples of, or null when the session is locked. It groups all of them, so the
+    /// caller charges each call to a rate limit.
+    /// </summary>
     public async Task<IReadOnlyList<SampleTypeSummary>?> TypesAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken)
     {
         if (!vault.IsUnlocked(sessionId, userId))
@@ -49,13 +59,9 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         }
 
         await using var context = contexts.For(userId);
-        var rows = await Live(context, userId)
-            .Where(s => s.Type == query.Type && s.StartUs >= query.FromUs && s.StartUs < query.BeforeUs)
-            .OrderByDescending(s => s.StartUs).ThenBy(s => s.Uuid)
-            .Take(MaxRows + 1)
-            .ToListAsync(cancellationToken);
+        var rows = await Rows(context, userId, query).ToListAsync(cancellationToken);
         var shown = rows.Take(MaxRows).Reverse().ToList();
-        var keyIds = shown.Select(s => s.DataKeyId).Distinct().ToList();
+        var keyIds = shown.Where(s => !s.TooLarge).Select(s => s.DataKeyId).Distinct().ToList();
         var dataKeys = await context.DataKeys.AsNoTracking()
             .Where(k => k.UserId == userId && keyIds.Contains(k.Id))
             .ToDictionaryAsync(k => k.Id, cancellationToken);
@@ -69,6 +75,31 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             },
             out var samples);
         return open ? new DecryptedSamples(samples!, rows.Count > MaxRows) : null;
+    }
+
+    /// <summary>
+    /// The query of a view, newest first with one row to spare: only the needed columns, and the database itself keeps
+    /// back every ciphertext above <see cref="MaxCiphertextBytes"/>.
+    /// </summary>
+    public static IQueryable<SampleRow> Rows(VitalStreamDbContext context, Guid userId, SampleQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(query);
+        return Live(context, userId)
+            .Where(s => s.Type == query.Type && s.StartUs >= query.FromUs && s.StartUs < query.BeforeUs)
+            .OrderByDescending(s => s.StartUs).ThenBy(s => s.Uuid)
+            .Take(MaxRows + 1)
+            .Select(s => new SampleRow(
+                s.Uuid,
+                s.Type,
+                s.StartUs,
+                s.EndUs,
+                s.SourceId,
+                s.PayloadVersion,
+                s.DataKeyId,
+                s.Nonce,
+                s.Ciphertext!.Length <= MaxCiphertextBytes ? s.Ciphertext : null,
+                s.Ciphertext!.Length > MaxCiphertextBytes));
     }
 
     private static IQueryable<Sample> Live(VitalStreamDbContext context, Guid userId) =>

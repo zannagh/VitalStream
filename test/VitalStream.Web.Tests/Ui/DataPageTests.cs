@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Core.Tests;
+using VitalStream.Web.Limits;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
@@ -71,6 +72,25 @@ public sealed class DataPageTests
         Assert.Contains("3 samples", inside.Text, StringComparison.Ordinal);
         Assert.Contains("No chart", inside.Text, StringComparison.Ordinal);
         Assert.Contains("not after the last", backwards.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task TheTypeList_IsChargedToTheClientsBudget()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => "synthetic" + i);
+        var page = await browser.OpenAsync("/data");
+        Assert.Contains(SyntheticBatch.StepType, page.Text, StringComparison.Ordinal);
+
+        for (var visit = 0; visit < IdentityLimiters.AuthRequestsPerMinute && page.Html.Contains(SyntheticBatch.StepType, StringComparison.Ordinal); visit++)
+        {
+            page = await browser.OpenAsync("/data");
+        }
+
+        Assert.Contains("Too many attempts", page.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unlock with your passphrase", page.Text, StringComparison.Ordinal);
     }
 
     private static Task<PageResult> ShowAsync(Browser browser, params (string Name, string Value)[] days) =>
