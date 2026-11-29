@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Runtime.CompilerServices;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
@@ -35,7 +34,7 @@ public sealed class UntrustedTextTests
     [Fact]
     public void NoPageSource_TurnsTextIntoMarkup()
     {
-        var root = Path.GetFullPath(Path.Combine(SourceDirectory(), "..", "..", "..", "src", "VitalStream.Web"));
+        var root = Path.Combine(RepositoryRoot(), "src", "VitalStream.Web");
         var sources = Directory.EnumerateFiles(Path.Combine(root, "Ui"), "*.*", SearchOption.AllDirectories)
             .Concat(Directory.EnumerateFiles(Path.Combine(root, "wwwroot"), "*.js", SearchOption.AllDirectories))
             .ToList();
@@ -45,7 +44,17 @@ public sealed class UntrustedTextTests
         Assert.All(sources, file => Assert.DoesNotContain(banned, word => File.ReadAllText(file).Contains(word, StringComparison.Ordinal)));
     }
 
-    private static string SourceDirectory([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+    // Found from the test output, not from the compiler's source paths: CI builds rewrite those.
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Directory.Packages.props")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new InvalidOperationException("The tests do not run inside the repository.");
+    }
 
     private static async Task SeedHostileAsync(IdentityHost host, Guid userId)
     {
