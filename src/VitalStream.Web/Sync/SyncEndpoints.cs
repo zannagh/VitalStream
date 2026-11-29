@@ -15,8 +15,8 @@ using VitalStream.Web.Limits;
 namespace VitalStream.Web.Sync;
 
 /// <summary>
-/// <c>/sync/v1</c>: enrollment with a pairing code, and, with a device credential, the key manifest, upload, the notice
-/// feed, confirming the device after a reset, unpairing itself and cancelling a pending reset. Every database context is
+/// <c>/sync/v1</c>: enrollment with a pairing code, and, with a device credential, the key manifest, upload, the write
+/// queue, the notice feed, confirming the device after a reset, unpairing itself and cancelling a pending reset. Every database context is
 /// bound to the device's account, never to a session.
 /// </summary>
 public static class SyncEndpoints
@@ -33,6 +33,7 @@ public static class SyncEndpoints
         device.MapGet("/notices", NoticesAsync);
         device.MapPost("/device/confirm", ConfirmAsync);
         device.MapUploads();
+        device.MapSyncWrites();
         device.MapDelete("/device", UnpairSelfAsync);
         device.MapDelete("/reset", CancelResetAsync);
     }

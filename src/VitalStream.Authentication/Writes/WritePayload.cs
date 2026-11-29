@@ -9,7 +9,7 @@ namespace VitalStream.Authentication.Writes;
 
 /// <summary>
 /// The plaintext of a queued write as the phone opens it: versioned JSON with the write id (the phone's HealthKit sync
-/// identifier), the operation, the type, the times, value and unit, and the consumer's name and credential id (written
+/// identifier), the operation, the type, the times, value and unit (for a delete: the target sample), and the consumer's name and credential id (written
 /// into HealthKit metadata), padded to 64-byte buckets like sample payloads, so the sealed size says little about the
 /// value. Only the phone it is sealed to can open it.
 /// </summary>
@@ -31,6 +31,16 @@ public static class WritePayload
             {
                 writer.WriteString("unit", request.Unit);
             }
+        });
+    }
+
+    public static byte[] ForDelete(Guid writeId, ApiCredential credential, string type, Guid sampleUuid)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        return Padded(writer =>
+        {
+            Common(writer, writeId, "delete", type, credential);
+            writer.WriteString("sampleUuid", sampleUuid);
         });
     }
 

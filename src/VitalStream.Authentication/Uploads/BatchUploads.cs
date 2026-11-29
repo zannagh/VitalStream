@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -124,6 +125,11 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             CreatedAt = now,
         });
         await context.SaveChangesAsync(cancellationToken);
+        if (fresh.Count > 0)
+        {
+            await WriteVerification.MatchCreatesAsync(context, deviceId, now, cancellationToken);
+        }
+
         return new UploadResult(UploadOutcome.Stored, fresh.Count, rejected);
     }
 }

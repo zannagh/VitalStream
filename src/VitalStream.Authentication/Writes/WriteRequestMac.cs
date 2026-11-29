@@ -36,5 +36,15 @@ public sealed class WriteRequestMac(InstanceKeys instance)
             .ToArray());
     }
 
+    public byte[] ForDelete(Guid credentialId, string idempotencyKey, Guid sampleUuid) =>
+        CredentialRowMac.Compute(instance.Pepper, new CanonicalWriter()
+            .Add(Vs1Suite.Name)
+            .Add(Label)
+            .Add(credentialId)
+            .Add(idempotencyKey)
+            .Add("delete")
+            .Add(sampleUuid)
+            .ToArray());
+
     public override string ToString() => nameof(WriteRequestMac);
 }

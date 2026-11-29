@@ -20,6 +20,15 @@ public sealed class QueuedWrite
 
     public required string Type { get; set; }
 
+    /// <summary>Gets or sets the start of the sample to create (µs UTC), to match it when it comes back; null for a delete.</summary>
+    public long? StartUs { get; set; }
+
+    /// <summary>Gets or sets the end of the sample to create (µs UTC); null for a delete.</summary>
+    public long? EndUs { get; set; }
+
+    /// <summary>Gets or sets the sample a delete removes; null for a create.</summary>
+    public Guid? TargetSampleUuid { get; set; }
+
     public WriteTier Tier { get; set; }
 
     public ConfirmationMode Confirmation { get; set; }
@@ -57,4 +66,10 @@ public sealed class QueuedWrite
     public Guid? AppliedSampleUuid { get; set; }
 
     public DateTimeOffset? VerifiedAt { get; set; }
+
+    /// <summary>Gets or sets why the phone or its owner refused the write; null unless rejected.</summary>
+    public WriteRejection? Rejection { get; set; }
+
+    /// <summary>Gets or sets when the owner was told that the applied write never came back in an upload.</summary>
+    public DateTimeOffset? UnverifiedNoticeAt { get; set; }
 }

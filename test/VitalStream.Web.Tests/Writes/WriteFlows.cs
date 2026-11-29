@@ -90,6 +90,41 @@ internal sealed class WriteFlows : IAsyncDisposable
         return document.RootElement.Clone();
     }
 
+    /// <summary>The phone fetches its writes.</summary>
+    public async Task<List<JsonElement>> FetchAsync()
+    {
+        using var response = await Phone.GetAsync("/sync/v1/writes");
+        response.EnsureSuccessStatusCode();
+        return [.. (await JsonAsync(response)).GetProperty("writes").EnumerateArray()];
+    }
+
+    public Task<HttpResponseMessage> AckAsync(Guid writeId, object body, SyntheticPhone? phone = null) =>
+        (phone ?? Phone).SendAsync(HttpMethod.Post, "/sync/v1/writes/" + writeId + "/ack", body: body);
+
+    /// <summary>The phone uploads one sample with these columns, as after writing it to HealthKit.</summary>
+    public async Task UploadAsync(Guid uuid, string type, string group, long startUs, long endUs)
+    {
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(Host, UserId, [uuid], group: group, type: type, span: (startUs, endUs));
+        using (dataKey)
+        {
+            using var response = await Phone.SendAsync(HttpMethod.Post, "/sync/v1/batches", body: batch);
+            response.EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>Queues a body-mass write, has the phone fetch and apply it as <paramref name="sampleUuid"/>, and upload it.</summary>
+    public async Task<Guid> WrittenAsync(SyntheticConsumer consumer, Guid sampleUuid, string key = "w")
+    {
+        var start = NowUs - 60_000_000;
+        using var queued = await PostAsync(consumer, Request(key, BodyMass, start, 70, "kg"));
+        queued.EnsureSuccessStatusCode();
+        var id = (await JsonAsync(queued)).GetProperty("id").GetGuid();
+        await FetchAsync();
+        (await AckAsync(id, new { outcome = "applied", sampleUuid })).EnsureSuccessStatusCode();
+        await UploadAsync(sampleUuid, BodyMass, "body", start, start);
+        return id;
+    }
+
     public async ValueTask DisposeAsync()
     {
         Phone.Dispose();
