@@ -13,20 +13,24 @@ namespace VitalStream.Web.Identity;
 /// </summary>
 public sealed class RecentPassphraseFilter : IEndpointFilter
 {
-    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    /// <summary>The refusal, or null when the step-up holds. Pages ask the same question (<c>PageActions</c>).</summary>
+    public static IResult? Refusal(RequestUser user, KeyVault vault)
     {
-        var services = context.HttpContext.RequestServices;
-        var user = services.GetRequiredService<RequestUser>();
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(vault);
         if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
             return Results.Unauthorized();
         }
 
-        if (!services.GetRequiredService<KeyVault>().HasRecentPassphrase(sessionId, userId))
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
+        return vault.HasRecentPassphrase(sessionId, userId) ? null : Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
 
-        return await next(context);
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var services = context.HttpContext.RequestServices;
+        return Refusal(services.GetRequiredService<RequestUser>(), services.GetRequiredService<KeyVault>()) is { } refusal
+            ? refusal
+            : await next(context);
     }
 }

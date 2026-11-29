@@ -20,7 +20,7 @@ public sealed class UntrustedTextTests
         await SeedHostileAsync(host, userId);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
 
-        foreach (var path in new[] { "/", "/setup" })
+        foreach (var path in new[] { "/", "/setup", "/devices" })
         {
             var page = await browser.OpenAsync(path);
 

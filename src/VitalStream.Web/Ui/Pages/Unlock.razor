@@ -38,6 +38,9 @@
     private HttpContext Http { get; set; } = null!;
 
     [SupplyParameterFromQuery]
+    private string? Next { get; set; }
+
+    [SupplyParameterFromQuery]
     private string? Done { get; set; }
 
     [SupplyParameterFromForm(Name = "Passphrase", FormName = "unlock")]
@@ -55,7 +58,7 @@
         var outcome = await Actions.PostAsync(Http, () => UnlockEndpoints.UnlockAsync(Http, body, Viewer, Limiters, Passphrases, Queue, Http.RequestAborted));
         if (outcome.Succeeded)
         {
-            Navigation.NavigateTo("/unlock?done=unlocked");
+            Navigation.NavigateTo(NextPages.After(Next, "/unlock?done=unlocked"));
             return;
         }
 

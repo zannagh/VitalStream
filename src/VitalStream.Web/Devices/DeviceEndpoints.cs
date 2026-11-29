@@ -38,7 +38,7 @@ public static class DeviceEndpoints
         _ => Results.NotFound(),
     };
 
-    private static async Task<IResult> PairAsync(
+    internal static async Task<IResult> PairAsync(
         HttpContext http,
         PairingRequest? body,
         RequestUser user,
@@ -81,7 +81,7 @@ public static class DeviceEndpoints
             Fingerprint(SigningKeys.QueueSigningRole, instance.QueueSigningPublicKey)));
     }
 
-    private static async Task<IResult> ListAsync(
+    internal static async Task<IResult> ListAsync(
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
         CancellationToken cancellationToken)
@@ -99,7 +99,7 @@ public static class DeviceEndpoints
         return Results.Ok(devices);
     }
 
-    private static async Task<IResult> UnpairAsync(Guid id, RequestUser user, DeviceUnpairing unpairing, CancellationToken cancellationToken)
+    internal static async Task<IResult> UnpairAsync(Guid id, RequestUser user, DeviceUnpairing unpairing, CancellationToken cancellationToken)
     {
         var outcome = await unpairing.UnpairAsync(user.UserId!.Value, id, NoticeKind.DeviceUnpaired, cancellationToken);
         return ToResult(outcome);

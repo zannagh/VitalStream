@@ -1,0 +1,16 @@
+@* Shown after an action was refused because the passphrase was not typed recently. *@
+@if (Needed)
+{
+    <p class="alert" role="alert">
+        This needs your passphrase typed within the last 10 minutes. Nothing was changed.
+        <a href="/unlock?next=@Next">Enter your passphrase</a>, then try again.
+    </p>
+}
+
+@code {
+    [Parameter]
+    public bool Needed { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Next { get; set; } = string.Empty;
+}
