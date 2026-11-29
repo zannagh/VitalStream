@@ -73,45 +73,11 @@
     });
   };
 
-  const revoke = async (id) => {
-    await fetch(`/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "same-origin" });
-    await refresh();
-  };
-
-  const showSessions = async () => {
-    const list = $("sessions");
-    list.replaceChildren();
-    const sessions = await (await fetch("/auth/sessions", { credentials: "same-origin" })).json();
-    sessions.forEach((session) => {
-      const item = document.createElement("li");
-      item.textContent = `Started ${new Date(session.createdAt).toLocaleString()}${session.current ? " (this one)" : ""} `;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "End";
-      button.addEventListener("click", () => revoke(session.id));
-      item.append(button);
-      list.append(item);
-    });
-  };
-
-  const refresh = async () => {
-    const response = await fetch("/auth/me", { credentials: "same-origin" });
-    const signedIn = response.ok;
-    $("signed-in").hidden = !signedIn;
-    $("signed-out").hidden = signedIn;
-    if (signedIn) {
-      const account = await response.json();
-      $("account-name").textContent = account.name;
-      $("owner").hidden = !account.isOwner;
-      await showSessions();
-    }
-  };
-
   const run = (action) => async () => {
     $("status").textContent = "";
     try {
       await action();
-      await refresh();
+      window.location.assign("/");
     } catch (error) {
       $("status").textContent = error instanceof Error ? error.message : "Something went wrong.";
     }
@@ -127,10 +93,5 @@
       inviteCode: $("invite-code").value.trim() || null,
       name: $("signup-name").value,
     })));
-    $("invite").addEventListener("click", run(async () => {
-      $("invite-output").textContent = (await post("/auth/invites")).code;
-    }));
-    $("logout").addEventListener("click", run(() => post("/auth/logout")));
-    refresh();
   });
 })();

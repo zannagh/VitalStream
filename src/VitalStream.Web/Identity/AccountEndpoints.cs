@@ -23,7 +23,7 @@ public static class AccountEndpoints
         auth.MapPost("/logout", LogoutAsync);
     }
 
-    private static async Task<IResult> LogoutAsync(
+    internal static async Task<IResult> LogoutAsync(
         HttpContext http,
         RequestUser user,
         SessionStore sessions,
@@ -47,24 +47,7 @@ public static class AccountEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> MeAsync(
-        RequestUser user,
-        IDbContextFactory<VitalStreamDbContext> contexts,
-        CancellationToken cancellationToken)
-    {
-        if (user.UserId is null)
-        {
-            return Results.Unauthorized();
-        }
-
-        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-        var account = await context.Users.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        return account is null
-            ? Results.Unauthorized()
-            : Results.Ok(new AccountView(account.Id, account.Name, account.IsOwner));
-    }
-
-    private static async Task<IResult> ListSessionsAsync(
+    internal static async Task<IResult> ListSessionsAsync(
         RequestUser user,
         SessionStore sessions,
         CancellationToken cancellationToken)
@@ -78,7 +61,7 @@ public static class AccountEndpoints
         return Results.Ok(live.Select(s => new SessionView(s.Id, s.CreatedAt, s.LastSeenAt, s.ExpiresAt, s.Id == user.SessionId)));
     }
 
-    private static async Task<IResult> RevokeSessionAsync(
+    internal static async Task<IResult> RevokeSessionAsync(
         Guid id,
         HttpContext http,
         RequestUser user,
@@ -108,5 +91,22 @@ public static class AccountEndpoints
         }
 
         return Results.NoContent();
+    }
+
+    private static async Task<IResult> MeAsync(
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var account = await context.Users.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+        return account is null
+            ? Results.Unauthorized()
+            : Results.Ok(new AccountView(account.Id, account.Name, account.IsOwner));
     }
 }

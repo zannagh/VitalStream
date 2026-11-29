@@ -1,0 +1,13 @@
+@if (!string.IsNullOrEmpty(Text))
+{
+    <p class="@(Success ? "alert ok" : "alert")" role="@(Success ? "status" : "alert")">@Text</p>
+}
+
+@code {
+    /// <summary>One of the page's own fixed messages. Never text from a request.</summary>
+    [Parameter]
+    public string? Text { get; set; }
+
+    [Parameter]
+    public bool Success { get; set; }
+}
