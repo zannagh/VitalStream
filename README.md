@@ -139,7 +139,10 @@ data is held between requests. The only script is `wwwroot/js/passkeys.js` on th
 session unless it is marked `[PublicPage]` (only `/signin` is); without one the request is redirected before anything
 of the page runs. A form calls the same handler as the matching JSON route, behind the same per-client limit, so the
 answers and limits below apply to the pages too. The keys for antiforgery tokens live in memory, so a form left open
-across a restart has to be loaded again.
+across a restart has to be loaded again. A token belongs to the session it was served to. That in-memory key ring
+replaces data protection for the whole host: anything added later that must read protected data after a restart needs
+persisted keys of its own. Pages have no `<base>` element (the policy forbids it), so every link, form target and
+redirect starts at the root.
 
 | Page | Purpose |
 | --- | --- |
