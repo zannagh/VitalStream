@@ -77,6 +77,42 @@ jobs:
           VITALSTREAM_TEST_PG: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Username=postgres
         run: dotnet test -c Release --no-build
 
+  openapi:
+    name: OpenAPI breaking changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The target branch's copy of the document is read from history.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Get the target branch's document
+        id: base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git show "origin/$BASE_REF:docs/openapi/v1.json" > base-openapi.json 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The target branch has no OpenAPI document yet; nothing to compare."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # oasdiff v1.41.0, pinned by the digest of its multi-platform image. It runs without network, sees only the two
+      # documents (read-only) and gets no token, so nothing is sent anywhere.
+      - name: Fail on breaking changes
+        if: steps.base.outputs.exists == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/openapi"
+          cp base-openapi.json "$RUNNER_TEMP/openapi/base.json"
+          cp docs/openapi/v1.json "$RUNNER_TEMP/openapi/revision.json"
+          docker run --rm --network none -v "$RUNNER_TEMP/openapi:/specs:ro" \
+            tufin/oasdiff@sha256:cb7cd2acde680a724c9d08c27bc687c83628c02c5869ead033b857935fb4e9f4 \
+            breaking /specs/base.json /specs/revision.json --fail-on ERR
+
   image:
     name: Container image
     needs: build
