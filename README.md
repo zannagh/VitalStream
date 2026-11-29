@@ -150,6 +150,7 @@ redirect starts at the root.
 | `/` | Overview: security notices and cancelling a pending reset |
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
+| `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG |
 | `/sessions` | Live sessions, sign-out and, for the owner, invites |
 
 In Development, which serves plain HTTP, the antiforgery cookie has no `__Host-` prefix and is not marked Secure. To

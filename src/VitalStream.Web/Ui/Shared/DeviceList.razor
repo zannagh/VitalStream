@@ -1,0 +1,47 @@
+@* Rows of the device list, inside the page's one form: each button names its phone. *@
+@using VitalStream.Web.Devices
+@inject TimeProvider Time
+
+@if (Devices.Count == 0)
+{
+    <p class="empty">No phone is paired yet. Show a pairing code and scan it with the app.</p>
+}
+else
+{
+    <ul class="rows">
+        @foreach (var device in Devices)
+        {
+            <li>
+                <p><strong><bdi>@device.Model</bdi></strong> <span class="tag">@State(device)</span></p>
+                <p class="meta">
+                    System <bdi>@device.OsVersion</bdi>. Paired <Moment At="device.CreatedAt" />.
+                    @if (device.UnpairedAt is { } unpaired)
+                    {
+                        <span>Unpaired <Moment At="unpaired" />.</span>
+                    }
+                    else
+                    {
+                        <span>Access ends <Moment At="device.ExpiresAt" /> unless the phone renews it.</span>
+                    }
+                </p>
+                @if (device.UnpairedAt is null)
+                {
+                    <button type="submit" name="Device" value="@device.Id">Unpair this phone</button>
+                }
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DeviceView> Devices { get; set; } = [];
+
+    private string State(DeviceView device) => device switch
+    {
+        { UnpairedAt: not null } => "Unpaired",
+        _ when device.ExpiresAt <= Time.GetUtcNow() => "Expired",
+        { NeedsConfirmation: true } => "Confirm on the phone",
+        _ => "Paired",
+    };
+}
