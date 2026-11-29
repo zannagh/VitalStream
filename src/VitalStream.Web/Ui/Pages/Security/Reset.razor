@@ -1,0 +1,57 @@
+@page "/security/reset"
+@inject RequestUser Viewer
+@inject AccountReset Pending
+@inject TimeProvider Time
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Erase account · VitalStream</PageTitle>
+
+<h1>Erase the account</h1>
+<Alert Text="@error" />
+<Alert Text="@(Done == "requested" ? "The reset is scheduled." : null)" Success="true" />
+<p>
+    Only for when both the passphrase and the recovery code are lost. After 72 hours all stored health data and all keys
+    are deleted for good. You keep your sign-in and set the account up again. An unlocked session or a paired phone can
+    cancel it until then.
+</p>
+<p>Check your <a href="devices">phones</a> and <a href="sessions">sessions</a> during the wait: whoever signs in first afterwards sets the account up.</p>
+
+<form method="post" @formname="reset" @onsubmit="RequestAsync">
+    <AntiforgeryToken />
+    <label for="confirm-word">Type <strong>@ResetEndpoints.ConfirmWord</strong> to confirm</label>
+    <input id="confirm-word" name="Confirm" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="16" required />
+    <button type="submit" class="danger">Schedule the erasure</button>
+</form>
+
+@code {
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    [SupplyParameterFromForm(Name = "Confirm", FormName = "reset")]
+    private string? Confirm { get; set; }
+
+    private async Task RequestAsync()
+    {
+        var body = new ResetRequest(Confirm?.Trim());
+        var outcome = await Actions.PostAsync(Http, () => ResetEndpoints.RequestAsync(body, Viewer, Pending, Time, Http.RequestAborted));
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo("security/reset?done=requested");
+            return;
+        }
+
+        error = outcome.Status switch
+        {
+            StatusCodes.Status403Forbidden => CommonMessages.FreshSignIn,
+            StatusCodes.Status400BadRequest => "Type the word exactly to confirm.",
+            StatusCodes.Status409Conflict => "A reset is already scheduled, or there is nothing to erase.",
+            var status => CommonMessages.For(status),
+        };
+    }
+}

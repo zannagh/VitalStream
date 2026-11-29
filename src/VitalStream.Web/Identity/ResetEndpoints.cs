@@ -39,10 +39,7 @@ public static class ResetEndpoints
         return await reset.CancelAsync(userId, cancellationToken) ? Results.NoContent() : Results.NotFound();
     }
 
-    private static async Task<IResult> ViewAsync(RequestUser user, AccountReset reset, CancellationToken cancellationToken) =>
-        user.UserId is { } userId ? Results.Ok(new ResetView(await reset.DueAsync(userId, cancellationToken))) : Results.Unauthorized();
-
-    private static async Task<IResult> RequestAsync(
+    internal static async Task<IResult> RequestAsync(
         ResetRequest body,
         RequestUser user,
         AccountReset reset,
@@ -68,4 +65,7 @@ public static class ResetEndpoints
             ? Results.Accepted(value: new ResetView(dueAt))
             : Results.Conflict();
     }
+
+    private static async Task<IResult> ViewAsync(RequestUser user, AccountReset reset, CancellationToken cancellationToken) =>
+        user.UserId is { } userId ? Results.Ok(new ResetView(await reset.DueAsync(userId, cancellationToken))) : Results.Unauthorized();
 }
