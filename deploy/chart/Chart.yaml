@@ -1,0 +1,13 @@
+apiVersion: v2
+name: vitalstream
+description: >-
+  VitalStream: one web replica with a PreSync database migration Job. PostgreSQL, secrets and the files volume are
+  provided by the operator and referenced by name.
+type: application
+# .github/workflows/chart.yml publishes the chart from a release tag with version == appVersion == that app release,
+# and pins the image it built by digest. 0.0.0-dev only exists for local renders.
+version: 0.0.0-dev
+appVersion: "0.0.0-dev"
+home: https://github.com/zannagh/VitalStream
+sources:
+  - https://github.com/zannagh/VitalStream

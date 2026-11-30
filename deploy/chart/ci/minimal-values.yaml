@@ -1,0 +1,9 @@
+# Synthetic sample values for CI renders: only what is required.
+publicOrigin: https://health.example.org
+trustedProxies: ["10.42.0.0/16"]
+database:
+  connectionStringSecret: {name: vitalstream-db-app}
+keys:
+  secretName: vitalstream-instance-keys
+files:
+  existingClaim: vitalstream-files
