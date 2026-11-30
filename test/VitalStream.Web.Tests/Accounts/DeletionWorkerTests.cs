@@ -119,7 +119,7 @@ public sealed class DeletionWorkerTests
         }
 
         host.Clock.Advance(AccountDeletion.Delay);
-        await Assert.ThrowsAnyAsync<Exception>(() => RunWorkerAsync(host));
+        await RunWorkerAsync(host);
 
         // Rights outside Postgres went first and stay gone (fail closed); the rows and the request stay.
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
@@ -136,6 +136,32 @@ public sealed class DeletionWorkerTests
         await RunWorkerAsync(host);
         Assert.Equal(0, await RowsAsync(host, userId));
         Assert.True(anchors.IsDeleted(userId));
+    }
+
+    [PostgresFact]
+    public async Task OneAccountFailing_DoesNotHoldUpTheNext()
+    {
+        await using var host = IdentityHost.Start();
+        var (stuck, stuckBrowser, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (next, nextBrowser, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        await DeletionRequestTests.RequestAsync(stuckBrowser);
+        await DeletionRequestTests.RequestAsync(nextBrowser);
+        await using (var admin = host.Database.CreateContextWithoutRetries(null))
+        {
+            // The id is a Guid the test made, not input.
+            var sql = string.Concat(
+                "CREATE FUNCTION refuse_one_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END $$; ",
+                "CREATE TRIGGER refuse_one_delete BEFORE DELETE ON users FOR EACH ROW WHEN (OLD.id = '",
+                stuck.ToString(),
+                "') EXECUTE FUNCTION refuse_one_delete();");
+            await admin.Database.ExecuteSqlRawAsync(sql);
+        }
+
+        host.Clock.Advance(AccountDeletion.Delay);
+        await RunWorkerAsync(host);
+
+        Assert.NotEqual(0, await RowsAsync(host, stuck));
+        Assert.Equal(0, await RowsAsync(host, next));
     }
 
     [PostgresFact]

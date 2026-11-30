@@ -48,11 +48,20 @@ public sealed partial class DeletionWorker(
         // Due by the anchor alone: users.delete_due_at is for display and neither starts nor stops a deletion.
         var due = anchors.DueDeletions(now, AccountDeletion.Delay);
 
+        // One account failing (its transaction, or a call outside) never holds up the others: each is tried on its own,
+        // and a failure is logged by exception type only and tried again next tick.
         foreach (var userId in due)
         {
-            if (await DeleteAsync(contexts, userId, now, cancellationToken))
+            try
             {
-                LogDeleted();
+                if (await DeleteAsync(contexts, userId, now, cancellationToken))
+                {
+                    LogDeleted();
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                LogFailed(exception.GetType().FullName ?? "unknown");
             }
         }
     }

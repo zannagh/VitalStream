@@ -479,7 +479,10 @@ it then issues a setup token again (see Sign-in), and the remaining accounts kee
 manifests, identity key or request times. Whoever holds the id (an older database backup does) is still recognised:
 the anchor never vouches for that account's manifest again and takes no new one for it, and every way in refuses the
 account: sessions, passkey and Apple sign-in, API credentials and phones. An account put back from a backup therefore
-cannot sign in, unlock, pair, sync or read. Tombstones are never removed; they hold no personal data beyond the
+cannot sign in, unlock, pair, sync or read. The tombstones live only in the anchor file: if that file is lost or rolled back
+(which needs access to the data volume, not just the database), they are gone with it, and the check does not look at
+whether the anchor is marked lost. A due deletion is retried every minute; one account that fails is logged by
+exception type and does not hold up the others. Tombstones are never removed; they hold no personal data beyond the
 time.
 
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
