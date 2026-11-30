@@ -704,12 +704,14 @@ titles are fixed texts: nothing the client sent is echoed.
   refuses one marked weaker.
 * **Who may write.** A write is never allowed because of what the presented secret opens. The credential must be listed
   in `VitalStream:Keys:WriteGrantFile`, outside Postgres and its backups: a credential with a write scope is added before
-  its row commits, and removed before its revocation (or its account's reset) commits. A revoked credential row put
+  its row commits, and removed first thing when it is revoked (before the row is even looked up) or its account is reset;
+  an hourly sweep also removes grants whose row is missing, revoked, expired or fails its integrity tag. A revoked credential row put
   back in the database, with its old integrity tag, can therefore still read what its old keys open, but cannot write.
   Its scopes must cover the type, and its key epoch must be the account's and the one the manifest anchor records. A
   missing file grants nothing: after losing the data volume, make write credentials again.
-* **Which phone.** The write goes to the account's most recently enrolled phone that is paired, not expired and not
-  waiting for its owner's confirmation after a reset; without one the answer is 409. It is applied there or not at all.
+* **Which phone.** The write goes to the account's most recently enrolled phone that is paired, not expired, not
+  waiting for its owner's confirmation after a reset, and listed with its stored key in the device grant file (see
+  Devices), so a device row inserted or revived in the database is never sealed to; without one the answer is 409. It is applied there or not at all.
 * **Sealing and signing.** The payload (versioned JSON with the write id, which becomes the HealthKit sync identifier,
   the type, times, value, unit, and the consumer's name and credential id for HealthKit metadata) is padded to 64-byte
   buckets and sealed with HPKE to the phone's key (`info = canon("VS1","device",user_id,device_id,write_id)`). The
@@ -719,7 +721,8 @@ titles are fixed texts: nothing the client sent is echoed.
   that key is refused. A write expires after 14 days. What the phone must check for every item, including replays of
   rows set back to pending, is listed in [`test/vectors/README.md`](test/vectors/README.md).
 * **Limits.** 20 write requests per credential and minute, 2000 queued writes per credential and rolling day (counted in
-  the database); past either the answer is 429.
+  the database), and at most 50 writes of one credential waiting for the phone at once, 5 of them of restricted types;
+  past any of these the answer is 429.
 
 **Status.** `GET /api/v1/writes/{id}` shows a write to the credential that made it, if it holds `writes:read` (403
 otherwise); any other id answers 404.
