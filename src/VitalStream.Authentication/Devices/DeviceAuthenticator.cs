@@ -57,7 +57,7 @@ public sealed class DeviceAuthenticator(
                 return DeviceAuthResult.Unknown;
             }
 
-            if (device.RevokedAt is not null)
+            if (device.RevokedAt is not null || anchors.IsDeleted(device.UserId))
             {
                 return DeviceAuthResult.Refused(deviceId);
             }

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Entities;
@@ -23,7 +24,7 @@ public sealed class AccountCreatorTests
         await PasskeyFlows.SeedAccountAsync(host, existing);
         var accounts = new AccountCreator(
             host.Contexts,
-            new SessionStore(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(), host.Clock),
+            new SessionStore(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(), host.Factory.Services.GetRequiredService<ManifestAnchors>(), host.Clock),
             host.Factory.Services.GetRequiredService<OneTimeTokenIntegrity>(),
             host.Clock);
         var userId = Guid.NewGuid();

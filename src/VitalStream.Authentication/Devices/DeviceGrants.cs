@@ -104,6 +104,18 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
+    /// <summary>Removes every phone of the account, held back or not. Call before its deletion commits.</summary>
+    public void WithdrawAccount(Guid userId)
+    {
+        lock (gate)
+        {
+            if (Load().Values.Any(g => g.UserId == userId))
+            {
+                Store(Load().Where(e => e.Value.UserId != userId).ToDictionary());
+            }
+        }
+    }
+
     /// <summary>Suspends every phone of the account. Call before a reset commits.</summary>
     public void SuspendAccount(Guid userId)
     {

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -30,7 +31,7 @@ internal static class IdentityFlows
     /// <summary>A browser holding a fresh session of <paramref name="userId"/>, as a sign-in would leave it.</summary>
     public static async Task<Browser> SignedInAsync(IdentityHost host, Guid userId)
     {
-        var issued = new SessionStore(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(), host.Clock).Create(userId);
+        var issued = new SessionStore(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(), host.Factory.Services.GetRequiredService<ManifestAnchors>(), host.Clock).Create(userId);
         await using var context = host.Contexts.For(userId);
         context.Sessions.Add(issued.Session);
         await context.SaveChangesAsync();
