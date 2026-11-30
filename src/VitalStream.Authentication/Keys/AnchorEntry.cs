@@ -38,6 +38,12 @@ public sealed class AnchorEntry
     public DateTimeOffset? DeleteCarryingOut { get; set; }
 
     /// <summary>
+    /// Gets or sets when an attempt to carry out the deletion withdrew the account's grants; kept after a failed attempt,
+    /// so cancelling afterwards can tell the owner to pair phones and make write credentials again.
+    /// </summary>
+    public DateTimeOffset? GrantsWithdrawnAt { get; set; }
+
+    /// <summary>
     /// Gets or sets when the account was deleted, on a tombstone only: an entry kept under a key derived from the account
     /// id (<see cref="ManifestAnchors.TombstoneKey"/>) that holds nothing else.
     /// </summary>

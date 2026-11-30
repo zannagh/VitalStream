@@ -148,7 +148,7 @@ public sealed class DeletionWorkerTests
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
 
         // The attempt marks the anchor and commits, but nothing after the commit runs.
-        anchors.BeginDelete(userId);
+        anchors.BeginDelete(userId, host.Clock.GetUtcNow());
         await using (var context = host.Contexts.For(userId))
         {
             await context.Database.ExecuteSqlAsync($"DELETE FROM users WHERE id = {userId}");
@@ -177,14 +177,12 @@ public sealed class DeletionWorkerTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/deletion")).StatusCode);
     }
 
-    private static byte[] GroupKeysPublic(WriteFlows flows) => Crypto.Keys.GroupKeys.PublicKeyBytes(flows.DeviceKey);
-
-    private static Task RunWorkerAsync(IdentityHost host) =>
+    internal static Task RunWorkerAsync(IdentityHost host) =>
         host.Factory.Services.GetServices<IHostedService>().OfType<DeletionWorker>().Single().RunOnceAsync(CancellationToken.None);
 
     // Every row in any table of the model that belongs to the account (the account row itself included), so a table
     // added later and forgotten by the deletion makes this fail.
-    private static async Task<long> RowsAsync(IdentityHost host, Guid userId)
+    internal static async Task<long> RowsAsync(IdentityHost host, Guid userId)
     {
         await using var context = host.Database.CreateContextWithoutRetries(null);
         long total = 0;
@@ -200,4 +198,6 @@ public sealed class DeletionWorkerTests
 
         return total;
     }
+
+    private static byte[] GroupKeysPublic(WriteFlows flows) => Crypto.Keys.GroupKeys.PublicKeyBytes(flows.DeviceKey);
 }

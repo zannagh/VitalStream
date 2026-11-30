@@ -150,6 +150,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         DeleteRequestedAt = entry?.DeleteRequestedAt,
         DeleteRequestIntent = entry?.DeleteRequestIntent,
         DeleteCarryingOut = entry?.DeleteCarryingOut,
+        GrantsWithdrawnAt = entry?.GrantsWithdrawnAt,
     };
 
     // Whichever path makes a manifest the committed one (Confirm, or Check finding it stored), a new identity key

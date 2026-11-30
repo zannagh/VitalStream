@@ -14,8 +14,8 @@ namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// Carries out due account deletions, every <see cref="Interval"/>, one account per transaction with every statement
-/// bound to that account. A deletion is carried out only when the database shows it due and the manifest anchor holds a
-/// request confirmed through this server at least <see cref="AccountDeletion.Delay"/> ago. Everything of the account
+/// bound to that account. Which deletions are due is the manifest anchor's to say alone: a request confirmed through
+/// this server at least <see cref="AccountDeletion.Delay"/> ago (the database column is for display only). Everything of the account
 /// goes: its rows in every table, the account row last; its phones' and credentials' grants outside Postgres (withdrawn
 /// before the commit, so a failure leaves rights taken away, never given); its unlocked keys in this process. The anchor
 /// keeps only a tombstone (<see cref="ManifestAnchors.FinishDelete"/>): no manifest, key or request time, and no
@@ -40,15 +40,13 @@ public sealed partial class DeletionWorker(
         await using var scope = scopes.CreateAsyncScope();
         var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
         var now = time.GetUtcNow();
-        List<Guid> due;
         await using (var context = contexts.For(null))
         {
             await ReconcileAsync(context, now, cancellationToken);
-            due = await context.Users.IgnoreQueryFilters()
-                .Where(u => u.DeleteDueAt != null && u.DeleteDueAt <= now)
-                .Select(u => u.Id)
-                .ToListAsync(cancellationToken);
         }
+
+        // Due by the anchor alone: users.delete_due_at is for display and neither starts nor stops a deletion.
+        var due = anchors.DueDeletions(now, AccountDeletion.Delay);
 
         foreach (var userId in due)
         {
@@ -82,22 +80,16 @@ public sealed partial class DeletionWorker(
         {
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            var locked = await context.Database.SqlQuery<Guid>(
-                    $"SELECT id AS \"Value\" FROM users WHERE id = {userId} AND delete_due_at <= {now} FOR UPDATE")
-                .ToListAsync(cancellationToken);
-            if (locked.Count == 0)
-            {
-                return false;
-            }
 
-            // The grace must have run from a request this server recorded outside Postgres.
+            // The row lock serialises with a cancel and an unpairing; the anchor is read again under it. A missing row (gone
+            // from the database some other way) is still finished: grants withdrawn, tombstone written.
+            await context.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM users WHERE id = {userId} FOR UPDATE").ToListAsync(cancellationToken);
             if (!anchors.IsDeleteDue(userId, now, AccountDeletion.Delay))
             {
-                LogNotRequested();
                 return false;
             }
 
-            anchors.BeginDelete(userId);
+            anchors.BeginDelete(userId, now);
 
             // Rights outside Postgres go first: phones (held-back ones included) and the credentials' write grants.
             var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
@@ -138,9 +130,6 @@ public sealed partial class DeletionWorker(
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Carrying out due account deletions failed ({ThrownType})")]
     private partial void LogFailed(string thrownType);
-
-    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "An account deletion is due in the database but was not requested through this server long enough ago; it is not carried out")]
-    private partial void LogNotRequested();
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Information, Message = "An account was deleted")]
     private partial void LogDeleted();
