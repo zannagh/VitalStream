@@ -130,6 +130,7 @@ public static class AuthenticationSetup
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();
         services.AddHostedService<ResetWorker>();
+        services.AddHostedService<DeletionWorker>();
     }
 
     // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.

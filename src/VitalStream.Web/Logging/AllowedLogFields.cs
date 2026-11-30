@@ -33,6 +33,7 @@ public static class AllowedLogFields
         [(ExpiredRowPurge.Category, "ThrownType")] = value => value is string,
         [(KeyVaultSweeper.Category, "ThrownType")] = value => value is string,
         [(ResetWorker.Category, "ThrownType")] = value => value is string,
+        [(DeletionWorker.Category, "ThrownType")] = value => value is string,
         [(DeletedSamplePurge.Category, "ThrownType")] = value => value is string,
         [(DeviceGrantSweep.Category, "ThrownType")] = value => value is string,
         [(WriteGrantSweep.Category, "ThrownType")] = value => value is string,
