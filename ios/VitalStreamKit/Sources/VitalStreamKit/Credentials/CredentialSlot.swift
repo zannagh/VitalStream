@@ -1,0 +1,13 @@
+/// The items a pairing keeps. All stay on this device.
+public enum CredentialSlot: String, CaseIterable, Sendable {
+    /// The private X25519 device key.
+    case deviceKey = "device-key"
+    /// The current 32-byte device secret.
+    case deviceSecret = "device-secret"
+    /// The next secret, stored before it is first sent (two-phase rotation).
+    case pendingSecret = "pending-secret"
+    /// The server, device id and pinned fingerprints. Not secret, but whoever changes it moves the pins.
+    case pairing
+    /// The pairing code of an enrollment whose answer has not arrived, so a retry reuses the same key and secret.
+    case enrollment
+}
