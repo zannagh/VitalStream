@@ -98,4 +98,10 @@ public enum NoticeKind
 
     /// <summary>A requested account deletion was cancelled.</summary>
     DeletionCancelled,
+
+    /// <summary>
+    /// A failed attempt to carry out the deletion had already withdrawn the account's phone and write grants before the
+    /// deletion was cancelled: phones must be paired again, and API credentials that write made again.
+    /// </summary>
+    DeletionGrantsWithdrawn,
 }

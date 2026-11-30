@@ -23,6 +23,9 @@ internal sealed class AccountRowChange
 
     public required NoticeKind Notice { get; init; }
 
+    /// <summary>A second notice for the same change, if any.</summary>
+    public NoticeKind? AlsoNotice { get; init; }
+
     /// <summary>What the change answers when the row did not change.</summary>
     public required Func<VitalStreamDbContext, Task<DateTimeOffset?>> Unchanged { get; init; }
 
@@ -48,6 +51,11 @@ internal sealed class AccountRowChange
             }
 
             context.Notices.Add(NoticeRows.New(userId, Notice, time.GetUtcNow()));
+            if (AlsoNotice is { } also)
+            {
+                context.Notices.Add(NoticeRows.New(userId, also, time.GetUtcNow()));
+            }
+
             await context.SaveChangesAsync(cancellationToken);
             BeforeCommit?.Invoke();
             await transaction.CommitAsync(cancellationToken);

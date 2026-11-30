@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Crypto.Wraps;
 
@@ -16,7 +17,7 @@ namespace VitalStream.Authentication.Credentials;
 /// and one with a wrong secret are all refused (not unknown), and their failures count against that credential. An
 /// unknown id still costs one HKDF, so the answer takes about as long either way.
 /// </summary>
-public sealed class CredentialAuthenticator(BoundContextFactory contexts, CredentialIntegrity integrity, TimeProvider time)
+public sealed class CredentialAuthenticator(BoundContextFactory contexts, CredentialIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
 {
     private static readonly byte[] NoVerifier = new byte[CredentialWraps.VerifierSize];
 
@@ -41,7 +42,9 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
         var credential = found.Credential;
         var matches = CredentialWraps.VerifierMatches(secret, credentialId, credential.Verifier);
         var live = credential.RevokedAt is null && time.GetUtcNow() < credential.ExpiresAt && found.AccountEpoch == credential.KeyEpoch;
-        var outcome = matches && live && integrity.Verify(credential)
+
+        // A deleted account's rows put back from a backup authenticate nothing (its tombstone in the anchor).
+        var outcome = matches && live && integrity.Verify(credential) && !anchors.IsDeleted(credential.UserId)
             ? CredentialAuthOutcome.Accepted
             : CredentialAuthOutcome.Refused;
         return new CredentialAuthResult(outcome, credential);

@@ -99,6 +99,40 @@ public sealed partial class ManifestAnchors
         }
     }
 
+    /// <summary>The accounts whose deletion is due now (none while the anchor is lost). Changes nothing.</summary>
+    public IReadOnlyList<Guid> DueDeletions(DateTimeOffset now, TimeSpan delay)
+    {
+        if (IsLost)
+        {
+            return [];
+        }
+
+        lock (gate)
+        {
+            return [.. Load().Where(e => e.Value.DeleteRequestedAt is { } requested && requested + delay <= now).Select(e => e.Key)];
+        }
+    }
+
+    /// <summary>
+    /// Whether an attempt to carry out the account's deletion took its grants (phones, write credentials) away before
+    /// failing; clears the mark. The cancel path asks, to tell the owner what to set up again.
+    /// </summary>
+    public bool TakeGrantsWithdrawn(Guid userId)
+    {
+        lock (gate)
+        {
+            if (Load().GetValueOrDefault(userId) is not { GrantsWithdrawnAt: not null } current)
+            {
+                return false;
+            }
+
+            var entry = Copy(current);
+            entry.GrantsWithdrawnAt = null;
+            Store(userId, entry);
+            return true;
+        }
+    }
+
     /// <summary>Whether the anchor holds anything about a reset or a deletion for the account, an unsettled intent included.</summary>
     public bool HasCancellableState(Guid userId) => HasResetState(userId) || HasDeleteRequest(userId);
 
@@ -141,9 +175,12 @@ public sealed partial class ManifestAnchors
         Change(userId, entry => entry.DeleteCarryingOut is not null, entry => entry.DeleteCarryingOut = null);
     }
 
-    /// <summary>Records that the due deletion is being carried out. Call inside its transaction, before the commit.</summary>
-    public void BeginDelete(Guid userId) =>
-        Change(userId, entry => entry.DeleteRequestedAt is not null, entry => entry.DeleteCarryingOut = entry.DeleteRequestedAt);
+    /// <summary>
+    /// Records that the due deletion is being carried out, and that its grants are about to be withdrawn. Call inside its
+    /// transaction, before the commit and before withdrawing anything.
+    /// </summary>
+    public void BeginDelete(Guid userId, DateTimeOffset now) =>
+        Change(userId, entry => entry.DeleteRequestedAt is not null, entry => (entry.DeleteCarryingOut, entry.GrantsWithdrawnAt) = (entry.DeleteRequestedAt, now));
 
     /// <summary>
     /// After the deletion's transaction committed: the account's entry (manifests, identity key, reset and deletion

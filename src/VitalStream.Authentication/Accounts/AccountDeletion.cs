@@ -70,6 +70,7 @@ public sealed class AccountDeletion(
         // Outside Postgres first, whatever the row says: a deletion cancelled here is never carried out. The notice is
         // written when the anchor held a request, also when the column had been cleared in the database.
         var anchored = anchors.HasDeleteRequest(userId);
+        var grantsLost = anchors.TakeGrantsWithdrawn(userId);
         anchors.CancelDelete(userId);
         var cancelled = false;
         await new AccountRowChange
@@ -81,6 +82,7 @@ public sealed class AccountDeletion(
                 RETURNING now() AS "Value"
                 """),
             Notice = NoticeKind.DeletionCancelled,
+            AlsoNotice = grantsLost ? NoticeKind.DeletionGrantsWithdrawn : null,
             Unchanged = _ => Task.FromResult<DateTimeOffset?>(null),
             ChangedOnce = changed => cancelled |= changed,
         }.RunAsync(contexts, userId, time, cancellationToken);

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Fido2NetLib;
 using Fido2NetLib.Objects;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -16,7 +17,7 @@ namespace VitalStream.Authentication.Passkeys;
 /// origin, the RP id hash, user verification (required) and the signature counter. Every failure looks the same to the
 /// caller: null. Passkey rows carry an integrity tag (<see cref="PasskeyIntegrity"/>) that is checked before a sign-in.
 /// </summary>
-public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts, PasskeyIntegrity integrity, TimeProvider time)
+public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts, PasskeyIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
 {
     private static readonly AuthenticatorSelection Selection = new()
     {
@@ -105,7 +106,7 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
 
         // A row added or changed in the database without the instance key fails its tag and signs nobody in.
         var passkey = await FindAsync(response.RawId, cancellationToken);
-        if (passkey is null || !integrity.Verify(passkey))
+        if (passkey is null || !integrity.Verify(passkey) || anchors.IsDeleted(passkey.UserId))
         {
             return null;
         }
