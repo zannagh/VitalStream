@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
@@ -26,6 +27,7 @@ public sealed partial class ResetWorker(
     IServiceScopeFactory scopes,
     KeyVault vault,
     ManifestAnchors anchors,
+    DeviceGrants deviceGrants,
     TimeProvider time,
     ILogger<ResetWorker> logger) : BackgroundService
 {
@@ -104,6 +106,8 @@ public sealed partial class ResetWorker(
 
             anchors.BeginReset(userId);
 
+            // The phones need their owner's confirmation again; their grants (outside Postgres) are suspended first.
+            deviceGrants.SuspendAccount(userId);
             await DeleteDataAsync(context, cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);

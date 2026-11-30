@@ -118,6 +118,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
+| `VitalStream:Keys:DeviceGrantFile` | `/var/lib/vitalstream/device-grants.json` | Which phones, with which key, the server may seal to (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts have manifests (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
 | `VitalStream:Keys:RetagSignInRows` | `false` | Allow tagging existing passkeys and Apple links on an instance with accounts whose anchor file was missing at start or is marked lost (see Passkeys). Set only after checking those rows |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
@@ -539,6 +540,15 @@ ciphertext for 7 days: `POST /account/devices/{id}/restore` with `{"since":…}`
 device deleted since then. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)
 tombstones everything the device uploaded since then. An hourly job drops the ciphertext of tombstones older than 7 days
 and the tombstones after 30, one account per transaction.
+
+**Device grants.** The server seals data to a phone (queued writes) or wakes it only if the phone is listed in
+`VitalStream:Keys:DeviceGrantFile`, outside Postgres and its backups, with the SHA-256 of the exact key it enrolled with.
+A phone is added before its enrollment commits and removed before its unpairing commits (also when its row is missing
+or already marked unpaired); a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
+only if its stored key still hashes the same. A device row someone inserted into the database, a key swapped there, or
+an unpairing cleared there therefore gets nothing sealed to it. A missing file grants nothing. **Phones paired before
+this file existed, or after the data volume was lost, keep syncing but get no writes until they are paired again**
+(there is no backfill: the database alone cannot prove which key is genuine).
 
 **Unpairing.** `DELETE /account/devices/{id}` needs the passphrase within 10 minutes; the device's credential stops at
 once and a notice is raised. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,

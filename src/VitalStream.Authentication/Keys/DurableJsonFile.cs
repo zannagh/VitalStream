@@ -7,16 +7,17 @@ using System.Text.Json;
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
-/// Reads and writes the manifest anchor file durably: the new content goes to a temporary file that is flushed to disk,
-/// renamed over the old one, and then the directory itself is flushed, so the rename survives a power loss.
+/// Reads and writes a JSON state file outside the database (the manifest anchors, the write grants) durably: the new
+/// content goes to a temporary file that is flushed to disk, renamed over the old one, and then the directory itself is
+/// flushed, so the rename survives a power loss.
 /// </summary>
-internal static class AnchorFile
+internal static class DurableJsonFile
 {
-    public static Dictionary<Guid, AnchorEntry> Read(string path) =>
-        File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<Guid, AnchorEntry>>(File.ReadAllBytes(path)) ?? [] : [];
+    public static Dictionary<Guid, T> Read<T>(string path) =>
+        File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<Guid, T>>(File.ReadAllBytes(path)) ?? [] : [];
 
     /// <exception cref="IOException">The file or its directory could not be written or flushed.</exception>
-    public static void Write(string path, Dictionary<Guid, AnchorEntry> entries)
+    public static void Write<T>(string path, Dictionary<Guid, T> entries)
     {
         var full = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(full)!;
@@ -43,14 +44,14 @@ internal static class AnchorFile
         var handle = open(directory, 0);
         if (handle < 0)
         {
-            throw new IOException("The anchor file's directory could not be opened to flush it.");
+            throw new IOException("A state file's directory could not be opened to flush it.");
         }
 
         try
         {
             if (fsync(handle) != 0)
             {
-                throw new IOException("The anchor file's directory could not be flushed.");
+                throw new IOException("A state file's directory could not be flushed.");
             }
         }
         finally

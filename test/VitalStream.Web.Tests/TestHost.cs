@@ -40,6 +40,7 @@ internal static class TestHost
             builder.UseSetting("ConnectionStrings:VitalStream", UnreachableDatabase);
             builder.UseSetting("VitalStream:Keys:File", TestKeyFile.Path);
             builder.UseSetting("VitalStream:Keys:AnchorFile", TestKeyFile.AnchorPath);
+            builder.UseSetting("VitalStream:Keys:DeviceGrantFile", TestKeyFile.DeviceGrantPath);
             builder.UseSetting("VitalStream:Keys:AllowUnlockedMemory", "true");
             foreach (var (key, value) in settings)
             {
