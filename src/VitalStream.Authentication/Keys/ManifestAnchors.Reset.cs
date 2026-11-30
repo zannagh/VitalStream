@@ -20,7 +20,15 @@ public sealed partial class ManifestAnchors
 
     private const string LostMarkerSuffix = ".lost";
 
+    private readonly TaskCompletionSource startCheck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private volatile bool unconfirmed;
+
+    /// <summary>
+    /// Gets a task that completes once the start's anchor file check has asked the database (whatever it found). Until
+    /// then an empty or missing file proves nothing, so nothing may be concluded from the absence of a reset.
+    /// </summary>
+    public Task StartCheck => startCheck.Task;
 
     /// <summary>
     /// Gets a value indicating whether the anchor cannot be relied on: the file was found missing while accounts had
@@ -33,6 +41,9 @@ public sealed partial class ManifestAnchors
 
     /// <summary>Sets whether the start found the file missing and has not yet confirmed that the instance is fresh.</summary>
     public void SetUnconfirmed(bool value) => unconfirmed = value;
+
+    /// <summary>Records that the start's anchor file check has asked the database. Called once by that check.</summary>
+    public void CompleteStartCheck() => startCheck.TrySetResult();
 
     /// <summary>
     /// Records that the anchor file was found missing while accounts had manifests. Resets, recoveries and pairing stay
@@ -74,6 +85,28 @@ public sealed partial class ManifestAnchors
             var entry = Load().GetValueOrDefault(userId);
             return entry is null || (entry.Committed is null && entry.Pending.Count == 0)
                 || (entry.ResetRequestedAt is { } requested && requested + delay <= now);
+        }
+    }
+
+    /// <summary>
+    /// Whether the account has a reset request anchored through this server that can still be cancelled: committed, and
+    /// not being carried out. A held-back unpairing is valid only while this holds. Changes nothing.
+    /// </summary>
+    public bool HasOpenResetRequest(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId) is { ResetRequestedAt: not null, ResetCarryingOut: null };
+        }
+    }
+
+    /// <summary>Whether the anchor holds anything about a reset for the account, an unsettled intent included.</summary>
+    public bool HasResetState(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId) is { } entry
+                && (entry.ResetRequestedAt is not null || entry.ResetRequestIntent is not null || entry.ResetCarryingOut is not null);
         }
     }
 

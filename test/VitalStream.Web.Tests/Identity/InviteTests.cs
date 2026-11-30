@@ -5,7 +5,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
@@ -31,7 +30,7 @@ public sealed class InviteTests
         Assert.False(me.GetProperty("isOwner").GetBoolean());
         await using var context = host.Contexts.For(null);
         var row = await context.OneTimeTokens.IgnoreQueryFilters().SingleAsync(t => t.Purpose == TokenPurpose.Invite);
-        Assert.Equal(SecretTokens.Hash(code), row.IdHash);
+        Assert.Equal(host.TokenHashes.Code(code), row.IdHash);
         Assert.NotNull(row.UsedAt);
         Assert.DoesNotContain(code, host.Logs.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(code, host.Spans.Text, StringComparison.Ordinal);

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
@@ -26,6 +27,8 @@ public sealed partial class ResetWorker(
     IServiceScopeFactory scopes,
     KeyVault vault,
     ManifestAnchors anchors,
+    DeviceGrants deviceGrants,
+    HeldUnpairings unpairings,
     TimeProvider time,
     ILogger<ResetWorker> logger) : BackgroundService
 {
@@ -55,6 +58,9 @@ public sealed partial class ResetWorker(
             await WipeAsync(contexts, userId, now, cancellationToken);
             vault.LockUser(userId);
         }
+
+        // Whatever any path left behind: held-back unpairings whose account has no reset in the anchor are completed.
+        await unpairings.SettleAsync(contexts, now, cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -92,6 +98,8 @@ public sealed partial class ResetWorker(
                     cancellationToken);
             if (claimed == 0)
             {
+                // Also a repeat whose earlier attempt committed but lost its reply: finish what that attempt marked.
+                await unpairings.FinishMarkedAsync(context, userId, cancellationToken);
                 return false;
             }
 
@@ -104,11 +112,15 @@ public sealed partial class ResetWorker(
 
             anchors.BeginReset(userId);
 
+            // The phones need their owner's confirmation again; their grants (outside Postgres) are suspended first.
+            deviceGrants.SuspendAccount(userId);
+            var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
             await DeleteDataAsync(context, cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             anchors.FinishReset(userId, now);
+            unpairings.Finish(userId, held);
             return true;
         });
     }

@@ -3,7 +3,6 @@
 
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -175,7 +174,7 @@ public sealed class KeyLifecycleTests
     private static async Task<Guid> OtherSessionAsync(IdentityHost host, Guid userId, Browser other)
     {
         await using var context = host.Contexts.For(userId);
-        var hash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(other.Session!));
+        var hash = host.TokenHashes.Session(other.Session!);
         return await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
     }
 

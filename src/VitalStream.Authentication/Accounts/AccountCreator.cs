@@ -14,7 +14,7 @@ namespace VitalStream.Authentication.Accounts;
 /// Creates an account from a finished passkey registration: redeems the setup token or invite (if any), then saves the
 /// account, its first passkey and its first session in one transaction.
 /// </summary>
-public sealed class AccountCreator(BoundContextFactory contexts, SessionStore sessions, TimeProvider time)
+public sealed class AccountCreator(BoundContextFactory contexts, SessionStore sessions, OneTimeTokenIntegrity tokenRows, TimeProvider time)
 {
     /// <summary>
     /// Whether a setup token or invite can be redeemed right now. Checked when a ceremony starts; the redemption itself
@@ -24,8 +24,7 @@ public sealed class AccountCreator(BoundContextFactory contexts, SessionStore se
     {
         var now = time.GetUtcNow();
         await using var context = contexts.For(null);
-        return await context.OneTimeTokens.IgnoreQueryFilters()
-            .AnyAsync(t => t.IdHash == hash && t.Purpose == purpose && t.UsedAt == null && t.ExpiresAt > now, cancellationToken);
+        return await RedeemableAsync(context, purpose, hash, now, cancellationToken) is not null;
     }
 
     /// <summary>
@@ -60,17 +59,36 @@ public sealed class AccountCreator(BoundContextFactory contexts, SessionStore se
         }
     }
 
-    // A bulk update on the token row, so that of two finishes racing for one token only one sees it unused. It bypasses
-    // the save guard, which would refuse the setup token (no owner) and an invite (owned by the inviter).
-    private static async Task<bool> RedeemAsync(
+    // The unused, unexpired row of this hash and purpose, only if it carries the server's tag (a code of one's own
+    // turned into a setup token or moved to another inviter fails it).
+    private async Task<OneTimeToken?> RedeemableAsync(
         VitalStreamDbContext context,
         TokenPurpose purpose,
         byte[] hash,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        var row = await context.OneTimeTokens.IgnoreQueryFilters().AsNoTracking()
+            .SingleOrDefaultAsync(t => t.IdHash == hash && t.Purpose == purpose && t.UsedAt == null && t.ExpiresAt > now, cancellationToken);
+        return row is not null && tokenRows.Verify(row) ? row : null;
+    }
+
+    // A bulk update on the token row, so that of two finishes racing for one token only one sees it unused. It bypasses
+    // the save guard, which would refuse the setup token (no owner) and an invite (owned by the inviter).
+    private async Task<bool> RedeemAsync(
+        VitalStreamDbContext context,
+        TokenPurpose purpose,
+        byte[] hash,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (await RedeemableAsync(context, purpose, hash, now, cancellationToken) is not { } row)
+        {
+            return false;
+        }
+
         var redeemed = await context.OneTimeTokens.IgnoreQueryFilters()
-            .Where(t => t.IdHash == hash && t.Purpose == purpose && t.UsedAt == null && t.ExpiresAt > now)
+            .Where(t => t.IdHash == hash && t.Purpose == purpose && t.RowMac == row.RowMac && t.UsedAt == null && t.ExpiresAt > now)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), cancellationToken);
         return redeemed == 1;
     }

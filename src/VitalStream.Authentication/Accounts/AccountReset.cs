@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
@@ -19,7 +20,7 @@ namespace VitalStream.Authentication.Accounts;
 /// carries a reset out only once a confirmed request is <see cref="Delay"/> old, so a due time set in the database alone
 /// resets nothing, and a request whose commit failed leaves nothing that counts.
 /// </summary>
-public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
+public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors anchors, HeldUnpairings unpairings, TimeProvider time)
 {
     public static readonly TimeSpan Delay = TimeSpan.FromHours(72);
 
@@ -68,6 +69,9 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
             _ => Task.FromResult<DateTimeOffset?>(null),
             cancellationToken,
             changed => cancelled |= changed);
+
+        // Phones whose unpairing was held back only for this reset are unpaired now (database first, then their grants).
+        await unpairings.CompleteAsync(contexts, userId, time.GetUtcNow(), cancellationToken);
         return cancelled;
     }
 

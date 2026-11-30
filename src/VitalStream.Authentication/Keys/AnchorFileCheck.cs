@@ -108,7 +108,9 @@ public sealed partial class AnchorFileCheck(
         {
             try
             {
-                if (await IsMissingAsync(stoppingToken) && options.Value.RefuseStartWithoutAnchorFile)
+                var missing = await IsMissingAsync(stoppingToken);
+                anchors.CompleteStartCheck();
+                if (missing && options.Value.RefuseStartWithoutAnchorFile)
                 {
                     LogStopping();
                     lifetime.StopApplication();

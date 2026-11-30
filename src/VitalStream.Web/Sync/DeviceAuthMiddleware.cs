@@ -46,6 +46,13 @@ public sealed class DeviceAuthMiddleware(RequestDelegate next, IdentityLimiters 
             return;
         }
 
+        // A phone whose unpairing is held back for a pending reset may only cancel that reset.
+        if (result.CancelOnly && !(HttpMethods.IsDelete(http.Request.Method) && SyncPaths.IsResetCancel(http.Request.Path)))
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         caller.Set(result);
         await next(http);
     }

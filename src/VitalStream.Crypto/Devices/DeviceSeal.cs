@@ -19,6 +19,19 @@ public static class DeviceSeal
         return Vs1Hpke.Seal(deviceKey, context.ToHpkeInfo(), [], payload);
     }
 
+    /// <summary>Seals to a device's stored public key (32 raw bytes, checked with <see cref="DeviceKeys.IsAcceptable"/>).</summary>
+    /// <exception cref="CryptographicException">The stored key is malformed or of small order.</exception>
+    public static HpkeSealed Seal(ReadOnlySpan<byte> devicePublicKey, DeviceSealContext context, ReadOnlySpan<byte> payload)
+    {
+        if (!DeviceKeys.IsAcceptable(devicePublicKey)
+            || !PublicKey.TryImport(KeyAgreementAlgorithm.X25519, devicePublicKey, KeyBlobFormat.RawPublicKey, out var key))
+        {
+            throw new CryptographicException("The device key is not acceptable.");
+        }
+
+        return Seal(key!, context, payload);
+    }
+
     /// <summary>Opens a payload with the device's private key.</summary>
     /// <exception cref="CryptographicException">The payload was sealed to another key or context, or was changed.</exception>
     public static byte[] Open(Key deviceKey, DeviceSealContext context, HpkeSealed sealedPayload)
