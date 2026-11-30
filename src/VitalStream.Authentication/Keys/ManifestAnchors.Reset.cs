@@ -20,8 +20,16 @@ public sealed partial class ManifestAnchors
 
     private const string LostMarkerSuffix = ".lost";
 
-    /// <summary>Gets a value indicating whether the anchor file was found missing while accounts had manifests.</summary>
-    public bool IsLost => File.Exists(options.Value.AnchorFile + LostMarkerSuffix);
+    private volatile bool unconfirmed;
+
+    /// <summary>
+    /// Gets a value indicating whether the anchor cannot be relied on: the file was found missing while accounts had
+    /// manifests (a marker the operator deletes), or it was missing at start and the database has not been asked yet.
+    /// </summary>
+    public bool IsLost => unconfirmed || File.Exists(options.Value.AnchorFile + LostMarkerSuffix);
+
+    /// <summary>Sets whether the start found the file missing and has not yet confirmed that the instance is fresh.</summary>
+    public void SetUnconfirmed(bool value) => unconfirmed = value;
 
     /// <summary>
     /// Records that the anchor file was found missing while accounts had manifests. Resets, recoveries and pairing stay

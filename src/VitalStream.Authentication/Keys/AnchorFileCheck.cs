@@ -11,34 +11,47 @@ using VitalStream.Core.Data;
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
-/// At start, when the anchor file is missing although accounts already have manifests (the file was lost, or the data
-/// volume replaced), every account would silently adopt whatever manifest the database holds. That is logged as an
-/// error; with <see cref="InstanceKeyOptions.RefuseStartWithoutAnchorFile"/> the host does not start at all. Warning
-/// only, the check runs in the background so a slow database does not hold up the start. It also fills in the identity
-/// keys of anchor entries written before they were recorded (<see cref="FillIdentityKeysAsync"/>).
+/// At start, when the anchor file is missing, the host cannot yet tell a fresh instance from a lost or replaced data
+/// volume, on which every account would silently adopt whatever manifest the database holds. Until it can, the anchor
+/// counts as lost (<see cref="ManifestAnchors.IsLost"/>: no resets, recoveries or pairing), without holding up the start,
+/// so the host stays reachable while the database is not. A background check then asks the database: without manifests
+/// the instance is fresh and nothing is refused any more; with manifests the error is logged, the lost marker written,
+/// and, with <see cref="InstanceKeyOptions.RefuseStartWithoutAnchorFile"/> (the default), the host stops. It also fills
+/// in the identity keys of anchor entries written before they were recorded (<see cref="FillIdentityKeysAsync"/>).
 /// </summary>
 public sealed partial class AnchorFileCheck(
     IServiceScopeFactory scopes,
     ManifestAnchors anchors,
     IOptions<InstanceKeyOptions> options,
+    IHostApplicationLifetime lifetime,
     ILogger<AnchorFileCheck> logger) : BackgroundService
 {
-    public override async Task StartAsync(CancellationToken cancellationToken)
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(10);
+
+    // Whether the file was missing when the host started: something may write it before the database answers (a phone
+    // adopting its stored manifest), which must not hide the loss.
+    private bool missingAtStart;
+
+    public override Task StartAsync(CancellationToken cancellationToken)
     {
-        if (options.Value.RefuseStartWithoutAnchorFile && await IsMissingAsync(cancellationToken))
+        if (!anchors.FileExists())
         {
-            throw new InvalidOperationException(
-                "The manifest anchor file (VitalStream:Keys:AnchorFile) is missing although accounts have manifests; see README.");
+            missingAtStart = true;
+            anchors.SetUnconfirmed(true);
         }
 
-        await base.StartAsync(cancellationToken);
+        return base.StartAsync(cancellationToken);
     }
 
-    /// <summary>True, and logged, when the anchor file is missing while some account has a manifest.</summary>
+    /// <summary>
+    /// True, logged, and marked lost when the anchor file is missing while some account has a manifest. False clears
+    /// the start's doubt. Throws when the database cannot be asked.
+    /// </summary>
     public async Task<bool> IsMissingAsync(CancellationToken cancellationToken)
     {
-        if (anchors.FileExists())
+        if (!missingAtStart && anchors.FileExists())
         {
+            anchors.SetUnconfirmed(false);
             return false;
         }
 
@@ -46,6 +59,7 @@ public sealed partial class AnchorFileCheck(
         await using var context = scope.ServiceProvider.GetRequiredService<BoundContextFactory>().For(null);
         if (!await context.Users.IgnoreQueryFilters().AnyAsync(u => u.Manifest != null, cancellationToken))
         {
+            anchors.SetUnconfirmed(false);
             return false;
         }
 
@@ -80,21 +94,31 @@ public sealed partial class AnchorFileCheck(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
+        while (!stoppingToken.IsCancellationRequested)
         {
-            if (!options.Value.RefuseStartWithoutAnchorFile)
+            try
             {
-                await IsMissingAsync(stoppingToken);
-            }
+                if (await IsMissingAsync(stoppingToken) && options.Value.RefuseStartWithoutAnchorFile)
+                {
+                    LogStopping();
+                    lifetime.StopApplication();
+                    return;
+                }
 
-            await FillIdentityKeysAsync(stoppingToken);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            // Without a database the host cannot serve anything either; that failure is reported where it happens.
+                await FillIdentityKeysAsync(stoppingToken);
+                return;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The database is not reachable yet; the anchor stays doubtful (fail closed) and is asked again.
+                await Task.Delay(RetryAfter, stoppingToken);
+            }
         }
     }
 
-    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "The manifest anchor file is missing although accounts have manifests: each account will trust its stored manifest once. Restore the file, or see README (manifest anchor) before going on")]
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "The manifest anchor file is missing although accounts have manifests: resets, recoveries and pairing are refused. Restore the file, or see README (manifest anchor) before going on")]
     private partial void LogMissing();
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Critical, Message = "Stopping: the manifest anchor file is missing although accounts have manifests (VitalStream:Keys:RefuseStartWithoutAnchorFile)")]
+    private partial void LogStopping();
 }

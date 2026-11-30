@@ -118,7 +118,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
-| `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Refuse to start when the anchor file is missing although accounts have manifests. Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
+| `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts have manifests (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
 | `VitalStream:Apple:Enabled` | `false` | Offer Sign in with Apple (see Sign in with Apple). Off, its endpoints do not exist and its secrets are not needed |
 | `VitalStream:Apple:AppBundleId` | `me.zannagh.vitalstream` | The iOS app's bundle id: the audience of identity tokens the app sends |
@@ -474,10 +474,12 @@ directory is flushed too, so it survives a power loss. The freshness statement i
 database holds the committed manifest or one recorded since; a manifest below that (a database writer putting back an
 older one, or a restore of an older database backup) gets 503, and an upload's epochs must also match the anchor. An
 account without an entry adopts its current manifest once. If the whole file is missing while accounts already have
-manifests (a lost or replaced data volume), the host does not start (`VitalStream:Keys:RefuseStartWithoutAnchorFile`,
-on by default). With it set to `false` it starts, logs an error and writes `<anchor file>.lost`; while that marker
-exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database says
-which keys are the accounts' (unlocks still work). Delete the marker only after restoring the file, or after checking
+manifests (a lost or replaced data volume), the host stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`, on by
+default). It finds out without holding up its start: whenever the file is missing at start, resets, recoveries and
+pairing are refused until the database has answered; with no manifests there (a fresh instance) that ends, otherwise it
+logs an error, writes `<anchor file>.lost` and stops. With the setting `false` it keeps running instead; while the
+marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database
+says which keys are the accounts' (unlocks still work). Delete the marker only after restoring the file, or after checking
 each account's keys, while the host is stopped. **After restoring the database from a backup older than the
 anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
 removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
