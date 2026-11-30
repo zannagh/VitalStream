@@ -20,7 +20,7 @@ namespace VitalStream.Authentication.Accounts;
 /// carries a reset out only once a confirmed request is <see cref="Delay"/> old, so a due time set in the database alone
 /// resets nothing, and a request whose commit failed leaves nothing that counts.
 /// </summary>
-public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors anchors, DeviceGrants deviceGrants, TimeProvider time)
+public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors anchors, HeldUnpairings unpairings, TimeProvider time)
 {
     public static readonly TimeSpan Delay = TimeSpan.FromHours(72);
 
@@ -54,10 +54,8 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
     /// </summary>
     public async Task<bool> CancelAsync(Guid userId, CancellationToken cancellationToken)
     {
-        // Outside Postgres first, whatever the row says: a reset cancelled here is never carried out, and phones whose
-        // unpairing was held back only for it lose their grant now.
+        // Outside Postgres first, whatever the row says: a reset cancelled here is never carried out.
         anchors.CancelReset(userId);
-        var held = deviceGrants.WithdrawUnpairPending(userId);
         var cancelled = false;
         await ChangeAsync(
             userId,
@@ -71,7 +69,9 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
             _ => Task.FromResult<DateTimeOffset?>(null),
             cancellationToken,
             changed => cancelled |= changed);
-        await CompleteUnpairingsAsync(userId, held, cancellationToken);
+
+        // Phones whose unpairing was held back only for this reset are unpaired now (database first, then their grants).
+        await unpairings.CompleteAsync(contexts, userId, time.GetUtcNow(), cancellationToken);
         return cancelled;
     }
 
@@ -79,40 +79,6 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
     {
         await using var context = contexts.For(userId);
         return await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// Completes unpairings that were held back only for the reset that just ended: the phones are marked unpaired, with
-    /// a notice each. Repeat-safe.
-    /// </summary>
-    internal static async Task CompleteUnpairingsAsync(VitalStreamDbContext context, IReadOnlyList<Guid> held, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (held.Count == 0)
-        {
-            return;
-        }
-
-        var open = await context.Devices.Where(d => held.Contains(d.Id) && d.RevokedAt == null).Select(d => new { d.Id, d.UserId }).ToListAsync(cancellationToken);
-        await context.Devices.Where(d => held.Contains(d.Id) && d.RevokedAt == null).ExecuteUpdateAsync(
-            u => u.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.PendingTokenHash, (byte[]?)null),
-            cancellationToken);
-        context.Notices.AddRange(open.Select(d => NoticeRows.New(d.UserId, NoticeKind.DeviceUnpaired, now, deviceId: d.Id)));
-        await context.SaveChangesAsync(cancellationToken);
-    }
-
-    private async Task CompleteUnpairingsAsync(Guid userId, IReadOnlyList<Guid> held, CancellationToken cancellationToken)
-    {
-        if (held.Count == 0)
-        {
-            return;
-        }
-
-        await using var outer = contexts.For(userId);
-        await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var context = contexts.For(userId);
-            await CompleteUnpairingsAsync(context, held, time.GetUtcNow(), cancellationToken);
-        });
     }
 
     // One attempt: the conditional update, and the notice in the same transaction when it changed the row; otherwise the

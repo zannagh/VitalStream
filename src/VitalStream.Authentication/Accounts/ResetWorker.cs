@@ -28,6 +28,7 @@ public sealed partial class ResetWorker(
     KeyVault vault,
     ManifestAnchors anchors,
     DeviceGrants deviceGrants,
+    HeldUnpairings unpairings,
     TimeProvider time,
     ILogger<ResetWorker> logger) : BackgroundService
 {
@@ -108,13 +109,13 @@ public sealed partial class ResetWorker(
 
             // The phones need their owner's confirmation again; their grants (outside Postgres) are suspended first.
             deviceGrants.SuspendAccount(userId);
-            var held = deviceGrants.WithdrawUnpairPending(userId);
-            await AccountReset.CompleteUnpairingsAsync(context, held, now, cancellationToken);
+            var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
             await DeleteDataAsync(context, cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             anchors.FinishReset(userId, now);
+            unpairings.Finish(userId, held);
             return true;
         });
     }

@@ -43,8 +43,7 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
             // kept only as the last canceller of a pending reset may still sign in, for cancelling it and nothing else.
             grants.SuspendForUnpair(deviceId, userId);
             var now = time.GetUtcNow();
-            if (device is { RevokedAt: null } && pending.Count == 1 && pending[0]
-                && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now, cancellationToken))
+            if (device is { RevokedAt: null } && pending.Count == 1 && pending[0] && !await AnotherCancellerAsync(context, deviceId, now, cancellationToken))
             {
                 return UnpairOutcome.LastCanceller;
             }
@@ -70,5 +69,15 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
             await transaction.CommitAsync(cancellationToken);
             return UnpairOutcome.Unpaired;
         });
+    }
+
+    // Another phone that can still cancel the reset: paired, not expired, and named by the device grant file (so able to
+    // sign in at all). A live row without a usable grant counts for nothing.
+    private async Task<bool> AnotherCancellerAsync(VitalStreamDbContext context, Guid deviceId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var others = await context.Devices.AsNoTracking()
+            .Where(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now)
+            .ToListAsync(cancellationToken);
+        return others.Any(d => grants.Names(d.Id, d.UserId, d.PublicKey));
     }
 }

@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -15,7 +16,12 @@ namespace VitalStream.Authentication.Keys;
 /// epochs are added, the passphrase and recovery wraps are replaced, and the cross-signed manifest and a notice are
 /// written. Runs inside the execution strategy; a repeat after a lost commit reply finds the new identity key.
 /// </summary>
-public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys instance, ManifestAnchors anchors, TimeProvider time)
+public sealed class RotationWriter(
+    BoundContextFactory contexts,
+    InstanceKeys instance,
+    ManifestAnchors anchors,
+    HeldUnpairings unpairings,
+    TimeProvider time)
 {
     /// <summary>True when saved; false when the keys changed since the rotation was made.</summary>
     public async Task<bool> SaveAsync(Pending<PreparedRotation> pending, CancellationToken cancellationToken)
@@ -65,10 +71,13 @@ public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys in
             context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.ResetCancelled, now));
         }
 
+        // The reset ending ends any unpairing that was held back only for it: unpaired in this transaction, grants after.
+        var held = await unpairings.MarkAsync(context, rotation.UserId, now, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         anchors.Propose(rotation.UserId, user.Manifest);
         await transaction.CommitAsync(cancellationToken);
         anchors.Confirm(rotation.UserId, user.Manifest);
+        unpairings.Finish(rotation.UserId, held);
         return true;
     }
 
