@@ -32,6 +32,11 @@ public final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendab
         else {
             return false
         }
+        // Encoded dots and slashes could climb out of the base path after a server decodes them: refuse them outright.
+        let encoded = target.path(percentEncoded: true).lowercased()
+        guard !encoded.contains("%2e"), !encoded.contains("%2f") else {
+            return false
+        }
         return isUnder(target.standardized.path(), base: base.standardized.path())
     }
 
