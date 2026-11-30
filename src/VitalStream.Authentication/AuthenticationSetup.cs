@@ -12,6 +12,7 @@ using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Export;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Passphrases;
@@ -129,6 +130,7 @@ public static class AuthenticationSetup
         services.AddScoped<KeyRotations>();
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();
+        services.AddScoped<AccountExport>();
         services.AddHostedService<ResetWorker>();
         services.AddHostedService<DeletionWorker>();
     }
