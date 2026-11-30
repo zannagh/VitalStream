@@ -167,7 +167,7 @@ redirect starts at the root.
 | Page | Purpose |
 | --- | --- |
 | `/signin` | Passkey sign-in, account creation and claiming a new server |
-| `/` | Overview: security notices and cancelling a pending reset |
+| `/` | Overview: security notices and cancelling a pending reset or account deletion |
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
 | `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large |
@@ -176,6 +176,7 @@ redirect starts at the root.
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
 | `/security/recover` | Recovery with the recovery code |
 | `/security/reset` | Asking for the delayed reset |
+| `/security/delete` | Asking for the account's deletion |
 | `/sessions` | Live sessions, sign-out and, for the owner, invites |
 
 In Development, which serves plain HTTP, the antiforgery cookie has no `__Host-` prefix and is not marked Secure. To
@@ -441,6 +442,20 @@ claim the empty account (residual: check the notices and your devices during the
 stop and ask their owner before uploading again. Nothing of the old samples or upload results is kept, so a phone may
 upload the same sample UUIDs and batch ids again; they are new data.
 
+**Account deletion.** `POST /account/deletion` with `{"confirm":"delete"}` asks for the whole account to be deleted
+after **7 days**. It needs the passphrase typed within the last 10 minutes or, for an owner who lost both passphrase
+and recovery code, a passkey sign-in at most 10 minutes old (as for a reset), and answers 202 with the due time; asking
+again returns the same time. Until then the account works as before, and any unlocked session (`DELETE
+/account/deletion`) or enrolled phone (`DELETE /sync/v1/deletion`) can cancel it; a session that only signed in cannot,
+so someone holding just a passkey cannot keep the owner's deletion from happening. An account without keys, which
+cannot be unlocked, cancels with a passkey sign-in at most 10 minutes old. A key rotation or recovery does not cancel
+it. `GET /account/deletion` and the notice feed (`deletionDueAt`, also on the phones' `GET /sync/v1/notices`) show the
+due time, every page shows a banner, and each step leaves a notice. As for a reset, the request is recorded in the
+manifest anchor as an intent before its transaction commits and confirmed after; only a confirmed request counts, so a
+due time set in the database alone deletes nothing, and asking again replaces such a due time with a real request.
+Cancelling clears the anchored request first, whatever the database says. While a deletion is pending the last
+enrolled phone cannot be unpaired (see Devices); cancelling completes such a held-back unpairing.
+
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
 signed again with the new key at its next unlock; phones accept a new queue-signing key within one key epoch. Write-queue
 items signed with the old key are refused once phones have the new manifest.
@@ -560,13 +575,15 @@ and the tombstones after 30, one account per transaction.
 **Device grants.** The server seals data to a phone (queued writes) or wakes it only if the phone is listed in
 `VitalStream:Keys:DeviceGrantFile`, outside Postgres and its backups, with the SHA-256 of the exact key it enrolled with.
 A phone is added before its enrollment commits; an unpairing first holds it back and then removes it (also when its row
-is missing or already marked unpaired). A phone kept as the last canceller of a pending reset stays held back: no writes,
-confirming it never lifts that, and it may sign in for nothing but `DELETE /sync/v1/reset`; when the reset ends,
-cancelled, carried out, or cleared by a key rotation or recovery, the unpairing is completed: the phone is marked unpaired
+is missing or already marked unpaired). A phone kept as the last canceller of a pending reset or account deletion stays
+held back: no writes, confirming it never lifts that, and it may sign in for nothing but `DELETE /sync/v1/reset` and
+`DELETE /sync/v1/deletion`; when the request ends, cancelled, carried out, or (a reset) cleared by a key rotation or
+recovery, the unpairing is completed: the phone is marked unpaired
 with a notice in the same transaction, and only after that commit is its grant withdrawn, so a failed attempt is simply
 repeated. Whatever a path failed to finish, one rule covers it: a held-back grant is valid only while the manifest anchor
-shows an open reset request for the account (the phone is refused otherwise), and the reset worker each tick and the
-device grant sweep at start and each hour complete every held-back unpairing whose account has no reset in the anchor. They settle nothing before the start's
+shows an open reset or deletion request for the account (the phone is refused otherwise), and the reset worker each tick
+and the device grant sweep at start and each hour complete every held-back unpairing whose account has neither in the
+anchor. They settle nothing before the start's
 anchor file check has asked the database or while the anchor is lost (an empty file then proves no reset ended), and each
 completion locks the account row, as a reset request and an unpairing do, and reads the anchor and the grants again under
 it. A notice is written only for rows the update actually changed. While a reset is pending, only a phone the grant file names counts as another canceller. A phone signs in at all only while the file names it for its account with

@@ -10,15 +10,15 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Devices;
 
 /// <summary>
-/// Completes unpairings that were held back only because the phone was the last canceller of a pending reset. Every
-/// path that ends or clears a reset calls it: cancelling, carrying it out, and a key rotation or recovery. The database
+/// Completes unpairings that were held back only because the phone was the last canceller of a pending reset or account
+/// deletion. Every path that ends or clears one calls it: cancelling, carrying it out, and a key rotation or recovery. The database
 /// part comes first (<see cref="MarkAsync"/>, inside the caller's transaction: the phone is marked unpaired, with a
 /// notice); the grants are withdrawn only after that commit (<see cref="Finish"/>). A failed or repeated attempt
 /// therefore finds the grants still held back and simply does it again, and a phone already marked gets no second
 /// notice. Whatever a path did or failed to do, one rule settles the rest: a held-back unpairing is valid only while the
-/// manifest anchor shows an open reset request for the account (<see cref="ManifestAnchors.HasOpenResetRequest"/>; the
-/// device authenticator refuses it otherwise), and <see cref="SettleAsync"/>, run by the reset worker each tick and by the
-/// device grant sweep at start and each tick, completes every one whose account has no reset in the anchor.
+/// manifest anchor shows an open reset or deletion request for the account (<see cref="ManifestAnchors.HoldsCanceller"/>;
+/// the device authenticator refuses it otherwise), and <see cref="SettleAsync"/>, run by the reset worker each tick and by
+/// the device grant sweep at start and each tick, completes every one whose account has neither in the anchor.
 /// </summary>
 public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
 {
@@ -71,8 +71,9 @@ public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
     }
 
     /// <summary>
-    /// Completes every held-back unpairing whose account has no reset in the manifest anchor. Repeat-safe. Does nothing
-    /// before the start's anchor file check has run or while the anchor is lost: an empty file then proves no reset ended.
+    /// Completes every held-back unpairing whose account has no reset or deletion in the manifest anchor. Repeat-safe.
+    /// Does nothing before the start's anchor file check has run or while the anchor is lost: an empty file then proves
+    /// no request ended.
     /// </summary>
     public async Task SettleAsync(BoundContextFactory contexts, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -83,7 +84,7 @@ public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
                 return;
             }
 
-            if (!anchors.HasResetState(userId))
+            if (!anchors.HasCancellableState(userId))
             {
                 await CompleteAsync(contexts, userId, now, cancellationToken);
             }
@@ -92,8 +93,8 @@ public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
 
     /// <summary>
     /// Both steps in a transaction of its own, repeated on transient errors. The account row is locked first (the lock a
-    /// reset request and an unpairing take), and the anchor and the grants are read again under it: a reset requested,
-    /// or a phone held back for it, in the meantime is left alone.
+    /// reset or deletion request and an unpairing take), and the anchor and the grants are read again under it: a request
+    /// made, or a phone held back for it, in the meantime is left alone.
     /// </summary>
     public async Task CompleteAsync(BoundContextFactory contexts, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -109,7 +110,7 @@ public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await context.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM users WHERE id = {userId} FOR UPDATE").ToListAsync(cancellationToken);
-            if (anchors.HasResetState(userId))
+            if (anchors.HasCancellableState(userId))
             {
                 return (IReadOnlyList<Guid>)[];
             }

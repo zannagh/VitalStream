@@ -8,7 +8,7 @@ namespace VitalStream.Authentication.Devices;
 /// <param name="DeviceId">The device it names.</param>
 /// <param name="UserId">The device's account.</param>
 /// <param name="NeedsReconfirm">The device must be confirmed by its owner after a reset before it uploads again.</param>
-/// <param name="CancelOnly">The phone's unpairing is held back for a pending reset: it may only cancel that reset.</param>
+/// <param name="CancelOnly">The phone's unpairing is held back for a pending reset or deletion: it may only cancel that.</param>
 public sealed record DeviceAuthResult(
     DeviceAuthOutcome Outcome,
     Guid DeviceId = default,
