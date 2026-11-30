@@ -1,27 +1,39 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Apple;
 
 /// <summary>
-/// Apple's server-to-server notifications (<c>{"payload": "&lt;JWT&gt;"}</c>). For now they are verified like an
-/// identity token (signature, issuer, audience = the bundle id or the Services ID) and only their event type is logged;
-/// acting on them (account deletion, consent revoked) comes with account deletion. Nothing else of the payload, the
-/// user identifier or an address included, reaches a log.
+/// Apple's server-to-server notifications (<c>{"payload": "&lt;JWT&gt;"}</c>), verified like an identity token
+/// (signature, issuer, audience = the bundle id or the Services ID). One issued more than <see cref="MaxAge"/> ago is
+/// refused, and one already acted on (by the hash of its payload, or of its event's type, user and time; see
+/// <see cref="AppleNotificationLog"/>) does nothing again. For a user identifier with a verified link:
+/// <c>consent-revoked</c> unlinks and signs the account out (<see cref="AppleConsent"/>), never deletes anything;
+/// <c>account-delete</c> (and <c>account-deleted</c>) asks for the account's deletion with the usual grace
+/// (<see cref="AccountDeletion"/>), which the owner can cancel, never deletes at once. Only the event type is logged:
+/// nothing else of the payload, the user identifier or an address included.
 /// </summary>
 public sealed partial class AppleNotifications(
     AppleTokenValidator validator,
+    AppleNotificationLog seen,
+    IServiceScopeFactory scopes,
     IOptions<AppleOptions> options,
     IOptions<AppleSecrets> secrets,
+    TimeProvider time,
     ILogger<AppleNotifications> logger)
 {
     public const string Category = "VitalStream.Authentication.Apple.AppleNotifications";
 
     public const string OtherType = "other";
+
+    /// <summary>How old a notification may be (by its <c>iat</c>) to be acted on.</summary>
+    public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(10);
 
     /// <summary>The event types Apple documents; anything else is logged as <see cref="OtherType"/>.</summary>
     public static readonly IReadOnlySet<string> KnownTypes = new HashSet<string>(StringComparer.Ordinal)
@@ -29,7 +41,9 @@ public sealed partial class AppleNotifications(
         "email-disabled", "email-enabled", "consent-revoked", "account-delete", "account-deleted",
     };
 
-    /// <summary>True if the notification verified (and its type was logged); false if it was refused.</summary>
+    private readonly SemaphoreSlim one = new(1, 1);
+
+    /// <summary>True if the notification verified (and was acted on, or had been); false if it was refused.</summary>
     public async Task<bool> ReceiveAsync(string? payload, CancellationToken cancellationToken)
     {
         string[] audiences = [options.Value.AppBundleId, secrets.Value.ServicesId ?? options.Value.AppBundleId];
@@ -38,40 +52,64 @@ public sealed partial class AppleNotifications(
             return false;
         }
 
-        var type = EventType(claims);
-        LogReceived(type is not null && KnownTypes.Contains(type) ? type : OtherType);
-        return true;
-    }
-
-    // Apple sends "events" as a JSON string holding an object; an object is accepted too.
-    private static string? EventType(JsonElement claims)
-    {
-        if (!claims.TryGetProperty("events", out var events))
+        if (JsonWebToken.Time(claims, "iat") is not { } issued || issued < time.GetUtcNow() - MaxAge)
         {
-            return null;
+            LogStale();
+            return false;
         }
 
-        if (events.ValueKind == JsonValueKind.Object)
-        {
-            return JsonWebToken.String(events, "type");
-        }
-
-        if (events.ValueKind != JsonValueKind.String)
-        {
-            return null;
-        }
-
+        var notice = AppleEvent.Read(claims);
+        var type = notice.Type is { } named && KnownTypes.Contains(named) ? named : OtherType;
+        LogReceived(type);
+        Guid[] keys = [AppleNotificationLog.KeyOf(payload!), AppleNotificationLog.KeyOf(notice.Identity)];
+        await one.WaitAsync(cancellationToken);
         try
         {
-            using var document = JsonDocument.Parse(events.GetString()!, new JsonDocumentOptions { MaxDepth = 8 });
-            return document.RootElement.ValueKind == JsonValueKind.Object ? JsonWebToken.String(document.RootElement, "type") : null;
+            if (keys.Any(seen.Contains))
+            {
+                LogRepeated();
+                return true;
+            }
+
+            await ActAsync(type, notice.Subject, cancellationToken);
+            seen.Record(keys);
+            return true;
         }
-        catch (JsonException)
+        finally
         {
-            return null;
+            one.Release();
         }
+    }
+
+    private async Task ActAsync(string type, string? subject, CancellationToken cancellationToken)
+    {
+        if (subject is null || type is not ("consent-revoked" or "account-delete" or "account-deleted"))
+        {
+            return;
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        if (await services.GetRequiredService<AppleAccounts>().FindVerifiedLinkAsync(subject, cancellationToken) is not { } link)
+        {
+            return;
+        }
+
+        if (type == "consent-revoked")
+        {
+            await services.GetRequiredService<AppleConsent>().RevokedAsync(link, cancellationToken);
+            return;
+        }
+
+        await services.GetRequiredService<AccountDeletion>().RequestAsync(link.UserId, NoticeKind.DeletionRequestedByApple, cancellationToken);
     }
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Apple notification received ({EventType})")]
     private partial void LogReceived(string eventType);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "An Apple notification older than allowed was refused")]
+    private partial void LogStale();
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Information, Message = "An Apple notification already acted on was received again")]
+    private partial void LogRepeated();
 }

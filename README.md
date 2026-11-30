@@ -298,7 +298,7 @@ nonce. It answers with a redirect to `/?apple=signedin`, `linked`, `notlinked`, 
 | `POST /auth/apple/callback` | Where Apple posts the authorization (not for pages) |
 | `GET /auth/apple` | Whether the account has an Apple account linked, and its address |
 | `POST /auth/apple/app/nonce`, `POST /auth/apple/app` | The iOS app's sign-in: a nonce to set on its Apple request, then the identity token with the nonce's handle |
-| `POST /auth/apple/notifications` | Apple's server-to-server notifications; verified, and only the event type is logged (acting on them comes with account deletion) |
+| `POST /auth/apple/notifications` | Apple's server-to-server notifications (see Notifications below); only the event type is logged |
 
 **Identity tokens.** RS256 only, with a key from Apple's JWKS (cached; an unknown key id fetches again, at most every
 30 seconds; refreshed after 24 hours; RSA keys of at least 2048 bits). `iss` must be `https://appleid.apple.com`, `aud`
@@ -327,7 +327,27 @@ only drops sign-ins in progress. The app path's nonces use a key held in the pro
   within its 10 minutes, but only with the same browser's cookie and an unused code, which Apple accepts once.
 * The callback and the notification URL are exempt from the origin check: the callback accepts Origin
   `https://appleid.apple.com`, `null` or none, and the notification URL any; both take no cookie authority.
-* No access or refresh token from Apple is kept.
+* No access token from Apple is kept. The refresh token of a web link or web sign-in is kept for one purpose,
+  revoking the grant at Apple when the account is deleted: one per account, in `apple-refresh-tokens.json` next to the
+  manifest anchor file (outside Postgres and its backups), sealed with AES-256-GCM under a key derived from the
+  instance pepper and bound to the link (`canon("VS1","apple-refresh-token",link_id,user_id,subject)`), so an entry
+  copied to another account does not open. The app's sign-in yields none; an account linked only from the app has no
+  grant the server could revoke (remove it under the Apple ID's settings).
+
+**Notifications.** Apple posts events to `/auth/apple/notifications` as a signed JWT. Each is verified like an
+identity token (signature, issuer, audience the bundle id or the Services ID) and refused if its `iat` is more than 10
+minutes old. One already acted on, by the SHA-256 of its payload or of its event (type, user, event time, so the same
+event signed again counts too), does nothing again; those hashes are kept for an hour in `apple-notifications.json`
+next to the manifest anchor file, so a restart does not forget them. Events about an Apple user with a verified link
+(a planted, untagged link is ignored):
+
+* `consent-revoked`: the link is removed (Apple signs nobody in until the owner links again, which is the new
+  consent), the refresh token is forgotten, and the account is signed out everywhere (sessions end, keys are dropped),
+  with a notice. Nothing is deleted; the account's data, phones and API credentials stay.
+* `account-delete` (and `account-deleted`): the account's deletion is requested exactly as if the owner had asked
+  (see Account deletion), with its 7-day grace, a notice naming Apple, and cancelling by an unlocked session or a
+  phone. Never at once.
+* Anything else is only logged by type.
 
 ## Instance keys
 
@@ -468,7 +488,9 @@ days ago; that alone makes one due (`users.delete_due_at` is display only; while
 deleted). For each, in one transaction with the account row locked: the anchor marks the
 deletion as being carried out; the phones' grants (held-back ones included, through the same unpairing completion every
 reset path uses) and the API credentials' write grants are withdrawn from their files outside Postgres; the account's
-keys are dropped from this process; and every row of the account goes, in every table, the account row last. A failed
+keys are dropped from this process; on an instance with Sign in with Apple, the kept refresh token is revoked at Apple
+(a failed revocation is logged and does not hold the deletion up); and every row of the account goes, in every table,
+the account row last. A failed
 transaction leaves the account and its request in place, with those grants already gone (rights are only ever taken
 away first), and the next run tries again; if the owner cancels after such a failure, a notice tells them to pair their
 phones again and to make API credentials that write again; a commit whose reply was lost is finished from the database at the next run.

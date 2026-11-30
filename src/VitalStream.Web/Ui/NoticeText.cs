@@ -38,6 +38,8 @@ public static class NoticeText
         [NoticeKind.DeletionRequested] = "Deleting the account was requested. It is carried out after seven days unless cancelled.",
         [NoticeKind.DeletionCancelled] = "A requested deletion of the account was cancelled.",
         [NoticeKind.DeletionGrantsWithdrawn] = "Before the deletion was cancelled, a failed attempt to carry it out had already cut off your phones and API writes. Pair your phones again and create API credentials that write again.",
+        [NoticeKind.DeletionRequestedByApple] = "Apple reported that the linked Apple account was deleted, so deleting this account was requested. Cancel it if you want to keep the account.",
+        [NoticeKind.AppleConsentRevoked] = "Sign in with Apple was stopped for this app. The Apple link was removed and all sessions were signed out.",
     };
 
     public static string For(string kind) =>
