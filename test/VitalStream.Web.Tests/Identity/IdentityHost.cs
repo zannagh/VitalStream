@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Trace;
+using VitalStream.Authentication;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
@@ -31,12 +32,14 @@ internal sealed class IdentityHost : IAsyncDisposable
         Contexts = new BoundContextFactory(options.Options);
         TokenFile = Path.Combine(directory, "setup-token");
         AnchorFile = Path.Combine(directory, "manifest-anchors.json");
+        DeviceGrantFile = Path.Combine(directory, "device-grants.json");
         Factory = TestHost.Create("Production", settings)
             .WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("ConnectionStrings:VitalStream", Database.ConnectionString);
                 builder.UseSetting("VitalStream:Setup:TokenFile", TokenFile);
                 builder.UseSetting("VitalStream:Keys:AnchorFile", AnchorFile);
+                builder.UseSetting("VitalStream:Keys:DeviceGrantFile", DeviceGrantFile);
                 builder.UseSetting("Logging:LogLevel:Default", "Trace");
                 builder.UseSetting("Logging:LogLevel:Microsoft.AspNetCore", "Trace");
                 builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Trace");
@@ -67,6 +70,11 @@ internal sealed class IdentityHost : IAsyncDisposable
     public string TokenFile { get; }
 
     public string AnchorFile { get; }
+
+    public string DeviceGrantFile { get; }
+
+    /// <summary>Gets the host's keyed token hash, to arrange or check stored session and code rows.</summary>
+    public TokenHashes TokenHashes => Factory.Services.GetRequiredService<TokenHashes>();
 
     public static IdentityHost Start(params (string Key, string Value)[] settings) => Start(null, settings);
 

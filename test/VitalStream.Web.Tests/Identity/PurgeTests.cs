@@ -1,10 +1,10 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using VitalStream.Authentication;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
@@ -51,7 +51,7 @@ public sealed class PurgeTests
     {
         Id = Guid.NewGuid(),
         UserId = userId,
-        IdHash = SecretTokens.Hash(SecretTokens.New(32)),
+        IdHash = RandomNumberGenerator.GetBytes(32),
         CreatedAt = created,
         LastSeenAt = lastSeen,
         ExpiresAt = created + SessionPolicy.Lifetime,
@@ -59,7 +59,7 @@ public sealed class PurgeTests
 
     private static OneTimeToken Invite(Guid userId, DateTimeOffset expires, DateTimeOffset? used) => new()
     {
-        IdHash = SecretTokens.Hash(SecretTokens.New(16)),
+        IdHash = RandomNumberGenerator.GetBytes(32),
         Purpose = TokenPurpose.Invite,
         UserId = userId,
         ExpiresAt = expires,

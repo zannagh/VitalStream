@@ -23,6 +23,9 @@ public sealed class Vs1SuiteTests
             Vs1Suite.DeviceLabel,
             Vs1Suite.ManifestLabel,
             Vs1Suite.FingerprintLabel,
+            Vs1Suite.SyncFreshnessLabel,
+            Vs1Suite.BatchLabel,
+            Vs1Suite.WriteItemLabel,
         ];
 
         Assert.Equal(labels.Length, labels.Distinct(StringComparer.Ordinal).Count());

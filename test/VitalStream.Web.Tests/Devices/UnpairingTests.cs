@@ -52,8 +52,10 @@ public sealed class UnpairingTests
         Assert.Single(both, r => r.StatusCode == HttpStatusCode.NoContent);
         Assert.Single(both, r => r.StatusCode == HttpStatusCode.Conflict);
         var remaining = both[0].StatusCode == HttpStatusCode.Conflict ? first : second;
+
+        // Cancelling the reset completes the unpairing that was held back for it: the phone is unpaired and signs out.
         Assert.Equal(HttpStatusCode.NoContent, (await remaining.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await remaining.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await remaining.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
         Assert.Equal(["DeviceUnpaired", "DeviceUnpaired"], (await NoticeKindsAsync(browser)).Where(k => k == "DeviceUnpaired"));
     }
 

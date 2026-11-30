@@ -13,7 +13,7 @@ namespace VitalStream.Authentication.Devices;
 /// hash and owned by the account. Only an unlocked session with a recently typed passphrase may ask for one (the
 /// endpoint checks that), whether it shows the code as a QR code or is the phone itself after a passphrase unlock.
 /// </summary>
-public sealed class PairingCodes(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
+public sealed class PairingCodes(BoundContextFactory contexts, ManifestAnchors anchors, TokenHashes hashes, OneTimeTokenIntegrity tokenRows, TimeProvider time)
 {
     /// <summary>
     /// A new code, or null when the account has no keys, its identity key is not the anchored one, or it already holds
@@ -36,14 +36,9 @@ public sealed class PairingCodes(BoundContextFactory contexts, ManifestAnchors a
 
         var code = SecretTokens.New(DevicePolicy.PairingCodeBytes);
         var expiresAt = now + DevicePolicy.PairingCodeLifetime;
-        context.OneTimeTokens.Add(new OneTimeToken
-        {
-            IdHash = SecretTokens.Hash(code),
-            Purpose = TokenPurpose.Pairing,
-            UserId = userId,
-            ExpiresAt = expiresAt,
-        });
+        var row = tokenRows.Issue(hashes.Code(code), TokenPurpose.Pairing, userId, expiresAt);
+        context.OneTimeTokens.Add(row);
         await context.SaveChangesAsync(cancellationToken);
-        return new IssuedPairingCode(code, expiresAt, identity);
+        return new IssuedPairingCode(code, row.ExpiresAt, identity);
     }
 }

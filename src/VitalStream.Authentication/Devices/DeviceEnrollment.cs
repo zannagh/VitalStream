@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// one transaction. The phone chose its first secret and sent its hash, so a retry after a lost reply (with the same code
 /// and hash) is recognised and answered with the same device, while another phone presenting the spent code is refused.
 /// </summary>
-public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, TimeProvider time)
+public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, DeviceGrants grants, TokenHashes hashes, OneTimeTokenIntegrity tokenRows, TimeProvider time)
 {
     public async Task<EnrollmentResult> EnrollAsync(Enrollment request, CancellationToken cancellationToken)
     {
@@ -28,17 +28,16 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             return EnrollmentResult.Refused;
         }
 
-        var codeHash = SecretTokens.Hash(request.Code);
-        Guid? userId;
+        var codeHash = hashes.Code(request.Code);
+        OneTimeToken? row;
         await using (var lookup = contexts.For(null))
         {
-            userId = await lookup.OneTimeTokens.IgnoreQueryFilters()
-                .Where(t => t.IdHash == codeHash && t.Purpose == TokenPurpose.Pairing)
-                .Select(t => t.UserId)
-                .SingleOrDefaultAsync(cancellationToken);
+            row = await lookup.OneTimeTokens.IgnoreQueryFilters().AsNoTracking()
+                .SingleOrDefaultAsync(t => t.IdHash == codeHash && t.Purpose == TokenPurpose.Pairing, cancellationToken);
         }
 
-        if (userId is not { } owner)
+        // Whose phone it becomes is the row's owner: it must carry the server's tag over hash, purpose and owner.
+        if (row is not { UserId: { } owner } || !tokenRows.Verify(row))
         {
             return EnrollmentResult.Refused;
         }
@@ -47,7 +46,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         try
         {
             return await outer.Database.CreateExecutionStrategy()
-                .ExecuteAsync(() => AttemptAsync(owner, codeHash, request, cancellationToken));
+                .ExecuteAsync(() => AttemptAsync(owner, row, request, cancellationToken));
         }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -56,7 +55,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         }
     }
 
-    private async Task<EnrollmentResult> AttemptAsync(Guid userId, byte[] codeHash, Enrollment request, CancellationToken cancellationToken)
+    private async Task<EnrollmentResult> AttemptAsync(Guid userId, OneTimeToken code, Enrollment request, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         await using var context = contexts.For(userId);
@@ -64,8 +63,10 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
 
         // Taken before anything is counted, so two enrollments cannot both pass the device limit.
         await AccountLock.TakeAsync(context, userId, cancellationToken);
+
+        // The very row whose tag was checked: same hash and tag, unused and unexpired.
         var claimed = await context.OneTimeTokens
-            .Where(t => t.IdHash == codeHash && t.UsedAt == null && t.ExpiresAt > now)
+            .Where(t => t.IdHash == code.IdHash && t.RowMac == code.RowMac && t.UsedAt == null && t.ExpiresAt > now)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), cancellationToken);
         if (claimed == 0)
         {
@@ -104,6 +105,9 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             CreatedAt = now,
             ExpiresAt = now + DevicePolicy.CredentialLifetime,
         };
+
+        // Recorded outside Postgres before the commit: only this key is ever sealed to for this device.
+        grants.Grant(device.Id, userId, device.PublicKey);
         context.Devices.Add(device);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceEnrolled, now, deviceId: device.Id));
         await context.SaveChangesAsync(cancellationToken);

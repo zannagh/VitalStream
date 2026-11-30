@@ -1,0 +1,37 @@
+{
+  "description": "VS1 write-queue item signature. signature = Ed25519 (RFC 8032) by the queue-signing key over canon(\"VS1\", \"write-item\", write_id, user_id, device_id, credential_id, op, type, tier, confirmation, payload_hash, expires_at_ms). UUIDs are 16 bytes big-endian (RFC 4122 order), expires_at_ms is int64 big-endian, op/type/tier/confirmation are ASCII. payload_hash = SHA-256(hpke_enc || ciphertext) of the payload sealed to the device. op is create or delete, tier standard or restricted, confirmation auto, first_use or every. Generated with an independent pure-Python RFC 8032 implementation.",
+  "qsk_seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "qsk_public": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "hpke_enc": "1111111111111111111111111111111111111111111111111111111111111111",
+  "ciphertext": "222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+  "cases": [
+    {
+      "write_id": "0f8e2a4c-7b1d-4e3a-9c5f-112233445566",
+      "user_id": "a1b2c3d4-0000-4000-8000-000000000001",
+      "device_id": "d0d0d0d0-1111-4222-8333-444455556666",
+      "credential_id": "c0c0c0c0-9999-4888-a777-666655554444",
+      "op": "create",
+      "type": "HKQuantityTypeIdentifierBodyMass",
+      "tier": "standard",
+      "confirmation": "first_use",
+      "expires_at_ms": 1800000000000,
+      "payload_hash": "1bb6a707bf9bde1ff9d4c2f07092a975866080a2ef4a292d1993c02c16f3141d",
+      "message": "0003565331000a77726974652d6974656d00100f8e2a4c7b1d4e3a9c5f1122334455660010a1b2c3d40000400080000000000000010010d0d0d0d01111422283334444555566660010c0c0c0c099994888a77766665555444400066372656174650020484b5175616e74697479547970654964656e746966696572426f64794d61737300087374616e64617264000966697273745f75736500201bb6a707bf9bde1ff9d4c2f07092a975866080a2ef4a292d1993c02c16f3141d0008000001a3185c5000",
+      "signature": "d57e4886c138ae4d5e03bef0141f4dca76f270b64251075e7d6685cb44c0fed99f9fb6fcb771807b45cc3e5e2ff8d0941da6fff9de89747e7597ea15066a460c"
+    },
+    {
+      "write_id": "0f8e2a4c-7b1d-4e3a-9c5f-112233445566",
+      "user_id": "a1b2c3d4-0000-4000-8000-000000000001",
+      "device_id": "d0d0d0d0-1111-4222-8333-444455556666",
+      "credential_id": "c0c0c0c0-9999-4888-a777-666655554444",
+      "op": "delete",
+      "type": "HKQuantityTypeIdentifierBloodGlucose",
+      "tier": "restricted",
+      "confirmation": "every",
+      "expires_at_ms": 1800000001234,
+      "payload_hash": "1bb6a707bf9bde1ff9d4c2f07092a975866080a2ef4a292d1993c02c16f3141d",
+      "message": "0003565331000a77726974652d6974656d00100f8e2a4c7b1d4e3a9c5f1122334455660010a1b2c3d40000400080000000000000010010d0d0d0d01111422283334444555566660010c0c0c0c099994888a777666655554444000664656c6574650024484b5175616e74697479547970654964656e746966696572426c6f6f64476c75636f7365000a726573747269637465640005657665727900201bb6a707bf9bde1ff9d4c2f07092a975866080a2ef4a292d1993c02c16f3141d0008000001a3185c54d2",
+      "signature": "5a0ba24502bba029cfcbe76f55f74114744c46df657f628f62c02729405127bd583497c4bd4d3ff7d9949a04974944a579161ae0eef617aed81afb86d32ed107"
+    }
+  ]
+}

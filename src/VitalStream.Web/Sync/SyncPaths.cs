@@ -31,6 +31,9 @@ public static class SyncPaths
 
     public static bool IsSync(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The path that cancels a pending reset (<c>DELETE</c>), ignoring case like routing.</summary>
+    public static bool IsResetCancel(PathString path) => string.Equals(path.Value?.TrimEnd('/'), Version + "/reset", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsEnrollment(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && string.Equals(request.Path.Value?.TrimEnd('/'), Enrollment, StringComparison.OrdinalIgnoreCase);
 

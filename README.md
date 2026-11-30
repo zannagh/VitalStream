@@ -118,6 +118,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
+| `VitalStream:Keys:DeviceGrantFile` | `/var/lib/vitalstream/device-grants.json` | Which phones, with which key, the server may seal to (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts have manifests (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
 | `VitalStream:Keys:RetagSignInRows` | `false` | Allow tagging existing passkeys and Apple links on an instance with accounts whose anchor file was missing at start or is marked lost (see Passkeys). Set only after checking those rows |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
@@ -212,8 +213,20 @@ owner: 128 random bits, valid for 7 days, usable once, stored only as a hash and
 anyone can create an account without a code: at most 10 uninvited sign-up starts per client and hour, and 50 finished
 uninvited sign-ups per hour for the whole instance. Invited sign-ups never count against either. Only the owner (the account that claimed the instance) can create invites.
 
+**Token hashes.** Session ids, pairing codes, invite codes and the setup token are stored as
+`HMAC-SHA256(HKDF(pepper, info = canon("VS1","token-hash")), canon(purpose, token))`, purpose `session` or `code`,, never as a plain hash, so someone who can write
+the database but not read the key file cannot store a row for a token they chose (a session, or a pairing code that
+would enroll their own phone). Each row also carries an integrity tag under a pepper-derived key over every column the
+lookup trusts: a session over its id, account, id hash, creation and expiry; a code over its hash, purpose, account and
+expiry. A valid session or code of one's own moved to another account, turned into another purpose (an invite into a
+setup token) or made younger fails it, and every lookup and redemption checks it. Whether a code was used is not
+covered: a used row put back with its earlier tag would pass anyway, and reusing a code needs its secret, which only its
+issuer has. **Upgrading to this version ends every session and voids every unused invite and
+pairing code** (sign in again and ask for new codes); the setup token of an unclaimed instance is issued anew at every
+start anyway. Replacing the pepper has the same effect.
+
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
-domain), a random 256-bit value. The server stores only its SHA-256 hash. A session ends after 12 hours, or after 60
+domain), a random 256-bit value. The server stores only its keyed hash (see Token hashes). A session ends after 12 hours, or after 60
 minutes without a request, or when it is ended at `POST /auth/logout` or `DELETE /auth/sessions/{id}`. Sign-in always
 issues a new session and ends the one the browser came with. An account keeps at most 20 sessions; a new sign-in beyond
 that ends the oldest.
@@ -440,7 +453,7 @@ key before they change anything, so keys read before a change can never be store
 ## Devices
 
 **Pairing.** A phone enrolls only with a pairing code: 128 random bits, single-use, valid for 10 minutes, stored as a
-hash. `POST /account/devices/pairing` hands one out to a session whose passphrase was typed within the last 10 minutes,
+keyed hash (see Token hashes). `POST /account/devices/pairing` hands one out to a session whose passphrase was typed within the last 10 minutes,
 with the server URL and the fingerprints (SHA-256, lowercase hex) of the account's identity key and the instance's
 queue-signing key, which the phone pins; the web page shows this JSON as a QR code. A phone without a QR code signs in
 with a passkey, unlocks on the same `POST /account/unlock` as the web (same queue, limits and lockout), and asks for a
@@ -539,6 +552,26 @@ ciphertext for 7 days: `POST /account/devices/{id}/restore` with `{"since":…}`
 device deleted since then. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)
 tombstones everything the device uploaded since then. An hourly job drops the ciphertext of tombstones older than 7 days
 and the tombstones after 30, one account per transaction.
+
+**Device grants.** The server seals data to a phone (queued writes) or wakes it only if the phone is listed in
+`VitalStream:Keys:DeviceGrantFile`, outside Postgres and its backups, with the SHA-256 of the exact key it enrolled with.
+A phone is added before its enrollment commits; an unpairing first holds it back and then removes it (also when its row
+is missing or already marked unpaired). A phone kept as the last canceller of a pending reset stays held back: no writes,
+confirming it never lifts that, and it may sign in for nothing but `DELETE /sync/v1/reset`; when the reset ends,
+cancelled, carried out, or cleared by a key rotation or recovery, the unpairing is completed: the phone is marked unpaired
+with a notice in the same transaction, and only after that commit is its grant withdrawn, so a failed attempt is simply
+repeated. Whatever a path failed to finish, one rule covers it: a held-back grant is valid only while the manifest anchor
+shows an open reset request for the account (the phone is refused otherwise), and the reset worker each tick and the
+device grant sweep at start and each hour complete every held-back unpairing whose account has no reset in the anchor. They settle nothing before the start's
+anchor file check has asked the database or while the anchor is lost (an empty file then proves no reset ended), and each
+completion locks the account row, as a reset request and an unpairing do, and reads the anchor and the grants again under
+it. A notice is written only for rows the update actually changed. While a reset is pending, only a phone the grant file names counts as another canceller. A phone signs in at all only while the file names it for its account with
+its stored key (suspended or not), so a phone row moved to another account in the database signs in nowhere; a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
+only if its stored key still hashes the same. An hourly sweep removes entries whose enrollment never committed, whose phone was
+unpaired, or whose credential expired more than a day ago. A device row someone inserted into the database, a key swapped there, or
+an unpairing cleared there therefore gets nothing sealed to it. A missing file grants nothing. **Phones paired before
+this file existed, or after the data volume was lost, keep syncing but get no writes until they are paired again**
+(there is no backfill: the database alone cannot prove which key is genuine).
 
 **Unpairing.** `DELETE /account/devices/{id}` needs the passphrase within 10 minutes; the device's credential stops at
 once and a notice is raised. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,

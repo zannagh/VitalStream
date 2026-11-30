@@ -57,4 +57,7 @@ public static class Vs1Suite
 
     /// <summary>First field of an upload batch's content hash.</summary>
     public const string BatchLabel = "batch";
+
+    /// <summary>Label of the queue-signing key's signature over a write-queue item.</summary>
+    public const string WriteItemLabel = "write-item";
 }
