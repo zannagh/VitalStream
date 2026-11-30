@@ -3,9 +3,9 @@ import VitalStreamKit
 
 extension PairingStore {
     /// The store on the real Keychain and the system's sheets.
-    static func system() -> PairingStore {
+    static func system(credentials: KeychainCredentialStore) -> PairingStore {
         PairingStore(
-            credentials: KeychainCredentialStore(),
+            credentials: credentials,
             apple: SystemAppleAuthorizer(),
             passkeys: SystemPasskeyAuthorizer(),
             owner: SystemOwnerAuthenticator(),

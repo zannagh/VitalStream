@@ -13,9 +13,16 @@ struct RootView: View {
                 .navigationBarTitleDisplayMode(.inline)
         }
         .task { pairing.load() }
-        .onChange(of: scenePhase) {
+        .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
                 pairing.load()
+                // Syncs now and every five minutes while the app is open.
+                AppServices.shared.coordinator.startForeground()
+            } else if scenePhase == .background {
+                AppServices.shared.coordinator.stopForeground()
+                if AppServices.shared.consent.isGiven {
+                    AppServices.shared.background.scheduleAll()
+                }
             }
         }
     }
