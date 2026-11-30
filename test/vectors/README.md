@@ -1,0 +1,31 @@
+# Test vectors
+
+Shared with other implementations of suite VS1, chiefly the iOS app. Each JSON file states its encoding in
+`description`. `rfc9180/` holds the RFC 9180 suite vector; `vs1/` holds the VS1 encodings, data keys, sample payloads,
+key wraps, key manifests and write-queue items.
+
+## Write-queue items (`vs1/write-item.json`)
+
+The vector fixes the signed message and the signature. The rules below are what the phone must do with every item it
+fetches; the server cannot enforce them, because someone who can write its database can hand the phone old or altered
+rows (a row set back to `Pending` is handed out again with its original, valid signature).
+
+1. **Signature.** Recompute `payload_hash = SHA-256(hpke_enc ‖ ciphertext)` from the bytes received, and verify the
+   Ed25519 signature with the queue-signing key pinned at pairing over
+   `canon("VS1","write-item",write_id,user_id,device_id,credential_id,op,type,tier,confirmation,payload_hash,expires_at_ms)`,
+   using the phone's **own** user id and device id, never ones taken from the item. Any mismatch: reject (`bad-signature`).
+2. **Expiry.** Reject an item whose `expiresAtMs` has passed by the phone's clock.
+3. **Replay.** Keep the id of every item applied or declined until its `expiresAtMs` has passed, and never apply or ask
+   about the same id twice. Report it again with the same outcome instead (the server answers 204).
+4. **Payload matches the signed fields.** Open the payload with the device key (HPKE `info =
+   canon("VS1","device",user_id,device_id,write_id)`), strip the 64-byte-bucket padding, and require `writeId`, `op` and
+   `type` in the JSON to equal the signed `write_id`, `op` and `type`. A mismatch is `bad-signature`.
+5. **Tiers.** Look the type up in the app's own allow-list and tier table (mirroring
+   `src/VitalStream.Authentication/Writes/vs1-writable-types.json`); the app's table wins. Reject a type it does not
+   allow, an item whose `tier` or `confirmation` is weaker than the table's, and any blocked type (`not-allowed`).
+   Check the value, unit and times against the table too.
+6. **Confirmation.** `every`: always ask (notification, Face ID or passcode, then a screen with value, unit, time and
+   consumer name). `first_use`: ask unless the app itself recorded a confirmed write of this credential and type.
+   `auto` is only a hint: the app's own first-use record decides.
+7. **Deletes.** Before deleting, check the target sample's metadata: `VitalStreamCredential` must equal the item's
+   credential id and `HKMetadataKeySyncIdentifier` must be a write id this app applied; otherwise `target-mismatch`.
