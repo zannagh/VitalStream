@@ -22,4 +22,7 @@ public sealed class DeviceGrant
 
     /// <summary>Gets or sets when the phone was recorded, so the sweep leaves an enrollment that is still committing alone.</summary>
     public DateTimeOffset GrantedAt { get; set; }
+
+    /// <summary>Gets or sets the SHA-256 of the APNs token the phone itself registered; null when it registered none.</summary>
+    public byte[]? PushTokenHash { get; set; }
 }

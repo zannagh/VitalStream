@@ -31,7 +31,9 @@ public sealed partial class PushHintWorker(
         await using var context = contexts.For(userId);
         var device = await context.Devices.AsNoTracking().Active(time.GetUtcNow())
             .SingleOrDefaultAsync(d => d.Id == deviceId && d.PushToken != null, cancellationToken);
-        if (device is null || !devices.Allows(device))
+
+        // The stored token must be the one the granted phone itself bound to its grant, outside the database.
+        if (device is null || !devices.Allows(device) || !devices.PushTokenMatches(device.Id, device.UserId, device.PushToken!))
         {
             return;
         }
