@@ -9,6 +9,7 @@ struct PairedView: View {
     var body: some View {
         Form {
             NoticeSection()
+            SyncSections(record: record)
             Section("Paired with") {
                 ServerIdentityView(host: record.server.host, fullURL: record.server.url.absoluteString)
             }

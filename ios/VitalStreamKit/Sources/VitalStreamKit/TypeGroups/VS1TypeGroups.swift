@@ -20,6 +20,11 @@ public enum VS1TypeGroups {
         map.groups
     }
 
+    /// Every type identifier in the map.
+    public static var types: [String] {
+        map.groupByType.keys.sorted()
+    }
+
     /// The group of `type`, or nil for a type VS1 does not know.
     public static func group(of type: String) -> String? {
         map.groupByType[type]

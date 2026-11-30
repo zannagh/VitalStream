@@ -3,12 +3,12 @@ import VitalStreamKit
 
 @main
 struct VitalStreamApp: App {
-    @State private var pairing = PairingStore.system()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(pairing)
+                .environment(AppServices.shared.pairing)
         }
     }
 }
