@@ -42,7 +42,11 @@ struct SyncSections: View {
             }
             button
         }
-        .onAppear { connectivity.start() }
+        .onAppear {
+            connectivity.start()
+            // After a new pairing, nothing of the old one stays on screen.
+            coordinator.loadSaved()
+        }
         .onDisappear { connectivity.stop() }
         .task(id: coordinator.stop) { await probe() }
     }

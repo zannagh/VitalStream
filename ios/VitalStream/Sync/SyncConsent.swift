@@ -5,7 +5,7 @@ import VitalStreamKit
 /// id only, nothing secret.
 @MainActor
 struct SyncConsent {
-    private static let key = "sync.enabledForDevice"
+    private nonisolated static let key = "sync.enabledForDevice"
     let credentials: any CredentialStore
 
     var isGiven: Bool {
@@ -17,6 +17,10 @@ struct SyncConsent {
 
     func give() {
         UserDefaults.standard.set(pairedDevice, forKey: Self.key)
+    }
+
+    nonisolated static func forget() {
+        UserDefaults.standard.removeObject(forKey: key)
     }
 
     private var pairedDevice: String? {

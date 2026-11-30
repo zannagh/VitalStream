@@ -13,7 +13,12 @@ final class AppServices {
     private let health: HealthAccess
 
     private init() {
-        let credentials = KeychainCredentialStore()
+        let states = FileSyncStateStore.standard()
+        // Unpairing also removes what sync kept for the pairing.
+        let credentials = KeychainCredentialStore(onWipe: {
+            try? states.delete()
+            SyncConsent.forget()
+        })
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
         let consent = SyncConsent(credentials: credentials)
@@ -23,7 +28,7 @@ final class AppServices {
             // The one object through which the device credential is used.
             device: pairing.deviceSession,
             source: HealthKitChangeSource(store: store),
-            states: FileSyncStateStore.standard(),
+            states: states,
             onRotation: { await notifier.keysRotated() })
         coordinator = SyncCoordinator(
             engine: engine, owner: SystemOwnerAuthenticator(), notifier: notifier,

@@ -88,9 +88,10 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   samples and 1 MiB, a fresh data key each). Deletions go to `/sync/v1/deletes`. Anchors are saved only after the
   server acknowledged. A retry sends the same bytes; after a restart the same samples are sealed again and the server
   refuses those it holds. On 409 the manifest is fetched again and, if the keys moved on, the page is sealed anew.
-- **State.** `Application Support/VitalStream/sync-state.json` holds anchors, per-type dates and the random salt of the
-  source ids (so the server cannot guess source apps). No secrets; excluded from backups. The manifest pin is in the
-  Keychain.
+- **State.** `Application Support/VitalStream/sync-state.json` holds anchors, the last complete sync and the random
+  salt of the source ids (so the server cannot guess source apps). No secrets; excluded from backups. When each type
+  last sent something is kept in memory only. Wiping the pairing removes the file and the "syncing is on" setting. The
+  manifest pin is in the Keychain.
 - **Triggers,** all through one serialized `SyncCoordinator`, so runs never overlap: HealthKit observers with
   background delivery (registered at launch, completion always called), `BGAppRefreshTask` (earliest 15 min, scheduled
   again each run), `BGProcessingTask` (network required; earliest 15 min while history is incomplete, then 12 h), the

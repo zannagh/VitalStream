@@ -5,16 +5,14 @@ import Testing
 
 /// HealthKit types and unsaved objects only: no health store, so no permission is asked.
 struct HealthTests {
-    /// Fails when the map and the SDK drift apart. Two entries are mismatches in the map itself: `HKWorkoutRoute`
-    /// (HealthKit says `HKWorkoutRouteTypeIdentifier`) and the environmental audio exposure event.
+    /// Fails when the map and the SDK drift apart.
     @Test func everyMapEntryIsReadableOrKnownNotToBe() {
         let unresolved = Set(VS1TypeGroups.types.filter { HealthTypeCatalog.sampleType(named: $0) == nil })
         #expect(unresolved == [
             "HKCorrelationTypeIdentifierBloodPressure", "HKCorrelationTypeIdentifierFood",
-            "HKDataTypeIdentifierHeartbeatSeries", "HKWorkoutRoute",
-            "HKCategoryTypeIdentifierEnvironmentalAudioExposureEvent",
+            "HKDataTypeIdentifierHeartbeatSeries", "HKWorkoutRouteTypeIdentifier",
         ])
-        // The SDK's constant of that name has the older string, which the map also lists, so the type is still read.
+        // The SDK's environmental audio exposure event has the older string, which is the one the map lists.
         #expect(HKCategoryTypeIdentifier.environmentalAudioExposureEvent.rawValue
             == "HKCategoryTypeIdentifierAudioExposureEvent")
         #expect(HKSeriesType.heartbeat().identifier == "HKDataTypeIdentifierHeartbeatSeries")
