@@ -2,14 +2,15 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
 /// Reads and writes a JSON state file outside the database (the manifest anchors, the write grants) durably: the new
-/// content goes to a temporary file that is flushed to disk, renamed over the old one, and then the directory itself is
-/// flushed, so the rename survives a power loss.
+/// content goes to a new temporary file with a random name and mode 0600, which is flushed to disk and renamed over the
+/// old one, and then the directory itself is flushed, so the rename survives a power loss. The file keeps mode 0600.
 /// </summary>
 internal static class DurableJsonFile
 {
@@ -22,15 +23,36 @@ internal static class DurableJsonFile
         var full = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(full)!;
         Directory.CreateDirectory(directory);
-        var temporary = full + ".tmp";
-        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        var temporary = full + "." + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)) + ".tmp";
+        try
         {
-            JsonSerializer.Serialize(stream, entries);
-            stream.Flush(flushToDisk: true);
+            using (var stream = new FileStream(temporary, CreateOptions()))
+            {
+                JsonSerializer.Serialize(stream, entries);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, full, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
         }
 
-        File.Move(temporary, full, overwrite: true);
         FlushDirectory(directory);
+    }
+
+    // A new file nobody else may have opened (CreateNew, unique name), readable and writable by the service user only.
+    private static FileStreamOptions CreateOptions()
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        return options;
     }
 
     // .NET cannot open a directory as a stream; on Linux and macOS the C library does it (O_RDONLY is 0 on both).

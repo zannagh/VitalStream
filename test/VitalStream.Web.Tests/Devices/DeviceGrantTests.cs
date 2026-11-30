@@ -110,6 +110,26 @@ public sealed class DeviceGrantTests
         Assert.False(new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path })).Allows(device, user, key));
     }
 
+    [Fact]
+    public void GrantFile_IsWrittenOwnerOnly_AndLeavesNoTemporaryFile()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "vitalstream-device-grants-" + Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "device-grants.json");
+        var grants = new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path }));
+
+        grants.Grant(Guid.NewGuid(), Guid.NewGuid(), new byte[32]);
+        grants.Grant(Guid.NewGuid(), Guid.NewGuid(), new byte[32]);
+
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(directory)));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        }
+
+        File.Delete(path);
+        Directory.Delete(directory);
+    }
+
     private static DeviceGrants Grants(IdentityHost host) => host.Factory.Services.GetRequiredService<DeviceGrants>();
 
     private static DeviceGrants Restarted(IdentityHost host) =>
