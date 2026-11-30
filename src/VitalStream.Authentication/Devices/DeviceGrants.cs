@@ -73,21 +73,25 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
-    /// <summary>
-    /// Withdraws the account's held-back unpairings and returns those phones, whose unpairing the caller now completes.
-    /// Call when its pending reset ends (cancelled or carried out).
-    /// </summary>
-    public IReadOnlyList<Guid> WithdrawUnpairPending(Guid userId)
+    /// <summary>The account's phones whose unpairing is held back for a pending reset. Changes nothing.</summary>
+    public IReadOnlyList<Guid> UnpairPendingOf(Guid userId)
     {
         lock (gate)
         {
-            var held = Load().Where(e => e.Value.UserId == userId && e.Value.UnpairPending).Select(e => e.Key).ToList();
-            if (held.Count > 0)
-            {
-                Store(Load().Where(e => !held.Contains(e.Key)).ToDictionary());
-            }
+            return [.. Load().Where(e => e.Value.UserId == userId && e.Value.UnpairPending).Select(e => e.Key)];
+        }
+    }
 
-            return held;
+    /// <summary>Withdraws those of <paramref name="deviceIds"/> that are still held back for the account. Repeat-safe.</summary>
+    public void WithdrawUnpairPending(Guid userId, IReadOnlyCollection<Guid> deviceIds)
+    {
+        lock (gate)
+        {
+            var gone = Load().Where(e => deviceIds.Contains(e.Key) && e.Value.UserId == userId && e.Value.UnpairPending).Select(e => e.Key).ToList();
+            if (gone.Count > 0)
+            {
+                Store(Load().Where(e => !gone.Contains(e.Key)).ToDictionary());
+            }
         }
     }
 

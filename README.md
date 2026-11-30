@@ -558,7 +558,9 @@ and the tombstones after 30, one account per transaction.
 A phone is added before its enrollment commits; an unpairing first holds it back and then removes it (also when its row
 is missing or already marked unpaired). A phone kept as the last canceller of a pending reset stays held back: no writes,
 confirming it never lifts that, and it may sign in for nothing but `DELETE /sync/v1/reset`; when the reset ends,
-cancelled or carried out, its grant is withdrawn and the unpairing completed (a notice says so). A phone signs in at all only while the file names it for its account with
+cancelled, carried out, or cleared by a key rotation or recovery, the unpairing is completed: the phone is marked unpaired
+with a notice in the same transaction, and only after that commit is its grant withdrawn, so a failed attempt is simply
+repeated. While a reset is pending, only a phone the grant file names counts as another canceller. A phone signs in at all only while the file names it for its account with
 its stored key (suspended or not), so a phone row moved to another account in the database signs in nowhere; a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
 only if its stored key still hashes the same. An hourly sweep removes entries whose enrollment never committed, whose phone was
 unpaired, or whose credential expired more than a day ago. A device row someone inserted into the database, a key swapped there, or
