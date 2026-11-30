@@ -1,20 +1,31 @@
 # VitalStream for iOS
 
 The iPhone app syncs HealthKit to the owner's own VitalStream server, end-to-end encrypted with suite VS1. This folder
-starts with `VitalStreamKit/`: a Swift package with everything that does not need a screen: suite VS1 (crypto) now,
-sync and the write queue later. CryptoKit only, no third-party code. It builds for iOS 17 and macOS 14, so its tests
-run on a Mac without a simulator. The app project follows in the next change.
+holds two things:
+
+- `VitalStreamKit/`: a Swift package with everything that does not need a screen: suite VS1 (crypto) now, sync and the
+  write queue later. CryptoKit only, no third-party code. It builds for iOS 17 and macOS 14, so its tests run on a Mac
+  without a simulator.
+- `VitalStream.xcodeproj` with `VitalStream/`: the SwiftUI app (bundle id `me.zannagh.vitalstream`, iOS 17+), which
+  links the kit. For now it is a shell: one screen, no HealthKit calls.
 
 ## Build and test
 
-Needs Xcode 27 (CI uses 27.2). No other tools.
+Needs Xcode 27 (CI uses 27.2). No other tools: no Homebrew, XcodeGen or Tuist.
 
 ```sh
 ios/scripts/test.sh                 # swift test of VitalStreamKit on the Mac
+ios/scripts/build.sh                # app for a generic iOS Simulator, unsigned
+ios/scripts/build.sh device         # app for a generic iOS device, unsigned
 ```
 
-It neither boots a simulator nor touches the Keychain. CI (`.github/workflows/ios.yml`) runs it on the `xcode-27`
-runner, only when `ios/`, `test/vectors/`, the server's type-group map or the workflow change.
+Both build without signing (`CODE_SIGNING_ALLOWED=NO`) and neither boots a simulator, opens Xcode or touches the
+Keychain. To run on a phone, put `DEVELOPMENT_TEAM` and `CODE_SIGN_STYLE = Automatic` in
+`ios/Signing.local.xcconfig` (ignored by git); `VitalStream.xcconfig` includes it when present. A signed build also
+needs the HealthKit capability on the App ID.
+
+CI (`.github/workflows/ios.yml`) runs both on the `xcode-27` runner, only when `ios/`, `test/vectors/`, the server's
+type-group map or the workflow change.
 
 ## What is in the kit
 
@@ -33,7 +44,26 @@ which the tests read from the repository (never copied).
 | `Devices` | Opening payloads sealed to this device's key | `vs1/wraps.json` (device seal) |
 | `Manifest` | Parsing, signature and cross-signature checks, pin rules (rotation, for-cause, rollback) | `vs1/manifest.json` |
 | `Wraps` | Wrap AAD, root-seal AAD, KEK and verifier derivations, KDF floor, recovery-code parsing | `vs1/wraps.json` |
+| `Networking` | Server URL parsing, a JSON client with same-origin redirects and Bearer credentials | – |
 
 The phone holds no root key, so it never opens wraps. CryptoKit has neither Argon2id nor XChaCha20-Poly1305, so the
 kit reproduces each wrap's key-encryption key and AAD byte for byte instead of opening it, and the two `must_fail`
 cases that need those primitives (wrong passphrase, flipped ciphertext) are counted by the tests rather than run.
+
+## Adapted from our existing iOS app
+
+The project layout (a hand-written project with synchronized folders), its build settings, the shared scheme, the
+`Info.plist` and entitlements structure, the privacy manifest, the build script, and the networking pieces in the kit
+(`APIClient`, `SameOriginRedirects`, the authorizers, `ServerURL`, the test URL stub) are adapted from our existing iOS
+app, renamed and trimmed to what VitalStream needs.
+
+## What later steps add
+
+- **I2 pairing:** server URL and QR pairing, first-pairing confirmation of host and identity-key fingerprint, passphrase
+  pairing after a passkey login, pins and the device key in the Keychain, the two-phase device secret, device auth for a
+  URL change, and the Apple login path (an Apple ID only signs in to an account it was linked to).
+- **I3 HealthKit sync:** anchored queries per type, batches per group, upload, manifest verification at every sync with
+  the key-change stop and local confirmation.
+- **I4 write queue:** expiry, replay, payload-field and tier checks on top of `WriteItemSignature`, on-device
+  confirmation, local notifications, polling.
+- **I5 settings:** notices, reset and deletion cancel, in-app deletion, demo mode with synthetic data.
