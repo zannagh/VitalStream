@@ -21,4 +21,10 @@ public sealed class Session
 
     /// <summary>The absolute end, however active the session is.</summary>
     public DateTimeOffset ExpiresAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server's integrity tag over the session's owner, id hash and times, keyed outside the database;
+    /// a session row moved to another account or made younger fails it.
+    /// </summary>
+    public byte[]? RowMac { get; set; }
 }

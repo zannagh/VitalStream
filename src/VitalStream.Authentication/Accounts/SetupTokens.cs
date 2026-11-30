@@ -11,7 +11,7 @@ namespace VitalStream.Authentication.Accounts;
 /// The single-use token that claims a fresh instance: whoever presents it creates the owner account. There is one setup
 /// token row at most; issuing a new one replaces it.
 /// </summary>
-public sealed class SetupTokens(BoundContextFactory contexts, TokenHashes hashes, TimeProvider time)
+public sealed class SetupTokens(BoundContextFactory contexts, TokenHashes hashes, OneTimeTokenIntegrity tokenRows, TimeProvider time)
 {
     /// <summary>256 bits.</summary>
     public const int TokenBytes = 32;
@@ -54,12 +54,7 @@ public sealed class SetupTokens(BoundContextFactory contexts, TokenHashes hashes
         await setupTokens.ExecuteDeleteAsync(cancellationToken);
         if (!claimed)
         {
-            context.OneTimeTokens.Add(new OneTimeToken
-            {
-                IdHash = hashes.Hash(token),
-                Purpose = TokenPurpose.Setup,
-                ExpiresAt = now + Lifetime,
-            });
+            context.OneTimeTokens.Add(tokenRows.Issue(hashes.Hash(token), TokenPurpose.Setup, null, now + Lifetime));
             await context.SaveChangesAsync(cancellationToken);
         }
 

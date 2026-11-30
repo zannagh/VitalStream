@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
@@ -19,7 +21,11 @@ public sealed class AccountCreatorTests
         await using var host = IdentityHost.Start();
         using var existing = new SoftwareAuthenticator();
         await PasskeyFlows.SeedAccountAsync(host, existing);
-        var accounts = new AccountCreator(host.Contexts, new SessionStore(host.Contexts, host.TokenHashes, host.Clock), host.Clock);
+        var accounts = new AccountCreator(
+            host.Contexts,
+            new SessionStore(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(), host.Clock),
+            host.Factory.Services.GetRequiredService<OneTimeTokenIntegrity>(),
+            host.Clock);
         var userId = Guid.NewGuid();
         var ceremony = new RegistrationCeremony(null!, userId, "Racer", Grant: null, GrantHash: null);
 

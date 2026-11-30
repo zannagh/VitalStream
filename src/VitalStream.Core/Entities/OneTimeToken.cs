@@ -19,4 +19,10 @@ public sealed class OneTimeToken
     public DateTimeOffset ExpiresAt { get; set; }
 
     public DateTimeOffset? UsedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server's integrity tag over the hash, purpose, owner and expiry, keyed outside the database; a
+    /// code moved to another account, purpose or expiry fails it.
+    /// </summary>
+    public byte[]? RowMac { get; set; }
 }

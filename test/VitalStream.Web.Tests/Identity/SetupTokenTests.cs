@@ -79,7 +79,7 @@ public sealed class SetupTokenTests
     {
         await using var host = IdentityHost.Start();
         var first = await host.SetupTokenAsync();
-        var tokens = new SetupTokens(host.Contexts, host.TokenHashes, host.Clock);
+        var tokens = new SetupTokens(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<OneTimeTokenIntegrity>(), host.Clock);
 
         var second = await tokens.IssueIfUnclaimedAsync(replaceLive: true, CancellationToken.None);
 

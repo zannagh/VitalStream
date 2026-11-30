@@ -216,7 +216,12 @@ uninvited sign-ups per hour for the whole instance. Invited sign-ups never count
 **Token hashes.** Session ids, pairing codes, invite codes and the setup token are stored as
 `HMAC-SHA256(HKDF(pepper, info = canon("VS1","token-hash")), token)`, never as a plain hash, so someone who can write
 the database but not read the key file cannot store a row for a token they chose (a session, or a pairing code that
-would enroll their own phone). **Upgrading to this version ends every session and voids every unused invite and
+would enroll their own phone). Each row also carries an integrity tag under a pepper-derived key over every column the
+lookup trusts: a session over its id, account, id hash, creation and expiry; a code over its hash, purpose, account and
+expiry. A valid session or code of one's own moved to another account, turned into another purpose (an invite into a
+setup token) or made younger fails it, and every lookup and redemption checks it. Whether a code was used is not
+covered: a used row put back with its earlier tag would pass anyway, and reusing a code needs its secret, which only its
+issuer has. **Upgrading to this version ends every session and voids every unused invite and
 pairing code** (sign in again and ask for new codes); the setup token of an unclaimed instance is issued anew at every
 start anyway. Replacing the pepper has the same effect.
 
