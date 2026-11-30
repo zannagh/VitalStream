@@ -61,7 +61,7 @@ public sealed class PushSafetyTests
 
         Assert.Equal(HttpStatusCode.Forbidden, waiting.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, swapped.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, swapped.StatusCode); // a swapped key fails at sign-in already
         Assert.Empty(fake.Tokens);
     }
 
