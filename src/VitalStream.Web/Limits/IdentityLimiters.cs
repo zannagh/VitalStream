@@ -45,6 +45,9 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>API requests per credential and minute.</summary>
     public const int CredentialRequestsPerMinute = 120;
 
+    /// <summary>Write requests per API credential and minute; the daily budget is counted in the database.</summary>
+    public const int CredentialWritesPerMinute = 20;
+
     /// <summary>
     /// Sample rows an API credential may ask for per minute. A page is charged its requested size before it is read,
     /// listing types or the sync status a fixed amount, so no credential can make the server decrypt without bound.
@@ -89,6 +92,9 @@ public sealed class IdentityLimiters(TimeProvider time)
 
     /// <summary>Gets the per-credential request limit; its keys are <see cref="CredentialKey"/>s.</summary>
     public ClientLimiter CredentialRequests { get; } = new(CredentialRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
+
+    /// <summary>Gets the per-credential write limit; its keys are <see cref="CredentialKey"/>s.</summary>
+    public ClientLimiter CredentialWrites { get; } = new(CredentialWritesPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 
     /// <summary>Gets the per-credential row budget; its keys are <see cref="CredentialKey"/>s.</summary>
     public ClientLimiter CredentialRows { get; } = new(CredentialRowsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);

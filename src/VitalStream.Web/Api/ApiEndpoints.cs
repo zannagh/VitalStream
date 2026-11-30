@@ -6,7 +6,8 @@ namespace VitalStream.Web.Api;
 /// <summary>
 /// <c>/api/v1</c>. Every request is authenticated by <see cref="ApiAuthMiddleware"/> before it gets here, and
 /// <see cref="ApiCallerFilter"/> answers 401 should an endpoint ever be reached without a caller. <c>GET me</c> lets
-/// client packages check a credential; the data reads are in <see cref="ApiReadEndpoints"/>. There are no writes yet.
+/// client packages check a credential; the data reads are in <see cref="ApiReadEndpoints"/>, the writes in
+/// <see cref="ApiWriteEndpoints"/>.
 /// Credential management is not reachable from here: it needs a web session.
 /// </summary>
 public static class ApiEndpoints
@@ -19,6 +20,7 @@ public static class ApiEndpoints
             .WithTags("v1");
         api.MapGet("/me", Me).Produces<WhoAmIView>();
         api.MapApiReadEndpoints();
+        api.MapApiWriteEndpoints();
     }
 
     private static IResult Me(ApiCaller caller)

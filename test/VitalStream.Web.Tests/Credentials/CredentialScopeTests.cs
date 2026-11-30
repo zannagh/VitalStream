@@ -20,6 +20,7 @@ public sealed class CredentialScopeTests
     [Theory]
     [InlineData("reproductive")]
     [InlineData("clinical")]
+    [InlineData("workouts")]
     public void GroupWithoutStandardTypes_CannotBeGrantedForWriting(string group) =>
         Assert.Null(CredentialScopes.From(Request(writes: [group])));
 
@@ -59,6 +60,17 @@ public sealed class CredentialScopeTests
     {
         Assert.Null(CredentialScopes.From(Request(writes: [Glucose])));
         Assert.Equal(new[] { "write:" + Glucose }, CredentialScopes.From(Request(writes: [Glucose], consent: [Glucose])));
+    }
+
+    [Theory]
+    [InlineData("HKCategoryTypeIdentifierPregnancyTestResult", true)]
+    [InlineData("HKCorrelationTypeIdentifierBloodPressure", true)]
+    [InlineData("HKWorkoutTypeIdentifier", false)]
+    [InlineData("HKQuantityTypeIdentifierAppleExerciseTime", false)]
+    public void TypesTheAllowListCannotWrite_AreNeverGranted(string type, bool restricted)
+    {
+        Assert.Null(CredentialScopes.From(Request(writes: [type], consent: restricted ? [type] : null)));
+        Assert.Empty(CredentialScopes.WritableTypes(["write:" + type]));
     }
 
     [Fact]

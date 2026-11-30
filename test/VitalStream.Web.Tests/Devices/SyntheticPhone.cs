@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using NSec.Cryptography;
 using VitalStream.Authentication.Devices;
 using VitalStream.Crypto.Keys;
 using VitalStream.Web.Sync;
@@ -38,12 +39,16 @@ internal sealed class SyntheticPhone : IDisposable
 
     public string Credential => DeviceCredential.Format(DeviceId, Secret);
 
-    /// <summary>A phone that enrolled with a fresh code from <paramref name="browser"/>, which must be unlocked.</summary>
-    public static async Task<SyntheticPhone> PairAsync(IdentityHost host, Browser browser)
+    /// <summary>
+    /// A phone that enrolled with a fresh code from <paramref name="browser"/>, which must be unlocked, with
+    /// <paramref name="deviceKey"/> as its X25519 key if given (to open what is sealed to it), a throwaway one otherwise.
+    /// </summary>
+    public static async Task<SyntheticPhone> PairAsync(IdentityHost host, Browser browser, Key? deviceKey = null)
     {
         var phone = new SyntheticPhone(host);
         var offer = await browser.PostForJsonAsync("/account/devices/pairing");
-        using var enrolled = await phone.EnrollAsync(offer.GetProperty("code").GetString()!);
+        var code = offer.GetProperty("code").GetString()!;
+        using var enrolled = await phone.EnrollAsync(code, deviceKey is null ? null : EnrollBody(code, phone.Secret, deviceKey));
         enrolled.EnsureSuccessStatusCode();
         phone.DeviceId = (await enrolled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid();
         return phone;
@@ -54,15 +59,17 @@ internal sealed class SyntheticPhone : IDisposable
     public static object EnrollBody(string code, byte[] secret)
     {
         using var key = GroupKeys.Create();
-        return new
-        {
-            code,
-            model = "SyntheticPhone1,1",
-            osVersion = "0.0",
-            publicKey = GroupKeys.PublicKeyBytes(key),
-            secretHash = DeviceCredential.Hash(secret),
-        };
+        return EnrollBody(code, secret, key);
     }
+
+    public static object EnrollBody(string code, byte[] secret, Key key) => new
+    {
+        code,
+        model = "SyntheticPhone1,1",
+        osVersion = "0.0",
+        publicKey = GroupKeys.PublicKeyBytes(key),
+        secretHash = DeviceCredential.Hash(secret),
+    };
 
     public Task<HttpResponseMessage> EnrollAsync(string code, object? body = null) =>
         client.PostAsJsonAsync("/sync/v1/devices", body ?? EnrollBody(code, Secret));

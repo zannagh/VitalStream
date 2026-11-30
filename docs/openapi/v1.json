@@ -257,6 +257,116 @@
           }
         }
       }
+    },
+    "/api/v1/writes": {
+      "post": {
+        "tags": [
+          "v1"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiWrite"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiWrite"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "429": {
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/writes/{id}": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiWrite"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -468,6 +578,112 @@
           }
         },
         "description": "A sample type with stored samples: when its earliest sample starts and its latest one ends (microseconds, UTC)."
+      },
+      "ApiWrite": {
+        "required": [
+          "id",
+          "operation",
+          "type",
+          "tier",
+          "status",
+          "createdAt",
+          "expiresAt",
+          "appliedAt",
+          "verified",
+          "sampleUuid"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiWriteStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "appliedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "sampleUuid": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "description": "A queued write as its creator sees it. `verified` is true once the written sample came back from the phone in\nan upload; `sampleUuid` is then the sample's UUID (readable through `samples/{uuid}` with a read scope)."
+      },
+      "ApiWriteRequest": {
+        "required": [
+          "idempotencyKey",
+          "type",
+          "startUs",
+          "endUs",
+          "value",
+          "unit"
+        ],
+        "type": "object",
+        "properties": {
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "startUs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int64",
+            "nullable": true
+          },
+          "endUs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int64",
+            "nullable": true
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "format": "double",
+            "nullable": true
+          },
+          "unit": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "description": "A request to write one sample through the owner's phone. Times are microseconds since the Unix epoch, UTC.\n`unit` is the type's one accepted unit (HealthKit syntax) for a quantity and absent for a category, whose\n`value` is its raw value. `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`) makes a retry return\nthe same write."
+      },
+      "ApiWriteStatus": {
+        "enum": [
+          "Pending",
+          "Leased",
+          "Applied",
+          "Rejected",
+          "Expired"
+        ],
+        "description": "Where a queued write stands."
       },
       "PayloadStatus": {
         "enum": [
