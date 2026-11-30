@@ -34,8 +34,10 @@ public sealed class AppleClientSecret(IOptions<AppleSecrets> secrets, TimeProvid
             var now = time.GetUtcNow();
             if (current is null || now >= expiresAt - RenewBefore)
             {
-                expiresAt = now + Lifetime;
-                current = Sign(secrets.Value, now, expiresAt);
+                // Signed first: a key that fails to sign must not leave the old secret in place with a new lifetime.
+                var expires = now + Lifetime;
+                current = Sign(secrets.Value, now, expires);
+                expiresAt = expires;
             }
 
             return current;

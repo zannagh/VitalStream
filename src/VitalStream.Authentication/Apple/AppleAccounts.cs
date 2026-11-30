@@ -21,10 +21,14 @@ public sealed class AppleAccounts(BoundContextFactory contexts, AppleAccountInte
     /// The account <paramref name="subject"/> is linked to, or null; also null for a link whose integrity tag does not
     /// hold (added or moved in the database). A read across users: nobody is signed in yet.
     /// </summary>
-    public async Task<Guid?> FindUserAsync(string subject, CancellationToken cancellationToken)
+    public async Task<Guid?> FindUserAsync(string subject, CancellationToken cancellationToken) =>
+        (await FindVerifiedLinkAsync(subject, cancellationToken))?.UserId;
+
+    /// <summary>The link of <paramref name="subject"/>, or null; also null when its integrity tag does not hold.</summary>
+    public async Task<AppleAccount?> FindVerifiedLinkAsync(string subject, CancellationToken cancellationToken)
     {
         var link = await FindLinkAsync(subject, cancellationToken);
-        return link is not null && integrity.Verify(link) && !anchors.IsDeleted(link.UserId) ? link.UserId : null;
+        return link is not null && integrity.Verify(link) && !anchors.IsDeleted(link.UserId) ? link : null;
     }
 
     /// <summary>The account's linked Apple account, or null.</summary>

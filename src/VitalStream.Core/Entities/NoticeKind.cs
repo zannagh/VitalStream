@@ -104,4 +104,19 @@ public enum NoticeKind
     /// deletion was cancelled: phones must be paired again, and API credentials that write made again.
     /// </summary>
     DeletionGrantsWithdrawn,
+
+    /// <summary>
+    /// Apple reported that the Apple account linked to this account was deleted; the account's deletion was requested
+    /// with the usual grace, which the owner can cancel.
+    /// </summary>
+    DeletionRequestedByApple,
+
+    /// <summary>Apple reported that Sign in with Apple was stopped for the app: the Apple link was removed and every session ended.</summary>
+    AppleConsentRevoked,
+
+    /// <summary>
+    /// The deletion was cancelled just as it was being carried out, after the Apple grant had already been revoked: Sign in
+    /// with Apple must be linked again to be used.
+    /// </summary>
+    AppleRelinkNeeded,
 }
