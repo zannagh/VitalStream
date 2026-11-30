@@ -1,13 +1,12 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.Extensions.Configuration;
-
 namespace VitalStream.Authentication.Push;
 
 /// <summary>
-/// The APNs token key, read from exactly these environment variables (in Kubernetes, the Secret <c>vitalstream-apns</c>
-/// mounted with <c>envFrom</c>). Never logged; refusals name the variable only.
+/// The APNs token key, read from exactly these process environment variables and nothing else (no configuration file,
+/// command line or other provider; in Kubernetes, the Secret <c>vitalstream-apns</c> mounted with <c>envFrom</c>). Never
+/// logged; refusals name the variable only.
 /// </summary>
 public sealed class ApnsSecrets
 {
@@ -29,12 +28,15 @@ public sealed class ApnsSecrets
     /// <summary>Gets or sets the app's bundle id, the topic every hint is sent to.</summary>
     public string? Topic { get; set; }
 
-    public static void Read(ApnsSecrets secrets, IConfiguration configuration)
+    /// <summary>Fills <paramref name="secrets"/> from <paramref name="variable"/>, which is the process environment in the host.</summary>
+    public static void Read(ApnsSecrets secrets, Func<string, string?> variable)
     {
-        secrets.PrivateKey = configuration[PrivateKeyName];
-        secrets.KeyId = configuration[KeyIdName];
-        secrets.TeamId = configuration[TeamIdName];
-        secrets.Topic = configuration[TopicName];
+        ArgumentNullException.ThrowIfNull(secrets);
+        ArgumentNullException.ThrowIfNull(variable);
+        secrets.PrivateKey = variable(PrivateKeyName);
+        secrets.KeyId = variable(KeyIdName);
+        secrets.TeamId = variable(TeamIdName);
+        secrets.Topic = variable(TopicName);
     }
 
     public override string ToString() => nameof(ApnsSecrets);

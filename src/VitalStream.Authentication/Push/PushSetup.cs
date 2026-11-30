@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -17,7 +16,7 @@ public static class PushSetup
     public static void AddVitalStreamPush(this IServiceCollection services)
     {
         services.AddOptions<ApnsOptions>().BindConfiguration(ApnsOptions.SectionName);
-        services.AddOptions<ApnsSecrets>().Configure<IConfiguration>(ApnsSecrets.Read).ValidateOnStart();
+        services.AddOptions<ApnsSecrets>().Configure(secrets => ApnsSecrets.Read(secrets, Environment.GetEnvironmentVariable)).ValidateOnStart();
         services.AddSingleton<IValidateOptions<ApnsSecrets>, ApnsSecretsValidation>();
         services.AddHttpClient(ApnsSender.HttpClientName, client =>
         {
