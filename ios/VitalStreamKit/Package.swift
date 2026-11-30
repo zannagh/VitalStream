@@ -12,7 +12,11 @@ let package = Package(
     targets: [
         .target(
             name: "VitalStreamKit",
-            resources: [.copy("Resources/vs1-type-groups.json")]
+            resources: [
+                .copy("Resources/vs1-type-groups.json"),
+                // EFF large wordlist (CC BY 3.0 US), as the server embeds it.
+                .copy("Resources/eff-large-wordlist.txt"),
+            ]
         ),
         .testTarget(
             name: "VitalStreamKitTests",

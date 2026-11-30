@@ -26,7 +26,7 @@ has HealthKit (with background delivery), Sign in with Apple and push; the app's
 current step uses (HealthKit for now).
 
 CI (`.github/workflows/ios.yml`) runs both on the `xcode-27` runner, only when `ios/`, `test/vectors/`, the server's
-type-group map or the workflow change.
+type-group map, its word list or the workflow change.
 
 ## What is in the kit
 
@@ -46,17 +46,41 @@ which the tests read from the repository (never copied).
 | `Manifest` | Parsing, signature and cross-signature checks, pin rules (rotation, for-cause, rollback) | `vs1/manifest.json` |
 | `Wraps` | Wrap AAD, root-seal AAD, KEK and verifier derivations, KDF floor, recovery-code parsing | `vs1/wraps.json` |
 | `Networking` | Server URL parsing, a JSON client with same-origin redirects and Bearer credentials | – |
+| `Pairing` | Pairing offers (QR JSON), server addresses, fingerprint words, the pairing state machine | – |
+| `Auth` | The short sign-in for passphrase pairing (passkey or Apple), then unlock and pairing code | – |
+| `Credentials` | The Keychain store (this device only, after first unlock), device secrets, the pairing record | – |
+| `Devices` | Also enrollment and the device session with two-phase secret rotation | – |
 
 The phone holds no root key, so it never opens wraps. CryptoKit has neither Argon2id nor XChaCha20-Poly1305, so the
 kit reproduces each wrap's key-encryption key and AAD byte for byte instead of opening it, and the two `must_fail`
 cases that need those primitives (wrong passphrase, flipped ciphertext) are counted by the tests rather than run.
+
+## Pairing
+
+A phone enrolls only with a single-use pairing code, from the web page's QR code or after signing in and entering the
+passphrase on the phone (sent to the same unlock endpoint as the web; signing in alone enrolls and creates nothing).
+Before anything is enrolled the person sees the host, the full URL and the identity key fingerprint as words and is
+asked "Is this your server?". First pairing is trust on first use. The identity and queue-signing fingerprints are
+pinned. A server must be a bare HTTPS origin with an ASCII host (type non-ASCII names in punycode).
+
+**Fingerprint words:** word `i` of eight is number `UInt32(big-endian bytes 4i..<4i+4) mod 7776` of the 32-byte
+fingerprint in the EFF large wordlist (CC BY 3.0 US), the copy the server embeds. The web page does not show these
+words yet, so for now they cannot be compared with it.
+
+**Device secret rotation:** the next secret is stored before its hash is sent; while one is pending it is tried first,
+so a retired secret is never presented again.
+
+**Passkeys on the phone** need the app to be associated with the server's domain (a `webcredentials` entitlement and
+an `apple-app-site-association` file on the server). Neither exists yet.
 
 ## Adapted from our existing iOS app
 
 The project layout (a hand-written project with synchronized folders), its build settings, the shared scheme, the
 `Info.plist` and entitlements structure, the privacy manifest, the build script, and the networking pieces in the kit
 (`APIClient`, `SameOriginRedirects`, the authorizers, `ServerURL`, the test URL stub) are adapted from our existing iOS
-app, renamed and trimmed to what VitalStream needs.
+app, renamed and trimmed to what VitalStream needs. So are the Keychain store with its add-then-swap replacement, the
+credential store protocol and its in-memory test double, the device description, base64url, the pairing state machine
+(from its sign-in state machine, with device linking replaced by pairing), and the Sign in with Apple error handling.
 
 ## What later steps add
 
