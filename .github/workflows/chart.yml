@@ -67,7 +67,7 @@ jobs:
     name: Publish image and chart
     needs: chart
     if: github.event_name == 'release' && !github.event.release.prerelease
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '{}').publish || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -101,7 +101,10 @@ jobs:
           tags: vitalstream:release
           build-args: VERSION=${{ steps.version.outputs.version }}
 
+      # The self-hosted runner is itself a container, so the smoke test's bind mounts do not reach its files. The same
+      # Dockerfile is smoke-tested by the image job of every pull request; here it runs only on GitHub-hosted runners.
       - name: Smoke test with a read-only filesystem
+        if: runner.environment != 'self-hosted'
         run: docker/smoke-test.sh vitalstream:release
 
       - name: Login to GHCR
