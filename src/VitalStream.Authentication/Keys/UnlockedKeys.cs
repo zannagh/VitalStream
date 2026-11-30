@@ -41,17 +41,25 @@ public sealed class UnlockedKeys : IDisposable
 
     /// <summary>
     /// Opens the identity key and every group key under <paramref name="rootKey"/>, which the result then
-    /// owns (also when this throws, it is disposed).
+    /// owns (also when this throws, it is disposed). The account's stored identity key must be the one of its manifest
+    /// that <paramref name="anchors"/> vouches for (outside the database), so a root key, identity key, group keys and
+    /// wraps someone planted in the database never unlock a session, however well they open.
     /// </summary>
-    /// <exception cref="CryptographicException">A key does not open, or does not match its stored public key.</exception>
-    public static UnlockedKeys Open(RootKey rootKey, User user, IEnumerable<GroupKey> groupKeys)
+    /// <exception cref="CryptographicException">A key does not open, does not match its stored public key, or is not the anchored one.</exception>
+    public static UnlockedKeys Open(RootKey rootKey, User user, IEnumerable<GroupKey> groupKeys, ManifestAnchors anchors)
     {
+        ArgumentNullException.ThrowIfNull(anchors);
         var keys = new UnlockedKeys(rootKey);
         try
         {
             if (user.WrappedIdentityKey is null || user.IdentityPublicKey is null)
             {
                 throw new CryptographicException("The account has no identity key.");
+            }
+
+            if (!anchors.VouchesFor(user))
+            {
+                throw new CryptographicException("The account's identity key is not the anchored one.");
             }
 
             keys.IdentityKey = rootKey.OpenPrivateKey(RootSealSlot.Identity(user.Id, user.KeyEpoch), user.WrappedIdentityKey);

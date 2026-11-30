@@ -4,6 +4,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -16,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// one transaction. The phone chose its first secret and sent its hash, so a retry after a lost reply (with the same code
 /// and hash) is recognised and answered with the same device, while another phone presenting the spent code is refused.
 /// </summary>
-public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider time)
+public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, TimeProvider time)
 {
     public async Task<EnrollmentResult> EnrollAsync(Enrollment request, CancellationToken cancellationToken)
     {
@@ -69,15 +70,19 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider 
         if (claimed == 0)
         {
             // Spent already: by this phone (a retry, maybe after a lost commit reply) or by another one.
-            var earlier = await context.Devices.AsNoTracking()
-                .Where(d => d.TokenHash == request.SecretHash && d.RevokedAt == null)
-                .Select(d => new { d.Id, d.ExpiresAt })
-                .SingleOrDefaultAsync(cancellationToken);
+            var earlier = await HoldingSecretAsync(context, request.SecretHash, cancellationToken);
             return earlier is null ? EnrollmentResult.Refused : new EnrollmentResult(EnrollmentOutcome.Enrolled, earlier.Id, earlier.ExpiresAt);
         }
 
-        var hasKeys = await context.Users.AnyAsync(u => u.IdentityPublicKey != null, cancellationToken);
-        if (!hasKeys)
+        // A secret one of the account's phones already holds is not a fresh random one.
+        if (await HoldingSecretAsync(context, request.SecretHash, cancellationToken) is not null)
+        {
+            return EnrollmentResult.Refused;
+        }
+
+        // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database.
+        var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+        if (user.IdentityPublicKey is null || anchors.IsLost || !anchors.VouchesFor(user))
         {
             return EnrollmentResult.Refused;
         }
@@ -87,14 +92,15 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider 
             return new EnrollmentResult(EnrollmentOutcome.TooManyDevices);
         }
 
+        var deviceId = Guid.NewGuid();
         var device = new Device
         {
-            Id = Guid.NewGuid(),
+            Id = deviceId,
             UserId = userId,
             Model = request.Model,
             OsVersion = request.OsVersion,
             PublicKey = request.PublicKey,
-            TokenHash = request.SecretHash,
+            TokenHash = tokens.Stored(deviceId, userId, request.SecretHash),
             CreatedAt = now,
             ExpiresAt = now + DevicePolicy.CredentialLifetime,
         };
@@ -103,5 +109,13 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider 
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new EnrollmentResult(EnrollmentOutcome.Enrolled, device.Id, device.ExpiresAt);
+    }
+
+    // The account's active phone whose stored secret is this one, if any. The stored value is bound to its device id,
+    // so each of the account's few phones is checked.
+    private async Task<Device?> HoldingSecretAsync(VitalStreamDbContext context, byte[] secretHash, CancellationToken cancellationToken)
+    {
+        var devices = await context.Devices.AsNoTracking().Where(d => d.RevokedAt == null).ToListAsync(cancellationToken);
+        return devices.FirstOrDefault(d => DeviceCredential.Matches(tokens.Stored(d.Id, d.UserId, secretHash), d.TokenHash));
     }
 }

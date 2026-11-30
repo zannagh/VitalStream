@@ -23,7 +23,7 @@ public sealed class KeyVaultTests
         var (rootKey, user, groups) = SyntheticKeys.Create(userId);
         groups[3].PublicKey = SyntheticKeys.Create(userId).Groups[3].PublicKey;
 
-        Assert.Throws<CryptographicException>(() => UnlockedKeys.Open(rootKey, user, groups));
+        Assert.Throws<CryptographicException>(() => UnlockedKeys.Open(rootKey, user, groups, SyntheticKeys.Anchors()));
         Assert.Throws<ObjectDisposedException>(() => rootKey.SealPrivateKey(SigningKeys.Create(), RootSealSlot.Identity(userId, 1)));
     }
 
@@ -191,7 +191,7 @@ public sealed class KeyVaultTests
     {
         var userId = Guid.NewGuid();
         var (rootKey, user, groups) = SyntheticKeys.Create(userId);
-        using var keys = UnlockedKeys.Open(rootKey, user, groups);
+        using var keys = UnlockedKeys.Open(rootKey, user, groups, SyntheticKeys.Anchors());
 
         Assert.True(keys.AreCurrentFor(user));
         Assert.False(keys.AreCurrentFor(new Core.Entities.User { Id = userId, Name = "x", KeyEpoch = 2, IdentityPublicKey = user.IdentityPublicKey }));
@@ -204,6 +204,6 @@ public sealed class KeyVaultTests
     private static UnlockedKeys Unlocked(Guid userId)
     {
         var (rootKey, user, groups) = SyntheticKeys.Create(userId);
-        return UnlockedKeys.Open(rootKey, user, groups);
+        return UnlockedKeys.Open(rootKey, user, groups, SyntheticKeys.Anchors());
     }
 }

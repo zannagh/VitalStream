@@ -20,7 +20,7 @@ namespace VitalStream.Authentication.Devices;
 /// hands: the device is unpaired and a notice is raised. Every change is one conditional statement; one that loses a race
 /// is evaluated again against the row it lost to.
 /// </summary>
-public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpairing unpairing, TimeProvider time)
+public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpairing unpairing, DeviceTokenKeys tokens, TimeProvider time)
 {
     private const int MaxRounds = 3;
 
@@ -30,12 +30,13 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
     /// <param name="cancellationToken">Cancels the request.</param>
     public async Task<DeviceAuthResult> AuthenticateAsync(string? credential, byte[]? nextHash, CancellationToken cancellationToken)
     {
-        if (!DeviceCredential.TryParse(credential, out var deviceId, out var hash)
+        if (!DeviceCredential.TryParse(credential, out var deviceId, out var presented)
             || (nextHash is not null && nextHash.Length != DeviceCredential.HashSize))
         {
             return DeviceAuthResult.Unknown;
         }
 
+        var proposed = nextHash;
         for (var round = 0; round < MaxRounds; round++)
         {
             Device? device;
@@ -54,7 +55,10 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
                 return DeviceAuthResult.Refused(deviceId);
             }
 
-            if (await StepAsync(device, hash, nextHash, cancellationToken) is { } result)
+            // From here on every hash is in its stored form, keyed and bound to this device and its account.
+            var hash = tokens.Stored(device.Id, device.UserId, presented);
+            var next = proposed is null ? null : tokens.Stored(device.Id, device.UserId, proposed);
+            if (await StepAsync(device, hash, next, cancellationToken) is { } result)
             {
                 return result;
             }

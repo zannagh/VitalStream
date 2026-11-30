@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
+using VitalStream.Core.Entities;
 using VitalStream.Crypto.Manifest;
 
 namespace VitalStream.Authentication.Keys;
@@ -16,7 +17,7 @@ namespace VitalStream.Authentication.Keys;
 /// (<see cref="AnchorFile"/>) and only then replaces the one in memory, so memory never runs ahead of the file; all of it
 /// under one lock (the instance runs as one replica). An account with no entry yet adopts its current manifest once.
 /// </summary>
-public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options)
+public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options, TimeProvider time)
 {
     private const int MaxPending = 8;
 
@@ -24,12 +25,21 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options)
 
     private Dictionary<Guid, AnchorEntry>? entries;
 
-    /// <summary>Records a manifest about to be committed. Call before the commit; a failure stops the commit.</summary>
+    /// <summary>
+    /// Records a manifest about to be committed. Call before the commit; a failure stops the commit. A manifest that does
+    /// not follow the anchored ones (see <see cref="AnchorRules"/>) is refused with <see cref="InvalidOperationException"/>,
+    /// so a key change nobody authorised (an identity key planted in the database) never becomes anchored.
+    /// </summary>
     public void Propose(Guid userId, byte[] signedManifest)
     {
         var proposed = Describe(signedManifest);
         lock (gate)
         {
+            if (!AnchorRules.MayAnchor(Load().GetValueOrDefault(userId), userId, signedManifest, time.GetUtcNow()))
+            {
+                throw new InvalidOperationException("The manifest does not follow the anchored one.");
+            }
+
             var entry = Copy(Load().GetValueOrDefault(userId));
             entry.Pending.Add(proposed);
             if (entry.Pending.Count > MaxPending)
@@ -52,6 +62,33 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options)
     }
 
     /// <summary>
+    /// Whether the account's stored identity key and key epoch are those of its stored manifest, and the anchor vouches
+    /// for that manifest. Keys are opened, and pairing codes handed out, only then: an identity key, group keys or wraps
+    /// someone planted in the database do not match the anchored manifest.
+    /// </summary>
+    public bool VouchesFor(User user)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        if (user.Manifest is null || user.IdentityPublicKey is null || Check(user.Id, user.Manifest) is null)
+        {
+            return false;
+        }
+
+        var manifest = ManifestSigner.Decode(user.Manifest);
+        return manifest.UserId == user.Id && manifest.KeyEpoch == user.KeyEpoch
+            && CryptographicOperations.FixedTimeEquals(manifest.IdentityPublicKey, user.IdentityPublicKey);
+    }
+
+    /// <summary>The accounts whose anchored manifest does not record its identity key yet.</summary>
+    public IReadOnlyList<Guid> WithoutIdentityKey()
+    {
+        lock (gate)
+        {
+            return [.. Load().Where(e => e.Value.Committed is { IdentityKey: null }).Select(e => e.Key)];
+        }
+    }
+
+    /// <summary>
     /// The anchor of <paramref name="signedManifest"/>, the account's stored manifest, or null when the anchor does not
     /// vouch for it (it is older than the newest committed one, or was never signed here).
     /// </summary>
@@ -68,6 +105,15 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options)
 
             if (Same(entry.Committed, presented))
             {
+                if (entry.Committed!.IdentityKey is null)
+                {
+                    // Written before identity keys were recorded; the hash matches, so this manifest is the anchored one.
+                    var filled = Copy(entry);
+                    filled.Committed = presented;
+                    Store(userId, filled);
+                    return presented;
+                }
+
                 return entry.Committed;
             }
 
@@ -84,16 +130,32 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options)
     /// <summary>Whether the anchor file exists at all; without it every account adopts its stored manifest once.</summary>
     public bool FileExists() => File.Exists(options.Value.AnchorFile);
 
-    private static AnchorEntry Copy(AnchorEntry? entry) => new() { Committed = entry?.Committed, Pending = [.. entry?.Pending ?? []] };
+    private static AnchorEntry Copy(AnchorEntry? entry) => new()
+    {
+        Committed = entry?.Committed,
+        Pending = [.. entry?.Pending ?? []],
+        ResetRequestedAt = entry?.ResetRequestedAt,
+        ResetRequestIntent = entry?.ResetRequestIntent,
+        ResetCarryingOut = entry?.ResetCarryingOut,
+        Allowance = entry?.Allowance,
+    };
 
+    // Whichever path makes a manifest the committed one (Confirm, or Check finding it stored), a new identity key
+    // consumes the allowance in the same write, so it can never anchor a second unsigned key.
     private static AnchorEntry Promoted(AnchorEntry entry, ManifestAnchor anchor)
     {
+        var before = entry.Committed;
         if (entry.Committed is null || anchor.Counter > entry.Committed.Counter)
         {
             entry.Committed = anchor;
         }
 
         entry.Pending.RemoveAll(p => p.Counter <= entry.Committed.Counter);
+        if (!ReferenceEquals(before, entry.Committed) && AnchorRules.ChangesIdentity(before, entry.Committed))
+        {
+            entry.Allowance = null;
+        }
+
         return entry;
     }
 
@@ -104,7 +166,7 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options)
     {
         var manifest = ManifestSigner.Decode(signedManifest);
         var groups = manifest.Groups.ToDictionary(g => g.Group, g => g.GroupEpoch, StringComparer.Ordinal);
-        return new ManifestAnchor(manifest.Counter, SHA256.HashData(signedManifest), manifest.KeyEpoch, groups);
+        return new ManifestAnchor(manifest.Counter, SHA256.HashData(signedManifest), manifest.KeyEpoch, groups, manifest.IdentityPublicKey);
     }
 
     private Dictionary<Guid, AnchorEntry> Load() => entries ??= AnchorFile.Read(options.Value.AnchorFile);

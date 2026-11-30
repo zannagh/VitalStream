@@ -22,9 +22,18 @@ public sealed class InstanceKeyOptions
 
     /// <summary>
     /// Gets or sets a value indicating whether the host refuses to start when the anchor file is missing although
-    /// accounts have manifests. Off by default: then it only logs an error at start.
+    /// accounts have manifests. On by default. Off, it starts, logs an error and marks the anchor lost
+    /// (<see cref="ManifestAnchors.IsLost"/>): resets, recoveries and pairing stay refused until the operator deletes the
+    /// marker.
     /// </summary>
-    public bool RefuseStartWithoutAnchorFile { get; set; }
+    public bool RefuseStartWithoutAnchorFile { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the operator allows tagging untagged passkeys and Apple links once more
+    /// although the instance has accounts and its anchor file was missing at start or is marked lost (a lost or replaced
+    /// data volume). Off by default: then those rows stay untagged and refused. Set it only after checking the rows.
+    /// </summary>
+    public bool RetagSignInRows { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the host may start although memory cannot be locked, so unlocked keys

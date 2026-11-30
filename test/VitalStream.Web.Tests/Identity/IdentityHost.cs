@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Trace;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -74,6 +75,10 @@ internal sealed class IdentityHost : IAsyncDisposable
     {
         var host = new IdentityHost(configure, settings);
         host.Factory.StartServer();
+
+        // The anchor check decides once, against the empty database, that this is a fresh instance; a test seeding
+        // accounts before it ran would make it take them for a lost anchor file and stop the host.
+        host.Factory.Services.GetServices<IHostedService>().OfType<AnchorFileCheck>().Single().ExecuteTask?.Wait();
         return host;
     }
 

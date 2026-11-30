@@ -17,4 +17,10 @@ public sealed class Passkey
     public long SignCount { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server's integrity tag over the row (id, owner, credential id, public key, creation time), keyed
+    /// outside the database; a passkey row a database writer added or changed fails it and signs nobody in.
+    /// </summary>
+    public byte[]? RowMac { get; set; }
 }

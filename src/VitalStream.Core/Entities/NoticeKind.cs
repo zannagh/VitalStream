@@ -80,4 +80,10 @@ public enum NoticeKind
 
     /// <summary>An Apple account was linked for signing in with Apple.</summary>
     AppleLinked,
+
+    /// <summary>
+    /// The upgrade that introduced row integrity tags marked the account's existing passkeys and Apple link as genuine;
+    /// the owner should check them, since one added to the database before the upgrade would have been marked too.
+    /// </summary>
+    SignInMethodsTaggedAtUpgrade,
 }

@@ -148,7 +148,7 @@ public sealed class LoginTests
         await using var host = IdentityHost.Start();
         using var owner = await ClaimedAsync(host);
         using var member = new SoftwareAuthenticator();
-        await PasskeyFlows.SeedAccountAsync(host.Contexts, member);
+        await PasskeyFlows.SeedAccountAsync(host, member);
         member.UserHandle = owner.UserHandle;
         using var browser = host.NewBrowser();
 
@@ -196,7 +196,7 @@ public sealed class LoginTests
         await using var host = IdentityHost.Start();
         using var victimKey = await ClaimedAsync(host);
         using var attackerKey = new SoftwareAuthenticator();
-        await PasskeyFlows.SeedAccountAsync(host.Contexts, attackerKey);
+        await PasskeyFlows.SeedAccountAsync(host, attackerKey);
         using var attacker = host.NewBrowser();
         (await PasskeyFlows.LoginAsync(attacker, attackerKey)).EnsureSuccessStatusCode();
         using var victim = host.NewBrowser();

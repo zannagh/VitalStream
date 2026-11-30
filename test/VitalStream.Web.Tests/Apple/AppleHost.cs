@@ -18,18 +18,18 @@ internal sealed class AppleHost : IAsyncDisposable
 
     private readonly string keyRing = Path.Combine(Path.GetTempPath(), "vitalstream-apple-" + Guid.NewGuid().ToString("N"));
 
-    private AppleHost()
+    private AppleHost(params (string Key, string Value)[] extra)
     {
         Host = IdentityHost.Start(
             services => services.AddHttpClient(AppleUrls.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Apple.Handler()),
-            Apple.Settings(keyRing));
+            [.. Apple.Settings(keyRing), .. extra]);
     }
 
     public FakeApple Apple { get; } = new();
 
     public IdentityHost Host { get; }
 
-    public static AppleHost Start() => new();
+    public static AppleHost Start(params (string Key, string Value)[] extra) => new(extra);
 
     public static string NewSubject() => "000000." + Guid.NewGuid().ToString("N") + ".0000";
 
@@ -91,10 +91,17 @@ internal sealed class AppleHost : IAsyncDisposable
     public string Code(string subject, string nonce, Action<Dictionary<string, object>>? change = null) =>
         Apple.IssueCode(Apple.IdToken(subject, FakeApple.ServicesId, nonce, Host.Clock.Now, change));
 
-    public async Task LinkDirectlyAsync(Guid userId, string subject, string? email = null)
+    /// <summary>Links straight in the database, tagged as the server tags (<paramref name="tagged"/> false: a planted link).</summary>
+    public async Task LinkDirectlyAsync(Guid userId, string subject, string? email = null, bool tagged = true)
     {
+        var link = new AppleAccount
+        {
+            Id = Guid.NewGuid(), UserId = userId, Subject = subject, Email = email,
+            LinkedAt = DateTimeOffset.FromUnixTimeMilliseconds(Host.Clock.Now.ToUnixTimeMilliseconds()),
+        };
+        link.RowMac = tagged ? Host.Factory.Services.GetRequiredService<AppleAccountIntegrity>().Tag(link) : null;
         await using var context = Host.Contexts.For(userId);
-        context.AppleAccounts.Add(new AppleAccount { Id = Guid.NewGuid(), UserId = userId, Subject = subject, Email = email, LinkedAt = Host.Clock.Now });
+        context.AppleAccounts.Add(link);
         await context.SaveChangesAsync();
     }
 

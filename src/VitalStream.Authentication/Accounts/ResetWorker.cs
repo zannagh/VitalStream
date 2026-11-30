@@ -25,6 +25,7 @@ namespace VitalStream.Authentication.Accounts;
 public sealed partial class ResetWorker(
     IServiceScopeFactory scopes,
     KeyVault vault,
+    ManifestAnchors anchors,
     TimeProvider time,
     ILogger<ResetWorker> logger) : BackgroundService
 {
@@ -40,6 +41,7 @@ public sealed partial class ResetWorker(
         List<Guid> due;
         await using (var context = contexts.For(null))
         {
+            await ReconcileAsync(context, now, cancellationToken);
             due = await context.Users.IgnoreQueryFilters()
                 .Where(u => u.ResetDueAt != null && u.ResetDueAt <= now)
                 .Select(u => u.Id)
@@ -93,12 +95,42 @@ public sealed partial class ResetWorker(
                 return false;
             }
 
+            // The delay must have run from a request this server recorded outside Postgres; otherwise roll the claim back.
+            if (!anchors.IsResetDue(userId, now, AccountReset.Delay))
+            {
+                LogNotRequested();
+                return false;
+            }
+
+            anchors.BeginReset(userId);
+
             await DeleteDataAsync(context, cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            anchors.FinishReset(userId, now);
             return true;
         });
+    }
+
+    // Settles anchor intents whose transaction failed or whose finalization was lost, against what the database shows.
+    private async Task ReconcileAsync(VitalStreamDbContext context, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var pending = anchors.WithResetIntents();
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        var rows = await context.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => pending.Contains(u.Id))
+            .Select(u => new { u.Id, u.ResetDueAt, KeysGone = u.IdentityPublicKey == null && u.Manifest == null })
+            .ToDictionaryAsync(u => u.Id, cancellationToken);
+        foreach (var userId in pending)
+        {
+            var row = rows.GetValueOrDefault(userId);
+            anchors.ReconcileReset(userId, row?.ResetDueAt, row?.KeysGone ?? false, AccountReset.Delay, now);
+        }
     }
 
     // In foreign-key order; the context's filter binds every statement to the one account.
@@ -120,4 +152,7 @@ public sealed partial class ResetWorker(
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Carrying out due resets failed ({ThrownType})")]
     private partial void LogFailed(string thrownType);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "A reset is due in the database but was not requested through this server long enough ago; it is not carried out")]
+    private partial void LogNotRequested();
 }
