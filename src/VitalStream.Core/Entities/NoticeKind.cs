@@ -92,4 +92,10 @@ public enum NoticeKind
     /// <see cref="Notice.CredentialId"/> names the credential that asked for it.
     /// </summary>
     WriteUnverified,
+
+    /// <summary>Deleting the account was requested; it is carried out after the grace unless cancelled.</summary>
+    DeletionRequested,
+
+    /// <summary>A requested account deletion was cancelled.</summary>
+    DeletionCancelled,
 }

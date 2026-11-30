@@ -2,6 +2,7 @@
 @inject RequestUser Viewer
 @inject KeyVault Vault
 @inject AccountReset Reset
+@inject AccountDeletion Deletion
 
 <a class="skip" href="#main">Skip to content</a>
 <header class="@(unlocked ? "top is-unlocked" : "top")">
@@ -38,6 +39,15 @@
         </div>
     </div>
 }
+@if (deletionDueAt is { } deletionDue)
+{
+    <div class="banner" role="region" aria-label="Pending deletion">
+        <div class="wrap">
+            <strong>This account will be deleted after <Moment At="deletionDue" />.</strong>
+            The account and all its data will be gone. If you did not ask for this, <a href="/">cancel it on the overview page</a>.
+        </div>
+    </div>
+}
 <main id="main" class="wrap" tabindex="-1">
     @Body
 </main>
@@ -45,6 +55,7 @@
 @code {
     private bool unlocked;
     private DateTimeOffset? resetDueAt;
+    private DateTimeOffset? deletionDueAt;
 
     // Read when the layout renders, which in static rendering is before a form handler of the page runs. Pages that
     // change either one redirect afterwards, so the next render shows the new state.
@@ -57,5 +68,6 @@
 
         unlocked = Vault.IsUnlocked(sessionId, userId);
         resetDueAt = await Reset.DueAsync(userId, CancellationToken.None);
+        deletionDueAt = await Deletion.DueAsync(userId, CancellationToken.None);
     }
 }
