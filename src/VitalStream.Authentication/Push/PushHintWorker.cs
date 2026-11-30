@@ -5,16 +5,22 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Devices;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication.Push;
 
 /// <summary>
-/// Sends the hints <see cref="PushHints"/> asked for, one at a time: looks up the phone's APNs token (only for a phone
-/// still paired), sends through <see cref="IPushHintSender"/>, and forgets a token APNs reports gone. A failure drops the
+/// Sends the hints <see cref="PushHints"/> asked for, one at a time: looks up the phone's APNs token, only for a phone
+/// that may get writes (active and in the device grant file, see <see cref="SealableDevices"/>), sends through <see cref="IPushHintSender"/>, and forgets a token APNs reports gone. A failure drops the
 /// hint and logs only the exception's type; the phone still polls.
 /// </summary>
-public sealed partial class PushHintWorker(PushHints hints, IServiceScopeFactory scopes, ILogger<PushHintWorker> logger) : BackgroundService
+public sealed partial class PushHintWorker(
+    PushHints hints,
+    DeviceGrants devices,
+    IServiceScopeFactory scopes,
+    TimeProvider time,
+    ILogger<PushHintWorker> logger) : BackgroundService
 {
     public const string Category = "VitalStream.Authentication.Push.PushHintWorker";
 
@@ -23,14 +29,14 @@ public sealed partial class PushHintWorker(PushHints hints, IServiceScopeFactory
         await using var scope = scopes.CreateAsyncScope();
         var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
         await using var context = contexts.For(userId);
-        var pushToken = await context.Devices
-            .Where(d => d.Id == deviceId && d.RevokedAt == null && d.PushToken != null)
-            .Select(d => d.PushToken)
-            .SingleOrDefaultAsync(cancellationToken);
-        if (pushToken is null)
+        var device = await context.Devices.AsNoTracking().Active(time.GetUtcNow())
+            .SingleOrDefaultAsync(d => d.Id == deviceId && d.PushToken != null, cancellationToken);
+        if (device is null || !devices.Allows(device))
         {
             return;
         }
+
+        var pushToken = device.PushToken!;
 
         var result = await scope.ServiceProvider.GetRequiredService<IPushHintSender>().SendAsync(pushToken, cancellationToken);
         if (result == PushResult.TokenGone)
