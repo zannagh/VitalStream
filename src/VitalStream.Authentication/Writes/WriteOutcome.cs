@@ -27,6 +27,9 @@ public enum WriteOutcome
     /// <summary>The credential's daily write budget is used up.</summary>
     OverBudget,
 
+    /// <summary>Too many of the credential's writes (or of its restricted-type writes) still wait for the phone.</summary>
+    TooManyPending,
+
     /// <summary>The account's keys could not be vouched for (the database holds an older manifest than this server signed).</summary>
     Unanchored,
 }

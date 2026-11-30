@@ -157,6 +157,7 @@ public sealed class WriteQueueTests
         await using (var context = host.Contexts.For(flows.UserId))
         {
             var template = await context.WriteQueue.AsNoTracking().SingleAsync();
+            template.Status = WriteStatus.Expired;
             context.WriteQueue.AddRange(Enumerable.Range(1, WritePolicy.WritesPerDay - 1).Select(i => Copy(template, "filler" + i)));
             await context.SaveChangesAsync();
         }
@@ -164,6 +165,39 @@ public sealed class WriteQueueTests
         using var refused = await PostAsync(consumer, Request("over", BodyMass, flows.NowUs, 70, "kg"));
 
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task PendingWrites_AreCappedPerCredential_RestrictedOnesTighter()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await StartAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body", Glucose], consent: [Glucose]);
+        var (_, other) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        using var second = other;
+        for (var i = 0; i < WritePolicy.MaxPendingRestricted; i++)
+        {
+            using var accepted = await PostAsync(consumer, Request("g" + i, Glucose, flows.NowUs, 100, "mg/dL"));
+            Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+        }
+
+        using var sixth = await PostAsync(consumer, Request("g-over", Glucose, flows.NowUs, 100, "mg/dL"));
+        using var standard = await PostAsync(consumer, Request("s", BodyMass, flows.NowUs, 70, "kg"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, sixth.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, standard.StatusCode);
+
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            var template = await context.WriteQueue.AsNoTracking().FirstAsync(w => w.Type == BodyMass);
+            context.WriteQueue.AddRange(Enumerable.Range(0, WritePolicy.MaxPending - WritePolicy.MaxPendingRestricted - 1).Select(i => Copy(template, "p" + i)));
+            await context.SaveChangesAsync();
+        }
+
+        using var full = await PostAsync(consumer, Request("full", BodyMass, flows.NowUs, 70, "kg"));
+        using var others = await PostAsync(other, Request("o", BodyMass, flows.NowUs, 70, "kg"));
+        Assert.Equal(HttpStatusCode.TooManyRequests, full.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, others.StatusCode);
     }
 
     internal static WriteSigning Signing(IdentityHost host) => host.Factory.Services.GetRequiredService<WriteSigning>();
