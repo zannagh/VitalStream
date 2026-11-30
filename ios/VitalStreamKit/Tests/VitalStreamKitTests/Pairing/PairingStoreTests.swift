@@ -1,0 +1,185 @@
+import Foundation
+import Testing
+@testable import VitalStreamKit
+
+/// The pairing state machine with stubs: no Keychain, camera or network.
+@MainActor
+struct PairingStoreTests {
+    private struct Setup {
+        let server = FakeAccountServer()
+        let credentials = InMemoryCredentialStore()
+        let stubs = StubAuthorizers()
+        let store: PairingStore
+        let base: URL
+
+        @MainActor
+        init() {
+            let server = server
+            let (session, base) = StubURLProtocol.session { server.answer($0) }
+            self.base = base
+            store = PairingStore(
+                credentials: credentials, apple: stubs, passkeys: stubs, owner: stubs,
+                device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"),
+                session: session, now: { PairingFixtures.now }
+            )
+            store.load()
+        }
+
+        var qr: String { PairingFixtures.offerJSON(server: base.absoluteString) }
+        var paths: [String] { StubURLProtocol.recorded(for: base).compactMap { $0.url?.path() } }
+    }
+
+    private func isConfirming(_ state: PairingState) -> Bool {
+        if case .confirmPairing = state { true } else { false }
+    }
+
+    private func isPaired(_ state: PairingState) -> Bool {
+        if case .paired = state { true } else { false }
+    }
+
+    @Test func aScannedCodeSendsNothingUntilConfirmedThenPins() async throws {
+        let setup = Setup()
+        setup.store.scanned(setup.qr)
+        #expect(isConfirming(setup.store.state))
+        #expect(setup.paths.isEmpty)
+        await setup.store.confirmPairing()
+        guard case .paired(let record) = setup.store.state else {
+            Issue.record("not paired")
+            return
+        }
+        #expect(record.deviceId == setup.server.deviceId)
+        #expect(record.identityKeyFingerprint == Data(repeating: 0xab, count: 32))
+        #expect(setup.credentials.slots == [.deviceKey, .deviceSecret, .pairing])
+        let sent = try #require(StubURLProtocol.recorded(for: setup.base).first).sentJSON
+        #expect((sent["publicKey"] as? String).flatMap { Data(base64Encoded: $0) }?.count == 32)
+        #expect(setup.credentials.saves == [.deviceKey, .deviceSecret, .enrollment, .pairing])
+    }
+
+    @Test func aRetryReusesKeyAndSecret() async throws {
+        let setup = Setup()
+        setup.server.answers.withLock { $0["/sync/v1/devices"] = 500 }
+        setup.store.scanned(setup.qr)
+        await setup.store.confirmPairing()
+        #expect(isConfirming(setup.store.state))
+        setup.server.answers.withLock { $0 = [:] }
+        await setup.store.confirmPairing()
+        #expect(isPaired(setup.store.state))
+        let bodies = StubURLProtocol.recorded(for: setup.base).map(\.sentJSON)
+        #expect(bodies.count == 2)
+        for key in ["publicKey", "secretHash", "code"] {
+            #expect(bodies[0][key] as? String == bodies[1][key] as? String)
+        }
+    }
+
+    @Test func aLostEnrollmentAnswerAsksToUnpairTheUnknownPhone() async {
+        let setup = Setup()
+        setup.server.answers.withLock { $0["/sync/v1/devices"] = 500 }
+        setup.store.scanned(setup.qr)
+        await setup.store.confirmPairing()
+        #expect(setup.store.notice?.contains(PairingStore.unknownPhoneHint) == true)
+        let reopened = PairingStore(
+            credentials: setup.credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
+            device: DeviceDescription(model: "m", osVersion: "o")
+        )
+        reopened.load()
+        #expect(reopened.notice == PairingStore.unknownPhoneHint)
+        await setup.store.cancel()
+        #expect(setup.store.notice == PairingStore.unknownPhoneHint)
+    }
+
+    @Test(arguments: [403, 409])
+    func aRefusedEnrollmentLeavesNothingBehind(_ status: Int) async {
+        let setup = Setup()
+        setup.server.answers.withLock { $0["/sync/v1/devices"] = status }
+        setup.store.scanned(setup.qr)
+        await setup.store.confirmPairing()
+        #expect(setup.store.state == .enterServer)
+        #expect(setup.store.notice != nil)
+        #expect(setup.credentials.slots.isEmpty)
+    }
+
+    @Test func aTypedURLIsShownBackAndPassphrasePairingEndsInTheSameQuestion() async {
+        let setup = Setup()
+        setup.store.enterServer(setup.base.absoluteString)
+        #expect(setup.store.state == .confirmServer(ServerAddress(setup.base.absoluteString)!))
+        await setup.store.signInWithApple()
+        #expect(setup.paths.isEmpty)
+        setup.store.confirmServer()
+        await setup.store.signInWithApple()
+        await setup.store.submit(passphrase: "six words here")
+        #expect(isConfirming(setup.store.state))
+        // Signing in and unlocking never enroll by themselves.
+        #expect(!setup.paths.contains("/sync/v1/devices"))
+        #expect(setup.credentials.slots.isEmpty)
+        await setup.store.confirmPairing()
+        #expect(isPaired(setup.store.state))
+    }
+
+    @Test func failuresStayOnTheirScreen() async {
+        let setup = Setup()
+        let address = ServerAddress(setup.base.absoluteString)!
+        setup.store.enterServer("http://a.test")
+        #expect(setup.store.state == .enterServer)
+        setup.store.enterServer(setup.base.absoluteString)
+        setup.store.confirmServer()
+        setup.stubs.appleError = .cancelled
+        await setup.store.signInWithApple()
+        #expect(setup.store.state == .signIn(address))
+        #expect(setup.store.notice == nil)
+        setup.stubs.appleError = nil
+        await setup.store.signInWithPasskey()
+        setup.server.answers.withLock { $0["/account/unlock"] = 403 }
+        await setup.store.submit(passphrase: "wrong")
+        #expect(setup.store.state == .passphrase(address))
+        #expect(setup.store.notice == LoginError.wrongPassphrase.message)
+        await setup.store.cancel()
+        #expect(setup.store.state == .enterServer)
+        #expect(setup.paths.last == "/auth/logout")
+    }
+
+    @Test func anUnreadableStoreIsNotTakenForUnpaired() throws {
+        let setup = Setup()
+        setup.store.scanned("nonsense")
+        #expect(setup.store.state == .enterServer)
+        let credentials = try PairingFixtures.paired(setup.base, secret: .random())
+        let store = PairingStore(
+            credentials: credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
+            device: DeviceDescription(model: "m", osVersion: "o")
+        )
+        credentials.fail(true)
+        store.load()
+        #expect(store.state == .unavailable)
+        credentials.fail(false)
+        store.load()
+        #expect(isPaired(store.state))
+    }
+
+    @Test func changingTheServerNeedsTheOwnerAndUnpairs() async {
+        let setup = Setup()
+        setup.store.scanned(setup.qr)
+        await setup.store.confirmPairing()
+        setup.stubs.ownerAllows = false
+        await setup.store.changeServer()
+        #expect(isPaired(setup.store.state))
+        #expect(setup.paths.count == 1)
+        setup.stubs.ownerAllows = true
+        setup.server.answers.withLock { $0["/sync/v1/device"] = 409 }
+        await setup.store.changeServer()
+        #expect(isPaired(setup.store.state))
+        setup.server.answers.withLock { $0 = [:] }
+        await setup.store.changeServer()
+        #expect(setup.store.state == .enterServer)
+        #expect(setup.store.notice == nil)
+        #expect(setup.credentials.slots.isEmpty)
+    }
+
+    @Test func anUnreachableOldServerIsMentioned() async {
+        let setup = Setup()
+        setup.store.scanned(setup.qr)
+        await setup.store.confirmPairing()
+        setup.server.answers.withLock { $0["/sync/v1/device"] = 500 }
+        await setup.store.changeServer()
+        #expect(setup.store.state == .enterServer)
+        #expect(setup.store.notice?.contains("old server") == true)
+    }
+}

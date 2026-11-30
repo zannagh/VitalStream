@@ -35,13 +35,33 @@ public struct APIClient: Sendable {
     }
 
     @discardableResult
-    public func send(_ path: String, method: String, body: Data? = nil) async throws -> Data {
+    public func send(
+        _ path: String,
+        method: String,
+        body: Data? = nil,
+        headers: [String: String] = [:]
+    ) async throws -> Data {
+        let (data, http) = try await response(path, method: method, body: body, headers: headers)
+        try await check(http)
+        return data
+    }
+
+    /// The answer whatever its status, for callers that read headers or give statuses their own meaning.
+    public func response(
+        _ path: String,
+        method: String,
+        body: Data? = nil,
+        headers: [String: String] = [:]
+    ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: Self.url(for: path, on: baseURL))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
         }
         // The per-task delegate decides every redirect of this request (see `SameOriginRedirects`).
         let (data, response) = try await session.data(
@@ -51,11 +71,10 @@ public struct APIClient: Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw APIError.notHTTP
         }
-        try await check(http)
-        return data
+        return (data, http)
     }
 
-    private func check(_ http: HTTPURLResponse) async throws {
+    func check(_ http: HTTPURLResponse) async throws {
         switch http.statusCode {
         case 200..<300:
             return
