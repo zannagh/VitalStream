@@ -35,42 +35,26 @@ struct ManifestVectorTests {
         }
     }
 
-    @Test func everyCheckHasTheExpectedOutcome() throws {
-        let checks = try vector["checks"].array
-        #expect(checks.count == 47)
+    @Test func everyAcceptedCheckHasTheExpectedOutcome() throws {
+        let checks = try vector["checks"].array.filter { try $0["expect"].string != "fail" }
+        #expect(checks.count == 10)
+        let outcomes: [String: ManifestOutcome] = ["ok": .accepted, "rotated": .identityRotated, "confirm": .needsConfirmation]
         for check in checks {
             let name = try check["name"].string
-            let expected = try check["expect"].string
-            let outcome = try? run(check)
-            switch expected {
-            case "ok":
-                #expect(outcome == .accepted, "\(name)")
-            case "rotated":
-                #expect(outcome == .identityRotated, "\(name)")
-            case "confirm":
-                #expect(outcome == .needsConfirmation, "\(name)")
-            default:
-                #expect(outcome == nil, "\(name)")
-            }
+            let expected = try #require(outcomes[try check["expect"].string])
+            #expect(try run(check) == expected, "\(name)")
         }
     }
 
-    @Test func refusalsNameTheRule() throws {
-        let checks = try vector["checks"].array
-        let byName = Dictionary(uniqueKeysWithValues: try checks.map { (try $0["name"].string, $0) })
-        let cases: [(String, ManifestRefusal)] = [
-            ("counter rollback", .rollback),
-            ("new identity key without cross-signature (reset)", .brokenChain),
-            ("flipped signature bit", .badSignature),
-            ("non-canonical signature (s + L)", .badSignature),
-            ("cross-signature made by the new key", .badCrossSignature),
-            ("pin of another user", .wrongUser),
-            ("counter more than one day ahead of the clock", .counterAhead),
-            ("trailing byte", .malformed),
-            ("first use, other identity key", .fingerprintMismatch),
-        ]
-        for (name, refusal) in cases {
-            let check = try #require(byName[name])
+    /// Every fail case is refused with the rule from `ManifestRefusalTable`, and the table covers exactly these cases.
+    @Test func everyFailCaseIsRefusedForItsRule() throws {
+        let checks = try vector["checks"].array.filter { try $0["expect"].string == "fail" }
+        #expect(checks.count == 37)
+        let names = Set(try checks.map { try $0["name"].string })
+        #expect(names == Set(ManifestRefusalTable.expected.keys))
+        for check in checks {
+            let name = try check["name"].string
+            let refusal = try #require(ManifestRefusalTable.expected[name])
             #expect(throws: refusal, "\(name)") { try run(check) }
         }
     }
@@ -79,9 +63,33 @@ struct ManifestVectorTests {
         let check = try vector["checks"].array.first { try $0["expect"].string == "rotated" }
         let rotated = try #require(check)
         let result = try ManifestVerifier.verify(try rotated["signed"].hex, against: try pin(rotated["pin"]), now: now)
-        #expect(result.pin.identityKey == result.manifest.identityKey)
-        #expect(result.pin.keyEpoch == result.manifest.keyEpoch)
-        #expect(result.pin.manifestHash == Data(SHA256.hash(data: try rotated["signed"].hex)))
+        let next = try #require(result.pin)
+        #expect(result.pendingPin == nil)
+        #expect(next.identityKey == result.manifest.identityKey)
+        #expect(next.keyEpoch == result.manifest.keyEpoch)
+        #expect(next.manifestHash == Data(SHA256.hash(data: try rotated["signed"].hex)))
+    }
+
+    /// A for-cause rotation gives no pin to store, only a pending one that the owner's confirmation releases.
+    @Test func aForCauseRotationHoldsItsPinBack() throws {
+        let check = try vector["checks"].array.first { try $0["expect"].string == "confirm" }
+        let confirm = try #require(check)
+        let result = try ManifestVerifier.verify(try confirm["signed"].hex, against: try pin(confirm["pin"]), now: now)
+        #expect(result.outcome == .needsConfirmation)
+        #expect(result.pin == nil)
+        let pending = try #require(result.pendingPin)
+        #expect(try pending.identityFingerprint() == (try Fingerprint.of(result.manifest.identityKey, role: .identity)))
+        let confirmed = pending.confirmedByOwner()
+        #expect(confirmed.identityKey == result.manifest.identityKey)
+        #expect(confirmed.keyEpoch == result.manifest.keyEpoch)
+    }
+
+    @Test func acceptedManifestsHaveNoPendingPin() throws {
+        for check in try vector["checks"].array where try check["expect"].string == "ok" && check["first_use"].isNull {
+            let result = try ManifestVerifier.verify(try check["signed"].hex, against: try pin(check["pin"]), now: now)
+            #expect(result.pin != nil)
+            #expect(result.pendingPin == nil)
+        }
     }
 
     /// A pin at the largest key epoch (a hostile server could have signed one) refuses a rotation instead of trapping.
