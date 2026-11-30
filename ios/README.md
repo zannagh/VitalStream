@@ -119,9 +119,13 @@ ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=/absolute/path/AuthKey.p8 ios/scri
 
 The upload exports with `ExportOptions.plist` (team `5MAFJY995R`, profile "VitalStream iOS Provisioning", cloud signing
 through the key) and sends the build to App Store Connect. The key path is only handed to `xcodebuild`. Check the
-exported app's entitlements before relying on a first build (`codesign -d --entitlements -`). The Info.plist declares
-`ITSAppUsesNonExemptEncryption` = true (own end-to-end encryption, standard algorithms through CryptoKit), so App Store
-Connect asks for export-compliance information.
+exported app's entitlements before relying on a first build (`codesign -d --entitlements -`).
+
+The Info.plist deliberately has no `ITSAppUsesNonExemptEncryption` key: the app does its own end-to-end encryption
+(standard algorithms through CryptoKit), and the encryption questions are answered in App Store Connect for each build.
+
+The app icon is `VitalStream/Assets.xcassets/AppIcon.appiconset` (one 1024x1024 PNG); redraw it from the repository
+root with `swift ios/scripts/make-icon.swift`.
 
 ## Adapted from our existing iOS app
 
