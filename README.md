@@ -177,6 +177,7 @@ redirect starts at the root.
 | `/security/recover` | Recovery with the recovery code |
 | `/security/reset` | Asking for the delayed reset |
 | `/security/delete` | Asking for the account's deletion |
+| `/security/export` | Downloading the account's data, as stored (encrypted) |
 | `/sessions` | Live sessions, sign-out and, for the owner, invites |
 
 In Development, which serves plain HTTP, the antiforgery cookie has no `__Host-` prefix and is not marked Secure. To
@@ -484,6 +485,18 @@ cannot sign in, unlock, pair, sync or read. The tombstones live only in the anch
 whether the anchor is marked lost. A due deletion is retried every minute; one account that fails is logged by
 exception type and does not hold up the others. Tombstones are never removed; they hold no personal data beyond the
 time.
+
+**Export.** `POST /account/export` (passphrase typed within the last 10 minutes; the page is `/security/export`)
+streams a ZIP of the account's data as stored. **The server decrypts nothing for it**: every payload, data key, group
+key and the identity key are exactly as sealed, and the root key comes only as its recovery wrap, so the recovery code
+alone opens everything, offline, without the instance pepper or the server. The passphrase wrap (useless without the
+pepper) and everything secret of API credentials are left out. The archive holds `README.txt` (the steps to open it,
+with the `VitalStream.Crypto` functions that do each), `account.json` (account, consent, key epoch, identity key,
+manifest, recovery wrap, group keys, phones, API credentials by name, scopes and dates), `samples-NNNN.ndjson` (live
+samples, 50,000 per file: plaintext columns, data key id, nonce, ciphertext) and `data-keys.ndjson`. Everything is read
+in one repeatable-read snapshot; an error ends the download rather than repeating it. One export per account runs at a
+time (409 otherwise). Exporting is allowed during a pending deletion. Keep the file as safe as the recovery code: it
+also shows types, times and sources in plaintext, as the database does.
 
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
 signed again with the new key at its next unlock; phones accept a new queue-signing key within one key epoch. Write-queue

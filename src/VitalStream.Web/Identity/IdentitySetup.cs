@@ -81,6 +81,7 @@ public static class IdentitySetup
         account.MapKeyRotation();
         account.MapReset();
         account.MapDeletion();
+        account.MapExport();
         account.MapNotices();
         account.MapDevices();
         account.MapDeviceData();
