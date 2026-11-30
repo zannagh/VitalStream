@@ -3,6 +3,7 @@
 
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Apple;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
@@ -39,6 +40,36 @@ public sealed class AppleSignInTests
         Assert.Equal(FakeApple.ServicesId, exchange["client_id"]);
         Assert.Equal(TestHost.PublicOrigin + AppleUrls.CallbackPath, exchange["redirect_uri"]);
         Assert.True(JsonWebToken.TryParse(exchange["client_secret"], out var secret) && secret.Algorithm == "ES256");
+    }
+
+    [PostgresFact]
+    public async Task LinkPlantedInTheDatabase_SignsNobodyIn_AndUpgradeMarkedRowsRaiseANotice()
+    {
+        await using var apple = AppleHost.Start();
+        var upgrade = apple.Host.Factory.Services.GetRequiredService<VitalStream.Authentication.Accounts.RowTagUpgrade>();
+        var earlyId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
+        var early = AppleHost.NewSubject();
+        await upgrade.RunOnceAsync(CancellationToken.None);
+        File.Delete(upgrade.MarkerPath);
+        await apple.LinkDirectlyAsync(earlyId, early, tagged: false);
+        Assert.True(await upgrade.RunOnceAsync(CancellationToken.None));
+        var victimId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
+        var planted = AppleHost.NewSubject();
+        await apple.LinkDirectlyAsync(victimId, planted, tagged: false);
+        Assert.False(await upgrade.RunOnceAsync(CancellationToken.None));
+
+        using var attacker = apple.Host.NewBrowser();
+        var (state, nonce) = await AppleHost.StartAsync(attacker);
+        using var refused = await AppleHost.CallbackAsync(attacker, state, apple.Code(planted, nonce));
+        using var owner = apple.Host.NewBrowser();
+        var (ownerState, ownerNonce) = await AppleHost.StartAsync(owner);
+        using var accepted = await AppleHost.CallbackAsync(owner, ownerState, apple.Code(early, ownerNonce));
+
+        Assert.NotEqual("signedin", AppleHost.Outcome(refused));
+        Assert.Null(attacker.Session);
+        Assert.Equal("signedin", AppleHost.Outcome(accepted));
+        await using var context = apple.Host.Contexts.For(earlyId);
+        Assert.Single(await context.Notices.Where(n => n.Kind == Core.Entities.NoticeKind.SignInMethodsTaggedAtUpgrade).ToListAsync());
     }
 
     [PostgresFact]

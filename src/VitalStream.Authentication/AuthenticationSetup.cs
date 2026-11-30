@@ -44,8 +44,8 @@ public static class AuthenticationSetup
             provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IFido2>(provider => CreateFido2(provider.GetRequiredService<IOptions<PasskeyOptions>>().Value));
         services.AddSingleton<PasskeyIntegrity>();
-        services.AddSingleton<PasskeyTagUpgrade>();
-        services.AddHostedService(provider => provider.GetRequiredService<PasskeyTagUpgrade>());
+        services.AddSingleton<RowTagUpgrade>();
+        services.AddHostedService(provider => provider.GetRequiredService<RowTagUpgrade>());
         services.AddScoped<PasskeyCeremonies>();
 
         services.AddScoped<AccountCreator>();
@@ -60,6 +60,7 @@ public static class AuthenticationSetup
         services.AddScoped<AccountSetupWriter>();
 
         services.AddScoped<PairingCodes>();
+        services.AddSingleton<DeviceTokenKeys>();
         services.AddScoped<DeviceEnrollment>();
         services.AddScoped<DeviceUnpairing>();
         services.AddScoped<DeviceAuthenticator>();

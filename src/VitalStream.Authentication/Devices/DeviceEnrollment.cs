@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// one transaction. The phone chose its first secret and sent its hash, so a retry after a lost reply (with the same code
 /// and hash) is recognised and answered with the same device, while another phone presenting the spent code is refused.
 /// </summary>
-public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
+public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, TimeProvider time)
 {
     public async Task<EnrollmentResult> EnrollAsync(Enrollment request, CancellationToken cancellationToken)
     {
@@ -59,6 +59,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
     private async Task<EnrollmentResult> AttemptAsync(Guid userId, byte[] codeHash, Enrollment request, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        var stored = tokens.Stored(request.SecretHash);
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
@@ -71,7 +72,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         {
             // Spent already: by this phone (a retry, maybe after a lost commit reply) or by another one.
             var earlier = await context.Devices.AsNoTracking()
-                .Where(d => d.TokenHash == request.SecretHash && d.RevokedAt == null)
+                .Where(d => d.TokenHash == stored && d.RevokedAt == null)
                 .Select(d => new { d.Id, d.ExpiresAt })
                 .SingleOrDefaultAsync(cancellationToken);
             return earlier is null ? EnrollmentResult.Refused : new EnrollmentResult(EnrollmentOutcome.Enrolled, earlier.Id, earlier.ExpiresAt);
@@ -79,7 +80,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
 
         // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database.
         var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
-        if (user.IdentityPublicKey is null || !anchors.VouchesFor(user))
+        if (user.IdentityPublicKey is null || anchors.IsLost || !anchors.VouchesFor(user))
         {
             return EnrollmentResult.Refused;
         }
@@ -96,7 +97,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             Model = request.Model,
             OsVersion = request.OsVersion,
             PublicKey = request.PublicKey,
-            TokenHash = request.SecretHash,
+            TokenHash = stored,
             CreatedAt = now,
             ExpiresAt = now + DevicePolicy.CredentialLifetime,
         };

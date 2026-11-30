@@ -14,16 +14,16 @@ namespace VitalStream.Authentication.Apple;
 /// address can be shared, changed, recycled or relayed, and matching on it would hand an account to whoever controls
 /// an address. Each identifier links to one account, each account has at most one, and a link is never moved.
 /// </summary>
-public sealed class AppleAccounts(BoundContextFactory contexts, TimeProvider time)
+public sealed class AppleAccounts(BoundContextFactory contexts, AppleAccountIntegrity integrity, TimeProvider time)
 {
-    /// <summary>The account <paramref name="subject"/> is linked to, or null. A read across users: nobody is signed in yet.</summary>
+    /// <summary>
+    /// The account <paramref name="subject"/> is linked to, or null; also null for a link whose integrity tag does not
+    /// hold (added or moved in the database). A read across users: nobody is signed in yet.
+    /// </summary>
     public async Task<Guid?> FindUserAsync(string subject, CancellationToken cancellationToken)
     {
-        await using var context = contexts.For(null);
-        return await context.AppleAccounts.IgnoreQueryFilters().AsNoTracking()
-            .Where(a => a.Subject == subject)
-            .Select(a => (Guid?)a.UserId)
-            .SingleOrDefaultAsync(cancellationToken);
+        var link = await FindLinkAsync(subject, cancellationToken);
+        return link is not null && integrity.Verify(link) ? link.UserId : null;
     }
 
     /// <summary>The account's linked Apple account, or null.</summary>
@@ -36,7 +36,8 @@ public sealed class AppleAccounts(BoundContextFactory contexts, TimeProvider tim
     /// <summary>Links <paramref name="identity"/> to <paramref name="userId"/>, with a notice in the same transaction.</summary>
     public async Task<AppleLinkOutcome> LinkAsync(Guid userId, AppleIdentity identity, CancellationToken cancellationToken)
     {
-        var owner = await FindUserAsync(identity.Subject, cancellationToken);
+        // Any row holding the identifier blocks a new link, tagged or not.
+        var owner = (await FindLinkAsync(identity.Subject, cancellationToken))?.UserId;
         if (owner is not null)
         {
             return owner == userId ? AppleLinkOutcome.AlreadyLinked : AppleLinkOutcome.SubjectTaken;
@@ -48,8 +49,8 @@ public sealed class AppleAccounts(BoundContextFactory contexts, TimeProvider tim
             return AppleLinkOutcome.AccountHasOther;
         }
 
-        var now = time.GetUtcNow();
-        context.AppleAccounts.Add(new AppleAccount
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
+        var link = new AppleAccount
         {
             Id = Guid.NewGuid(),
             UserId = userId,
@@ -57,7 +58,9 @@ public sealed class AppleAccounts(BoundContextFactory contexts, TimeProvider tim
             Email = identity.Email,
             IsPrivateEmail = identity.IsPrivateEmail,
             LinkedAt = now,
-        });
+        };
+        link.RowMac = integrity.Tag(link);
+        context.AppleAccounts.Add(link);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.AppleLinked, now));
         try
         {
@@ -69,5 +72,11 @@ public sealed class AppleAccounts(BoundContextFactory contexts, TimeProvider tim
             // A concurrent link of the same identifier or for the same account won.
             return AppleLinkOutcome.SubjectTaken;
         }
+    }
+
+    private async Task<AppleAccount?> FindLinkAsync(string subject, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(null);
+        return await context.AppleAccounts.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(a => a.Subject == subject, cancellationToken);
     }
 }
