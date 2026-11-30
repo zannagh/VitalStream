@@ -100,7 +100,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             Model = request.Model,
             OsVersion = request.OsVersion,
             PublicKey = request.PublicKey,
-            TokenHash = tokens.Stored(deviceId, request.SecretHash),
+            TokenHash = tokens.Stored(deviceId, userId, request.SecretHash),
             CreatedAt = now,
             ExpiresAt = now + DevicePolicy.CredentialLifetime,
         };
@@ -116,6 +116,6 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
     private async Task<Device?> HoldingSecretAsync(VitalStreamDbContext context, byte[] secretHash, CancellationToken cancellationToken)
     {
         var devices = await context.Devices.AsNoTracking().Where(d => d.RevokedAt == null).ToListAsync(cancellationToken);
-        return devices.FirstOrDefault(d => DeviceCredential.Matches(tokens.Stored(d.Id, secretHash), d.TokenHash));
+        return devices.FirstOrDefault(d => DeviceCredential.Matches(tokens.Stored(d.Id, d.UserId, secretHash), d.TokenHash));
     }
 }

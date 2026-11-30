@@ -53,6 +53,45 @@ public sealed class SpliceTests
     }
 
     [PostgresFact]
+    public async Task OwnPhoneRowMovedToAnotherAccount_IsRefusedOnEveryDeviceEndpoint()
+    {
+        await using var host = IdentityHost.Start();
+        var (victimId, _, _) = await PairedAsync(host);
+        var (attackerId, _, attacker) = await PairedAsync(host);
+        await using (var context = host.Contexts.For(null))
+        {
+            // The owner column cannot be updated in place, so the writer deletes the row and inserts it for the victim.
+            var row = await context.Devices.IgnoreQueryFilters().AsNoTracking().SingleAsync(d => d.Id == attacker.DeviceId);
+            await context.Notices.IgnoreQueryFilters().Where(n => n.DeviceId == row.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(n => n.DeviceId, (Guid?)null));
+            await context.Devices.IgnoreQueryFilters().Where(d => d.Id == row.Id).ExecuteDeleteAsync();
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO devices (id, user_id, model, os_version, public_key, token_hash, token_generation, created_at, expires_at, needs_reconfirm)
+                VALUES ({row.Id}, {victimId}, {row.Model}, {row.OsVersion}, {row.PublicKey}, {row.TokenHash}, {row.TokenGeneration}, {row.CreatedAt}, {row.ExpiresAt}, false)
+                """);
+        }
+
+        (HttpMethod Method, string Path)[] endpoints =
+        [
+            (HttpMethod.Get, "/sync/v1/manifest"),
+            (HttpMethod.Get, "/sync/v1/notices"),
+            (HttpMethod.Post, "/sync/v1/device/confirm"),
+            (HttpMethod.Delete, "/sync/v1/reset"),
+            (HttpMethod.Post, "/sync/v1/batches"),
+            (HttpMethod.Post, "/sync/v1/deletes"),
+            (HttpMethod.Delete, "/sync/v1/device"),
+        ];
+        foreach (var (method, path) in endpoints)
+        {
+            using var response = await attacker.SendAsync(method, path, body: new { });
+            Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, method + " " + path + " answered " + response.StatusCode);
+        }
+
+        Assert.NotEqual(attackerId, victimId);
+    }
+
+    [PostgresFact]
     public async Task CredentialRenamedInTheDatabase_IsRefused()
     {
         await using var host = IdentityHost.Start();
