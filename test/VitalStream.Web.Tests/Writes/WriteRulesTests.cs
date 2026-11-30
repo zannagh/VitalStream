@@ -41,8 +41,12 @@ public sealed class WriteRulesTests
         foreach (var group in Vs1TypeGroups.Groups)
         {
             var types = CredentialScopes.WritableTypes([CredentialScopes.WritePrefix + group]);
-            Assert.All(types, type => Assert.True(WriteTiers.IsStandard(type)));
-            Assert.Equal(WriteTiers.StandardTypes(group), types);
+            Assert.All(types, type =>
+            {
+                Assert.True(WriteTiers.IsStandard(type));
+                Assert.True(WritableTypes.TryGet(type, out _));
+            });
+            Assert.Equal(WriteTiers.StandardTypes(group).Where(t => WritableTypes.TryGet(t, out _)), types);
         }
     }
 
