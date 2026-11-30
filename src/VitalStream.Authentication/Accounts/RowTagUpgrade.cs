@@ -22,7 +22,9 @@ namespace VitalStream.Authentication.Accounts;
 /// marker file is written next to the manifest anchors (outside Postgres). Once the marker exists this never runs again,
 /// so a row added to the database later without a tag stays refused. Until it has run, untagged rows sign nobody in (it
 /// runs in the background so a slow database does not hold up the start). Rows present before that first start are
-/// trusted as they are: the upgrade cannot tell them apart, hence the notice.
+/// trusted as they are: the upgrade cannot tell them apart, hence the notice. On an instance with accounts whose anchor
+/// file was missing at start or is marked lost (a replaced data volume, where the marker may be gone rather than never
+/// written), it tags nothing unless the operator sets <see cref="InstanceKeyOptions.RetagSignInRows"/>.
 /// </summary>
 public sealed partial class RowTagUpgrade(
     IServiceScopeFactory scopes,
@@ -37,6 +39,10 @@ public sealed partial class RowTagUpgrade(
     public const string MarkerName = "row-tags-v1.done";
 
     private readonly SemaphoreSlim gate = new(1, 1);
+
+    // Whether the anchor file existed when the host started: then the data volume (and the marker's absence) is the
+    // one this instance has always had, so a missing marker means the upgrade never ran.
+    private readonly bool anchorFileAtStart = File.Exists(options.Value.AnchorFile) && !File.Exists(options.Value.AnchorFile + ".lost");
 
     /// <summary>Gets the marker file: in the directory of the manifest anchor file.</summary>
     public string MarkerPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.Value.AnchorFile))!, MarkerName);
@@ -83,6 +89,15 @@ public sealed partial class RowTagUpgrade(
         await using var scope = scopes.CreateAsyncScope();
         var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
         await using var context = contexts.For(null);
+
+        // An instance with accounts whose data volume may have been replaced (no anchor file at start, or marked lost)
+        // could be one whose marker is gone, not one that never upgraded: tag nothing unless the operator says so.
+        if (!anchorFileAtStart && !options.Value.RetagSignInRows && await context.Users.IgnoreQueryFilters().AnyAsync(cancellationToken))
+        {
+            LogRefused();
+            return false;
+        }
+
         var untaggedPasskeys = await context.Passkeys.IgnoreQueryFilters().AsNoTracking().Where(p => p.RowMac == null).ToListAsync(cancellationToken);
         foreach (var passkey in untaggedPasskeys)
         {
@@ -111,6 +126,9 @@ public sealed partial class RowTagUpgrade(
         await File.WriteAllTextAsync(MarkerPath, "sign-in rows tagged\n", cancellationToken);
         return true;
     }
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Error, Message = "Not tagging sign-in rows: the instance has accounts but its anchor file was missing at start or is marked lost; untagged passkeys and Apple links stay refused until the operator sets VitalStream:Keys:RetagSignInRows")]
+    private partial void LogRefused();
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Tagging the existing sign-in rows failed ({ThrownType}); untagged passkeys and Apple links sign nobody in until a later start succeeds")]
     private partial void LogFailed(string thrownType);

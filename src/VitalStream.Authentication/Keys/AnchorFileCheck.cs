@@ -32,6 +32,9 @@ public sealed partial class AnchorFileCheck(
     // adopting its stored manifest), which must not hide the loss.
     private bool missingAtStart;
 
+    // Whether a row-tag or lost marker existed at start, before any background service could write one.
+    private bool markersAtStart;
+
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         if (!anchors.FileExists())
@@ -40,12 +43,16 @@ public sealed partial class AnchorFileCheck(
             anchors.SetUnconfirmed(true);
         }
 
+        var directory = Path.GetDirectoryName(Path.GetFullPath(options.Value.AnchorFile))!;
+        markersAtStart = File.Exists(Path.Combine(directory, Accounts.RowTagUpgrade.MarkerName)) || anchors.IsLostMarked;
+
         return base.StartAsync(cancellationToken);
     }
 
     /// <summary>
-    /// True, logged, and marked lost when the anchor file is missing while some account has a manifest. False clears
-    /// the start's doubt. Throws when the database cannot be asked.
+    /// True, logged, and marked lost when the anchor file was missing at start (or is missing now) on an instance that
+    /// is not fresh: it has any account row, or a row-tag or lost marker next to the anchor file. False clears the
+    /// start's doubt. Throws when the database cannot be asked.
     /// </summary>
     public async Task<bool> IsMissingAsync(CancellationToken cancellationToken)
     {
@@ -55,9 +62,12 @@ public sealed partial class AnchorFileCheck(
             return false;
         }
 
+        // Fresh only when nothing says otherwise: any account row (manifests can be blanked in the database while this
+        // runs), or a marker this host family writes next to the anchor file, means the file was lost.
+        var markers = markersAtStart || anchors.IsLostMarked;
         await using var scope = scopes.CreateAsyncScope();
         await using var context = scope.ServiceProvider.GetRequiredService<BoundContextFactory>().For(null);
-        if (!await context.Users.IgnoreQueryFilters().AnyAsync(u => u.Manifest != null, cancellationToken))
+        if (!markers && !await context.Users.IgnoreQueryFilters().AnyAsync(cancellationToken))
         {
             anchors.SetUnconfirmed(false);
             return false;

@@ -47,7 +47,8 @@ public sealed class KeyAnchorTests
     [PostgresFact]
     public async Task UntaggedRowsFromBeforeTheUpgrade_AreTaggedOnce_AndNeverAgain()
     {
-        await using var host = IdentityHost.Start();
+        // The test host starts without an anchor file, so tagging rows of existing accounts needs the operator's flag.
+        await using var host = IdentityHost.Start(("VitalStream:Keys:RetagSignInRows", "true"));
         var upgrade = host.Factory.Services.GetRequiredService<RowTagUpgrade>();
         await upgrade.RunOnceAsync(CancellationToken.None);
         File.Delete(upgrade.MarkerPath);
@@ -61,6 +62,21 @@ public sealed class KeyAnchorTests
 
         Assert.True((await PasskeyFlows.LoginAsync(host.NewBrowser(), early)).IsSuccessStatusCode);
         Assert.False((await PasskeyFlows.LoginAsync(host.NewBrowser(), late)).IsSuccessStatusCode);
+    }
+
+    [PostgresFact]
+    public async Task WithoutAnAnchorFileAtStart_TheUpgradeTagsNoRowsOfExistingAccounts()
+    {
+        await using var host = IdentityHost.Start();
+        var upgrade = host.Factory.Services.GetRequiredService<RowTagUpgrade>();
+        await upgrade.RunOnceAsync(CancellationToken.None);
+        File.Delete(upgrade.MarkerPath);
+        using var planted = new SoftwareAuthenticator();
+        await PasskeyFlows.SeedAccountAsync(host, planted, tagged: false);
+
+        Assert.False(await upgrade.RunOnceAsync(CancellationToken.None));
+        Assert.False(File.Exists(upgrade.MarkerPath));
+        Assert.False((await PasskeyFlows.LoginAsync(host.NewBrowser(), planted)).IsSuccessStatusCode);
     }
 
     [PostgresFact]

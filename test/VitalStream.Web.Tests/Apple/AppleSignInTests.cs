@@ -45,7 +45,8 @@ public sealed class AppleSignInTests
     [PostgresFact]
     public async Task LinkPlantedInTheDatabase_SignsNobodyIn_AndUpgradeMarkedRowsRaiseANotice()
     {
-        await using var apple = AppleHost.Start();
+        // The test host starts without an anchor file, so tagging rows of existing accounts needs the operator's flag.
+        await using var apple = AppleHost.Start(("VitalStream:Keys:RetagSignInRows", "true"));
         var upgrade = apple.Host.Factory.Services.GetRequiredService<VitalStream.Authentication.Accounts.RowTagUpgrade>();
         var earlyId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
         var early = AppleHost.NewSubject();

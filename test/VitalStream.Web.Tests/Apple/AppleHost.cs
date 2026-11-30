@@ -18,18 +18,18 @@ internal sealed class AppleHost : IAsyncDisposable
 
     private readonly string keyRing = Path.Combine(Path.GetTempPath(), "vitalstream-apple-" + Guid.NewGuid().ToString("N"));
 
-    private AppleHost()
+    private AppleHost(params (string Key, string Value)[] extra)
     {
         Host = IdentityHost.Start(
             services => services.AddHttpClient(AppleUrls.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Apple.Handler()),
-            Apple.Settings(keyRing));
+            [.. Apple.Settings(keyRing), .. extra]);
     }
 
     public FakeApple Apple { get; } = new();
 
     public IdentityHost Host { get; }
 
-    public static AppleHost Start() => new();
+    public static AppleHost Start(params (string Key, string Value)[] extra) => new(extra);
 
     public static string NewSubject() => "000000." + Guid.NewGuid().ToString("N") + ".0000";
 

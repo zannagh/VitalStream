@@ -10,8 +10,9 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
-/// Tags and checks the fields that authorise a credential, <c>canon("VS1", "credential-row", id, user_id, verifier,
-/// scope count, scopes..., expires_at, revoked, key_epoch)</c>, under a key derived from the instance pepper
+/// Tags and checks the fields that authorise a credential or are shown for it, <c>canon("VS1", "credential-row", id,
+/// user_id, name, verifier, scope count, scopes..., expires_at, revoked, key_epoch)</c> (the name goes to the phone as the
+/// consumer of its writes), under a key derived from the instance pepper
 /// (<see cref="CredentialRowMac"/>). Someone who can write the database but not read the key file cannot make a
 /// credential, revive a revoked one, extend its expiry or widen its scopes: the row fails the check and is refused.
 /// Use time, networks and the leaked mark are bookkeeping and stay outside the tag. Replacing the pepper invalidates
@@ -34,6 +35,7 @@ public sealed class CredentialIntegrity(InstanceKeys instance)
             .Add("credential-row")
             .Add(credential.Id)
             .Add(credential.UserId)
+            .Add(credential.Name)
             .Add(credential.Verifier)
             .Add(credential.Scopes.Length);
         foreach (var scope in credential.Scopes)
