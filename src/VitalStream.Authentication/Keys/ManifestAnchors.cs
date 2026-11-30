@@ -35,7 +35,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         var proposed = Describe(signedManifest);
         lock (gate)
         {
-            if (!AnchorRules.MayAnchor(Load().GetValueOrDefault(userId), userId, signedManifest, time.GetUtcNow()))
+            if (Tombstoned(userId) || !AnchorRules.MayAnchor(Load().GetValueOrDefault(userId), userId, signedManifest, time.GetUtcNow()))
             {
                 throw new InvalidOperationException("The manifest does not follow the anchored one.");
             }
@@ -97,6 +97,12 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         var presented = Describe(signedManifest);
         lock (gate)
         {
+            // A deleted account (its rows put back from an older backup, say) is never vouched for again.
+            if (Tombstoned(userId))
+            {
+                return null;
+            }
+
             if (!Load().TryGetValue(userId, out var entry) || entry is { Committed: null, Pending.Count: 0 })
             {
                 // Nothing anchored yet (an entry may hold only a deletion request): the stored manifest is adopted once.
@@ -143,6 +149,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         Allowance = entry?.Allowance,
         DeleteRequestedAt = entry?.DeleteRequestedAt,
         DeleteRequestIntent = entry?.DeleteRequestIntent,
+        DeleteCarryingOut = entry?.DeleteCarryingOut,
     };
 
     // Whichever path makes a manifest the committed one (Confirm, or Check finding it stored), a new identity key

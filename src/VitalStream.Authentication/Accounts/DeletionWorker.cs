@@ -1,0 +1,147 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Writes;
+using VitalStream.Core.Data;
+
+namespace VitalStream.Authentication.Accounts;
+
+/// <summary>
+/// Carries out due account deletions, every <see cref="Interval"/>, one account per transaction with every statement
+/// bound to that account. A deletion is carried out only when the database shows it due and the manifest anchor holds a
+/// request confirmed through this server at least <see cref="AccountDeletion.Delay"/> ago. Everything of the account
+/// goes: its rows in every table, the account row last; its phones' and credentials' grants outside Postgres (withdrawn
+/// before the commit, so a failure leaves rights taken away, never given); its unlocked keys in this process. The anchor
+/// keeps only a tombstone (<see cref="ManifestAnchors.FinishDelete"/>): no manifest, key or request time, and no
+/// account id in the clear; it lets nothing restored from an older database backup be vouched for again.
+/// </summary>
+public sealed partial class DeletionWorker(
+    IServiceScopeFactory scopes,
+    KeyVault vault,
+    ManifestAnchors anchors,
+    DeviceGrants deviceGrants,
+    HeldUnpairings unpairings,
+    WriteGrants writeGrants,
+    TimeProvider time,
+    ILogger<DeletionWorker> logger) : BackgroundService
+{
+    public const string Category = "VitalStream.Authentication.Accounts.DeletionWorker";
+
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+
+    public async Task RunOnceAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
+        var now = time.GetUtcNow();
+        List<Guid> due;
+        await using (var context = contexts.For(null))
+        {
+            await ReconcileAsync(context, now, cancellationToken);
+            due = await context.Users.IgnoreQueryFilters()
+                .Where(u => u.DeleteDueAt != null && u.DeleteDueAt <= now)
+                .Select(u => u.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        foreach (var userId in due)
+        {
+            if (await DeleteAsync(contexts, userId, now, cancellationToken))
+            {
+                LogDeleted();
+            }
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await Task.Delay(Interval, time, stoppingToken);
+            try
+            {
+                await RunOnceAsync(stoppingToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                LogFailed(exception.GetType().FullName ?? "unknown");
+            }
+        }
+    }
+
+    private async Task<bool> DeleteAsync(BoundContextFactory contexts, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        var deleted = await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            var locked = await context.Database.SqlQuery<Guid>(
+                    $"SELECT id AS \"Value\" FROM users WHERE id = {userId} AND delete_due_at <= {now} FOR UPDATE")
+                .ToListAsync(cancellationToken);
+            if (locked.Count == 0)
+            {
+                return false;
+            }
+
+            // The grace must have run from a request this server recorded outside Postgres.
+            if (!anchors.IsDeleteDue(userId, now, AccountDeletion.Delay))
+            {
+                LogNotRequested();
+                return false;
+            }
+
+            anchors.BeginDelete(userId);
+
+            // Rights outside Postgres go first: phones (held-back ones included) and the credentials' write grants.
+            var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
+            deviceGrants.WithdrawAccount(userId);
+            writeGrants.WithdrawAccount(userId);
+            vault.LockUser(userId);
+            await AccountRows.DeleteAllAsync(context, userId, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            anchors.FinishDelete(userId, now);
+            unpairings.Finish(userId, held);
+            return true;
+        });
+
+        // Also after an attempt whose commit reply was lost: nothing of the account may stay unlocked here.
+        vault.LockUser(userId);
+        return deleted;
+    }
+
+    // Settles anchor intents whose transaction failed or whose finalization was lost, against what the database shows.
+    private async Task ReconcileAsync(VitalStreamDbContext context, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var pending = anchors.WithDeleteIntents();
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        var rows = await context.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => pending.Contains(u.Id))
+            .Select(u => new { u.Id, u.DeleteDueAt })
+            .ToDictionaryAsync(u => u.Id, cancellationToken);
+        foreach (var userId in pending)
+        {
+            var row = rows.GetValueOrDefault(userId);
+            anchors.ReconcileDelete(userId, row is not null, row?.DeleteDueAt, AccountDeletion.Delay, now);
+        }
+    }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Carrying out due account deletions failed ({ThrownType})")]
+    private partial void LogFailed(string thrownType);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "An account deletion is due in the database but was not requested through this server long enough ago; it is not carried out")]
+    private partial void LogNotRequested();
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Information, Message = "An account was deleted")]
+    private partial void LogDeleted();
+}
