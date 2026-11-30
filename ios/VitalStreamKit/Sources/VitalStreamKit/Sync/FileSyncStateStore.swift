@@ -24,6 +24,14 @@ public struct FileSyncStateStore: SyncStateStore {
         return try? JSONDecoder().decode(SyncState.self, from: data)
     }
 
+    public func delete() throws {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {
+            // Nothing was saved.
+        }
+    }
+
     public func save(_ state: SyncState) throws {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

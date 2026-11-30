@@ -7,6 +7,12 @@ final class InMemoryCredentialStore: CredentialStore {
     private let failing = Locked(false)
     private let log = Locked<[CredentialSlot]>([])
 
+    let onWipe = Locked<@Sendable () -> Void>({})
+
+    func didWipe() {
+        onWipe.withLock { $0 }()
+    }
+
     var slots: Set<CredentialSlot> {
         items.withLock { Set($0.keys) }
     }

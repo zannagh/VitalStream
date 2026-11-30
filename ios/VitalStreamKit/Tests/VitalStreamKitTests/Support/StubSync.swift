@@ -59,6 +59,10 @@ final class StubSync: SyncRunning {
         state.withLock { $0.confirmed.append(change) }
     }
 
+    func lastSeen() -> [String: Date] {
+        [:]
+    }
+
     func savedState() -> SyncState? {
         state.withLock { $0.saved }
     }

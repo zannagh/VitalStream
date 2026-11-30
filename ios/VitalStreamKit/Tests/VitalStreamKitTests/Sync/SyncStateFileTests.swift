@@ -18,6 +18,9 @@ struct SyncStateFileTests {
         #expect(try FileSyncStateStore(url: url).load() == state)
         try Data("not json".utf8).write(to: url)
         #expect(try store.load() == nil)
+        try store.delete()
+        #expect(!FileManager.default.fileExists(atPath: url.path()))
+        try store.delete()
     }
 
     /// The expected value was computed outside Swift, from the server's description of the hash.
