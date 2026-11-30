@@ -36,6 +36,7 @@ public sealed class DevicesPageTests
         Assert.DoesNotContain(QrMarker, pairRefused.Html, StringComparison.Ordinal);
         Assert.Equal("devices", back.Location?.TrimStart('/'));
         Assert.Contains(QrMarker, paired.Html, StringComparison.Ordinal);
+        Assert.Contains("class=\"fingerprint-words\"", paired.Html, StringComparison.Ordinal);
         MarkupAssert.NothingInline(paired.Html);
         Assert.DoesNotContain(QrMarker, (await browser.OpenAsync("/devices")).Html, StringComparison.Ordinal);
         Assert.Equal("devices?done=unpaired", unpaired.Location?.TrimStart('/'));
