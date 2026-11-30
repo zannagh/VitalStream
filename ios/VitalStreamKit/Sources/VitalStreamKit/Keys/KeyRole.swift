@@ -1,0 +1,10 @@
+import Foundation
+
+/// The role of a pinned Ed25519 key. It is part of the fingerprint, so a key's fingerprint for one role never matches
+/// another role.
+public enum KeyRole: String, Sendable {
+    /// The identity key IK, which signs key manifests.
+    case identity = "ik"
+    /// The queue-signing key QSK, which signs write-queue items.
+    case queueSigning = "qsk"
+}

@@ -1,0 +1,49 @@
+name: iOS
+
+# This workflow runs on pull requests: do not give it secrets, and never switch it to pull_request_target,
+# which would run pull request code with the base repository's token and secrets.
+# macOS minutes are billed at ten times the Linux rate, so it runs only when the app, the kit or the shared vectors
+# change, in one job.
+on:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "test/vectors/**"
+      - "src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json"
+      - ".github/workflows/ios.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "ios/**"
+      - "test/vectors/**"
+      - "src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: Kit tests & app build
+    # The Xcode 27 image (arm64). Xcode 27.2 is pinned below; it is the version the project was last checked with.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show toolchain
+        run: xcodebuild -version && swift --version
+
+      # Reads the shared vectors from test/vectors and the server's type-group map; no simulator, no Keychain.
+      - name: Test VitalStreamKit
+        run: ios/scripts/test.sh
