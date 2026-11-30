@@ -108,6 +108,8 @@ public sealed partial class ResetWorker(
 
             // The phones need their owner's confirmation again; their grants (outside Postgres) are suspended first.
             deviceGrants.SuspendAccount(userId);
+            var held = deviceGrants.WithdrawUnpairPending(userId);
+            await AccountReset.CompleteUnpairingsAsync(context, held, now, cancellationToken);
             await DeleteDataAsync(context, cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);

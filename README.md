@@ -555,9 +555,10 @@ and the tombstones after 30, one account per transaction.
 
 **Device grants.** The server seals data to a phone (queued writes) or wakes it only if the phone is listed in
 `VitalStream:Keys:DeviceGrantFile`, outside Postgres and its backups, with the SHA-256 of the exact key it enrolled with.
-A phone is added before its enrollment commits; an unpairing first suspends it and then removes it (also when its row
-is missing or already marked unpaired), except for a phone kept as the last canceller of a pending reset, which stays
-suspended so it can still sign in to cancel. A phone signs in at all only while the file names it for its account with
+A phone is added before its enrollment commits; an unpairing first holds it back and then removes it (also when its row
+is missing or already marked unpaired). A phone kept as the last canceller of a pending reset stays held back: no writes,
+confirming it never lifts that, and it may sign in for nothing but `DELETE /sync/v1/reset`; when the reset ends,
+cancelled or carried out, its grant is withdrawn and the unpairing completed (a notice says so). A phone signs in at all only while the file names it for its account with
 its stored key (suspended or not), so a phone row moved to another account in the database signs in nowhere; a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
 only if its stored key still hashes the same. An hourly sweep removes entries whose enrollment never committed, whose phone was
 unpaired, or whose credential expired more than a day ago. A device row someone inserted into the database, a key swapped there, or

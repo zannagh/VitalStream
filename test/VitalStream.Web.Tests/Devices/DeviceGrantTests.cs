@@ -79,7 +79,7 @@ public sealed class DeviceGrantTests
 
     [PostgresFact]
     [Trait("Db", "Postgres")]
-    public async Task UnpairingRefusedForTheLastCanceller_SuspendsTheGrant_AndTheCancellerCanStillSignIn()
+    public async Task UnpairingRefusedForTheLastCanceller_LeavesItOnlyTheResetToCancel_ThenWithdrawsTheGrant()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await PairedAsync(host);
@@ -87,11 +87,43 @@ public sealed class DeviceGrantTests
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
 
         using var refused = await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device");
+        using var notices = await phone.GetAsync("/sync/v1/notices");
+        Assert.Null((await DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        using var cancel = await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset");
+        using var after = await phone.GetAsync("/sync/v1/notices");
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Null((await DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        Assert.NotNull((await DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
         Assert.False(Grants(host).Allows(device));
-        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, notices.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task HeldBackUnpairing_IsNeverResumedByConfirmingThePhone()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var device = await DeviceAsync(host, userId, phone.DeviceId);
+        Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
+        await using (var context = host.Contexts.For(userId))
+        {
+            // A database writer marks the stolen phone as waiting for its owner's confirmation.
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true));
+        }
+
+        using var confirm = await phone.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm");
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DeviceConfirmation>().ConfirmAsync(userId, phone.DeviceId, CancellationToken.None);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, confirm.StatusCode);
+        Assert.False(Grants(host).Allows(device));
+        Assert.True(Grants(host).IsUnpairPending(device.Id, userId));
     }
 
     [PostgresFact]

@@ -14,8 +14,9 @@ namespace VitalStream.Authentication.Devices;
 /// enrolled device is never unpaired, whoever asks, so one device that can cancel it always remains; a device whose
 /// credential expired does not count, since it can no longer cancel anything. The account row is
 /// locked for the check, and a reset request takes the same lock, so the check cannot race a request or a second unpair.
-/// The device's entry in <see cref="DeviceGrants"/> is removed first, also when the unpairing is then refused because
-/// the device is the last canceller.
+/// The device's entry in <see cref="DeviceGrants"/> is held back first (<see cref="DeviceGrants.SuspendForUnpair"/>: no
+/// writes, and the phone may sign in only to cancel the reset) and removed when the unpairing proceeds; when it is refused
+/// because the device is the last canceller, it stays held back until the reset ends, which withdraws it.
 /// </summary>
 public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, TimeProvider time)
 {
@@ -38,9 +39,9 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
                 .SingleOrDefaultAsync(cancellationToken);
 
             // Outside Postgres and before anything else, whatever the row says or whether the unpairing goes ahead: the
-            // grant is suspended at once, so the phone gets no more writes. A phone kept only as the last canceller of a
-            // pending reset keeps the suspended grant, which still lets it sign in to cancel; otherwise it is withdrawn.
-            grants.Suspend(deviceId, userId);
+            // grant is held back at once, so the phone gets no more writes and confirming it cannot resume them. A phone
+            // kept only as the last canceller of a pending reset may still sign in, for cancelling it and nothing else.
+            grants.SuspendForUnpair(deviceId, userId);
             var now = time.GetUtcNow();
             if (device is { RevokedAt: null } && pending.Count == 1 && pending[0]
                 && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now, cancellationToken))
