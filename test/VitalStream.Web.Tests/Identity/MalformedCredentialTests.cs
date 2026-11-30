@@ -80,7 +80,7 @@ public sealed class MalformedCredentialTests
     {
         await using var host = IdentityHost.Start();
         using var authenticator = new SoftwareAuthenticator();
-        var userId = await PasskeyFlows.SeedAccountAsync(host.Contexts, authenticator);
+        var userId = await PasskeyFlows.SeedAccountAsync(host, authenticator);
         await using (var context = host.Contexts.For(userId))
         {
             var key = BrokenKey(broken)!;

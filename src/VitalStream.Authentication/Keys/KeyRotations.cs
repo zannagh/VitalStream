@@ -30,6 +30,7 @@ public sealed class KeyRotations(
     PassphraseOffers offers,
     PendingRotations pending,
     RotationWriter writer,
+    ManifestAnchors anchors,
     TimeProvider time)
 {
     public async Task<(RotationOutcome Outcome, string? RecoveryCode)> StartRotationAsync(
@@ -76,6 +77,12 @@ public sealed class KeyRotations(
         Action onFailure,
         CancellationToken cancellationToken)
     {
+        // Without the anchor file, nothing outside the database says which keys are the account's: no recovery.
+        if (anchors.IsLost)
+        {
+            return (RotationOutcome.KeysMismatch, null);
+        }
+
         var (user, rows) = await LoadAsync(userId, sessionId, cancellationToken);
         var wrap = rows?.Wraps.SingleOrDefault(w => w.Kind == KeyWrapKind.Recovery && w.KeyEpoch == user!.KeyEpoch);
         if (user is null || wrap is null)
@@ -124,7 +131,7 @@ public sealed class KeyRotations(
             await using var context = contexts.For(userId);
             var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
             var groups = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
-            var keys = UnlockedKeys.Open(rotation.TakeRootKey(), user, groups);
+            var keys = UnlockedKeys.Open(rotation.TakeRootKey(), user, groups, anchors);
             if (!vault.Store(sessionId, userId, keys, ticket))
             {
                 return KeyConfirmOutcome.SavedSessionLocked;
@@ -192,7 +199,7 @@ public sealed class KeyRotations(
 
         try
         {
-            using var current = UnlockedKeys.Open(rootKey, user, groups);
+            using var current = UnlockedKeys.Open(rootKey, user, groups, anchors);
             return (RotationOutcome.Prepared, Rotate(user, current, passphrase, false, NoticeKind.RecoveryUsed));
         }
         catch (CryptographicException)

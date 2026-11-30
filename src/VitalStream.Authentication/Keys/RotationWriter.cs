@@ -56,7 +56,9 @@ public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys in
         context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));
         await NoticeStaleCredentialsAsync(context, rotation, now, cancellationToken);
 
-        // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed.
+        // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed: forgotten in the
+        // anchor whatever the database says (a request there is what would let a reset happen).
+        anchors.CancelReset(rotation.UserId);
         if (user.ResetDueAt is not null)
         {
             user.ResetDueAt = null;

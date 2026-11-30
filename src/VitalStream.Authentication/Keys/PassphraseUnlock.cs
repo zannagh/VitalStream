@@ -25,6 +25,7 @@ public sealed partial class PassphraseUnlock(
     InstanceKeys instance,
     KeyVault vault,
     KeyManifestUpdates manifests,
+    ManifestAnchors anchors,
     TimeProvider time,
     ILogger<PassphraseUnlock> logger)
 {
@@ -177,7 +178,7 @@ public sealed partial class PassphraseUnlock(
         UnlockedKeys keys;
         try
         {
-            keys = UnlockedKeys.Open(rootKey, user, stored.Groups);
+            keys = UnlockedKeys.Open(rootKey, user, stored.Groups, anchors);
         }
         catch (CryptographicException)
         {

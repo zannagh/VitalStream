@@ -81,7 +81,7 @@ public sealed class StaleKeyTests
             instance.Pepper,
             new WrappedKey(wrap.Salt, wrap.Nonce, wrap.Ciphertext),
             out var rootKey));
-        return (UnlockedKeys.Open(rootKey, user, groups), ticket);
+        return (UnlockedKeys.Open(rootKey, user, groups, SyntheticKeys.Anchors()), ticket);
     }
 
     private static async Task<string> RotateAsync(Browser browser)
