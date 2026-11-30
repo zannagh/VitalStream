@@ -22,10 +22,15 @@ struct NetworkingTests {
     }
 
     @Test(arguments: [
-        ("https://health.example/a", "https://health.example/b", true),
+        ("https://health.example", "https://health.example/b", true),
         ("https://health.example/a", "https://other.example/b", false),
         ("https://health.example/a", "http://health.example/b", false),
         ("https://health.example/a", "https://health.example:8443/b", false),
+        ("https://health.example/vs", "https://health.example/vs/sync/v1", true),
+        ("https://health.example/vs", "https://health.example/vs", true),
+        ("https://health.example/vs", "https://health.example/other/sync/v1", false),
+        ("https://health.example/vs", "https://health.example/vs-evil/x", false),
+        ("https://health.example/vs", "https://health.example/vs/../other", false),
     ])
     func followsOnlyTheSameOrigin(from: String, to: String, allowed: Bool) {
         #expect(SameOriginRedirects.allows(from: URL(string: from), to: URL(string: to)) == allowed)
@@ -84,5 +89,47 @@ struct NetworkingTests {
         #expect(APIClient.isPercentEncoded("a=%2F"))
         #expect(!APIClient.isPercentEncoded("a=%2"))
         #expect(!APIClient.isPercentEncoded("a b"))
+    }
+
+    /// A 302 to another host is not followed: the client sees the 302, and the other host gets no request (so it never
+    /// sees the credential).
+    @Test func aCrossOriginRedirectIsRefused() async throws {
+        let target = "\(UUID().uuidString.lowercased()).test"
+        StubURLProtocol.answer(host: target) { _ in (200, [:], Data("{}".utf8)) }
+        let (session, base) = StubURLProtocol.session { _ in (302, ["Location": "https://\(target)/steal"], Data()) }
+        let client = APIClient(baseURL: base, authorizer: BearerAuthorizer(credential: "synthetic"), session: session)
+        await #expect(throws: APIError.status(302)) { try await client.send("sync/v1/manifest", method: "GET") }
+        #expect(StubURLProtocol.recorded(host: target).isEmpty)
+        #expect(StubURLProtocol.recorded(for: base).count == 1)
+    }
+
+    @Test func aRedirectOutsideTheBasePathIsRefused() async throws {
+        let (session, root) = StubURLProtocol.session { request in
+            request.url?.path() == "/vs/a" ? (302, ["Location": "/other/b"], Data()) : (204, [:], Data())
+        }
+        let base = root.appending(path: "vs")
+        let client = APIClient(baseURL: base, session: session)
+        await #expect(throws: APIError.status(302)) { try await client.send("a", method: "GET") }
+        #expect(StubURLProtocol.recorded(for: base).count == 1)
+    }
+
+    @Test func aRedirectUnderTheBasePathIsFollowed() async throws {
+        let (session, root) = StubURLProtocol.session { request in
+            request.url?.path() == "/vs/a" ? (302, ["Location": "/vs/b"], Data()) : (204, [:], Data())
+        }
+        let base = root.appending(path: "vs")
+        try await APIClient(baseURL: base, session: session).send("a", method: "GET")
+        #expect(StubURLProtocol.recorded(for: base).map { $0.url?.path() } == ["/vs/a", "/vs/b"])
+    }
+
+    @Test func theClientsSessionKeepsNoCacheOrCookies() {
+        let configuration = APISession.configuration()
+        #expect(configuration.urlCache == nil)
+        #expect(configuration.httpCookieStorage == nil)
+        #expect(configuration.httpShouldSetCookies == false)
+        #expect(configuration.httpCookieAcceptPolicy == .never)
+        #expect(configuration.urlCredentialStorage == nil)
+        #expect(configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)
+        #expect(APIClient(baseURL: URL(string: "https://health.example")!).session !== URLSession.shared)
     }
 }

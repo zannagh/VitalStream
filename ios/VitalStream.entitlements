@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- HealthKit: the capability must be enabled on the App ID in the developer portal before a signed build. -->
+  <!-- HealthKit (enabled on the App ID). Background delivery is added with HealthKit sync. -->
   <key>com.apple.developer.healthkit</key><true/>
   <!-- No clinical records or other special access. -->
   <key>com.apple.developer.healthkit.access</key>

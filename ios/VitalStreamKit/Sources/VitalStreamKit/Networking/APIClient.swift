@@ -1,7 +1,8 @@
 import Foundation
 
-/// Calls one server's JSON endpoints. Redirects stay on the same origin. A 401 means the credential no longer works:
-/// the client reports it through `onUnauthorized` and throws.
+/// Calls one server's JSON endpoints over its own ephemeral session (no cache, no cookies; see `APISession`). Redirects
+/// stay on the same origin and under the base path. A 401 means the credential no longer works: the client reports it
+/// through `onUnauthorized` and throws.
 public struct APIClient: Sendable {
     public let baseURL: URL
     public var authorizer: any RequestAuthorizing
@@ -11,7 +12,7 @@ public struct APIClient: Sendable {
     public init(
         baseURL: URL,
         authorizer: any RequestAuthorizing = AnonymousAuthorizer(),
-        session: URLSession = .shared,
+        session: URLSession = APISession.make(),
         onUnauthorized: @escaping @Sendable () async -> Void = {}
     ) {
         self.baseURL = baseURL
@@ -42,7 +43,11 @@ public struct APIClient: Sendable {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await session.data(for: authorizer.authorize(request), delegate: SameOriginRedirects())
+        // The per-task delegate decides every redirect of this request (see `SameOriginRedirects`).
+        let (data, response) = try await session.data(
+            for: authorizer.authorize(request),
+            delegate: SameOriginRedirects(base: baseURL)
+        )
         guard let http = response as? HTTPURLResponse else {
             throw APIError.notHTTP
         }
