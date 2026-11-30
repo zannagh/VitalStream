@@ -47,4 +47,10 @@ public enum VS1 {
 
     /// Label of the queue-signing key's signature over a write-queue item.
     public static let writeItemLabel = "write-item"
+
+    /// Label of the queue-signing key's statement that a manifest is current.
+    public static let syncFreshnessLabel = "sync-fresh"
+
+    /// Label of an upload batch's content hash.
+    public static let batchLabel = "batch"
 }

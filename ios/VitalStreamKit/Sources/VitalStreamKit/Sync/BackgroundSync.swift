@@ -1,0 +1,54 @@
+import Foundation
+
+/// Schedules the background tasks and runs one through the coordinator.
+@MainActor
+public struct BackgroundSync {
+    static let refreshDelay: TimeInterval = 15 * 60
+    /// The processing task once history is complete.
+    static let idleProcessingDelay: TimeInterval = 12 * 3600
+
+    private let coordinator: SyncCoordinator
+    private let scheduler: any BackgroundTaskSubmitting
+    private let now: @Sendable () -> Date
+
+    public init(
+        coordinator: SyncCoordinator,
+        scheduler: any BackgroundTaskSubmitting,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.coordinator = coordinator
+        self.scheduler = scheduler
+        self.now = now
+    }
+
+    public func scheduleAll() {
+        BackgroundSyncKind.allCases.forEach(schedule)
+    }
+
+    /// A refused submission (as on a simulator, or with background refresh turned off) is not an error: the other
+    /// triggers remain.
+    public func schedule(_ kind: BackgroundSyncKind) {
+        try? scheduler.submit(request(for: kind))
+    }
+
+    /// Schedules the next run first, so an expired or failed one does not end the chain. Returns what to report to
+    /// the system. The caller forwards the task's expiry to `expire()`.
+    public func run(_ kind: BackgroundSyncKind) async -> Bool {
+        schedule(kind)
+        return await coordinator.sync()
+    }
+
+    public func expire() {
+        coordinator.cancel()
+    }
+
+    func request(for kind: BackgroundSyncKind) -> BackgroundSyncRequest {
+        let backfilling = coordinator.lastCompleted == nil
+        let delay = kind == .refresh || backfilling ? Self.refreshDelay : Self.idleProcessingDelay
+        return BackgroundSyncRequest(
+            kind: kind,
+            earliest: now().addingTimeInterval(delay),
+            requiresNetwork: true,
+            requiresPower: false)
+    }
+}

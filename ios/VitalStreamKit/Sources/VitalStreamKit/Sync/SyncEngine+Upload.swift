@@ -1,0 +1,42 @@
+import Foundation
+
+extension SyncEngine {
+    /// On a 409 the manifest is fetched and verified again; if the keys moved on, the samples are sealed anew once
+    /// (the server refuses those it already holds).
+    func upload(_ samples: [HealthSample], group: String, run: inout SyncRun) async throws {
+        guard !samples.isEmpty else {
+            return
+        }
+        do {
+            try await send(samples, group: group, run: run)
+        } catch SyncStop.conflict {
+            let fresh = try await verifiedManifest(for: run.record)
+            guard fresh.keyEpoch != run.manifest.keyEpoch
+                    || fresh.groupKey(for: group) != run.manifest.groupKey(for: group)
+            else {
+                throw SyncStop.conflict
+            }
+            run.manifest = fresh
+            try await send(samples, group: group, run: run)
+        }
+        run.report.uploaded += samples.count
+    }
+
+    private func send(_ samples: [HealthSample], group: String, run: SyncRun) async throws {
+        guard let key = run.manifest.groupKey(for: group) else {
+            throw SyncStop.conflict
+        }
+        let sealer = BatchSealer(manifest: run.manifest, groupKey: key, sourceSalt: run.state.sourceSalt)
+        for batch in try sealer.seal(samples) {
+            try requireSamePairing(run.record)
+            try await uploader.upload(batch)
+        }
+    }
+
+    /// Nothing sealed under one pairing goes to another one made while the sync ran.
+    func requireSamePairing(_ record: PairingRecord) throws {
+        guard try pairing() == record else {
+            throw SyncStop.notPaired
+        }
+    }
+}
