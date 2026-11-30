@@ -3,6 +3,13 @@
 Published as `oci://ghcr.io/zannagh/charts/vitalstream` when a release `vX.Y.Z` is published: chart version = app
 version, with the release's image pinned by digest in `image.digest`. Do not override `image.*` in your values.
 
+## Publishing
+
+Only publishing a GitHub release that is **not** a prerelease runs the publish job. A push to `main`, a pushed tag
+without a release, a manual run and a pull request publish nothing. The release's tag must be `vX.Y.Z` (or `X.Y.Z`), and
+`X.Y.Z` becomes the chart version, the `appVersion` and the image tag. A release first published as a prerelease and
+promoted later does not run it either: create the release as a full one.
+
 ## What you provide
 
 The chart creates no Secret, database or volume. All of these must exist **before the first sync**, because the
@@ -60,12 +67,11 @@ All containers run as user 1654 with a read-only root filesystem, no capabilitie
 Kubernetes API token. `/tmp` is in memory. Only port 8080 is in the Service; 8081 (health) serves the probes. The chart
 adds no NetworkPolicy: restrict access to both ports in the cluster if other workloads share it.
 
-**Key file.** A Kubernetes secret volume belongs to root, and with `fsGroup` it is also group readable, so it cannot be
-both mode 0400 and owned by the app user. An init container (`keys.installImage`, pinned by digest) therefore copies it
-into an in-memory volume as user 1654 with mode 0400. The app mounts that read-only at
-`/run/vitalstream/keys/vitalstream-keys` (`VitalStream__Keys__File`). The secret itself is mounted, read-only with
-`defaultMode: 0400`, in the init container only. Check on the first start that the app logs no warning about the key
-file's permissions.
+**Key file.** The secret is mounted read-only with `defaultMode: 0440` at
+`/run/vitalstream/keys/vitalstream-keys` (`VitalStream__Keys__File`). The file belongs to root and to the pod's
+`fsGroup` (1654, the app's group), and the app, running as user 1654, reads it through that group. **Expected:** the app
+logs a warning that the key file can be read by its group or others. Under Kubernetes `fsGroup` this is normal: only
+this pod's processes are given that group. Keep `fsGroup` equal to the app's group if you change `podSecurityContext`.
 
 **Node.** The app locks key memory (at least 4 MiB, plus about 44 to 176 KiB per unlocked session) and refuses to start
 otherwise. Kubernetes cannot set `ulimit memlock` per pod, so the node's container runtime must allow it. Setting

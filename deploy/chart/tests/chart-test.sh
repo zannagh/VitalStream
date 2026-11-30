@@ -26,12 +26,15 @@ for values in "$CHART"/ci/*-values.yaml; do
   [[ "$hook" == PreSync ]] || fail "$name: the migration Job is not a PreSync hook"
   [[ "$(q "$f" 'select(.kind == "Deployment") | .spec.replicas')" == 1 ]] || fail "$name: replicas"
   open="$(q "$f" 'select(.kind == "Deployment" or .kind == "Job") | .spec.template.spec |
-    (.containers + (.initContainers // []))[] |
+    .containers[] |
     select(.securityContext.readOnlyRootFilesystem != true or .resources.limits.memory == null) | .name')"
   [[ -z "$open" ]] || fail "$name: writable root filesystem or no memory limit: $open"
-  mode="$(q "$f" 'select(.kind == "Deployment") | .spec.template.spec.volumes[] | select(.name == "keys-source") |
+  mode="$(q "$f" 'select(.kind == "Deployment") | .spec.template.spec.volumes[] | select(.name == "keys") |
     .secret.defaultMode')"
-  [[ "$mode" == 0400 || "$mode" == 256 ]] || fail "$name: key secret mode is $mode"
+  [[ "$mode" == 0440 || "$mode" == 288 ]] || fail "$name: key secret mode is $mode"
+  user="$(q "$f" 'select(.kind == "Deployment") | .spec.template.spec.securityContext |
+    [.runAsNonRoot, .runAsUser, .fsGroup] | join(" ")')"
+  [[ "$user" == "true 1654 1654" ]] || fail "$name: pod user and group are '$user'"
 done
 
 base=(-f "$CHART/ci/minimal-values.yaml")
