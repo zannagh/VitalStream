@@ -71,6 +71,22 @@ struct PairingStoreTests {
         }
     }
 
+    @Test func aLostEnrollmentAnswerAsksToUnpairTheUnknownPhone() async {
+        let setup = Setup()
+        setup.server.answers.withLock { $0["/sync/v1/devices"] = 500 }
+        setup.store.scanned(setup.qr)
+        await setup.store.confirmPairing()
+        #expect(setup.store.notice?.contains(PairingStore.unknownPhoneHint) == true)
+        let reopened = PairingStore(
+            credentials: setup.credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
+            device: DeviceDescription(model: "m", osVersion: "o")
+        )
+        reopened.load()
+        #expect(reopened.notice == PairingStore.unknownPhoneHint)
+        await setup.store.cancel()
+        #expect(setup.store.notice == PairingStore.unknownPhoneHint)
+    }
+
     @Test(arguments: [403, 409])
     func aRefusedEnrollmentLeavesNothingBehind(_ status: Int) async {
         let setup = Setup()

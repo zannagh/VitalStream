@@ -74,7 +74,7 @@ public struct APIClient: Sendable {
         return (data, http)
     }
 
-    private func check(_ http: HTTPURLResponse) async throws {
+    func check(_ http: HTTPURLResponse) async throws {
         switch http.statusCode {
         case 200..<300:
             return
