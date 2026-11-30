@@ -86,6 +86,8 @@ public sealed class HeldUnpairingTests
         Assert.Null((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
         Assert.True(Grants(host).IsUnpairPending(phone.DeviceId, userId));
 
+        // The reset has ended in the anchor (as a cancel records first), so completing goes ahead now.
+        host.Factory.Services.GetRequiredService<ManifestAnchors>().CancelReset(userId);
         await unpairings.CompleteAsync(host.Contexts, userId, host.Clock.Now, CancellationToken.None);
         await unpairings.CompleteAsync(host.Contexts, userId, host.Clock.Now, CancellationToken.None);
 
@@ -176,6 +178,80 @@ public sealed class HeldUnpairingTests
         await RunWorkerAsync(host);
 
         await AssertUnpairedAsync(host, userId, phone);
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task AnchorDoubtfulOrLost_SettlesNothing_AndTheCancellerSurvivesUntilItIsBack()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        var sweep = host.Factory.Services.GetRequiredService<DeviceGrantSweep>();
+
+        // As at a start that found the file missing (not yet checked), then as once it is marked lost.
+        anchors.SetUnconfirmed(true);
+        await RunWorkerAsync(host);
+        await sweep.SweepOnceAsync(CancellationToken.None);
+        anchors.SetUnconfirmed(false);
+        anchors.MarkLost();
+        await RunWorkerAsync(host);
+        await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.Null((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        Assert.True(Grants(host).IsUnpairPending(phone.DeviceId, userId));
+
+        // The operator restores the anchor: the reset is still open and the held-back phone can still cancel it.
+        File.Delete(host.AnchorFile + ".lost");
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task ResetRequestedWhileSettling_IsSeenUnderTheAccountLock_AndThePhoneIsLeftAlone()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        anchors.CancelReset(userId);
+
+        // A reset request is in flight: it holds the account row while it records its intent in the anchor.
+        await using var request = host.Database.CreateContextWithoutRetries(userId);
+        await using var transaction = await request.Database.BeginTransactionAsync();
+        await request.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM users WHERE id = {userId} FOR UPDATE").ToListAsync();
+        var settling = host.Factory.Services.GetRequiredService<HeldUnpairings>()
+            .SettleAsync(host.Contexts, host.Clock.Now, CancellationToken.None);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        anchors.IntendResetRequest(userId, host.Clock.Now);
+        await transaction.CommitAsync();
+        await settling;
+
+        Assert.Null((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        Assert.True(Grants(host).IsUnpairPending(phone.DeviceId, userId));
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task RowMarkedMeanwhileBySomeoneElse_GetsNoNoticeFromCompleting()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        host.Factory.Services.GetRequiredService<ManifestAnchors>().CancelReset(userId);
+
+        // Another writer marks the row unpaired and commits only after completing has started.
+        await using var other = host.Database.CreateContextWithoutRetries(userId);
+        await using var transaction = await other.Database.BeginTransactionAsync();
+        await other.Database.ExecuteSqlAsync($"UPDATE devices SET revoked_at = now() WHERE id = {phone.DeviceId}");
+        var completing = host.Factory.Services.GetRequiredService<HeldUnpairings>()
+            .CompleteAsync(host.Contexts, userId, host.Clock.Now, CancellationToken.None);
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await transaction.CommitAsync();
+        await completing;
+
+        Assert.NotNull((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        Assert.False(Grants(host).IsUnpairPending(phone.DeviceId, userId));
+        await using var context = host.Contexts.For(userId);
+        Assert.Equal(0, await context.Notices.CountAsync(n => n.Kind == NoticeKind.DeviceUnpaired && n.DeviceId == phone.DeviceId));
     }
 
     // An account with a pending reset whose only phone asked to be unpaired and was held back as the last canceller.
