@@ -9,6 +9,12 @@ public static class WritePolicy
     /// <summary>Queued writes per credential and rolling day, counted in the database.</summary>
     public const int WritesPerDay = 2000;
 
+    /// <summary>Writes of one credential that may wait for the phone at once, so a consumer cannot bury its owner in prompts.</summary>
+    public const int MaxPending = 50;
+
+    /// <summary>Restricted-type writes of one credential that may wait at once; each one asks the owner on the phone.</summary>
+    public const int MaxPendingRestricted = 5;
+
     /// <summary>Longest idempotency key, in characters.</summary>
     public const int MaxIdempotencyKeyLength = 64;
 

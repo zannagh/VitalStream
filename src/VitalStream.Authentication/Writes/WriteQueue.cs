@@ -73,7 +73,7 @@ public sealed class WriteQueue(
             return CryptographicOperations.FixedTimeEquals(existing.RequestMac, mac) ? new WriteResult(WriteOutcome.Repeated, existing) : WriteResult.Of(WriteOutcome.KeyReused);
         }
 
-        if (await RefusalAsync(context, credential, cancellationToken) is { } refusal)
+        if (await RefusalAsync(context, credential, WriteRules.TierOf(request.Type), cancellationToken) is { } refusal)
         {
             return WriteResult.Of(refusal);
         }
@@ -100,8 +100,8 @@ public sealed class WriteQueue(
     }
 
     // The manifest anchor (outside Postgres) must vouch for the account's keys at the credential's epoch, and the
-    // credential's daily budget must have room.
-    private async Task<WriteOutcome?> RefusalAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
+    // credential's daily budget and its pending caps must have room.
+    private async Task<WriteOutcome?> RefusalAsync(VitalStreamDbContext context, ApiCredential credential, WriteTier tier, CancellationToken cancellationToken)
     {
         var manifest = await context.Users.Select(u => u.Manifest).SingleAsync(cancellationToken);
         var anchor = manifest is null ? null : anchors.Check(credential.UserId, manifest);
@@ -117,7 +117,19 @@ public sealed class WriteQueue(
 
         var since = time.GetUtcNow() - TimeSpan.FromDays(1);
         var today = await context.WriteQueue.CountAsync(w => w.CredentialId == credential.Id && w.CreatedAt > since, cancellationToken);
-        return today >= WritePolicy.WritesPerDay ? WriteOutcome.OverBudget : null;
+        if (today >= WritePolicy.WritesPerDay)
+        {
+            return WriteOutcome.OverBudget;
+        }
+
+        var waiting = context.WriteQueue.Where(w => w.CredentialId == credential.Id && (w.Status == WriteStatus.Pending || w.Status == WriteStatus.Leased));
+        if (await waiting.CountAsync(cancellationToken) >= WritePolicy.MaxPending
+            || (tier == WriteTier.Restricted && await waiting.CountAsync(w => w.Tier == WriteTier.Restricted, cancellationToken) >= WritePolicy.MaxPendingRestricted))
+        {
+            return WriteOutcome.TooManyPending;
+        }
+
+        return null;
     }
 
     private async Task<QueuedWrite> NewWriteAsync(

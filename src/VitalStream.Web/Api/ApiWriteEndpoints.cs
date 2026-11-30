@@ -62,7 +62,7 @@ public static class ApiWriteEndpoints
             WriteOutcome.Invalid => Problem(StatusCodes.Status422UnprocessableEntity, "The type cannot be written, or the value, unit or times are out of range."),
             WriteOutcome.KeyReused => Problem(StatusCodes.Status409Conflict, "The idempotency key was used for a different write."),
             WriteOutcome.NoDevice => Problem(StatusCodes.Status409Conflict, "No paired phone can apply writes."),
-            WriteOutcome.OverBudget => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+            WriteOutcome.OverBudget or WriteOutcome.TooManyPending => Results.StatusCode(StatusCodes.Status429TooManyRequests),
             WriteOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             _ => Results.StatusCode(StatusCodes.Status403Forbidden),
         };
