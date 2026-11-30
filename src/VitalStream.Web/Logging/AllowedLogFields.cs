@@ -8,6 +8,7 @@ using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
+using VitalStream.Authentication.Writes;
 using VitalStream.Web.Hosting;
 
 namespace VitalStream.Web.Logging;
@@ -33,6 +34,7 @@ public static class AllowedLogFields
         [(ResetWorker.Category, "ThrownType")] = value => value is string,
         [(DeletedSamplePurge.Category, "ThrownType")] = value => value is string,
         [(DeviceGrantSweep.Category, "ThrownType")] = value => value is string,
+        [(WriteGrantSweep.Category, "ThrownType")] = value => value is string,
 
         // Only the documented event types or "other"; never the user identifier or an address from the payload.
         [(AppleNotifications.Category, "EventType")] = value => value is string text &&
