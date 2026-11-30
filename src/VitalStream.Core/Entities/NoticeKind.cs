@@ -86,4 +86,10 @@ public enum NoticeKind
     /// the owner should check them, since one added to the database before the upgrade would have been marked too.
     /// </summary>
     SignInMethodsTaggedAtUpgrade,
+
+    /// <summary>
+    /// A phone reported a queued write as applied, but the written sample has not come back in an upload within a day;
+    /// <see cref="Notice.CredentialId"/> names the credential that asked for it.
+    /// </summary>
+    WriteUnverified,
 }

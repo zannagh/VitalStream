@@ -58,6 +58,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_used_at");
 
+                    b.Property<DateTimeOffset?>("MutedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("muted_at");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -583,6 +587,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("device_id");
 
+                    b.Property<long?>("EndUs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("end_us");
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
@@ -616,6 +624,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("payload_hash");
 
+                    b.Property<int?>("Rejection")
+                        .HasColumnType("integer")
+                        .HasColumnName("rejection");
+
                     b.Property<byte[]>("RequestMac")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -626,10 +638,18 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("signature");
 
+                    b.Property<long?>("StartUs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("start_us");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("status");
+
+                    b.Property<Guid?>("TargetSampleUuid")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_sample_uuid");
 
                     b.Property<string>("Tier")
                         .IsRequired()
@@ -640,6 +660,10 @@ namespace VitalStream.Core.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("type");
+
+                    b.Property<DateTimeOffset?>("UnverifiedNoticeAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unverified_notice_at");
 
                     b.Property<Guid>("UserId")
                         .IsConcurrencyToken()
