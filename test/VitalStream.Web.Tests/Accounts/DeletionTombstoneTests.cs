@@ -23,7 +23,7 @@ public sealed class DeletionTombstoneTests
 {
     // Tables a backup would bring back, in an order that satisfies their foreign keys.
     private static readonly string[] Restored =
-        ["users", "group_keys", "devices", "api_credentials", "key_wraps", "data_keys", "samples", "passkeys", "sessions"];
+        ["users", "group_keys", "devices", "api_credentials", "key_wraps", "data_keys", "samples", "passkeys", "sessions", "apple_accounts"];
 
     [PostgresFact]
     public async Task ColumnCleared_StillDeletesOnTime_AndColumnSetToNow_DoesNotHastenIt()
@@ -90,7 +90,7 @@ public sealed class DeletionTombstoneTests
         }
 
         host.Clock.Advance(AccountDeletion.Delay);
-        await Assert.ThrowsAnyAsync<Exception>(() => RunWorkerAsync(host));
+        await RunWorkerAsync(host);
         using var owner = await IdentityFlows.SignedInAsync(host, userId);
         await UnlockTests.UnlockAsync(owner, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync("/account/deletion")).StatusCode);
@@ -101,14 +101,8 @@ public sealed class DeletionTombstoneTests
         Assert.Equal(1, await context.Notices.CountAsync(n => n.Kind == NoticeKind.DeletionCancelled));
     }
 
-    private static async Task SetColumnAsync(IdentityHost host, Guid userId, DateTimeOffset? value)
-    {
-        await using var context = host.Contexts.For(userId);
-        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.DeleteDueAt, value));
-    }
-
     // As a database backup taken before the deletion: copies of the account's rows, outside the tables.
-    private static async Task BackUpAsync(IdentityHost host, Guid userId)
+    internal static async Task BackUpAsync(IdentityHost host, Guid userId)
     {
         await using var admin = host.Database.CreateContextWithoutRetries(null);
         foreach (var table in Restored)
@@ -119,12 +113,18 @@ public sealed class DeletionTombstoneTests
         }
     }
 
-    private static async Task RestoreAsync(IdentityHost host)
+    internal static async Task RestoreAsync(IdentityHost host)
     {
         await using var admin = host.Database.CreateContextWithoutRetries(null);
         foreach (var table in Restored)
         {
             await admin.Database.ExecuteSqlRawAsync(string.Concat("INSERT INTO ", table, " SELECT * FROM backup_", table));
         }
+    }
+
+    private static async Task SetColumnAsync(IdentityHost host, Guid userId, DateTimeOffset? value)
+    {
+        await using var context = host.Contexts.For(userId);
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.DeleteDueAt, value));
     }
 }
