@@ -37,7 +37,11 @@ public enum DataKeySealer {
             throw VS1Error.authenticationFailed
         }
         let box = HPKESealed(encapsulatedKey: sealed.encapsulatedKey, ciphertext: sealed.wrappedKey)
-        let key = SymmetricKey(data: try VS1HPKE.open(box, with: groupKey, info: try context.hpkeInfo()))
+        var plaintext = try VS1HPKE.open(box, with: groupKey, info: try context.hpkeInfo())
+        defer {
+            plaintext.wipe()
+        }
+        let key = SymmetricKey(data: plaintext)
         guard try KeyCommitment.verify(sealed.commitTag, for: key) else {
             throw VS1Error.commitmentMismatch
         }

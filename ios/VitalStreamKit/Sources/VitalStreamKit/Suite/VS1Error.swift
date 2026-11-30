@@ -16,6 +16,8 @@ public enum VS1Error: Error, Equatable, Sendable {
     case wrongUserOrGroup
     /// The group or type is not in the VS1 type-group map.
     case unknownGroup
+    /// The data key has sealed `DataKey.maxSeals` payloads; the batch needs a new data key.
+    case sealLimitReached
     /// The padded plaintext does not carry a valid 64-byte-bucket padding.
     case invalidPadding
     /// The KDF parameters of a wrap are outside the allowed range.

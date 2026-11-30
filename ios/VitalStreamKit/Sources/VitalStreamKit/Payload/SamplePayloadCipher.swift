@@ -19,7 +19,10 @@ public enum SamplePayloadCipher {
             throw VS1Error.authenticationFailed
         }
         let aadBytes = try aad.encoded(group: dataKey.context.group, dataKeyCommitTag: dataKey.commitTag)
-        let padded: Data
+        var padded = Data()
+        defer {
+            padded.wipe()
+        }
         do {
             let box = try ChaChaPoly.SealedBox(combined: sealed)
             padded = try ChaChaPoly.open(box, using: dataKey.key, authenticating: aadBytes)
@@ -29,11 +32,17 @@ public enum SamplePayloadCipher {
         return try PayloadPadding.unpad(padded)
     }
 
-    /// Seals with a given nonce. Only the vectors fix the nonce; real seals draw it at random.
+    /// Seals with a given nonce. Only the vectors fix the nonce; real seals draw it at random. Every seal counts
+    /// against the data key's limit.
     static func seal(_ payload: Data, aad: SampleAAD, dataKey: DataKey, nonce: ChaChaPoly.Nonce) throws -> Data {
         try requireMatch(aad, dataKey)
+        try dataKey.countSeal()
         let aadBytes = try aad.encoded(group: dataKey.context.group, dataKeyCommitTag: dataKey.commitTag)
-        let box = try ChaChaPoly.seal(PayloadPadding.pad(payload), using: dataKey.key, nonce: nonce, authenticating: aadBytes)
+        var padded = PayloadPadding.pad(payload)
+        defer {
+            padded.wipe()
+        }
+        let box = try ChaChaPoly.seal(padded, using: dataKey.key, nonce: nonce, authenticating: aadBytes)
         return box.combined
     }
 

@@ -18,17 +18,19 @@ public enum PayloadPadding {
         return padded
     }
 
+    /// The payload in front of the padding, read in place: `padded` may be a slice, and no other copy is made.
     public static func unpad(_ padded: Data) throws -> Data {
-        let bytes = Array(padded)
-        guard !bytes.isEmpty, bytes.count % bucketSize == 0 else {
+        guard !padded.isEmpty, padded.count % bucketSize == 0 else {
             throw VS1Error.invalidPadding
         }
-        var index = bytes.count - 1
-        while index >= bytes.count - bucketSize {
-            if bytes[index] == marker {
-                return Data(bytes[..<index])
+        let lowest = padded.endIndex - bucketSize
+        var index = padded.endIndex - 1
+        while index >= lowest {
+            let byte = padded[index]
+            if byte == marker {
+                return Data(padded[padded.startIndex..<index])
             }
-            guard bytes[index] == 0 else {
+            guard byte == 0 else {
                 break
             }
             index -= 1
