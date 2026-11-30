@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -16,7 +17,8 @@ namespace VitalStream.Authentication.Writes;
 /// (<see cref="WriteRules"/>), then against the credential's current state, never against what its secret opens: the
 /// credential must be in <see cref="WriteGrants"/> (outside Postgres), its write scopes must cover the type (a group
 /// scope covers only the group's standard types), its key epoch must be the account's and the one the manifest anchor
-/// records. The write goes to the account's newest active phone, sealed to that phone's key and signed with the
+/// records. The write goes to the account's newest active phone that is recorded with its stored key in
+/// <see cref="DeviceGrants"/> (outside Postgres), sealed to that phone's key and signed with the
 /// queue-signing key. A restricted type needs the owner's confirmation on the phone for every write; a standard type for
 /// the first write of each credential and type that the phone applied, then it is applied without asking. The phone
 /// keeps its own tiers and wins. Everything runs under the account lock, so idempotency and the daily budget cannot race.
@@ -24,6 +26,7 @@ namespace VitalStream.Authentication.Writes;
 public sealed class WriteQueue(
     BoundContextFactory contexts,
     WriteGrants grants,
+    DeviceGrants devices,
     WriteSigning signing,
     WriteRequestMac macs,
     ManifestAnchors anchors,
@@ -76,10 +79,14 @@ public sealed class WriteQueue(
         }
 
         var now = time.GetUtcNow();
-        var device = await context.Devices.AsNoTracking()
-            .Where(d => d.RevokedAt == null && d.ExpiresAt > now && !d.NeedsReconfirm)
+
+        // The newest active phone whose stored key is the one recorded at its pairing, outside the database; a row someone
+        // inserted or revived there is skipped.
+        var candidates = await context.Devices.AsNoTracking().Active(now)
             .OrderByDescending(d => d.CreatedAt)
-            .FirstOrDefaultAsync(cancellationToken);
+            .Take(DevicePolicy.MaxDevices)
+            .ToListAsync(cancellationToken);
+        var device = candidates.FirstOrDefault(devices.Allows);
         if (device is null)
         {
             return WriteResult.Of(WriteOutcome.NoDevice);
