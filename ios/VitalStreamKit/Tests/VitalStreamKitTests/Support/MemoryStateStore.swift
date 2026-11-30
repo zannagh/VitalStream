@@ -7,6 +7,10 @@ final class MemoryStateStore: SyncStateStore {
         state.withLock { $0 }
     }
 
+    func delete() throws {
+        state.withLock { $0 = nil }
+    }
+
     func save(_ value: SyncState) throws {
         state.withLock { $0 = value }
     }

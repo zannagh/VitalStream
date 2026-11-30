@@ -10,6 +10,7 @@ public struct SyncEngine: SyncRunning {
     private let states: any SyncStateStore
     private let gate: ManifestGate
     let uploader: BatchUploader
+    private let seen = LastSeenLog()
     private let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
 
@@ -53,6 +54,13 @@ public struct SyncEngine: SyncRunning {
         return state
     }
 
+    public func lastSeen() -> [String: Date] {
+        guard let record = try? pairing() else {
+            return [:]
+        }
+        return seen.values(for: record.deviceId)
+    }
+
     public func confirm(_ change: KeyChange) async throws {
         try await gate.confirm(change, for: try pairing())
     }
@@ -67,7 +75,7 @@ public struct SyncEngine: SyncRunning {
             try await sync(group: group, types: (byGroup[group] ?? []).sorted(), run: &run)
         }
         run.state.lastCompleted = now()
-        try save(run.state)
+        try save(run.state, for: record)
         return run.report
     }
 
@@ -96,20 +104,19 @@ public struct SyncEngine: SyncRunning {
                 try await uploader.delete(deleted)
                 run.report.deleted += deleted.count
             }
-            commit(pages, to: &run.state)
-            try save(run.state)
+            commit(pages, to: &run)
+            try save(run.state, for: run.record)
             open = open.filter { pages[$0]?.isEmpty == false }
         }
     }
 
     /// Only called once everything in `pages` is acknowledged.
-    private func commit(_ pages: [String: HealthChanges], to state: inout SyncState) {
+    private func commit(_ pages: [String: HealthChanges], to run: inout SyncRun) {
         for (type, page) in pages {
-            state.anchors[type] = page.anchor ?? state.anchors[type]
-            if !page.added.isEmpty {
-                state.lastSeen[type] = now()
-            }
+            run.state.anchors[type] = page.anchor ?? run.state.anchors[type]
         }
+        let received = pages.filter { !$0.value.added.isEmpty }.map(\.key)
+        seen.record(received, at: now(), for: run.record.deviceId)
     }
 
     private func loadState(for record: PairingRecord) throws -> SyncState {
@@ -122,15 +129,21 @@ public struct SyncEngine: SyncRunning {
         }
         let fresh = SyncState(deviceId: record.deviceId)
         // Saved at once, so the source salt stays the same if this sync stops early.
-        try save(fresh)
+        try save(fresh, for: record)
         return fresh
     }
 
-    private func save(_ state: SyncState) throws {
+    /// A pairing wiped while the sync ran must not get its state file back. The wipe removes the pairing before the
+    /// file, so checking after the write catches every order.
+    private func save(_ state: SyncState, for record: PairingRecord) throws {
         do {
             try states.save(state)
         } catch {
             throw SyncStop.storageUnavailable
+        }
+        if (try? pairing()) != record {
+            try? states.delete()
+            throw SyncStop.notPaired
         }
     }
 }

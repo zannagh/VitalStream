@@ -35,11 +35,11 @@ public final class SyncCoordinator {
         self.notifier = notifier
     }
 
-    /// Shows what earlier runs saved.
+    /// Shows what earlier runs left behind.
     public func loadSaved() {
         let state = engine.savedState()
         lastCompleted = state?.lastCompleted
-        lastSeen = state?.lastSeen ?? [:]
+        lastSeen = engine.lastSeen()
     }
 
     /// Starts a sync, or joins the running one and has it run once more, since there may be newer data. Returns whether
