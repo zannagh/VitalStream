@@ -48,12 +48,21 @@ public sealed class AnchorFileTests
 
         Assert.True(await check.IsMissingAsync(CancellationToken.None));
         Assert.Contains("manifest anchor file is missing", host.Logs.Text, StringComparison.Ordinal);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        Assert.True(anchors.IsLost);
+        File.Delete(host.AnchorFile + ".lost");
+        var lifetime = new StopRecorder();
         var strict = new AnchorFileCheck(
             host.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
-            host.Factory.Services.GetRequiredService<ManifestAnchors>(),
+            anchors,
             Options.Create(new InstanceKeyOptions { AnchorFile = host.AnchorFile, RefuseStartWithoutAnchorFile = true }),
+            lifetime,
             NullLogger<AnchorFileCheck>.Instance);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => strict.StartAsync(CancellationToken.None));
+        await strict.StartAsync(CancellationToken.None);
+        Assert.True(anchors.IsLost);
+        await strict.ExecuteTask!;
+        Assert.True(lifetime.Stopped);
+        File.Delete(host.AnchorFile + ".lost");
 
         await using (var context = host.Contexts.For(userId))
         {
@@ -61,6 +70,29 @@ public sealed class AnchorFileTests
             host.Factory.Services.GetRequiredService<ManifestAnchors>().Check(userId, manifest);
         }
 
-        Assert.False(await check.IsMissingAsync(CancellationToken.None));
+        // The running host keeps its doubt (the file was missing at its start); a host started with the file present has none.
+        Assert.True(await check.IsMissingAsync(CancellationToken.None));
+        File.Delete(host.AnchorFile + ".lost");
+        var next = new AnchorFileCheck(
+            host.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            anchors,
+            Options.Create(new InstanceKeyOptions { AnchorFile = host.AnchorFile }),
+            new StopRecorder(),
+            NullLogger<AnchorFileCheck>.Instance);
+        Assert.False(await next.IsMissingAsync(CancellationToken.None));
+        Assert.False(anchors.IsLost);
+    }
+
+    private sealed class StopRecorder : IHostApplicationLifetime
+    {
+        public bool Stopped { get; private set; }
+
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+
+        public void StopApplication() => Stopped = true;
     }
 }
