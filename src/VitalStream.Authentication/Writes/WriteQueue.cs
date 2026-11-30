@@ -80,13 +80,19 @@ public sealed class WriteQueue(
 
         var now = time.GetUtcNow();
 
-        // The newest active phone whose stored key is the one recorded at its pairing, outside the database; a row someone
-        // inserted or revived there is skipped.
-        var candidates = await context.Devices.AsNoTracking().Active(now)
-            .OrderByDescending(d => d.CreatedAt)
-            .Take(DevicePolicy.MaxDevices)
-            .ToListAsync(cancellationToken);
-        var device = candidates.FirstOrDefault(devices.Allows);
+        // The newest active phone whose stored key is the one recorded at its pairing, outside the database. Rows someone
+        // inserted or revived there are skipped however many there are: the grant filter runs before anything is cut off,
+        // reading newest first and stopping at the first granted phone.
+        Device? device = null;
+        await foreach (var candidate in context.Devices.AsNoTracking().Active(now).OrderByDescending(d => d.CreatedAt).AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            if (devices.Allows(candidate))
+            {
+                device = candidate;
+                break;
+            }
+        }
+
         if (device is null)
         {
             return WriteResult.Of(WriteOutcome.NoDevice);

@@ -103,12 +103,13 @@ public sealed class WriteSecurityTests
         using var attackerKey = VitalStream.Crypto.Keys.GroupKeys.Create();
         await using (var context = host.Contexts.For(flows.UserId))
         {
-            context.Devices.Add(new Device
+            // More newer rows than an account may ever hold, so the real phone would fall off any cut taken before the grant check.
+            context.Devices.AddRange(Enumerable.Range(1, 2 * Authentication.Devices.DevicePolicy.MaxDevices).Select(i => new Device
             {
-                Id = Guid.NewGuid(), UserId = flows.UserId, Model = "Inserted", OsVersion = "0", CreatedAt = host.Clock.Now.AddMinutes(5),
+                Id = Guid.NewGuid(), UserId = flows.UserId, Model = "Inserted", OsVersion = "0", CreatedAt = host.Clock.Now.AddMinutes(i),
                 ExpiresAt = host.Clock.Now.AddDays(30), PublicKey = VitalStream.Crypto.Keys.GroupKeys.PublicKeyBytes(attackerKey),
                 TokenHash = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32),
-            });
+            }));
             await context.SaveChangesAsync();
         }
 
