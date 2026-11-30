@@ -39,6 +39,7 @@ public static class NoticeText
         [NoticeKind.DeletionCancelled] = "A requested deletion of the account was cancelled.",
         [NoticeKind.DeletionGrantsWithdrawn] = "Before the deletion was cancelled, a failed attempt to carry it out had already cut off your phones and API writes. Pair your phones again and create API credentials that write again.",
         [NoticeKind.DeletionRequestedByApple] = "Apple reported that the linked Apple account was deleted, so deleting this account was requested. Cancel it if you want to keep the account.",
+        [NoticeKind.AppleRelinkNeeded] = "The deletion was cancelled after Sign in with Apple had already been revoked. Link your Apple account again to sign in with it.",
         [NoticeKind.AppleConsentRevoked] = "Sign in with Apple was stopped for this app. The Apple link was removed and all sessions were signed out.",
     };
 

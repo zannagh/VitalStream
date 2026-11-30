@@ -490,10 +490,12 @@ deleted). For each, in one transaction with the account row locked: the anchor m
 deletion as being carried out; the phones' grants (held-back ones included, through the same unpairing completion every
 reset path uses) and the API credentials' write grants are withdrawn from their files outside Postgres; the account's
 keys are dropped from this process; on an instance with Sign in with Apple, the kept refresh token is revoked at Apple
-before the transaction opens, never while the account row is locked (a refused revocation does not hold the deletion
+before the transaction opens, never while the account row is locked, and only while the deletion is still due, checked
+right before the call; if a cancel lands after the revocation, the owner gets a notice to link Apple again (a refused revocation does not hold the deletion
 up: the token stays as a pending revocation, tried again from 5 minutes on with doubling pauses of at most 12 hours,
 and forgotten once Apple accepts or after 7 days; a deletion only found committed later, after a lost reply, gets the
-same); and every row of the account goes, in every table,
+same; a key that can no longer sign the client secret counts as a refused call, and one account failing never holds up
+another's deletion or retry); and every row of the account goes, in every table,
 the account row last. A failed
 transaction leaves the account and its request in place, with those grants already gone (rights are only ever taken
 away first), and the next run tries again; if the owner cancels after such a failure, a notice tells them to pair their
