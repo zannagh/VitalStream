@@ -1,0 +1,42 @@
+import Foundation
+@testable import VitalStreamKit
+
+/// The sign-in, unlock, pairing and enrollment routes, with every status overridable by path.
+final class FakeAccountServer: Sendable {
+    let answers = Locked<[String: Int]>([:])
+    let offeredServer = Locked<String?>(nil)
+    let relyingParty = Locked<String?>(nil)
+    let deviceId = UUID()
+
+    func answer(_ request: URLRequest) -> (Int, [String: String], Data) {
+        let path = request.url?.path() ?? ""
+        let host = request.url?.host() ?? ""
+        let override = answers.withLock { $0[path] }
+        if let override {
+            return (override, [:], Data())
+        }
+        switch path {
+        case "/auth/apple/app/nonce":
+            return json(#"{"nonce":"server-nonce","handle":"h"}"#)
+        case "/auth/apple/app", "/auth/login":
+            return (204, ["Set-Cookie": "__Host-vs_session=abc; path=/; secure; httponly"], Data())
+        case "/auth/login/start":
+            let party = relyingParty.withLock { $0 } ?? host
+            return json(
+                #"{"ceremony":"handle","options":{"challenge":"AQID","rpId":"\#(party)"}}"#,
+                ["Set-Cookie": "__Host-vs_ceremony=xyz; path=/; secure; httponly"]
+            )
+        case "/account/devices/pairing":
+            let server = offeredServer.withLock { $0 } ?? "https://\(host)"
+            return json(PairingFixtures.offerJSON(server: server))
+        case "/sync/v1/devices":
+            return json(#"{"deviceId":"\#(deviceId.uuidString)","expiresAt":"2027-02-14T08:00:00+00:00"}"#)
+        default:
+            return (204, [:], Data())
+        }
+    }
+
+    private func json(_ text: String, _ headers: [String: String] = [:]) -> (Int, [String: String], Data) {
+        (200, headers, Data(text.utf8))
+    }
+}
