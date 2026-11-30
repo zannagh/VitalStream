@@ -488,6 +488,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("public_key");
 
+                    b.Property<byte[]>("RowMac")
+                        .HasColumnType("bytea")
+                        .HasColumnName("row_mac");
+
                     b.Property<long>("SignCount")
                         .HasColumnType("bigint")
                         .HasColumnName("sign_count");
