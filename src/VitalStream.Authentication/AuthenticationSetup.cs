@@ -15,6 +15,7 @@ using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Passphrases;
+using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Authentication.Writes;
@@ -89,6 +90,7 @@ public static class AuthenticationSetup
         services.AddScoped<CredentialUsage>();
         services.AddScoped<CredentialKeyring>();
         services.AddVitalStreamApple();
+        services.AddVitalStreamPush();
         services.AddSingleton<ApiCursors>();
         services.AddScoped<ApiSampleReader>();
         services.AddScoped<SampleCatalog>();

@@ -22,6 +22,8 @@ namespace VitalStream.Authentication.Writes;
 public sealed partial class WriteQueueSweeper(IServiceScopeFactory scopes, TimeProvider time, ILogger<WriteQueueSweeper> logger)
     : BackgroundService
 {
+    public const string Category = "VitalStream.Authentication.Writes.WriteQueueSweeper";
+
     public static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
     public static readonly TimeSpan VerifyWithin = TimeSpan.FromHours(24);
