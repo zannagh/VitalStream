@@ -716,7 +716,8 @@ titles are fixed texts: nothing the client sent is echoed.
   queue-signing key signs `canon("VS1","write-item",write_id,user_id,device_id,credential_id,op,type,tier,confirmation,
   SHA-256(hpke_enc‖ciphertext),expires_at_ms)` (vector: [`test/vectors/vs1/write-item.json`](test/vectors/vs1/write-item.json)).
   The phone checks the signature against the key it pinned at pairing, so a row someone put into the database without
-  that key is refused. A write expires after 14 days.
+  that key is refused. A write expires after 14 days. What the phone must check for every item, including replays of
+  rows set back to pending, is listed in [`test/vectors/README.md`](test/vectors/README.md).
 * **Limits.** 20 write requests per credential and minute, 2000 queued writes per credential and rolling day (counted in
   the database); past either the answer is 429.
 
