@@ -1,0 +1,52 @@
+import HealthKit
+import VitalStreamKit
+
+/// Read authorization, observer queries and background delivery. The app never writes to HealthKit here.
+@MainActor
+final class HealthAccess {
+    private let store: HKHealthStore
+    private var queries: [HKQuery] = []
+
+    init(store: HKHealthStore) {
+        self.store = store
+    }
+
+    func requestReadAccess() async throws {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            throw HKError(.errorHealthDataUnavailable)
+        }
+        try await store.requestAuthorization(toShare: [], read: Set(HealthTypeCatalog.readable.values))
+    }
+
+    /// Replaces the observers; one started before authorization only ever reports an error.
+    func observe(_ coordinator: SyncCoordinator) {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            return
+        }
+        queries.forEach(store.stop)
+        queries = HealthTypeCatalog.readable.values.map { Self.observer(of: $0, coordinator: coordinator) }
+        queries.forEach(store.execute)
+    }
+
+    func enableBackgroundDelivery() async {
+        for type in HealthTypeCatalog.readable.values {
+            // A type the system refuses is still synced by the other triggers. Some are delivered hourly at most.
+            try? await store.enableBackgroundDelivery(for: type, frequency: .immediate)
+        }
+    }
+
+    /// Not isolated: HealthKit calls the handler on its own queue. The completion is always called, since HealthKit
+    /// stops delivering after three missed ones.
+    private nonisolated static func observer(of type: HKSampleType, coordinator: SyncCoordinator) -> HKObserverQuery {
+        HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
+            let done = ObserverCompletion(completion)
+            let failed = error != nil
+            Task { @MainActor in
+                if !failed {
+                    await coordinator.sync()
+                }
+                done.call()
+            }
+        }
+    }
+}
