@@ -80,7 +80,7 @@ public static class SignUpEndpoints
             return Results.BadRequest();
         }
 
-        var hash = SecretTokens.Hash(body.InviteCode);
+        var hash = http.RequestServices.GetRequiredService<TokenHashes>().Hash(body.InviteCode);
         return await accounts.IsRedeemableAsync(TokenPurpose.Invite, hash, cancellationToken)
             ? RegistrationEndpoints.Start(http, ceremonies, passkeys, name, TokenPurpose.Invite, hash)
             : Results.BadRequest();

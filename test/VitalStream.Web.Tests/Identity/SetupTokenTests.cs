@@ -28,7 +28,7 @@ public sealed class SetupTokenTests
         }
 
         var row = Assert.Single(await SetupRowsAsync(host));
-        Assert.Equal(SecretTokens.Hash(token), row.IdHash);
+        Assert.Equal(host.TokenHashes.Hash(token), row.IdHash);
         Assert.Null(row.UserId);
         Assert.Null(row.UsedAt);
         Assert.Equal(host.Clock.Now + SetupTokens.Lifetime, row.ExpiresAt, TimeSpan.FromSeconds(1));
@@ -53,7 +53,7 @@ public sealed class SetupTokenTests
 
         Assert.Equal(first, kept.Trim());
         Assert.NotEqual(first, replaced);
-        Assert.Equal(SecretTokens.Hash(replaced), Assert.Single(await SetupRowsAsync(host)).IdHash);
+        Assert.Equal(host.TokenHashes.Hash(replaced), Assert.Single(await SetupRowsAsync(host)).IdHash);
     }
 
     [PostgresFact]
@@ -71,7 +71,7 @@ public sealed class SetupTokenTests
         await issuer.RunOnceAsync(replaceLive: false, CancellationToken.None);
 
         var token = (await File.ReadAllTextAsync(host.TokenFile)).Trim();
-        Assert.Equal(SecretTokens.Hash(token), Assert.Single(await SetupRowsAsync(host)).IdHash);
+        Assert.Equal(host.TokenHashes.Hash(token), Assert.Single(await SetupRowsAsync(host)).IdHash);
     }
 
     [PostgresFact]
@@ -79,13 +79,13 @@ public sealed class SetupTokenTests
     {
         await using var host = IdentityHost.Start();
         var first = await host.SetupTokenAsync();
-        var tokens = new SetupTokens(host.Contexts, host.Clock);
+        var tokens = new SetupTokens(host.Contexts, host.TokenHashes, host.Clock);
 
         var second = await tokens.IssueIfUnclaimedAsync(replaceLive: true, CancellationToken.None);
 
         var row = Assert.Single(await SetupRowsAsync(host));
         Assert.NotEqual(first, second.Token);
-        Assert.Equal(SecretTokens.Hash(second.Token!), row.IdHash);
+        Assert.Equal(host.TokenHashes.Hash(second.Token!), row.IdHash);
     }
 
     [PostgresFact]

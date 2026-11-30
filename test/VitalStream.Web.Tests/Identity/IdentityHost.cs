@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Trace;
+using VitalStream.Authentication;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
@@ -71,6 +72,9 @@ internal sealed class IdentityHost : IAsyncDisposable
     public string AnchorFile { get; }
 
     public string DeviceGrantFile { get; }
+
+    /// <summary>Gets the host's keyed token hash, to arrange or check stored session and code rows.</summary>
+    public TokenHashes TokenHashes => Factory.Services.GetRequiredService<TokenHashes>();
 
     public static IdentityHost Start(params (string Key, string Value)[] settings) => Start(null, settings);
 

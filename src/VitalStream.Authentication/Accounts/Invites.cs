@@ -10,7 +10,7 @@ namespace VitalStream.Authentication.Accounts;
 /// Invite codes: single-use, valid for 7 days, stored as a hash and owned by the account that issued them. Redeeming one
 /// creates an account (see <see cref="AccountCreator"/>).
 /// </summary>
-public sealed class Invites(BoundContextFactory contexts, TimeProvider time)
+public sealed class Invites(BoundContextFactory contexts, TokenHashes hashes, TimeProvider time)
 {
     /// <summary>128 bits.</summary>
     public const int CodeBytes = 16;
@@ -25,7 +25,7 @@ public sealed class Invites(BoundContextFactory contexts, TimeProvider time)
         await using var context = contexts.For(issuerId);
         context.OneTimeTokens.Add(new OneTimeToken
         {
-            IdHash = SecretTokens.Hash(code),
+            IdHash = hashes.Hash(code),
             Purpose = TokenPurpose.Invite,
             UserId = issuerId,
             ExpiresAt = expiresAt,

@@ -2,8 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
@@ -84,7 +82,7 @@ public sealed class KeyChangeOrderTests
     private static async Task<Guid> SessionIdAsync(IdentityHost host, Guid userId, Browser browser)
     {
         await using var context = host.Contexts.For(userId);
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(browser.Session!));
+        var hash = host.TokenHashes.Hash(browser.Session!);
         return await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
     }
 }
