@@ -82,6 +82,15 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
+    /// <summary>The accounts with at least one held-back unpairing. Changes nothing.</summary>
+    public IReadOnlyList<Guid> AccountsWithUnpairPending()
+    {
+        lock (gate)
+        {
+            return [.. Load().Values.Where(g => g.UnpairPending).Select(g => g.UserId).Distinct()];
+        }
+    }
+
     /// <summary>Withdraws those of <paramref name="deviceIds"/> that are still held back for the account. Repeat-safe.</summary>
     public void WithdrawUnpairPending(Guid userId, IReadOnlyCollection<Guid> deviceIds)
     {

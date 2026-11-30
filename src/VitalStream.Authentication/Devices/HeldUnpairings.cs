@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -14,10 +15,12 @@ namespace VitalStream.Authentication.Devices;
 /// part comes first (<see cref="MarkAsync"/>, inside the caller's transaction: the phone is marked unpaired, with a
 /// notice); the grants are withdrawn only after that commit (<see cref="Finish"/>). A failed or repeated attempt
 /// therefore finds the grants still held back and simply does it again, and a phone already marked gets no second
-/// notice. Should the process stop between commit and withdrawal, the unpaired row signs in nowhere and the device
-/// grant sweep drops its grant.
+/// notice. Whatever a path did or failed to do, one rule settles the rest: a held-back unpairing is valid only while the
+/// manifest anchor shows an open reset request for the account (<see cref="ManifestAnchors.HasOpenResetRequest"/>; the
+/// device authenticator refuses it otherwise), and <see cref="SettleAsync"/>, run by the reset worker each tick and by the
+/// device grant sweep at start and each tick, completes every one whose account has no reset in the anchor.
 /// </summary>
-public sealed class HeldUnpairings(DeviceGrants grants)
+public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
 {
     /// <summary>Marks the account's held-back phones unpaired. Returns them, for <see cref="Finish"/> after the commit.</summary>
     public async Task<IReadOnlyList<Guid>> MarkAsync(VitalStreamDbContext context, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
@@ -44,6 +47,32 @@ public sealed class HeldUnpairings(DeviceGrants grants)
 
     /// <summary>Withdraws the grants of <paramref name="held"/> (those still held back). Call after the commit.</summary>
     public void Finish(Guid userId, IReadOnlyList<Guid> held) => grants.WithdrawUnpairPending(userId, held);
+
+    /// <summary>
+    /// For a repeat that found its earlier attempt already committed (a lost commit reply): withdraws the held-back grants
+    /// whose rows that attempt marked unpaired. Rows still live keep theirs, so none ends up live without a grant.
+    /// </summary>
+    public async Task FinishMarkedAsync(VitalStreamDbContext context, Guid userId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var held = grants.UnpairPendingOf(userId);
+        if (held.Count == 0)
+        {
+            return;
+        }
+
+        var marked = await context.Devices.Where(d => held.Contains(d.Id) && d.RevokedAt != null).Select(d => d.Id).ToListAsync(cancellationToken);
+        Finish(userId, marked);
+    }
+
+    /// <summary>Completes every held-back unpairing whose account has no reset in the manifest anchor. Repeat-safe.</summary>
+    public async Task SettleAsync(BoundContextFactory contexts, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        foreach (var userId in grants.AccountsWithUnpairPending().Where(u => !anchors.HasResetState(u)))
+        {
+            await CompleteAsync(contexts, userId, now, cancellationToken);
+        }
+    }
 
     /// <summary>Both steps in a transaction of its own, repeated on transient errors.</summary>
     public async Task CompleteAsync(BoundContextFactory contexts, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
