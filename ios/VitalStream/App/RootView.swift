@@ -1,25 +1,44 @@
 import SwiftUI
 import VitalStreamKit
 
-/// The first screen until pairing exists: what the app is and which encryption suite it speaks.
+/// One screen per pairing state.
 struct RootView: View {
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "heart.text.square")
-                .font(.system(size: 56))
-                .foregroundStyle(.tint)
-            Text("VitalStream")
-                .font(.largeTitle.bold())
-            Text("Not paired with a server yet.")
-                .foregroundStyle(.secondary)
-            Text("Suite \(VS1.name) · \(AppInfo.version) (\(AppInfo.build))")
-                .font(.footnote.monospaced())
-                .foregroundStyle(.secondary)
-        }
-        .padding()
-    }
-}
+    @Environment(PairingStore.self) private var pairing
+    @Environment(\.scenePhase) private var scenePhase
 
-#Preview {
-    RootView()
+    var body: some View {
+        NavigationStack {
+            screen
+                .navigationTitle("VitalStream")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+        .task { pairing.load() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active {
+                pairing.load()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        switch pairing.state {
+        case .loading:
+            ProgressView()
+        case .unavailable:
+            UnavailableView()
+        case .enterServer:
+            ServerEntryView()
+        case .confirmServer(let server):
+            ConfirmServerView(server: server)
+        case .signIn(let server):
+            SignInView(server: server)
+        case .passphrase(let server):
+            PassphraseView(server: server)
+        case .confirmPairing(let proposal), .enrolling(let proposal):
+            ConfirmPairingView(proposal: proposal)
+        case .paired(let record):
+            PairedView(record: record)
+        }
+    }
 }

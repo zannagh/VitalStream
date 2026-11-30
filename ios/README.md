@@ -7,7 +7,8 @@ holds two things:
   write queue later. CryptoKit only, no third-party code. It builds for iOS 17 and macOS 14, so its tests run on a Mac
   without a simulator.
 - `VitalStream.xcodeproj` with `VitalStream/`: the SwiftUI app (bundle id `me.zannagh.vitalstream`, iOS 17+), which
-  links the kit. For now it is a shell: one screen, no HealthKit calls.
+  links the kit. For now it pairs with a server (the screens, the camera scanner and the system adapters for the
+  Keychain, Sign in with Apple, passkeys and Face ID); no HealthKit calls yet.
 
 ## Build and test
 
@@ -23,7 +24,7 @@ Both build without signing (`CODE_SIGNING_ALLOWED=NO`) and neither boots a simul
 Keychain. To run on a phone, put `DEVELOPMENT_TEAM` and `CODE_SIGN_STYLE = Automatic` in
 `ios/Signing.local.xcconfig` (ignored by git); `VitalStream.xcconfig` includes it when present. The App ID already
 has HealthKit (with background delivery), Sign in with Apple and push; the app's entitlements turn on only what the
-current step uses (HealthKit for now).
+current step uses (HealthKit and Sign in with Apple).
 
 CI (`.github/workflows/ios.yml`) runs both on the `xcode-27` runner, only when `ios/`, `test/vectors/`, the server's
 type-group map, its word list or the workflow change.
@@ -82,12 +83,10 @@ The project layout (a hand-written project with synchronized folders), its build
 app, renamed and trimmed to what VitalStream needs. So are the Keychain store with its add-then-swap replacement, the
 credential store protocol and its in-memory test double, the device description, base64url, the pairing state machine
 (from its sign-in state machine, with device linking replaced by pairing), and the Sign in with Apple error handling.
+In the app: the system Apple authorizer, the Apple button and the server address entry.
 
 ## What later steps add
 
-- **I2 pairing:** server URL and QR pairing, first-pairing confirmation of host and identity-key fingerprint, passphrase
-  pairing after a passkey login, pins and the device key in the Keychain, the two-phase device secret, device auth for a
-  URL change, and the Apple login path (an Apple ID only signs in to an account it was linked to).
 - **I3 HealthKit sync:** the pinned fingerprints are only stored so far, not yet checked against a signed manifest; the
   first sync must verify the first manifest against them before any upload. Also anchored queries per type, batches per
   group, upload, manifest verification at every sync with
