@@ -1,0 +1,18 @@
+# Xcode and SwiftPM output
+xcuserdata/
+*.xcuserstate
+build/
+.build/
+.swiftpm/
+DerivedData/
+
+# App packaging
+*.ipa
+*.dSYM
+*.dSYM.zip
+
+# Local signing settings and secrets never belong in the repository
+Signing.local.xcconfig
+*.p8
+*.p12
+*.mobileprovision
