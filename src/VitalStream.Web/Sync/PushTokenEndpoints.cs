@@ -49,20 +49,27 @@ public static class PushTokenEndpoints
         // Only a phone that may get writes (active, and in the device grant file with its stored key) registers a token.
         await using var context = contexts.For(caller.UserId);
         var device = await context.Devices.AsNoTracking().Active(time.GetUtcNow()).SingleOrDefaultAsync(d => d.Id == caller.DeviceId, cancellationToken);
-        if (device is null || !grants.Allows(device))
+        var token = body.Token!.ToLowerInvariant();
+        if (device is null || !grants.Allows(device) || !grants.BindPushToken(device.Id, device.UserId, device.PublicKey, token))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         await context.Devices.Where(d => d.Id == caller.DeviceId)
-            .ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, body.Token!.ToLowerInvariant()), cancellationToken);
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, token), cancellationToken);
         return Results.NoContent();
     }
 
-    // Forgetting a token is always allowed for the phone itself, whatever its state.
-    private static async Task<IResult> ClearAsync(DeviceCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
+    // Forgetting a token is always allowed for the phone itself, whatever its state; its grant forgets it too if it can.
+    private static async Task<IResult> ClearAsync(DeviceCaller caller, BoundContextFactory contexts, DeviceGrants grants, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(caller.UserId);
+        var key = await context.Devices.Where(d => d.Id == caller.DeviceId).Select(d => d.PublicKey).SingleOrDefaultAsync(cancellationToken);
+        if (key is not null)
+        {
+            grants.BindPushToken(caller.DeviceId, caller.UserId, key, null);
+        }
+
         await context.Devices.Where(d => d.Id == caller.DeviceId)
             .ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, (string?)null), cancellationToken);
         return Results.NoContent();

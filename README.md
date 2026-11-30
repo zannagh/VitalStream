@@ -760,7 +760,8 @@ owner's confirmation after a reset gets 403.
 variables; the host does not start when one is missing or malformed, and the message names the variable, never its
 value) sends hints; every other instance relies on the phone polling. A phone registers its APNs device token with
 `PUT /sync/v1/device/push-token` (`{"token":"<hex>"}`) and removes it with `DELETE`; only a phone that may get
-writes (active and in the device grant file) can register one or is ever woken. When a write is queued for it, the
+writes (active and in the device grant file) can register one or is ever woken, and the token is bound to the
+phone's grant (its hash, outside the database), so a token set in the database alone is never sent to. When a write is queued for it, the
 phone gets a silent background notification with the fixed body `{"aps":{"content-available":1},"w":1}`, at most one
 every 20 minutes; it says nothing about the write, which the phone fetches over its own sync. Hints are sent from a
 bounded in-process queue, never in the request that queues the write, and a token APNs reports as gone is forgotten.

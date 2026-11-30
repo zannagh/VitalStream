@@ -148,6 +148,35 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
+    /// <summary>
+    /// Binds the APNs token a phone registered (or, with null, removes it) to its grant, only for a phone recorded with
+    /// exactly this key and not suspended; false otherwise. A token set in the database alone is never sent to.
+    /// </summary>
+    public bool BindPushToken(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey, string? pushToken)
+    {
+        lock (gate)
+        {
+            if (!Load().TryGetValue(deviceId, out var grant) || grant.UserId != userId || grant.Suspended || !Matches(grant, publicKey))
+            {
+                return false;
+            }
+
+            var hash = pushToken is null ? null : TokenHash(pushToken);
+            Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = Copy(grant, grant.Suspended, hash, replaceToken: true) });
+            return true;
+        }
+    }
+
+    /// <summary>Whether <paramref name="pushToken"/> is the token the phone bound to its grant.</summary>
+    public bool PushTokenMatches(Guid deviceId, Guid userId, string pushToken)
+    {
+        lock (gate)
+        {
+            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId
+                && grant.PushTokenHash is { } bound && CryptographicOperations.FixedTimeEquals(bound, TokenHash(pushToken));
+        }
+    }
+
     /// <summary>Whether the phone is recorded for this account with exactly this key and not suspended.</summary>
     public bool Allows(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
     {
@@ -169,8 +198,17 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
     private static bool Matches(DeviceGrant grant, ReadOnlySpan<byte> publicKey) =>
         CryptographicOperations.FixedTimeEquals(grant.KeyHash, SHA256.HashData(publicKey));
 
-    private static DeviceGrant Copy(DeviceGrant grant, bool suspended) =>
-        new() { UserId = grant.UserId, KeyHash = grant.KeyHash, Suspended = suspended, GrantedAt = grant.GrantedAt, UnpairPending = grant.UnpairPending };
+    private static DeviceGrant Copy(DeviceGrant grant, bool suspended, byte[]? pushTokenHash = null, bool replaceToken = false) => new()
+    {
+        UserId = grant.UserId,
+        KeyHash = grant.KeyHash,
+        Suspended = suspended,
+        GrantedAt = grant.GrantedAt,
+        UnpairPending = grant.UnpairPending,
+        PushTokenHash = replaceToken ? pushTokenHash : grant.PushTokenHash,
+    };
+
+    private static byte[] TokenHash(string pushToken) => SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(pushToken));
 
     private Dictionary<Guid, DeviceGrant> Load() => entries ??= DurableJsonFile.Read<DeviceGrant>(options.Value.DeviceGrantFile);
 

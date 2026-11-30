@@ -67,6 +67,37 @@ public sealed class PushSafetyTests
 
     [PostgresFact]
     [Trait("Db", "Postgres")]
+    public async Task TokenSetInTheDatabase_IsNeverSentTo_OnlyTheOneThePhoneRegistered()
+    {
+        var fake = new FakePushSender();
+        await using var host = PushHintTests.StartWith(fake);
+        await using var flows = await StartAsync(host);
+        var worker = host.Factory.Services.GetRequiredService<PushHintWorker>();
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, new string('e', 64)));
+        }
+
+        await worker.SendOneAsync(flows.UserId, flows.Phone.DeviceId, CancellationToken.None);
+        (await PutAsync(flows)).EnsureSuccessStatusCode();
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, new string('f', 64)));
+        }
+
+        await worker.SendOneAsync(flows.UserId, flows.Phone.DeviceId, CancellationToken.None);
+        Assert.Empty(fake.Tokens);
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, Token));
+        }
+
+        await worker.SendOneAsync(flows.UserId, flows.Phone.DeviceId, CancellationToken.None);
+        Assert.Equal([Token], fake.Tokens);
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
     public async Task RealSenderThroughItsHttpClient_LeavesTheTokenOutOfLogsAndSpans()
     {
         var handler = new RecordingApnsHandler();
