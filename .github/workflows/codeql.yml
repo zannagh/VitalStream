@@ -17,6 +17,8 @@ concurrency:
 permissions:
   contents: read
 
+# RUNS_ON is a repository variable that maps job ids to runner labels. A job without an entry, and any pull request
+# from a fork, runs on ubuntu-latest.
 jobs:
   analyze:
     name: Analyze
@@ -24,7 +26,7 @@ jobs:
     # product; anywhere else the upload fails. The job is skipped until the repository is public, or until the
     # repository variable CODEQL_ENABLED is set to "true".
     if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').analyze) || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       actions: read
