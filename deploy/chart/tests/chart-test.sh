@@ -33,8 +33,8 @@ for values in "$CHART"/ci/*-values.yaml; do
     .secret.defaultMode')"
   [[ "$mode" == 0440 || "$mode" == 288 ]] || fail "$name: key secret mode is $mode"
   user="$(q "$f" 'select(.kind == "Deployment") | .spec.template.spec.securityContext |
-    [.runAsNonRoot, .runAsUser, .fsGroup] | join(" ")')"
-  [[ "$user" == "true 1654 1654" ]] || fail "$name: pod user and group are '$user'"
+    (.runAsNonRoot == true and .runAsUser == 1654 and .fsGroup == 1654)')"
+  [[ "$user" == true ]] || fail "$name: the pod does not run as non-root user 1654 with fsGroup 1654"
 done
 
 base=(-f "$CHART/ci/minimal-values.yaml")
