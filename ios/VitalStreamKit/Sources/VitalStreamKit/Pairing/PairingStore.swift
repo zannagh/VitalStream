@@ -24,6 +24,8 @@ public final class PairingStore {
     @ObservationIgnored var login: AccountLogin?
     /// Grows whenever the person leaves a step.
     @ObservationIgnored var generation = 0
+    /// An enrollment was sent, or may have been, and its outcome never arrived.
+    @ObservationIgnored var mayBeEnrolled = false
 
     public init(
         credentials: any CredentialStore,
@@ -54,6 +56,9 @@ public final class PairingStore {
                   try credentials.read(.deviceKey) != nil,
                   try credentials.read(.deviceSecret) != nil
             else {
+                // An enrollment the app was closed during.
+                mayBeEnrolled = try credentials.read(.enrollment) != nil
+                notice = mayBeEnrolled ? Self.unknownPhoneHint : nil
                 state = .enterServer
                 return
             }
@@ -117,7 +122,8 @@ public final class PairingStore {
         let ended = login
         login = nil
         isWorking = false
-        notice = nil
+        notice = mayBeEnrolled ? Self.unknownPhoneHint : nil
+        mayBeEnrolled = false
         state = .enterServer
         await ended?.end()
     }

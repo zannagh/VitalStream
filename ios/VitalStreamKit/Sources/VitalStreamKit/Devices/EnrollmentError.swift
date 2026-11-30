@@ -9,4 +9,6 @@ public enum EnrollmentError: Error, Equatable, Sendable {
     case rateLimited
     /// The phone could not keep its key or secret.
     case storage
+    /// The server enrolled the phone, but the phone could not keep the answer.
+    case answerNotStored
 }

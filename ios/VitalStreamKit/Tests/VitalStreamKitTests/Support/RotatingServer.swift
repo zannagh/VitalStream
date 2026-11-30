@@ -14,6 +14,11 @@ final class RotatingServer: Sendable {
         /// The next requests never arrive.
         var dropRequests = 0
         var retiredUses = 0
+        /// Unknown secrets are over the failure limit: 429 with `WWW-Authenticate`.
+        var limitRefusals = false
+        /// Accepted requests get a 429 afterwards, as the request limit and the upload budget do.
+        var limitAccepted = false
+        var presented: [Data] = []
         var proposals: [Data] = []
     }
 
@@ -34,7 +39,11 @@ final class RotatingServer: Sendable {
                 state.loseAnswers -= 1
                 return (500, [:], Data())
             }
-            return (status, [:], Data())
+            if status == 401 {
+                let headers = ["WWW-Authenticate": "Bearer"]
+                return (state.limitRefusals ? 429 : 401, headers, Data())
+            }
+            return (state.limitAccepted && status == 204 ? 429 : status, [:], Data())
         }
     }
 
@@ -46,6 +55,7 @@ final class RotatingServer: Sendable {
             return 401
         }
         let hash = Data(SHA256.hash(data: bytes))
+        state.presented.append(hash)
         let next = request.value(forHTTPHeaderField: DeviceSession.nextSecretHeader).flatMap(Base64URL.decode)
         if hash == state.pending {
             (state.retired, state.current, state.pending) = (state.current, hash, nil)

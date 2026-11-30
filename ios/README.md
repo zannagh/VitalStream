@@ -46,7 +46,7 @@ which the tests read from the repository (never copied).
 | `Manifest` | Parsing, signature and cross-signature checks, pin rules (rotation, for-cause, rollback) | `vs1/manifest.json` |
 | `Wraps` | Wrap AAD, root-seal AAD, KEK and verifier derivations, KDF floor, recovery-code parsing | `vs1/wraps.json` |
 | `Networking` | Server URL parsing, a JSON client with same-origin redirects and Bearer credentials | – |
-| `Pairing` | Pairing offers (QR JSON), server addresses, fingerprint words, the pairing state machine | – |
+| `Pairing` | Pairing offers (QR JSON), server addresses, fingerprint words, the pairing state machine | `vs1/fingerprint-words.json` |
 | `Auth` | The short sign-in for passphrase pairing (passkey or Apple), then unlock and pairing code | – |
 | `Credentials` | The Keychain store (this device only, after first unlock), device secrets, the pairing record | – |
 | `Devices` | Also enrollment and the device session with two-phase secret rotation | – |
@@ -64,11 +64,12 @@ asked "Is this your server?". First pairing is trust on first use. The identity 
 pinned. A server must be a bare HTTPS origin with an ASCII host (type non-ASCII names in punycode).
 
 **Fingerprint words:** word `i` of eight is number `UInt32(big-endian bytes 4i..<4i+4) mod 7776` of the 32-byte
-fingerprint in the EFF large wordlist (CC BY 3.0 US), the copy the server embeds. The web page does not show these
-words yet, so for now they cannot be compared with it.
+fingerprint in the EFF large wordlist (CC BY 3.0 US), the copy the server embeds. The web page shows the same words
+next to the QR code (shared vector `test/vectors/vs1/fingerprint-words.json`).
 
-**Device secret rotation:** the next secret is stored before its hash is sent; while one is pending it is tried first,
-so a retired secret is never presented again.
+**Device secret rotation:** the next secret is stored before its hash is sent, and presented only after the server
+acknowledged it with a 2xx. The old secret is used again only if the server refused the new one (401, or 429 with
+`WWW-Authenticate`), never after a 429 that follows acceptance, so a retired secret is not presented again.
 
 **Passkeys on the phone** need the app to be associated with the server's domain (a `webcredentials` entitlement and
 an `apple-app-site-association` file on the server). Neither exists yet.
@@ -87,7 +88,9 @@ credential store protocol and its in-memory test double, the device description,
 - **I2 pairing:** server URL and QR pairing, first-pairing confirmation of host and identity-key fingerprint, passphrase
   pairing after a passkey login, pins and the device key in the Keychain, the two-phase device secret, device auth for a
   URL change, and the Apple login path (an Apple ID only signs in to an account it was linked to).
-- **I3 HealthKit sync:** anchored queries per type, batches per group, upload, manifest verification at every sync with
+- **I3 HealthKit sync:** the pinned fingerprints are only stored so far, not yet checked against a signed manifest; the
+  first sync must verify the first manifest against them before any upload. Also anchored queries per type, batches per
+  group, upload, manifest verification at every sync with
   the key-change stop and local confirmation.
 - **I4 write queue:** expiry, replay, payload-field and tier checks on top of `WriteItemSignature`, on-device
   confirmation, local notifications, polling.

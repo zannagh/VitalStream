@@ -15,7 +15,7 @@ public protocol CredentialStore: Sendable {
 extension CredentialStore {
     /// Deletes everything. The pairing record goes first, so a half-finished wipe never looks paired.
     public func wipe() throws {
-        let order: [CredentialSlot] = [.pairing, .enrollment, .pendingSecret, .deviceSecret, .deviceKey]
+        let order: [CredentialSlot] = [.pairing, .enrollment, .pendingAcknowledged, .pendingSecret, .deviceSecret, .deviceKey]
         for slot in order {
             try delete(slot)
         }

@@ -55,15 +55,13 @@ struct PairingOfferTests {
         #expect(try Data(contentsOf: try #require(FingerprintWords.bundledFile)) == server)
     }
 
-    @Test func fingerprintWordsAreStable() throws {
-        #expect(try FingerprintWords.words(for: Data(count: 32)) == Array(repeating: "abacus", count: 8))
-        var one = Data(count: 32)
-        one[3] = 1
-        one[30] = 0x1e
-        one[31] = 0x5f
-        let words = try FingerprintWords.words(for: one)
-        #expect(words[0] == "abdomen")
-        #expect(words[7] == "zoom")
+    @Test func fingerprintWordsMatchTheSharedVector() throws {
+        let cases = try VectorFile.load("vs1/fingerprint-words.json")["cases"].array
+        #expect(cases.count == 3)
+        for entry in cases {
+            let words = try entry["words"].array.map { try $0.string }
+            #expect(try FingerprintWords.words(for: try entry["fingerprint"].hex) == words)
+        }
         #expect(throws: VS1Error.unacceptableKey) {
             try FingerprintWords.words(for: Data(count: 31))
         }

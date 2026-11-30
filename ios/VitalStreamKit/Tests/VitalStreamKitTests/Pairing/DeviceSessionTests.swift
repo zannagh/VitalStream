@@ -45,6 +45,39 @@ struct DeviceSessionTests {
         #expect(setup.server.state.withLock { $0.proposals } == [DeviceSecret(bytes: pending!)!.hash])
     }
 
+    @Test func anUnacknowledgedPendingSecretIsNotPresented() async throws {
+        let setup = try setup()
+        let current = try #require(try setup.store.read(.deviceSecret).flatMap(DeviceSecret.init(bytes:)))
+        setup.server.state.withLock { $0.loseAnswers = 1 }
+        await #expect(throws: APIError.status(500)) { try await call(setup) }
+        try await call(setup)
+        #expect(setup.server.state.withLock { $0.presented } == [current.hash, current.hash])
+        try await call(setup)
+        #expect(setup.server.state.withLock { $0.current } != current.hash)
+    }
+
+    @Test func aRefusingRateLimitOnThePendingSecretFallsBackToTheCurrentOne() async throws {
+        let setup = try setup()
+        try await call(setup)
+        // The server lost the proposal, and the phone is over the failure limit.
+        setup.server.state.withLock { ($0.pending, $0.limitRefusals) = (nil, true) }
+        try await call(setup)
+        try await call(setup)
+        #expect(setup.server.state.withLock { $0.retiredUses } == 0)
+        #expect(try setup.store.read(.pendingSecret) == nil)
+    }
+
+    @Test func aRateLimitAfterAcceptanceNeverFallsBack() async throws {
+        let setup = try setup()
+        try await call(setup)
+        setup.server.state.withLock { $0.limitAccepted = true }
+        for _ in 0..<2 {
+            await #expect(throws: APIError.retryLater(after: nil)) { try await call(setup) }
+        }
+        #expect(setup.server.state.withLock { $0.retiredUses } == 0)
+        #expect(setup.server.state.withLock { Set($0.presented.suffix(2)) == [$0.current] })
+    }
+
     @Test func lostAnswersNeverMakeThePhonePresentARetiredSecret() async throws {
         let setup = try setup()
         for round in 0..<12 {

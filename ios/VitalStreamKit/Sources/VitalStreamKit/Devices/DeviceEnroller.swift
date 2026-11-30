@@ -39,7 +39,7 @@ public struct DeviceEnroller: Sendable {
         do {
             try store.save(try JSONEncoder().encode(record), in: .pairing)
         } catch {
-            throw .storage
+            throw .answerNotStored
         }
         try? store.delete(.enrollment)
         return record

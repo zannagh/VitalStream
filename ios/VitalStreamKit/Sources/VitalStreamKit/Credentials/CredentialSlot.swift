@@ -6,6 +6,8 @@ public enum CredentialSlot: String, CaseIterable, Sendable {
     case deviceSecret = "device-secret"
     /// The next secret, stored before it is first sent (two-phase rotation).
     case pendingSecret = "pending-secret"
+    /// The hash of the pending secret once the server acknowledged its proposal.
+    case pendingAcknowledged = "pending-acknowledged"
     /// The server, device id and pinned fingerprints. Not secret, but whoever changes it moves the pins.
     case pairing
     /// The pairing code of an enrollment whose answer has not arrived, so a retry reuses the same key and secret.
