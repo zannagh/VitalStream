@@ -495,7 +495,9 @@ with the `VitalStream.Crypto` functions that do each), `account.json` (account, 
 manifest, recovery wrap, group keys, phones, API credentials by name, scopes and dates), `samples-NNNN.ndjson` (live
 samples, 50,000 per file: plaintext columns, data key id, nonce, ciphertext) and `data-keys.ndjson`. Everything is read
 in one repeatable-read snapshot; an error ends the download rather than repeating it. One export per account runs at a
-time (409 otherwise). Exporting is allowed during a pending deletion. Keep the file as safe as the recovery code: it
+time (409 otherwise), an account may start 5 per UTC day (429 beyond, counted in the process), and an export ends after 2
+minutes: the snapshot is released and the download is broken off (or answered 503 before its first byte), never left
+looking complete (`VitalStream:Export:Deadline`, `VitalStream:Export:DailyExports`). Exporting is allowed during a pending deletion. Keep the file as safe as the recovery code: it
 also shows types, times and sources in plaintext, as the database does.
 
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is

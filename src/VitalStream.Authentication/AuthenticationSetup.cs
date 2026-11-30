@@ -130,6 +130,8 @@ public static class AuthenticationSetup
         services.AddScoped<KeyRotations>();
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();
+        services.AddOptions<ExportOptions>().BindConfiguration(ExportOptions.SectionName);
+        services.AddSingleton<ExportSlots>();
         services.AddScoped<AccountExport>();
         services.AddHostedService<ResetWorker>();
         services.AddHostedService<DeletionWorker>();
