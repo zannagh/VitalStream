@@ -23,7 +23,7 @@ public static class DeletionEndpoints
 
     public static void MapDeletion(this RouteGroupBuilder account)
     {
-        account.MapGet("/deletion", ViewAsync);
+        account.MapGet("/deletion", View);
         account.MapPost("/deletion", RequestAsync);
         account.MapDelete("/deletion", CancelAsync);
     }
@@ -59,6 +59,7 @@ public static class DeletionEndpoints
         RequestUser user,
         AccountDeletion deletion,
         KeyVault vault,
+        ManifestAnchors anchors,
         BoundContextFactory contexts,
         TimeProvider time,
         CancellationToken cancellationToken)
@@ -68,7 +69,7 @@ public static class DeletionEndpoints
             return Results.Unauthorized();
         }
 
-        if (!vault.IsUnlocked(sessionId, userId) && !(await HasNoKeysAsync(contexts, userId, cancellationToken) && time.GetUtcNow() - signedInAt < PendingSetups.RecentSignIn))
+        if (!vault.IsUnlocked(sessionId, userId) && !(await HasNoKeysAsync(anchors, contexts, userId, cancellationToken) && time.GetUtcNow() - signedInAt < PendingSetups.RecentSignIn))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -76,12 +77,20 @@ public static class DeletionEndpoints
         return await deletion.CancelAsync(userId, cancellationToken) ? Results.NoContent() : Results.NotFound();
     }
 
-    private static async Task<bool> HasNoKeysAsync(BoundContextFactory contexts, Guid userId, CancellationToken cancellationToken)
+    // The anchor decides: an account whose anchor holds a manifest has keys, whatever the database row says. Only when the
+    // anchor holds none (an account never set up, or one from before the anchor) does the row get a say, and only to
+    // make the answer stricter.
+    private static async Task<bool> HasNoKeysAsync(ManifestAnchors anchors, BoundContextFactory contexts, Guid userId, CancellationToken cancellationToken)
     {
+        if (anchors.HasAnchoredKeys(userId))
+        {
+            return false;
+        }
+
         await using var context = contexts.For(userId);
         return await context.Users.Select(u => u.IdentityPublicKey == null).SingleAsync(cancellationToken);
     }
 
-    private static async Task<IResult> ViewAsync(RequestUser user, AccountDeletion deletion, CancellationToken cancellationToken) =>
-        user.UserId is { } userId ? Results.Ok(new DeletionView(await deletion.DueAsync(userId, cancellationToken))) : Results.Unauthorized();
+    private static IResult View(RequestUser user, AccountDeletion deletion) =>
+        user.UserId is { } userId ? Results.Ok(new DeletionView(deletion.Due(userId))) : Results.Unauthorized();
 }

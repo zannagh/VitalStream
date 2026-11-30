@@ -5,6 +5,7 @@
 @inject TimeProvider Time
 @inject PageActions Actions
 @inject NavigationManager Navigation
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
 
 <PageTitle>Delete account · VitalStream</PageTitle>
 
@@ -15,6 +16,14 @@
     After seven days the account is deleted for good: its health data, keys, phones, API credentials, passkeys, sessions
     and notices. Until then everything keeps working, and an unlocked session or a paired phone can cancel it.
 </p>
+@if (isOwner)
+{
+    <p class="alert" role="alert">
+        This is the owner account, which claimed this server. Once it is deleted the server has no owner: nobody can
+        invite new accounts, and the server opens its setup again at its next start (a new setup token in its data
+        volume), so whoever holds that token can claim it. The other accounts keep working.
+    </p>
+}
 <p>Asking needs the passphrase typed within the last 10 minutes or, if you lost it, a sign-in from the last 10 minutes.</p>
 
 <form method="post" @formname="delete" @onsubmit="RequestAsync">
@@ -26,6 +35,7 @@
 
 @code {
     private string? error;
+    private bool isOwner;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
@@ -35,6 +45,12 @@
 
     [SupplyParameterFromForm(Name = "Confirm", FormName = "delete")]
     private string? Confirm { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var context = await Contexts.CreateDbContextAsync();
+        isOwner = await context.Users.Select(u => u.IsOwner).SingleAsync();
+    }
 
     private async Task RequestAsync()
     {

@@ -86,10 +86,10 @@ public static class SyncEndpoints
         return Results.Ok(new ManifestView(manifest, issuedAt, signature));
     }
 
-    private static async Task<IResult> NoticesAsync(DeviceCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
+    private static async Task<IResult> NoticesAsync(DeviceCaller caller, BoundContextFactory contexts, ManifestAnchors anchors, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(caller.UserId);
-        return Results.Ok(await NoticeEndpoints.FeedAsync(context, cancellationToken));
+        return Results.Ok(await NoticeEndpoints.FeedAsync(context, anchors, cancellationToken));
     }
 
     private static async Task<IResult> ConfirmAsync(DeviceCaller caller, DeviceConfirmation confirmation, CancellationToken cancellationToken) =>

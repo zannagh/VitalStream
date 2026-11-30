@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -25,9 +26,9 @@ public static class NoticeEndpoints
     }
 
     /// <summary>The feed of the account <paramref name="context"/> is bound to; the sync API serves the same one to devices.</summary>
-    internal static async Task<NoticeFeed> FeedAsync(VitalStreamDbContext context, CancellationToken cancellationToken)
+    internal static async Task<NoticeFeed> FeedAsync(VitalStreamDbContext context, ManifestAnchors anchors, CancellationToken cancellationToken)
     {
-        var due = await context.Users.Select(u => new { u.ResetDueAt, u.DeleteDueAt }).SingleAsync(cancellationToken);
+        var due = await context.Users.Select(u => new { u.Id, u.ResetDueAt }).SingleAsync(cancellationToken);
         var notices = await context.Notices.AsNoTracking()
             .OrderByDescending(n => n.CreatedAt)
             .ThenByDescending(n => n.Id)
@@ -47,7 +48,7 @@ public static class NoticeEndpoints
             row.Credential is { } credential ? new NoticeCredential(credential.Id, credential.Name) : null,
             row.Notice.CreatedAt,
             row.Notice.ReadAt is not null));
-        return new NoticeFeed(due.ResetDueAt, [.. views], due.DeleteDueAt);
+        return new NoticeFeed(due.ResetDueAt, [.. views], anchors.DeleteDueAt(due.Id, AccountDeletion.Delay));
     }
 
     internal static async Task<IResult> MarkReadAsync(
@@ -79,6 +80,7 @@ public static class NoticeEndpoints
     private static async Task<IResult> ListAsync(
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
+        ManifestAnchors anchors,
         CancellationToken cancellationToken)
     {
         if (user.UserId is null)
@@ -87,6 +89,6 @@ public static class NoticeEndpoints
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-        return Results.Ok(await FeedAsync(context, cancellationToken));
+        return Results.Ok(await FeedAsync(context, anchors, cancellationToken));
     }
 }
