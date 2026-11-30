@@ -28,11 +28,19 @@ public sealed class Vs1TypeGroupsTests
     [InlineData("HKCategoryTypeIdentifierSleepAnalysis", "sleep")]
     [InlineData("HKCategoryTypeIdentifierMenstrualFlow", "reproductive")]
     [InlineData("HKWorkoutTypeIdentifier", "workouts")]
+    [InlineData("HKWorkoutRouteTypeIdentifier", "workouts")]
+    [InlineData("HKCategoryTypeIdentifierAudioExposureEvent", "vitals")]
     public void KnownTypes_MapToTheirGroup(string type, string group)
     {
         Assert.True(Vs1TypeGroups.TryGetGroup(type, out var actual));
         Assert.Equal(group, actual);
     }
+
+    /// <summary>Names HealthKit does not use: the route type's string and the environmental audio event's differ.</summary>
+    [Theory]
+    [InlineData("HKWorkoutRoute")]
+    [InlineData("HKCategoryTypeIdentifierEnvironmentalAudioExposureEvent")]
+    public void NamesHealthKitDoesNotUse_HaveNoGroup(string type) => Assert.False(Vs1TypeGroups.TryGetGroup(type, out _));
 
     [Fact]
     public void UnknownTypes_HaveNoGroup()
