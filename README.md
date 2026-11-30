@@ -562,7 +562,10 @@ cancelled, carried out, or cleared by a key rotation or recovery, the unpairing 
 with a notice in the same transaction, and only after that commit is its grant withdrawn, so a failed attempt is simply
 repeated. Whatever a path failed to finish, one rule covers it: a held-back grant is valid only while the manifest anchor
 shows an open reset request for the account (the phone is refused otherwise), and the reset worker each tick and the
-device grant sweep at start and each hour complete every held-back unpairing whose account has no reset in the anchor. While a reset is pending, only a phone the grant file names counts as another canceller. A phone signs in at all only while the file names it for its account with
+device grant sweep at start and each hour complete every held-back unpairing whose account has no reset in the anchor. They settle nothing before the start's
+anchor file check has asked the database or while the anchor is lost (an empty file then proves no reset ended), and each
+completion locks the account row, as a reset request and an unpairing do, and reads the anchor and the grants again under
+it. A notice is written only for rows the update actually changed. While a reset is pending, only a phone the grant file names counts as another canceller. A phone signs in at all only while the file names it for its account with
 its stored key (suspended or not), so a phone row moved to another account in the database signs in nowhere; a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
 only if its stored key still hashes the same. An hourly sweep removes entries whose enrollment never committed, whose phone was
 unpaired, or whose credential expired more than a day ago. A device row someone inserted into the database, a key swapped there, or

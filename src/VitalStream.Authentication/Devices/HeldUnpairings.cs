@@ -32,13 +32,18 @@ public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
             return held;
         }
 
-        var open = await context.Devices.Where(d => held.Contains(d.Id) && d.RevokedAt == null).Select(d => d.Id).ToListAsync(cancellationToken);
-        if (open.Count > 0)
+        // A notice only for the rows this update changed: one marked meanwhile by someone else gets none from here.
+        var ids = held.ToArray();
+        var changed = await context.Database.SqlQuery<Guid>(
+                $"""
+                UPDATE devices SET revoked_at = {now}, pending_token_hash = NULL
+                WHERE id = ANY({ids}) AND user_id = {userId} AND revoked_at IS NULL
+                RETURNING id AS "Value"
+                """)
+            .ToListAsync(cancellationToken);
+        if (changed.Count > 0)
         {
-            await context.Devices.Where(d => open.Contains(d.Id) && d.RevokedAt == null).ExecuteUpdateAsync(
-                u => u.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.PendingTokenHash, (byte[]?)null),
-                cancellationToken);
-            context.Notices.AddRange(open.Select(id => NoticeRows.New(userId, NoticeKind.DeviceUnpaired, now, deviceId: id)));
+            context.Notices.AddRange(changed.Select(id => NoticeRows.New(userId, NoticeKind.DeviceUnpaired, now, deviceId: id)));
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -65,16 +70,31 @@ public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
         Finish(userId, marked);
     }
 
-    /// <summary>Completes every held-back unpairing whose account has no reset in the manifest anchor. Repeat-safe.</summary>
+    /// <summary>
+    /// Completes every held-back unpairing whose account has no reset in the manifest anchor. Repeat-safe. Does nothing
+    /// before the start's anchor file check has run or while the anchor is lost: an empty file then proves no reset ended.
+    /// </summary>
     public async Task SettleAsync(BoundContextFactory contexts, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        foreach (var userId in grants.AccountsWithUnpairPending().Where(u => !anchors.HasResetState(u)))
+        foreach (var userId in grants.AccountsWithUnpairPending())
         {
-            await CompleteAsync(contexts, userId, now, cancellationToken);
+            if (!anchors.StartCheck.IsCompleted || anchors.IsLost)
+            {
+                return;
+            }
+
+            if (!anchors.HasResetState(userId))
+            {
+                await CompleteAsync(contexts, userId, now, cancellationToken);
+            }
         }
     }
 
-    /// <summary>Both steps in a transaction of its own, repeated on transient errors.</summary>
+    /// <summary>
+    /// Both steps in a transaction of its own, repeated on transient errors. The account row is locked first (the lock a
+    /// reset request and an unpairing take), and the anchor and the grants are read again under it: a reset requested,
+    /// or a phone held back for it, in the meantime is left alone.
+    /// </summary>
     public async Task CompleteAsync(BoundContextFactory contexts, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(contexts);
@@ -88,6 +108,12 @@ public sealed class HeldUnpairings(DeviceGrants grants, ManifestAnchors anchors)
         {
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            await context.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM users WHERE id = {userId} FOR UPDATE").ToListAsync(cancellationToken);
+            if (anchors.HasResetState(userId))
+            {
+                return (IReadOnlyList<Guid>)[];
+            }
+
             var marked = await MarkAsync(context, userId, now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return marked;

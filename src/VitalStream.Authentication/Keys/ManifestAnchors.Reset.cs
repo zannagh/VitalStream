@@ -20,7 +20,15 @@ public sealed partial class ManifestAnchors
 
     private const string LostMarkerSuffix = ".lost";
 
+    private readonly TaskCompletionSource startCheck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private volatile bool unconfirmed;
+
+    /// <summary>
+    /// Gets a task that completes once the start's anchor file check has asked the database (whatever it found). Until
+    /// then an empty or missing file proves nothing, so nothing may be concluded from the absence of a reset.
+    /// </summary>
+    public Task StartCheck => startCheck.Task;
 
     /// <summary>
     /// Gets a value indicating whether the anchor cannot be relied on: the file was found missing while accounts had
@@ -33,6 +41,9 @@ public sealed partial class ManifestAnchors
 
     /// <summary>Sets whether the start found the file missing and has not yet confirmed that the instance is fresh.</summary>
     public void SetUnconfirmed(bool value) => unconfirmed = value;
+
+    /// <summary>Records that the start's anchor file check has asked the database. Called once by that check.</summary>
+    public void CompleteStartCheck() => startCheck.TrySetResult();
 
     /// <summary>
     /// Records that the anchor file was found missing while accounts had manifests. Resets, recoveries and pairing stay

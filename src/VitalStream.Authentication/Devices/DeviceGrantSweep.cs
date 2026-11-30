@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication.Devices;
@@ -19,6 +20,7 @@ namespace VitalStream.Authentication.Devices;
 public sealed partial class DeviceGrantSweep(
     DeviceGrants grants,
     HeldUnpairings unpairings,
+    ManifestAnchors anchors,
     IServiceScopeFactory scopes,
     TimeProvider time,
     ILogger<DeviceGrantSweep> logger)
@@ -68,7 +70,8 @@ public sealed partial class DeviceGrantSweep(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Once at start, then every interval.
+        // Once the start's anchor file check has run (settling held-back unpairings depends on it), then every interval.
+        await anchors.StartCheck.WaitAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
             try
