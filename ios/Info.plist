@@ -4,6 +4,7 @@
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleDisplayName</key><string>VitalStream</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -24,8 +25,6 @@
   <key>NSHealthUpdateUsageDescription</key><string>Placeholder: VitalStream writes health data that you confirm on this iPhone, from apps you connected to your own server.</string>
   <key>NSCameraUsageDescription</key><string>VitalStream uses the camera to scan the pairing code your own server shows.</string>
   <key>NSFaceIDUsageDescription</key><string>VitalStream asks for Face ID before it unpairs this iPhone from your server or accepts replaced server keys.</string>
-  <!-- The app encrypts end to end itself, only with standard algorithms through CryptoKit from Apple. -->
-  <key>ITSAppUsesNonExemptEncryption</key><true/>
   <key>BGTaskSchedulerPermittedIdentifiers</key>
   <array>
     <string>me.zannagh.vitalstream.refresh</string>
