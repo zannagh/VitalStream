@@ -38,4 +38,10 @@ public sealed class Device
     /// upload again: set when the account was reset, since the device was paired to keys that no longer exist.
     /// </summary>
     public bool NeedsReconfirm { get; set; }
+
+    /// <summary>
+    /// Gets or sets the phone's APNs device token (lowercase hex), for silent hints on instances with APNs enabled; null
+    /// when the phone registered none or APNs reported it gone.
+    /// </summary>
+    public string? PushToken { get; set; }
 }
