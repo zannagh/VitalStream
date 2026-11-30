@@ -47,7 +47,7 @@
       "HKCategoryTypeIdentifierHighHeartRateEvent", "HKCategoryTypeIdentifierLowHeartRateEvent",
       "HKCategoryTypeIdentifierIrregularHeartRhythmEvent", "HKCategoryTypeIdentifierLowCardioFitnessEvent",
       "HKCategoryTypeIdentifierAudioExposureEvent", "HKCategoryTypeIdentifierHeadphoneAudioExposureEvent",
-      "HKCategoryTypeIdentifierEnvironmentalAudioExposureEvent", "HKDataTypeIdentifierHeartbeatSeries"
+      "HKDataTypeIdentifierHeartbeatSeries"
     ],
     "sleep": [
       "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
@@ -91,7 +91,7 @@
       "HKQuantityTypeIdentifierBasalBodyTemperature"
     ],
     "workouts": [
-      "HKWorkoutTypeIdentifier", "HKWorkoutRoute"
+      "HKWorkoutTypeIdentifier", "HKWorkoutRouteTypeIdentifier"
     ],
     "clinical": []
   }
