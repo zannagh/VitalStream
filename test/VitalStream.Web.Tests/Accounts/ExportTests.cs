@@ -5,6 +5,8 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Export;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.DataKeys;
@@ -75,15 +77,41 @@ public sealed class ExportTests
     }
 
     [Fact]
-    public void OneExportPerAccount_RunsAtATime()
+    public void OneExportPerAccountAtATime_AndADailyLimit()
     {
+        var clock = new TestClock();
+        var slots = new ExportSlots(Options.Create(new ExportOptions { DailyExports = 2 }), clock);
         var userId = Guid.NewGuid();
-        Assert.True(AccountExport.TryBegin(userId));
-        Assert.False(AccountExport.TryBegin(userId));
-        Assert.True(AccountExport.TryBegin(Guid.NewGuid()));
-        AccountExport.End(userId);
-        Assert.True(AccountExport.TryBegin(userId));
-        AccountExport.End(userId);
+        Assert.Equal(ExportStart.Granted, slots.TryBegin(userId));
+        Assert.Equal(ExportStart.Busy, slots.TryBegin(userId));
+        Assert.Equal(ExportStart.Granted, slots.TryBegin(Guid.NewGuid()));
+        slots.End(userId);
+        Assert.Equal(ExportStart.Granted, slots.TryBegin(userId));
+        slots.End(userId);
+        Assert.Equal(ExportStart.DailyLimit, slots.TryBegin(userId));
+        clock.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(ExportStart.Granted, slots.TryBegin(userId));
+    }
+
+    [PostgresFact]
+    public async Task Deadline_EndsTheExport_AndReleasesTheSnapshotAndTheSlot()
+    {
+        await using var host = IdentityHost.Start(("VitalStream:Export:Deadline", "00:00:00"), ("VitalStream:Export:DailyExports", "3"));
+        var (_, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        await UnlockTests.UnlockAsync(browser, passphrase);
+
+        // A deadline already passed ends each export before its first byte; each still counts against the day.
+        for (var i = 0; i < 3; i++)
+        {
+            using var answer = await browser.PostAsync("/account/export");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, answer.StatusCode);
+        }
+
+        using var limited = await browser.PostAsync("/account/export");
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        await using var admin = host.Database.CreateContextWithoutRetries(null);
+        var open = await admin.Database.SqlQueryRaw<long>("SELECT count(*) AS \"Value\" FROM pg_stat_activity WHERE state LIKE 'idle in transaction%' AND datname = current_database()").SingleAsync();
+        Assert.Equal(0, open);
     }
 
     // Only what the export holds and the recovery code: the same steps the export's README.txt lists.

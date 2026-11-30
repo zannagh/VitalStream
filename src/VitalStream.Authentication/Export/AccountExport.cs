@@ -1,12 +1,12 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Collections.Concurrent;
 using System.Data;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto;
@@ -20,9 +20,10 @@ namespace VitalStream.Authentication.Export;
 /// identity key stay exactly as sealed, and the root key comes only as its recovery wrap, which the owner opens offline
 /// with the recovery code. The passphrase wrap (useless without the instance pepper) and API credentials' key material
 /// are left out. Everything is read in one repeatable-read snapshot; a transient database error ends the export rather
-/// than repeating it into a half-written stream. One export per account runs at a time.
+/// than repeating it into a half-written stream, and so does its deadline. How many may run is decided by
+/// <see cref="ExportSlots"/>.
 /// </summary>
-public sealed class AccountExport(BoundContextFactory contexts, TimeProvider time)
+public sealed class AccountExport(BoundContextFactory contexts, IOptions<ExportOptions> options, TimeProvider time)
 {
     public const string Format = "vitalstream-export-1";
 
@@ -30,17 +31,18 @@ public sealed class AccountExport(BoundContextFactory contexts, TimeProvider tim
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private static readonly ConcurrentDictionary<Guid, byte> Running = new();
-
     private static readonly ReadOnlyMemory<byte> NewLine = "\n"u8.ToArray();
 
-    /// <summary>Claims the account's one export slot; false while another export of the account runs.</summary>
-    public static bool TryBegin(Guid userId) => Running.TryAdd(userId, 0);
-
-    public static void End(Guid userId) => Running.TryRemove(userId, out _);
-
-    public async Task WriteAsync(Guid userId, Stream output, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes the export to <paramref name="output"/>. After <see cref="ExportOptions.Deadline"/> it is cancelled
+    /// (<see cref="OperationCanceledException"/>): the snapshot transaction is rolled back and released, and the caller
+    /// breaks the download off.
+    /// </summary>
+    public async Task WriteAsync(Guid userId, Stream output, CancellationToken requestAborted)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+        deadline.CancelAfter(options.Value.Deadline);
+        var cancellationToken = deadline.Token;
         await using var outer = contexts.For(userId);
         var attempts = 0;
         await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -51,6 +53,7 @@ public sealed class AccountExport(BoundContextFactory contexts, TimeProvider tim
                 throw new IOException("The export was interrupted.");
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
             await using var sink = new DrainingStream(output);
@@ -71,6 +74,7 @@ public sealed class AccountExport(BoundContextFactory contexts, TimeProvider tim
 
     private static async Task WriteEntryAsync(ZipArchive zip, DrainingStream sink, string name, byte[] content, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         await using (var stream = await zip.CreateEntry(name, CompressionLevel.Fastest).OpenAsync(cancellationToken))
         {
             await stream.WriteAsync(content, cancellationToken);
@@ -85,6 +89,7 @@ public sealed class AccountExport(BoundContextFactory contexts, TimeProvider tim
         {
             await foreach (var row in rows.WithCancellation(cancellationToken))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 await JsonSerializer.SerializeAsync(stream, row, Json, cancellationToken);
                 await stream.WriteAsync(NewLine, cancellationToken);
                 await sink.DrainAsync(cancellationToken);
