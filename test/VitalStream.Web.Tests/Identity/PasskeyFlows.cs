@@ -3,7 +3,8 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using VitalStream.Core.Data;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Passkeys;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Web.Tests.Identity;
@@ -51,22 +52,33 @@ internal static class PasskeyFlows
         return await FinishLoginAsync(browser, authenticator, await StartLoginAsync(browser));
     }
 
-    /// <summary>An account whose passkey is <paramref name="authenticator"/>, written straight to the database.</summary>
-    public static async Task<Guid> SeedAccountAsync(BoundContextFactory contexts, SoftwareAuthenticator authenticator)
+    /// <summary>
+    /// An account whose passkey is <paramref name="authenticator"/>, written straight to the database and tagged with the
+    /// host's key as the server tags it (<paramref name="tagged"/> false: a row planted without the key).
+    /// </summary>
+    public static async Task<Guid> SeedAccountAsync(IdentityHost host, SoftwareAuthenticator authenticator, bool tagged = true)
     {
-        var userId = await IdentityFlows.SeedAccountAsync(contexts);
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        await AddPasskeyAsync(host, userId, authenticator, tagged);
+        return userId;
+    }
+
+    /// <summary>Adds <paramref name="authenticator"/> as a passkey of <paramref name="userId"/>, straight to the database.</summary>
+    public static async Task AddPasskeyAsync(IdentityHost host, Guid userId, SoftwareAuthenticator authenticator, bool tagged)
+    {
         authenticator.UserHandle = userId.ToByteArray();
-        await using var context = contexts.For(userId);
-        context.Passkeys.Add(new Passkey
+        var passkey = new Passkey
         {
             Id = Guid.NewGuid(),
             UserId = userId,
             CredentialId = authenticator.CredentialId,
             PublicKey = authenticator.CosePublicKey(),
-            CreatedAt = DateTimeOffset.UtcNow,
-        });
+            CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+        };
+        passkey.RowMac = tagged ? host.Factory.Services.GetRequiredService<PasskeyIntegrity>().Tag(passkey) : null;
+        await using var context = host.Contexts.For(userId);
+        context.Passkeys.Add(passkey);
         await context.SaveChangesAsync();
-        return userId;
     }
 
     public static object Finish(JsonElement started, JsonObject credential)

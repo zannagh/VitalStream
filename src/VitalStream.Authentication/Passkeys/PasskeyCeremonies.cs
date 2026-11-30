@@ -14,9 +14,9 @@ namespace VitalStream.Authentication.Passkeys;
 /// <summary>
 /// WebAuthn registration and sign-in. Challenges come from the server and are checked by the library together with the
 /// origin, the RP id hash, user verification (required) and the signature counter. Every failure looks the same to the
-/// caller: null.
+/// caller: null. Passkey rows carry an integrity tag (<see cref="PasskeyIntegrity"/>) that is checked before a sign-in.
 /// </summary>
-public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts, TimeProvider time)
+public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts, PasskeyIntegrity integrity, TimeProvider time)
 {
     private static readonly AuthenticatorSelection Selection = new()
     {
@@ -69,15 +69,17 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
             return null;
         }
 
-        return new Passkey
+        var passkey = new Passkey
         {
             Id = Guid.NewGuid(),
             UserId = ceremony.UserId,
             CredentialId = credential.Id,
             PublicKey = credential.PublicKey,
             SignCount = credential.SignCount,
-            CreatedAt = time.GetUtcNow(),
+            CreatedAt = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds()),
         };
+        passkey.RowMac = integrity.Tag(passkey);
+        return passkey;
     }
 
     /// <summary>Options for signing in with any discoverable passkey of this relying party.</summary>
@@ -101,8 +103,9 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
             return null;
         }
 
+        // A row added or changed in the database without the instance key fails its tag and signs nobody in.
         var passkey = await FindAsync(response.RawId, cancellationToken);
-        if (passkey is null)
+        if (passkey is null || !integrity.Verify(passkey))
         {
             return null;
         }
