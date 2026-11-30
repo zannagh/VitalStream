@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -18,7 +19,7 @@ namespace VitalStream.Authentication.Devices;
 /// writes, and the phone may sign in only to cancel the reset) and removed when the unpairing proceeds; when it is refused
 /// because the device is the last canceller, it stays held back until the reset ends, which withdraws it.
 /// </summary>
-public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, TimeProvider time)
+public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, ManifestAnchors anchors, TimeProvider time)
 {
     public async Task<UnpairOutcome> UnpairAsync(Guid userId, Guid deviceId, NoticeKind notice, CancellationToken cancellationToken)
     {
@@ -29,10 +30,17 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             var pending = await context.Database.SqlQuery<bool>(
                     $"""
-                    SELECT (reset_due_at IS NOT NULL OR delete_due_at IS NOT NULL) AS "Value"
+                    SELECT (reset_due_at IS NOT NULL) AS "Value"
                     FROM users WHERE id = {userId} FOR UPDATE
                     """)
                 .ToListAsync(cancellationToken);
+
+            // A pending deletion is the anchor's to say (read under the row lock, which a deletion request takes too).
+            if (pending.Count == 1 && anchors.HasDeleteRequest(userId))
+            {
+                pending[0] = true;
+            }
+
             var device = await context.Devices.AsNoTracking()
                 .Where(d => d.Id == deviceId)
                 .Select(d => new { d.RevokedAt })

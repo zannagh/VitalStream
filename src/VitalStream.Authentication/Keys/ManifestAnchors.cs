@@ -97,9 +97,12 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         var presented = Describe(signedManifest);
         lock (gate)
         {
-            if (!Load().TryGetValue(userId, out var entry))
+            if (!Load().TryGetValue(userId, out var entry) || entry is { Committed: null, Pending.Count: 0 })
             {
-                Store(userId, new AnchorEntry { Committed = presented });
+                // Nothing anchored yet (an entry may hold only a deletion request): the stored manifest is adopted once.
+                var adopted = Copy(entry);
+                adopted.Committed = presented;
+                Store(userId, adopted);
                 return presented;
             }
 
@@ -138,6 +141,8 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         ResetRequestIntent = entry?.ResetRequestIntent,
         ResetCarryingOut = entry?.ResetCarryingOut,
         Allowance = entry?.Allowance,
+        DeleteRequestedAt = entry?.DeleteRequestedAt,
+        DeleteRequestIntent = entry?.DeleteRequestIntent,
     };
 
     // Whichever path makes a manifest the committed one (Confirm, or Check finding it stored), a new identity key

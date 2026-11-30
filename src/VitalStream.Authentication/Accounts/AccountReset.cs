@@ -4,7 +4,6 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
-using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -33,19 +32,19 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
         // Whole milliseconds, so the due time the database stores is exactly this request's, for reconciling its intent.
         var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
         var due = now + Delay;
-        return ChangeAsync(
-            userId,
-            context => context.Database.SqlQuery<DateTimeOffset>(
+        return new AccountRowChange
+        {
+            Update = (context, _) => context.Database.SqlQuery<DateTimeOffset>(
                 $"""
                 UPDATE users SET reset_due_at = {due}
                 WHERE id = {userId} AND reset_due_at IS NULL AND identity_public_key IS NOT NULL
                 RETURNING reset_due_at AS "Value"
                 """),
-            NoticeKind.ResetRequested,
-            async context => await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken),
-            cancellationToken,
-            beforeCommit: () => anchors.IntendResetRequest(userId, now),
-            afterCommit: () => anchors.ConfirmResetRequest(userId, now));
+            Notice = NoticeKind.ResetRequested,
+            Unchanged = async context => await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken),
+            BeforeCommit = () => anchors.IntendResetRequest(userId, now),
+            AfterCommit = () => anchors.ConfirmResetRequest(userId, now),
+        }.RunAsync(contexts, userId, time, cancellationToken);
     }
 
     /// <summary>
@@ -57,18 +56,18 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
         // Outside Postgres first, whatever the row says: a reset cancelled here is never carried out.
         anchors.CancelReset(userId);
         var cancelled = false;
-        await ChangeAsync(
-            userId,
-            context => context.Database.SqlQuery<DateTimeOffset>(
+        await new AccountRowChange
+        {
+            Update = (context, _) => context.Database.SqlQuery<DateTimeOffset>(
                 $"""
                 UPDATE users SET reset_due_at = NULL
                 WHERE id = {userId} AND reset_due_at IS NOT NULL AND identity_public_key IS NOT NULL
                 RETURNING now() AS "Value"
                 """),
-            NoticeKind.ResetCancelled,
-            _ => Task.FromResult<DateTimeOffset?>(null),
-            cancellationToken,
-            changed => cancelled |= changed);
+            Notice = NoticeKind.ResetCancelled,
+            Unchanged = _ => Task.FromResult<DateTimeOffset?>(null),
+            ChangedOnce = changed => cancelled |= changed,
+        }.RunAsync(contexts, userId, time, cancellationToken);
 
         // Phones whose unpairing was held back only for this reset are unpaired now (database first, then their grants).
         await unpairings.CompleteAsync(contexts, userId, time.GetUtcNow(), cancellationToken);
@@ -79,38 +78,5 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
     {
         await using var context = contexts.For(userId);
         return await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken);
-    }
-
-    // One attempt: the conditional update, and the notice in the same transaction when it changed the row; otherwise the
-    // current state. A repeat after a lost commit reply finds the row already changed and writes no second notice.
-    private async Task<DateTimeOffset?> ChangeAsync(
-        Guid userId,
-        Func<VitalStreamDbContext, IQueryable<DateTimeOffset>> update,
-        NoticeKind notice,
-        Func<VitalStreamDbContext, Task<DateTimeOffset?>> unchanged,
-        CancellationToken cancellationToken,
-        Action<bool>? changedOnce = null,
-        Action? beforeCommit = null,
-        Action? afterCommit = null)
-    {
-        await using var outer = contexts.For(userId);
-        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var context = contexts.For(userId);
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            var changed = await update(context).ToListAsync(cancellationToken);
-            changedOnce?.Invoke(changed.Count == 1);
-            if (changed.Count == 0)
-            {
-                return await unchanged(context);
-            }
-
-            context.Notices.Add(NoticeRows.New(userId, notice, time.GetUtcNow()));
-            await context.SaveChangesAsync(cancellationToken);
-            beforeCommit?.Invoke();
-            await transaction.CommitAsync(cancellationToken);
-            afterCommit?.Invoke();
-            return (DateTimeOffset?)changed[0];
-        });
     }
 }

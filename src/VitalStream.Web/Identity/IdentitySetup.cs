@@ -80,6 +80,7 @@ public static class IdentitySetup
         account.MapKeyLifecycle();
         account.MapKeyRotation();
         account.MapReset();
+        account.MapDeletion();
         account.MapNotices();
         account.MapDevices();
         account.MapDeviceData();
