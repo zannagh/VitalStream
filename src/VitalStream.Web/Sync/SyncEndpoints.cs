@@ -16,8 +16,8 @@ namespace VitalStream.Web.Sync;
 
 /// <summary>
 /// <c>/sync/v1</c>: enrollment with a pairing code, and, with a device credential, the key manifest, upload, the write
-/// queue, the notice feed, confirming the device after a reset, unpairing itself and cancelling a pending reset. Every database context is
-/// bound to the device's account, never to a session.
+/// queue, the notice feed, confirming the device after a reset, unpairing itself and cancelling a pending reset or
+/// account deletion. Every database context is bound to the device's account, never to a session.
 /// </summary>
 public static class SyncEndpoints
 {
@@ -37,6 +37,7 @@ public static class SyncEndpoints
         device.MapPushToken(app.Services);
         device.MapDelete("/device", UnpairSelfAsync);
         device.MapDelete("/reset", CancelResetAsync);
+        device.MapDelete("/deletion", CancelDeletionAsync);
     }
 
     private static async Task<IResult> EnrollAsync(EnrollRequest body, DeviceEnrollment enrollment, HttpContext http, CancellationToken cancellationToken)
@@ -85,10 +86,10 @@ public static class SyncEndpoints
         return Results.Ok(new ManifestView(manifest, issuedAt, signature));
     }
 
-    private static async Task<IResult> NoticesAsync(DeviceCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
+    private static async Task<IResult> NoticesAsync(DeviceCaller caller, BoundContextFactory contexts, ManifestAnchors anchors, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(caller.UserId);
-        return Results.Ok(await NoticeEndpoints.FeedAsync(context, cancellationToken));
+        return Results.Ok(await NoticeEndpoints.FeedAsync(context, anchors, cancellationToken));
     }
 
     private static async Task<IResult> ConfirmAsync(DeviceCaller caller, DeviceConfirmation confirmation, CancellationToken cancellationToken) =>
@@ -99,4 +100,7 @@ public static class SyncEndpoints
 
     private static async Task<IResult> CancelResetAsync(DeviceCaller caller, AccountReset reset, CancellationToken cancellationToken) =>
         await reset.CancelAsync(caller.UserId, cancellationToken) ? Results.NoContent() : Results.NotFound();
+
+    private static async Task<IResult> CancelDeletionAsync(DeviceCaller caller, AccountDeletion deletion, CancellationToken cancellationToken) =>
+        await deletion.CancelAsync(caller.UserId, cancellationToken) ? Results.NoContent() : Results.NotFound();
 }

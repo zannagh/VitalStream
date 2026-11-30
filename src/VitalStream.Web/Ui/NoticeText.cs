@@ -35,6 +35,8 @@ public static class NoticeText
         [NoticeKind.AppleLinked] = "An Apple account was linked. It can now be used to sign in.",
         [NoticeKind.SignInMethodsTaggedAtUpgrade] = "An update marked your existing passkeys and Apple link as trusted. Check that you recognise every one of them.",
         [NoticeKind.WriteUnverified] = "A phone reported an API write as done, but the written sample has not come back from the phone for a day.",
+        [NoticeKind.DeletionRequested] = "Deleting the account was requested. It is carried out after seven days unless cancelled.",
+        [NoticeKind.DeletionCancelled] = "A requested deletion of the account was cancelled.",
     };
 
     public static string For(string kind) =>

@@ -128,6 +128,7 @@ public static class AuthenticationSetup
         services.AddScoped<RotationWriter>();
         services.AddScoped<KeyRotations>();
         services.AddScoped<AccountReset>();
+        services.AddScoped<AccountDeletion>();
         services.AddHostedService<ResetWorker>();
     }
 

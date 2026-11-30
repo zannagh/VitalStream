@@ -69,8 +69,8 @@ public sealed class DeviceAuthenticator(
                 return DeviceAuthResult.Refused(deviceId);
             }
 
-            // A held-back unpairing lives only as long as the reset it was held back for, as the anchor records it.
-            if (grants.IsUnpairPending(device.Id, device.UserId) && !anchors.HasOpenResetRequest(device.UserId))
+            // A held-back unpairing lives only as long as the reset or deletion it was held back for, as the anchor records it.
+            if (grants.IsUnpairPending(device.Id, device.UserId) && !anchors.HoldsCanceller(device.UserId))
             {
                 return DeviceAuthResult.Refused(deviceId);
             }

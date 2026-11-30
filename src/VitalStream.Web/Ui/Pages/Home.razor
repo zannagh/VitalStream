@@ -3,6 +3,9 @@
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject KeyVault Vault
 @inject AccountReset Reset
+@inject AccountDeletion Deletion
+@inject BoundContextFactory BoundContexts
+@inject ManifestAnchors Anchors
 @inject TimeProvider Time
 @inject PageActions Actions
 @inject NavigationManager Navigation
@@ -26,6 +29,18 @@
             <h2>A reset is pending</h2>
             <p>Everything stored will be erased after <Moment At="due" />. Cancelling needs an <a href="/unlock">unlocked session</a>.</p>
             <button type="submit" class="primary">Cancel the reset</button>
+        }
+    </form>
+</section>
+
+<section>
+    <form method="post" @formname="cancel-deletion" @onsubmit="CancelDeletionAsync">
+        <AntiforgeryToken />
+        @if (feed?.DeletionDueAt is { } deletionDue)
+        {
+            <h2>The account will be deleted</h2>
+            <p>The account and everything stored for it will be deleted after <Moment At="deletionDue" />. Cancelling needs an <a href="/unlock">unlocked session</a>.</p>
+            <button type="submit" class="primary">Cancel the deletion</button>
         }
     </form>
 </section>
@@ -58,7 +73,7 @@
         await using var context = await Contexts.CreateDbContextAsync();
         var account = await context.Users.AsNoTracking().SingleAsync();
         (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
-        feed = await NoticeEndpoints.FeedAsync(context, CancellationToken.None);
+        feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);
     }
 
     private async Task MarkReadAsync()
@@ -71,6 +86,12 @@
     {
         var outcome = await Actions.PostAsync(Http, () => ResetEndpoints.CancelAsync(Viewer, Reset, Vault, Http.RequestAborted));
         Finish(outcome, "Unlock first to cancel the reset.");
+    }
+
+    private async Task CancelDeletionAsync()
+    {
+        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.CancelAsync(Viewer, Deletion, Vault, Anchors, BoundContexts, Time, Http.RequestAborted));
+        Finish(outcome, "Unlock first to cancel the deletion.");
     }
 
     private void Finish(PageOutcome outcome, string locked)

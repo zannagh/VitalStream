@@ -8,7 +8,7 @@ namespace VitalStream.Authentication.Keys;
 /// been confirmed yet (oldest first, a few at most); and the account's reset as far as this server saw it: when one was
 /// requested, intents written before a reset's transaction commits (finalized after it, dropped if the database does not
 /// show it), and the allowance a carried-out reset gives, which alone lets a new identity key without a cross-signature
-/// be anchored.
+/// be anchored; and, the same way, the account's deletion request.
 /// </summary>
 public sealed class AnchorEntry
 {
@@ -27,4 +27,10 @@ public sealed class AnchorEntry
 
     /// <summary>Gets or sets the leave a carried-out reset gives to anchor a new identity key without a cross-signature.</summary>
     public NewIdentityAllowance? Allowance { get; set; }
+
+    /// <summary>Gets or sets when a committed account deletion request was made through this server; null when none waits.</summary>
+    public DateTimeOffset? DeleteRequestedAt { get; set; }
+
+    /// <summary>Gets or sets a deletion request recorded before its transaction committed, until it is confirmed or dropped.</summary>
+    public DateTimeOffset? DeleteRequestIntent { get; set; }
 }
