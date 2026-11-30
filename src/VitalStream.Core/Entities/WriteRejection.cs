@@ -20,4 +20,7 @@ public enum WriteRejection
 
     /// <summary>HealthKit refused or failed the write.</summary>
     Failed,
+
+    /// <summary>The owner muted the consumer on the phone while the write was waiting.</summary>
+    Muted,
 }

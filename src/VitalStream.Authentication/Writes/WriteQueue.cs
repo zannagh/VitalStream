@@ -89,6 +89,11 @@ public sealed class WriteQueue(
                 return WriteResult.Of(WriteOutcome.Forbidden);
             }
 
+            if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id && c.MutedAt != null, cancellationToken))
+            {
+                return WriteResult.Of(WriteOutcome.Muted);
+            }
+
             var existing = await context.WriteQueue.AsNoTracking()
                 .SingleOrDefaultAsync(w => w.CredentialId == credential.Id && w.IdempotencyKey == key, cancellationToken);
             if (existing is not null)

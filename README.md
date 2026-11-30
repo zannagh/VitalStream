@@ -739,15 +739,17 @@ after the write was queued and not claimed by another write; for a delete, the t
 a verified create marks the sample as written by the credential. A write applied but not verified after 24 hours raises
 a notice naming the credential (each write is reported once).
 
-**Phone.** `GET /sync/v1/writes` hands the phone up to 20 of its writes that have not expired, oldest first, each leased
-for 5 minutes (a later fetch hands an unreported one out again). Each carries `id`, `credentialId`, `operation`,
+**Phone.** `GET /sync/v1/writes` hands the phone up to 20 of its writes that have not expired, shared out round robin
+between the consumers that wrote them (each one's oldest first), each leased for 5 minutes (a later fetch hands an unreported one out again). Each carries `id`, `credentialId`, `operation`,
 `type`, `tier`, `confirmation`, `expiresAtMs`, `hpkeEnc`, `ciphertext` and `signature`; the phone recomputes the
 payload hash, checks the signature against its pinned queue-signing key with its own user and device id, refuses
 anything weaker than its own tier table, and opens the payload with its device key. It reports with
 `POST /sync/v1/writes/{id}/ack`: `{"outcome":"applied","sampleUuid":…}` for a create, `{"outcome":"applied"}` for a
 delete, or `{"outcome":"rejected","reason":…}` with `declined`, `bad-signature`, `not-allowed`, `target-mismatch` or
 `failed`. A write is reported once: the same report again answers 204, a different one, one for a write never fetched
-or expired 409, another phone's write 404. Writes not applied within 14 days become `Expired`. A phone waiting for its
+or expired 409, another phone's write 404. Writes not applied within 14 days become `Expired`. `PUT /sync/v1/consumers/{credentialId}/mute` lets the owner mute a
+consumer from the phone: its waiting writes are rejected (`Muted`) and new ones get 403 until
+`DELETE …/mute`. Only a phone that may get writes (active and in the device grant file) can fetch, report or mute. A phone waiting for its
 owner's confirmation after a reset gets 403.
 
 ## Container

@@ -9,7 +9,8 @@ namespace VitalStream.Web.Sync;
 
 /// <summary>
 /// <c>GET /sync/v1/writes</c> leases the phone's next queued writes; <c>POST /sync/v1/writes/{id}/ack</c> reports one
-/// applied or rejected. A device waiting for its owner's confirmation after a reset gets 403 for both.
+/// applied or rejected; <c>PUT</c> and <c>DELETE /sync/v1/consumers/{credentialId}/mute</c> mute and unmute a consumer.
+/// A device waiting for its owner's confirmation after a reset gets 403.
 /// </summary>
 public static class SyncWriteEndpoints
 {
@@ -17,6 +18,8 @@ public static class SyncWriteEndpoints
     {
         device.MapGet("/writes", FetchAsync);
         device.MapPost("/writes/{id:guid}/ack", AckAsync);
+        device.MapPut("/consumers/{credentialId:guid}/mute", (Guid credentialId, DeviceCaller caller, ConsumerMutes mutes, CancellationToken ct) => MuteAsync(credentialId, true, caller, mutes, ct));
+        device.MapDelete("/consumers/{credentialId:guid}/mute", (Guid credentialId, DeviceCaller caller, ConsumerMutes mutes, CancellationToken ct) => MuteAsync(credentialId, false, caller, mutes, ct));
     }
 
     private static async Task<IResult> FetchAsync(DeviceCaller caller, WriteLeases leases, CancellationToken cancellationToken)
@@ -50,6 +53,16 @@ public static class SyncWriteEndpoints
             AckOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
             _ => Results.UnprocessableEntity(),
         };
+    }
+
+    private static async Task<IResult> MuteAsync(Guid credentialId, bool mute, DeviceCaller caller, ConsumerMutes mutes, CancellationToken cancellationToken)
+    {
+        if (caller.NeedsReconfirm)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        return await mutes.SetAsync(caller.UserId, caller.DeviceId, credentialId, mute, cancellationToken) ? Results.NoContent() : Results.NotFound();
     }
 
     private static WriteAck? ToAck(AckRequest body) => body.Outcome switch
