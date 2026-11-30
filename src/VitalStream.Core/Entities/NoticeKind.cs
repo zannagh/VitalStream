@@ -113,4 +113,10 @@ public enum NoticeKind
 
     /// <summary>Apple reported that Sign in with Apple was stopped for the app: the Apple link was removed and every session ended.</summary>
     AppleConsentRevoked,
+
+    /// <summary>
+    /// The deletion was cancelled just as it was being carried out, after the Apple grant had already been revoked: Sign in
+    /// with Apple must be linked again to be used.
+    /// </summary>
+    AppleRelinkNeeded,
 }

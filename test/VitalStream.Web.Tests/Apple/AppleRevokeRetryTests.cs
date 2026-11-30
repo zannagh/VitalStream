@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.Keys;
@@ -159,6 +160,69 @@ public sealed class AppleRevokeRetryTests
         {
             Assert.Equal(2, await context.Notices.CountAsync(n => n.Kind == NoticeKind.DeletionRequestedByApple));
         }
+    }
+
+    [PostgresFact]
+    public async Task UnreadableAppleKey_DoesNotStopAnyDeletion_AndKeepsTheRevocationsPending()
+    {
+        await using var apple = AppleHost.Start();
+        var (first, firstBrowser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        var (second, secondBrowser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        await LinkAsync(apple, firstBrowser);
+        await LinkAsync(apple, secondBrowser);
+        await DeletionRequestTests.RequestAsync(firstBrowser);
+        await DeletionRequestTests.RequestAsync(secondBrowser);
+
+        Assert.NotNull(Tokens(apple).Open(first));
+        Assert.NotNull(Tokens(apple).Open(second));
+
+        // The key is removed from the instance (here: replaced by something that is no key); the cached secret expires.
+        apple.Host.Factory.Services.GetRequiredService<IOptions<AppleSecrets>>().Value.PrivateKey = "no key";
+        apple.Host.Clock.Advance(AccountDeletion.Delay);
+        await RunWorkerAsync(apple);
+        Assert.Equal(2, Tokens(apple).PendingRevokes().Count);
+        apple.Host.Clock.Advance(AppleDeletionHook.FirstPause);
+        await RunWorkerAsync(apple);
+
+        Assert.Equal(0, await DeletionWorkerTests.RowsAsync(apple.Host, first));
+        Assert.Equal(0, await DeletionWorkerTests.RowsAsync(apple.Host, second));
+        Assert.Equal(2, Tokens(apple).PendingRevokes().Count);
+        Assert.Empty(apple.Apple.RevokeRequests);
+    }
+
+    [PostgresFact]
+    public async Task CancelAfterTheRevocation_KeepsTheAccount_AndAsksToLinkAppleAgain()
+    {
+        await using var apple = AppleHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        await LinkAsync(apple, browser);
+        await DeletionRequestTests.RequestAsync(browser);
+        apple.Apple.OnRevoke = async () =>
+        {
+            await using var scope = apple.Host.Factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<AccountDeletion>().CancelAsync(userId, CancellationToken.None);
+        };
+
+        apple.Host.Clock.Advance(AccountDeletion.Delay);
+        await RunWorkerAsync(apple);
+
+        Assert.Single(apple.Apple.RevokeRequests);
+        Assert.NotEqual(0, await DeletionWorkerTests.RowsAsync(apple.Host, userId));
+        await using var context = apple.Host.Contexts.For(userId);
+        Assert.Equal(1, await context.Notices.CountAsync(n => n.Kind == NoticeKind.AppleRelinkNeeded));
+    }
+
+    [PostgresFact]
+    public async Task DeletionNoLongerDue_IsNotRevoked()
+    {
+        await using var apple = AppleHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        await LinkAsync(apple, browser);
+        var hook = apple.Host.Factory.Services.GetServices<IAccountDeletionHook>().OfType<AppleDeletionHook>().Single();
+
+        Assert.Null(await hook.BeforeDeleteAsync(userId, () => false, CancellationToken.None));
+        Assert.Empty(apple.Apple.RevokeRequests);
+        Assert.NotNull(Tokens(apple).Open(userId));
     }
 
     private static async Task LinkAsync(AppleHost apple, Browser browser)

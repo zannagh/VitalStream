@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Logging;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Apple;
 
@@ -11,7 +12,9 @@ namespace VitalStream.Authentication.Apple;
 /// before the deletion's transaction opens; once Apple accepts, the token is forgotten. If Apple refuses or cannot be
 /// reached, the deletion goes ahead anyway (the data must go) and the token stays as a pending revocation, tried again
 /// with growing pauses (<see cref="FirstPause"/>, doubling, at most <see cref="MaxPause"/>) for up to
-/// <see cref="GiveUpAfter"/>, then forgotten. Nothing is logged that names the account.
+/// <see cref="GiveUpAfter"/>, then forgotten. The revocation is made only while the deletion is still due, checked right
+/// before the call; if a cancel lands after it, the worker leaves <see cref="NoticeKind.AppleRelinkNeeded"/>. A key
+/// that cannot sign the client secret counts as a refused call. Nothing is logged that names the account.
 /// </summary>
 public sealed partial class AppleDeletionHook(AppleRefreshTokens refreshTokens, AppleTokenClient client, ILogger<AppleDeletionHook> logger) : IAccountDeletionHook
 {
@@ -23,12 +26,18 @@ public sealed partial class AppleDeletionHook(AppleRefreshTokens refreshTokens, 
 
     public static readonly TimeSpan GiveUpAfter = TimeSpan.FromDays(7);
 
-    public async Task BeforeDeleteAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<NoticeKind?> BeforeDeleteAsync(Guid userId, Func<bool> stillDue, CancellationToken cancellationToken)
     {
-        if (await RevokeAsync(userId, cancellationToken))
+        ArgumentNullException.ThrowIfNull(stillDue);
+
+        // A revoked grant cannot be taken back: only while the deletion is still due, checked right before the call.
+        if (!stillDue() || !await RevokeAsync(userId, cancellationToken))
         {
-            LogRevoked();
+            return null;
         }
+
+        LogRevoked();
+        return NoticeKind.AppleRelinkNeeded;
     }
 
     public void AfterDelete(Guid userId, DateTimeOffset now) => refreshTokens.MarkRevokePending(userId, now, now + FirstPause);
@@ -37,21 +46,34 @@ public sealed partial class AppleDeletionHook(AppleRefreshTokens refreshTokens, 
     {
         foreach (var (userId, since, attempts, next) in refreshTokens.PendingRevokes())
         {
-            if (since + GiveUpAfter <= now)
+            try
             {
-                refreshTokens.Forget(userId);
-                LogGaveUp();
+                await RetryOneAsync(userId, since, attempts, next, now, cancellationToken);
             }
-            else if (next <= now)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                if (await RevokeAsync(userId, cancellationToken))
-                {
-                    LogRevoked();
-                }
-                else
-                {
-                    refreshTokens.Reschedule(userId, attempts + 1, now + Pause(attempts + 1));
-                }
+                // One account's failure never stops the others; nothing is logged that names it.
+                LogRetryFailed(exception.GetType().FullName ?? "unknown");
+            }
+        }
+    }
+
+    private async Task RetryOneAsync(Guid userId, DateTimeOffset since, int attempts, DateTimeOffset next, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (since + GiveUpAfter <= now)
+        {
+            refreshTokens.Forget(userId);
+            LogGaveUp();
+        }
+        else if (next <= now)
+        {
+            if (await RevokeAsync(userId, cancellationToken))
+            {
+                LogRevoked();
+            }
+            else
+            {
+                refreshTokens.Reschedule(userId, attempts + 1, now + Pause(attempts + 1));
             }
         }
     }
@@ -83,6 +105,9 @@ public sealed partial class AppleDeletionHook(AppleRefreshTokens refreshTokens, 
 
     [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Revoking the Apple grant of a deleted account failed; it is tried again later")]
     private partial void LogRevokeFailed();
+
+    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Retrying a pending Apple revocation failed ({ThrownType})")]
+    private partial void LogRetryFailed(string thrownType);
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Gave up revoking the Apple grant of a deleted account after seven days")]
     private partial void LogGaveUp();
