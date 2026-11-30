@@ -127,6 +127,9 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Apple:AppBundleId` | `me.zannagh.vitalstream` | The iOS app's bundle id: the audience of identity tokens the app sends |
 | `VitalStream:Apple:KeyRingDirectory` | `/var/lib/vitalstream/apple-keyring` | The key ring that seals Apple sign-in state. Writable, persistent, outside the database and its backups |
 | `APPLE_SIGNIN_PRIVATE_KEY`, `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_TEAM_ID`, `APPLE_SIGNIN_SERVICES_ID` | none | The Sign in with Apple key (PEM of the .p8), its key id, the team id and the Services ID, as environment variables. Required when Apple is enabled |
+| `VitalStream:Apns:Enabled` | `false` | Send phones a silent hint when a write is queued for them (see Write queue). Off, phones poll and the push-token paths do not exist |
+| `VitalStream:Apns:UseSandbox` | `false` | Send hints through Apple's development gateway |
+| `APNS_PRIVATE_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | none | The APNs token key (PEM of the .p8), its key id, the team id and the app's bundle id, as environment variables. Required when APNs is enabled |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
@@ -752,6 +755,14 @@ deleted 30 days after they were queued, like deleted samples' tombstones; their 
 consumer from the phone: its waiting writes are rejected (`Muted`) and new ones get 403 until
 `DELETE …/mute`. Only a phone that may get writes (active and in the device grant file) can fetch, report or mute. A phone waiting for its
 owner's confirmation after a reset gets 403.
+
+**Push hint (optional).** Only an instance that holds an APNs key (`VitalStream:Apns:Enabled` and the `APNS_*`
+variables; the host does not start when one is missing or malformed, and the message names the variable, never its
+value) sends hints; every other instance relies on the phone polling. A phone registers its APNs device token with
+`PUT /sync/v1/device/push-token` (`{"token":"<hex>"}`) and removes it with `DELETE`. When a write is queued for it, the
+phone gets a silent background notification with the fixed body `{"aps":{"content-available":1},"w":1}`, at most one
+every 20 minutes; it says nothing about the write, which the phone fetches over its own sync. Hints are sent from a
+bounded in-process queue, never in the request that queues the write, and a token APNs reports as gone is forgotten.
 
 ## Container
 
