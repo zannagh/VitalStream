@@ -75,7 +75,34 @@ public struct APIClient: Sendable {
         else {
             return url
         }
-        components.percentEncodedQuery = query
+        // Foundation aborts on a query that is not valid percent-encoding, so such a query (a space, a stray `%`) is
+        // encoded first; a valid one is kept exactly as given.
+        components.percentEncodedQuery = isPercentEncoded(query)
+            ? query
+            : query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
         return components.url ?? url
+    }
+
+    /// Whether every character is allowed in a query and every `%` starts a two-digit hex escape.
+    static func isPercentEncoded(_ query: String) -> Bool {
+        let scalars = Array(query.unicodeScalars)
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if scalar == "%" {
+                guard index + 2 < scalars.count, scalars[index + 1].properties.isASCIIHexDigit,
+                      scalars[index + 2].properties.isASCIIHexDigit
+                else {
+                    return false
+                }
+                index += 3
+                continue
+            }
+            guard CharacterSet.urlQueryAllowed.contains(scalar) else {
+                return false
+            }
+            index += 1
+        }
+        return true
     }
 }

@@ -68,4 +68,21 @@ struct NetworkingTests {
         #expect(url.path() == "/vs/api/v1/samples")
         #expect(url.query() == "since=1")
     }
+
+    @Test(arguments: ["cursor=a b", "x=%zz", "q=100%", "x=1?2"])
+    func oddQueriesNeverCrash(query: String) throws {
+        let base = try #require(URL(string: "https://health.example"))
+        let url = APIClient.url(for: "/a?" + query, on: base)
+        #expect(url.host() == "health.example")
+        #expect(url.path() == "/a")
+    }
+
+    @Test func validQueriesAreKeptAsGiven() throws {
+        let base = try #require(URL(string: "https://health.example"))
+        #expect(APIClient.url(for: "/a?q=a%20b&x=1", on: base).query() == "q=a%20b&x=1")
+        #expect(APIClient.url(for: "/a?x=%zz", on: base).query() == "x=%25zz")
+        #expect(APIClient.isPercentEncoded("a=%2F"))
+        #expect(!APIClient.isPercentEncoded("a=%2"))
+        #expect(!APIClient.isPercentEncoded("a b"))
+    }
 }
