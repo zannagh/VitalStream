@@ -22,6 +22,8 @@
   <!-- Placeholders: the final wording comes with the consent texts, before the first HealthKit call. -->
   <key>NSHealthShareUsageDescription</key><string>Placeholder: VitalStream reads the health data you choose and uploads it, end-to-end encrypted, to your own VitalStream server.</string>
   <key>NSHealthUpdateUsageDescription</key><string>Placeholder: VitalStream writes health data that you confirm on this iPhone, from apps you connected to your own server.</string>
+  <key>NSCameraUsageDescription</key><string>VitalStream uses the camera to scan the pairing code your own server shows.</string>
+  <key>NSFaceIDUsageDescription</key><string>VitalStream asks for Face ID before it unpairs this iPhone from your server.</string>
   <key>UIRequiredDeviceCapabilities</key>
   <array>
     <string>arm64</string>
