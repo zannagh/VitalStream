@@ -18,7 +18,7 @@ public sealed class AccountCreatorTests
     {
         await using var host = IdentityHost.Start();
         using var existing = new SoftwareAuthenticator();
-        await PasskeyFlows.SeedAccountAsync(host.Contexts, existing);
+        await PasskeyFlows.SeedAccountAsync(host, existing);
         var accounts = new AccountCreator(host.Contexts, new SessionStore(host.Contexts, host.Clock), host.Clock);
         var userId = Guid.NewGuid();
         var ceremony = new RegistrationCeremony(null!, userId, "Racer", Grant: null, GrantHash: null);

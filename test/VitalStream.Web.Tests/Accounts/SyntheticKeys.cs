@@ -40,8 +40,19 @@ internal static class SyntheticKeys
                 WrappedPrivateKey = rootKey.SealPrivateKey(key, slot),
             };
         }).ToList();
+        using var qsk = SigningKeys.Create();
+        user.ManifestCounter = 1;
+        user.Manifest = ManifestSigner.Sign(ManifestRows.Build(user, 1, SigningKeys.PublicKeyBytes(qsk), groups, null), identity);
         return (rootKey, user, groups);
     }
+
+    /// <summary>An empty manifest anchor on a fresh file: each account adopts the first manifest it is asked about.</summary>
+    public static ManifestAnchors Anchors() => new(
+        Microsoft.Extensions.Options.Options.Create(new InstanceKeyOptions
+        {
+            AnchorFile = Path.Combine(Path.GetTempPath(), "vitalstream-anchors-" + Guid.NewGuid().ToString("N"), "anchors.json"),
+        }),
+        TimeProvider.System);
 
     /// <summary>
     /// Gives a seeded account keys whose passphrase wrap uses <paramref name="kdf"/>; returns the wrap's id. With
@@ -62,10 +73,11 @@ internal static class SyntheticKeys
         await using var context = contexts.For(userId);
         var user = await context.Users.SingleAsync();
         (user.KeyEpoch, user.IdentityPublicKey, user.WrappedIdentityKey) = (1, made.IdentityPublicKey, made.WrappedIdentityKey);
-        if (queueSigningPublicKey is not null)
+
+        // Every seeded account gets manifest 1: keys are only ever opened for an account whose manifest is anchored.
+        using (var identity = rootKey.OpenPrivateKey(RootSealSlot.Identity(userId, 1), made.WrappedIdentityKey!))
         {
-            using var identity = rootKey.OpenPrivateKey(RootSealSlot.Identity(userId, 1), made.WrappedIdentityKey!);
-            user.Manifest = ManifestSigner.Sign(ManifestRows.Build(user, 1, queueSigningPublicKey, groups, null), identity);
+            user.Manifest = ManifestSigner.Sign(ManifestRows.Build(user, 1, queueSigningPublicKey ?? instance.QueueSigningPublicKey, groups, null), identity);
             user.ManifestCounter = 1;
         }
 

@@ -184,7 +184,12 @@ deleted. Whoever presents it creates the owner account, so keep
 the file private and claim the instance soon after the first start. Open the public origin in a browser, enter the
 token and a name, and create a passkey: that passkey is how the owner signs in from then on.
 
-**Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). The relying party id is the host name of the public
+**Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). Every passkey row carries an integrity tag,
+`HMAC(pepper-derived key, canon("VS1","passkey-row",id,user_id,credential_id,public_key,created_at))`, checked before a
+sign-in, so a passkey row someone added or changed in the database signs nobody in. **Upgrading:** the first start of
+this version tags every existing passkey once and writes `passkey-tags-v1.done` next to the manifest anchor file; after
+that, an untagged row is never tagged and stays refused. Until that first tagging has finished (it runs in the
+background), existing passkeys cannot sign in. The relying party id is the host name of the public
 origin, and only that exact origin is accepted, so a passkey made for one host name does not work on another: choose the
 host name before claiming. Passkeys must be discoverable and verify the user (biometrics or device PIN). Challenges are
 issued by the server and nothing is kept for a ceremony in progress: its state is sealed with a key that lives only in
@@ -466,6 +471,21 @@ manifests (a lost or replaced data volume), the host logs an error at start, or,
 anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
 removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
 restored manifest as on first use. Phones still refuse any manifest older than the one they pinned.
+
+**Identity key anchor.** The anchor also records the identity key of each anchored manifest, so the account's keys are
+pinned outside Postgres the way a phone pins them. Keys are opened (unlock, recovery, the end of a rotation) and a
+pairing code is handed out, or a phone enrolled, only when the account's stored identity key and key epoch are those of
+its stored manifest and the anchor vouches for that manifest. A root key, identity key, group keys or a recovery or
+passphrase wrap someone planted in the database therefore unlock nothing, however well they open, and a phone never
+pins a planted identity key. A new manifest is anchored only if it follows an anchored one as a phone would accept it:
+the same identity key with a higher counter, or a new identity key cross-signed by the anchored one (full rotation,
+recovery). The one other way to a new identity key is a reset: its request time is recorded in the anchor, and the
+worker carries a reset out only once that recorded time is 72 hours old (a due time set in the database alone does
+nothing; cancelling clears the record first). Only then may the next setup anchor a new identity key without a
+cross-signature, once. Anchor entries written before identity keys were recorded are completed at start (and at the
+next sync) from the stored manifest when its hash matches; an entry that cannot be completed refuses key changes until
+the operator removes it while the host is stopped, as above, which is also how an operator confirms a key change the
+anchor cannot see.
 
 **Upload.** `POST /sync/v1/batches` takes one batch: batch id, content hash, key and group epoch, the data key as the
 phone sealed it to the group key, and up to 500 samples (1 MiB of ciphertext) of that one group, each with its plaintext

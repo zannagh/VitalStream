@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -12,17 +13,23 @@ namespace VitalStream.Authentication.Devices;
 /// hash and owned by the account. Only an unlocked session with a recently typed passphrase may ask for one (the
 /// endpoint checks that), whether it shows the code as a QR code or is the phone itself after a passphrase unlock.
 /// </summary>
-public sealed class PairingCodes(BoundContextFactory contexts, TimeProvider time)
+public sealed class PairingCodes(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
 {
-    /// <summary>A new code, or null when the account has no keys or already holds the most unused codes it may.</summary>
+    /// <summary>
+    /// A new code, or null when the account has no keys, its identity key is not the anchored one, or it already holds
+    /// the most unused codes it may.
+    /// </summary>
     public async Task<IssuedPairingCode?> IssueAsync(Guid userId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         await using var context = contexts.For(userId);
-        var identity = await context.Users.Select(u => u.IdentityPublicKey).SingleAsync(cancellationToken);
+        var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+        var identity = user.IdentityPublicKey;
         var live = await context.OneTimeTokens
             .CountAsync(t => t.Purpose == TokenPurpose.Pairing && t.UsedAt == null && t.ExpiresAt > now, cancellationToken);
-        if (identity is null || live >= DevicePolicy.MaxLivePairingCodes)
+
+        // The phone pins the identity key handed out here: it must be the anchored one, not one planted in the database.
+        if (identity is null || live >= DevicePolicy.MaxLivePairingCodes || !anchors.VouchesFor(user))
         {
             return null;
         }

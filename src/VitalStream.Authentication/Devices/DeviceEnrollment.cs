@@ -4,6 +4,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -16,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// one transaction. The phone chose its first secret and sent its hash, so a retry after a lost reply (with the same code
 /// and hash) is recognised and answered with the same device, while another phone presenting the spent code is refused.
 /// </summary>
-public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider time)
+public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
 {
     public async Task<EnrollmentResult> EnrollAsync(Enrollment request, CancellationToken cancellationToken)
     {
@@ -76,8 +77,9 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, TimeProvider 
             return earlier is null ? EnrollmentResult.Refused : new EnrollmentResult(EnrollmentOutcome.Enrolled, earlier.Id, earlier.ExpiresAt);
         }
 
-        var hasKeys = await context.Users.AnyAsync(u => u.IdentityPublicKey != null, cancellationToken);
-        if (!hasKeys)
+        // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database.
+        var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+        if (user.IdentityPublicKey is null || !anchors.VouchesFor(user))
         {
             return EnrollmentResult.Refused;
         }

@@ -21,7 +21,7 @@ public sealed class AnchorFileTests
     {
         var directory = Path.Combine(Path.GetTempPath(), "vitalstream-anchor-" + Guid.NewGuid().ToString("N"));
         var settings = new InstanceKeyOptions { AnchorFile = Path.Combine(directory, "anchors.json") };
-        var anchors = new ManifestAnchors(Options.Create(settings));
+        var anchors = new ManifestAnchors(Options.Create(settings), TimeProvider.System);
         var userId = Guid.NewGuid();
         var (one, two) = (ManifestAnchorsTests.Signed(userId, 1), ManifestAnchorsTests.Signed(userId, 2));
         Assert.NotNull(anchors.Check(userId, one));

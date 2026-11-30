@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -13,9 +14,11 @@ namespace VitalStream.Authentication.Accounts;
 /// its point), only a fresh sign-in and an explicit confirmation, and is carried out <see cref="Delay"/> later by the
 /// <see cref="ResetWorker"/>. Until then an unlocked session of the account can cancel it (and, later, an enrolled
 /// device), never a session that only signed in; a full rotation or recovery also cancels it. Every step leaves a
-/// notice. Each change is one transaction inside the execution strategy, safe to repeat.
+/// notice. Each change is one transaction inside the execution strategy, safe to repeat. The request time is also
+/// recorded in the manifest anchor (outside Postgres), and the worker carries a reset out only once that recorded time
+/// is <see cref="Delay"/> old, so a due time set in the database alone resets nothing.
 /// </summary>
-public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time)
+public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
 {
     public static readonly TimeSpan Delay = TimeSpan.FromHours(72);
 
@@ -25,7 +28,8 @@ public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time
     /// </summary>
     public Task<DateTimeOffset?> RequestAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var due = time.GetUtcNow() + Delay;
+        var now = time.GetUtcNow();
+        var due = now + Delay;
         return ChangeAsync(
             userId,
             context => context.Database.SqlQuery<DateTimeOffset>(
@@ -36,7 +40,8 @@ public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time
                 """),
             NoticeKind.ResetRequested,
             async context => await context.Users.Select(u => u.ResetDueAt).SingleAsync(cancellationToken),
-            cancellationToken);
+            cancellationToken,
+            beforeCommit: () => anchors.RequestReset(userId, now));
     }
 
     /// <summary>
@@ -45,6 +50,8 @@ public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time
     /// </summary>
     public async Task<bool> CancelAsync(Guid userId, CancellationToken cancellationToken)
     {
+        // Outside Postgres first, whatever the row says: a reset cancelled here is never carried out.
+        anchors.CancelReset(userId);
         var cancelled = false;
         await ChangeAsync(
             userId,
@@ -75,7 +82,8 @@ public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time
         NoticeKind notice,
         Func<VitalStreamDbContext, Task<DateTimeOffset?>> unchanged,
         CancellationToken cancellationToken,
-        Action<bool>? changedOnce = null)
+        Action<bool>? changedOnce = null,
+        Action? beforeCommit = null)
     {
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -91,6 +99,7 @@ public sealed class AccountReset(BoundContextFactory contexts, TimeProvider time
 
             context.Notices.Add(NoticeRows.New(userId, notice, time.GetUtcNow()));
             await context.SaveChangesAsync(cancellationToken);
+            beforeCommit?.Invoke();
             await transaction.CommitAsync(cancellationToken);
             return (DateTimeOffset?)changed[0];
         });
