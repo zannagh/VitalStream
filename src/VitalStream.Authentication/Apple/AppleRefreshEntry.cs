@@ -15,4 +15,13 @@ public sealed class AppleRefreshEntry
     public byte[] Ciphertext { get; set; } = [];
 
     public DateTimeOffset StoredAt { get; set; }
+
+    /// <summary>Gets or sets, once the account is deleted but Apple has not yet accepted the revocation, since when.</summary>
+    public DateTimeOffset? RevokePendingSince { get; set; }
+
+    /// <summary>Gets or sets when the next revocation attempt is due.</summary>
+    public DateTimeOffset? NextAttemptAt { get; set; }
+
+    /// <summary>Gets or sets how many revocation attempts failed after the deletion.</summary>
+    public int Attempts { get; set; }
 }

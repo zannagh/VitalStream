@@ -59,6 +59,9 @@ internal sealed class FakeApple : IDisposable
     /// <summary>Gets or sets a value indicating whether the revoke endpoint fails.</summary>
     public bool RevokeFails { get; set; }
 
+    /// <summary>Gets or sets what runs while the revoke endpoint answers (a test looking at the server meanwhile).</summary>
+    public Func<Task>? OnRevoke { get; set; }
+
     /// <summary>The refresh token the token endpoint hands out with <paramref name="code"/>.</summary>
     public static string RefreshTokenFor(string code) => "synthetic-refresh-" + code;
 

@@ -66,6 +66,12 @@ public sealed partial class DeletionWorker(
                 LogFailed(exception.GetType().FullName ?? "unknown");
             }
         }
+
+        // Work the hooks left over from earlier deletions (a revocation Apple refused, say).
+        foreach (var hook in hooks)
+        {
+            await hook.RetryAsync(now, cancellationToken);
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -86,6 +92,18 @@ public sealed partial class DeletionWorker(
 
     private async Task<bool> DeleteAsync(BoundContextFactory contexts, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        if (!anchors.IsDeleteDue(userId, now, AccountDeletion.Delay))
+        {
+            return false;
+        }
+
+        // Calls outside (revoking at Apple) run before the transaction, never while the account row is locked; they are
+        // repeat-safe, and the transaction checks the request again under the lock.
+        foreach (var hook in hooks)
+        {
+            await hook.BeforeDeleteAsync(userId, cancellationToken);
+        }
+
         await using var outer = contexts.For(userId);
         var deleted = await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -101,10 +119,6 @@ public sealed partial class DeletionWorker(
             }
 
             anchors.BeginDelete(userId, now);
-            foreach (var hook in hooks)
-            {
-                await hook.BeforeDeleteAsync(userId, cancellationToken);
-            }
 
             // Rights outside Postgres go first: phones (held-back ones included) and the credentials' write grants.
             var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
@@ -115,10 +129,7 @@ public sealed partial class DeletionWorker(
             await transaction.CommitAsync(cancellationToken);
             anchors.FinishDelete(userId, now);
             unpairings.Finish(userId, held);
-            foreach (var hook in hooks)
-            {
-                hook.AfterDelete(userId);
-            }
+            AfterDelete(userId, now);
 
             return true;
         });
@@ -144,7 +155,20 @@ public sealed partial class DeletionWorker(
         foreach (var userId in pending)
         {
             var row = rows.GetValueOrDefault(userId);
-            anchors.ReconcileDelete(userId, row is not null, row?.DeleteDueAt, AccountDeletion.Delay, now);
+
+            // A deletion whose commit reply was lost is finished here: the hooks' after-step runs for it too.
+            if (anchors.ReconcileDelete(userId, row is not null, row?.DeleteDueAt, AccountDeletion.Delay, now))
+            {
+                AfterDelete(userId, now);
+            }
+        }
+    }
+
+    private void AfterDelete(Guid userId, DateTimeOffset now)
+    {
+        foreach (var hook in hooks)
+        {
+            hook.AfterDelete(userId, now);
         }
     }
 
