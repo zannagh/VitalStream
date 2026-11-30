@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// for phones paired before the file existed, pair the phone again. Every change builds a new table, writes it durably
 /// and only then replaces the one in memory, under one lock (the instance runs as one replica).
 /// </summary>
-public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options)
+public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvider time)
 {
     private readonly Lock gate = new();
 
@@ -26,7 +26,7 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options)
     /// <summary>Records an enrolling phone. Call before its row commits; a failure stops the commit.</summary>
     public void Grant(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
     {
-        var grant = new DeviceGrant { UserId = userId, KeyHash = SHA256.HashData(publicKey) };
+        var grant = new DeviceGrant { UserId = userId, KeyHash = SHA256.HashData(publicKey), GrantedAt = time.GetUtcNow() };
         lock (gate)
         {
             Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = grant });
@@ -87,10 +87,20 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options)
         }
     }
 
+    /// <summary>The recorded phones granted before <paramref name="before"/>, for the sweep.</summary>
+    public IReadOnlyList<(Guid DeviceId, Guid UserId)> GrantedBefore(DateTimeOffset before)
+    {
+        lock (gate)
+        {
+            return [.. Load().Where(e => e.Value.GrantedAt < before).Select(e => (e.Key, e.Value.UserId))];
+        }
+    }
+
     private static bool Matches(DeviceGrant grant, ReadOnlySpan<byte> publicKey) =>
         CryptographicOperations.FixedTimeEquals(grant.KeyHash, SHA256.HashData(publicKey));
 
-    private static DeviceGrant Copy(DeviceGrant grant, bool suspended) => new() { UserId = grant.UserId, KeyHash = grant.KeyHash, Suspended = suspended };
+    private static DeviceGrant Copy(DeviceGrant grant, bool suspended) =>
+        new() { UserId = grant.UserId, KeyHash = grant.KeyHash, Suspended = suspended, GrantedAt = grant.GrantedAt };
 
     private Dictionary<Guid, DeviceGrant> Load() => entries ??= DurableJsonFile.Read<DeviceGrant>(options.Value.DeviceGrantFile);
 

@@ -63,6 +63,8 @@ public static class AuthenticationSetup
         services.AddSingleton<DeviceTokenKeys>();
         services.AddSingleton<TokenHashes>();
         services.AddSingleton<DeviceGrants>();
+        services.AddSingleton<DeviceGrantSweep>();
+        services.AddHostedService(provider => provider.GetRequiredService<DeviceGrantSweep>());
         services.AddScoped<DeviceEnrollment>();
         services.AddScoped<DeviceUnpairing>();
         services.AddScoped<DeviceAuthenticator>();
