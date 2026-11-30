@@ -56,6 +56,9 @@ internal sealed class SyntheticPhone : IDisposable
 
     public static SyntheticPhone Unenrolled(IdentityHost host) => new(host);
 
+    /// <summary>A phone for a device row someone wrote straight into the database, with a secret they know.</summary>
+    public static SyntheticPhone Forged(IdentityHost host, Guid deviceId, byte[] secret) => new(host) { DeviceId = deviceId, Secret = secret };
+
     public static object EnrollBody(string code, byte[] secret)
     {
         using var key = GroupKeys.Create();

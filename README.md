@@ -5,7 +5,7 @@ A self-hostable open-source application that collects Apple HealthKit data and p
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
 PostgreSQL database, account setup with the encryption keys, phone pairing and upload of encrypted samples, API
 credentials, the web pages for the account, where the owner can read their samples, read endpoints of the REST API, and
-the write queue's API side (consumers queue writes; the phone's side of the queue comes next).
+and the write queue between API consumers and the phone.
 
 ## Layout
 
@@ -724,8 +724,34 @@ titles are fixed texts: nothing the client sent is echoed.
   the database), and at most 50 writes of one credential waiting for the phone at once, 5 of them of restricted types;
   past any of these the answer is 429.
 
+**Deletes.** `DELETE /api/v1/samples/{uuid}` queues the deletion of a sample that this same credential wrote: one whose
+write the phone reported as applied and that then came back in an upload. Any other sample, also one the phone
+uploaded itself or another credential wrote, answers 404. The credential still needs a write scope for the type, and the
+item goes to the phone that uploaded the sample (409 if it is no longer active); restricted types need confirmation
+every time, standard types for the first delete of a credential and type. The optional `Idempotency-Key` header
+defaults to one key per sample, so a repeat returns the same write. The phone checks the target's HealthKit metadata
+before it deletes anything.
+
 **Status.** `GET /api/v1/writes/{id}` shows a write to the credential that made it, if it holds `writes:read` (403
-otherwise); any other id answers 404.
+otherwise); any other id answers 404. `verified` turns true, and `sampleUuid` appears, only once the phone's own sync
+shows the write: for a create, a sample with the UUID the phone reported, of the same type, times and phone, uploaded
+after the write was queued and not claimed by another write; for a delete, the target's tombstone from that phone. Only
+a verified create marks the sample as written by the credential. A write applied but not verified after 24 hours raises
+a notice naming the credential (each write is reported once).
+
+**Phone.** `GET /sync/v1/writes` hands the phone up to 20 of its writes that have not expired, shared out round robin
+between the consumers that wrote them (each one's oldest first), each leased for 5 minutes (a later fetch hands an unreported one out again). Each carries `id`, `credentialId`, `operation`,
+`type`, `tier`, `confirmation`, `expiresAtMs`, `hpkeEnc`, `ciphertext` and `signature`; the phone recomputes the
+payload hash, checks the signature against its pinned queue-signing key with its own user and device id, refuses
+anything weaker than its own tier table, and opens the payload with its device key. It reports with
+`POST /sync/v1/writes/{id}/ack`: `{"outcome":"applied","sampleUuid":…}` for a create, `{"outcome":"applied"}` for a
+delete, or `{"outcome":"rejected","reason":…}` with `declined`, `bad-signature`, `not-allowed`, `target-mismatch` or
+`failed`. A write is reported once: the same report again answers 204, a different one, one for a write never fetched
+or expired 409, another phone's write 404. Writes not applied within 14 days become `Expired`. Finished writes (applied, rejected, expired) are
+deleted 30 days after they were queued, like deleted samples' tombstones; their idempotency keys can then be used again. `PUT /sync/v1/consumers/{credentialId}/mute` lets the owner mute a
+consumer from the phone: its waiting writes are rejected (`Muted`) and new ones get 403 until
+`DELETE …/mute`. Only a phone that may get writes (active and in the device grant file) can fetch, report or mute. A phone waiting for its
+owner's confirmation after a reset gets 403.
 
 ## Container
 
