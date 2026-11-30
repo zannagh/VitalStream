@@ -2,13 +2,14 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Sessions;
 
 /// <summary>Issues, resumes and revokes server-side sessions.</summary>
-public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashes, SessionIntegrity integrity, TimeProvider time)
+public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashes, SessionIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>A new session for <paramref name="userId"/>, not yet saved: the caller adds it to its own transaction.</summary>
     public IssuedSession Create(Guid userId)
@@ -66,7 +67,8 @@ public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashe
         var session = await sessions.AsNoTracking().SingleOrDefaultAsync(s => s.IdHash == hash, cancellationToken);
 
         // Whose session and how old come from the row; a row moved to another account or made younger fails its tag.
-        if (session is null || !integrity.Verify(session))
+        // A session of a deleted account (its rows put back from a backup) is no session.
+        if (session is null || !integrity.Verify(session) || anchors.IsDeleted(session.UserId))
         {
             return null;
         }

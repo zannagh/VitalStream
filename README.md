@@ -462,6 +462,29 @@ whatever its row says. Deleting the owner account leaves the server without an o
 next start, and the delete page says so. While a deletion is pending the last
 enrolled phone cannot be unpaired (see Devices); cancelling completes such a held-back unpairing.
 
+**Carrying out a deletion.** A worker looks every minute for deletions whose request the anchor confirmed at least 7
+days ago; that alone makes one due (`users.delete_due_at` is display only; while the anchor is lost nothing is
+deleted). For each, in one transaction with the account row locked: the anchor marks the
+deletion as being carried out; the phones' grants (held-back ones included, through the same unpairing completion every
+reset path uses) and the API credentials' write grants are withdrawn from their files outside Postgres; the account's
+keys are dropped from this process; and every row of the account goes, in every table, the account row last. A failed
+transaction leaves the account and its request in place, with those grants already gone (rights are only ever taken
+away first), and the next run tries again; if the owner cancels after such a failure, a notice tells them to pair their
+phones again and to make API credentials that write again; a commit whose reply was lost is finished from the database at the next run.
+Each deletion logs one line without any identifier. Deleting the owner account leaves the instance without an owner:
+it then issues a setup token again (see Sign-in), and the remaining accounts keep working but cannot invite anyone.
+
+**What the anchor keeps of a deleted account.** Only a tombstone: the deletion time, under the key
+`SHA-256(canon("VS1","deleted-account",user_id))` (first 16 bytes), so the file no longer lists the account's id, its
+manifests, identity key or request times. Whoever holds the id (an older database backup does) is still recognised:
+the anchor never vouches for that account's manifest again and takes no new one for it, and every way in refuses the
+account: sessions, passkey and Apple sign-in, API credentials and phones. An account put back from a backup therefore
+cannot sign in, unlock, pair, sync or read. The tombstones live only in the anchor file: if that file is lost or rolled back
+(which needs access to the data volume, not just the database), they are gone with it, and the check does not look at
+whether the anchor is marked lost. A due deletion is retried every minute; one account that fails is logged by
+exception type and does not hold up the others. Tombstones are never removed; they hold no personal data beyond the
+time.
+
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
 signed again with the new key at its next unlock; phones accept a new queue-signing key within one key epoch. Write-queue
 items signed with the old key are refused once phones have the new manifest.

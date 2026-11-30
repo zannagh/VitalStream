@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -14,7 +15,7 @@ namespace VitalStream.Authentication.Apple;
 /// address can be shared, changed, recycled or relayed, and matching on it would hand an account to whoever controls
 /// an address. Each identifier links to one account, each account has at most one, and a link is never moved.
 /// </summary>
-public sealed class AppleAccounts(BoundContextFactory contexts, AppleAccountIntegrity integrity, TimeProvider time)
+public sealed class AppleAccounts(BoundContextFactory contexts, AppleAccountIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>
     /// The account <paramref name="subject"/> is linked to, or null; also null for a link whose integrity tag does not
@@ -23,7 +24,7 @@ public sealed class AppleAccounts(BoundContextFactory contexts, AppleAccountInte
     public async Task<Guid?> FindUserAsync(string subject, CancellationToken cancellationToken)
     {
         var link = await FindLinkAsync(subject, cancellationToken);
-        return link is not null && integrity.Verify(link) ? link.UserId : null;
+        return link is not null && integrity.Verify(link) && !anchors.IsDeleted(link.UserId) ? link.UserId : null;
     }
 
     /// <summary>The account's linked Apple account, or null.</summary>
