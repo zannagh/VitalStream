@@ -1,6 +1,7 @@
 @page "/devices"
 @using Microsoft.Extensions.Options
 @using VitalStream.Authentication.Devices
+@using VitalStream.Crypto.Keys
 @using VitalStream.Web.Devices
 @using VitalStream.Web.Hosting
 @inject RequestUser Viewer
@@ -41,6 +42,10 @@
             <rect width="@qr.Size" height="@qr.Size" fill="#ffffff" />
             <path d="@qr.Path" fill="#000000" />
         </svg>
+        <p>
+            After the scan, the phone shows these words for this server's identity key. Continue there only if they match:
+            <strong class="fingerprint-words">@identityWords</strong>
+        </p>
         <p>Valid until <Moment At="validUntil" />. Without a camera, sign in on the phone with your passkey instead.</p>
     }
 </section>
@@ -48,6 +53,7 @@
 @code {
     private IReadOnlyList<DeviceView> devices = [];
     private PairingQrCode? qr;
+    private string identityWords = string.Empty;
     private DateTimeOffset validUntil;
     private string? error;
     private bool stepUpNeeded;
@@ -75,6 +81,7 @@
         if (outcome.Value is PairingOffer offer)
         {
             (qr, validUntil) = (PairingQrCode.For(offer), offer.ExpiresAt);
+            identityWords = string.Join(' ', FingerprintWords.For(Convert.FromHexString(offer.IdentityKeyFingerprint)));
             return;
         }
 

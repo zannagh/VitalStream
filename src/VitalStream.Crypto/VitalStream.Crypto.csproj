@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="TypeGroups/vs1-type-groups.json" LogicalName="VitalStream.Crypto.vs1-type-groups.json" />
+    <!-- The list the passphrase generator embeds, shared for the fingerprint words. -->
+    <EmbeddedResource Include="../VitalStream.Authentication/Passphrases/eff-large-wordlist.txt" Link="Keys/eff-large-wordlist.txt" LogicalName="VitalStream.Crypto.eff-large-wordlist.txt" />
   </ItemGroup>
 
   <ItemGroup>

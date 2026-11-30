@@ -1,0 +1,47 @@
+{
+  "description": "VS1 fingerprint words, shown on both screens at first pairing. A 32-byte key fingerprint gives eight words: word i is number (the big-endian u32 of bytes 4i..4i+3) mod 7776, counted from 0, of the EFF large wordlist (CC BY 3.0 US) in its published order (src/VitalStream.Authentication/Passphrases/eff-large-wordlist.txt). fingerprint is hex. Computed with a separate script, not by either implementation. Synthetic test vector.",
+  "cases": [
+    {
+      "name": "all zero",
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+      "words": [
+        "abacus",
+        "abacus",
+        "abacus",
+        "abacus",
+        "abacus",
+        "abacus",
+        "abacus",
+        "abacus"
+      ]
+    },
+    {
+      "name": "all ones: the modulo applies",
+      "fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "words": [
+        "fifth",
+        "fifth",
+        "fifth",
+        "fifth",
+        "fifth",
+        "fifth",
+        "fifth",
+        "fifth"
+      ]
+    },
+    {
+      "name": "a SHA-256 value",
+      "fingerprint": "0d77953209da166231051d4232f051f92629c0eb22d5b9c96dc3741ea7f2baaa",
+      "words": [
+        "cosmos",
+        "carnivore",
+        "scarring",
+        "pod",
+        "fascism",
+        "jaywalker",
+        "scorpion",
+        "thus"
+      ]
+    }
+  ]
+}
