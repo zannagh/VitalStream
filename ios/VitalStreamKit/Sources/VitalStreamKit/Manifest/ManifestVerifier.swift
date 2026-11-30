@@ -26,7 +26,7 @@ public enum ManifestVerifier {
         else {
             throw ManifestRefusal.fingerprintMismatch
         }
-        return ManifestCheck(manifest: manifest, pin: pin(for: manifest, signed: signed), outcome: .accepted)
+        return ManifestCheck(manifest: manifest, outcome: .accepted, pin: pin(for: manifest, signed: signed))
     }
 
     /// Checks a manifest fetched at sync against the pin of the last accepted one.
@@ -38,7 +38,7 @@ public enum ManifestVerifier {
             guard manifest.keyEpoch == pin.keyEpoch, manifest.counter > pin.counter || replay else {
                 throw ManifestRefusal.rollback
             }
-            return ManifestCheck(manifest: manifest, pin: newPin, outcome: .accepted)
+            return ManifestCheck(manifest: manifest, outcome: .accepted, pin: newPin)
         }
         guard let previous = manifest.previousIdentityKey,
               ConstantTime.equals(previous, pin.identityKey),
@@ -48,7 +48,9 @@ public enum ManifestVerifier {
         else {
             throw ManifestRefusal.brokenChain
         }
-        return ManifestCheck(manifest: manifest, pin: newPin, outcome: manifest.forCause ? .needsConfirmation : .identityRotated)
+        // A for-cause rotation hands its pin over only as a pending pin (see `ManifestCheck`).
+        let outcome: ManifestOutcome = manifest.forCause ? .needsConfirmation : .identityRotated
+        return ManifestCheck(manifest: manifest, outcome: outcome, pin: newPin)
     }
 
     private static func verifySignatures(_ signed: Data, userId: UUID, now: Date) throws -> KeyManifest {
