@@ -23,7 +23,7 @@ public sealed class Invites(BoundContextFactory contexts, TokenHashes hashes, On
         var code = SecretTokens.New(CodeBytes);
         var expiresAt = time.GetUtcNow() + Lifetime;
         await using var context = contexts.For(issuerId);
-        var row = tokenRows.Issue(hashes.Hash(code), TokenPurpose.Invite, issuerId, expiresAt);
+        var row = tokenRows.Issue(hashes.Code(code), TokenPurpose.Invite, issuerId, expiresAt);
         context.OneTimeTokens.Add(row);
         await context.SaveChangesAsync(cancellationToken);
         return new IssuedInvite(code, row.ExpiresAt);

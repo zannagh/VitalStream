@@ -52,7 +52,7 @@ public static class RegistrationEndpoints
             return Results.BadRequest();
         }
 
-        var hash = http.RequestServices.GetRequiredService<TokenHashes>().Hash(body.SetupToken);
+        var hash = http.RequestServices.GetRequiredService<TokenHashes>().Code(body.SetupToken);
         if (!await accounts.IsRedeemableAsync(TokenPurpose.Setup, hash, cancellationToken))
         {
             return Results.BadRequest();

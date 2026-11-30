@@ -28,7 +28,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             return EnrollmentResult.Refused;
         }
 
-        var codeHash = hashes.Hash(request.Code);
+        var codeHash = hashes.Code(request.Code);
         OneTimeToken? row;
         await using (var lookup = contexts.For(null))
         {

@@ -28,7 +28,7 @@ public sealed class SetupTokenTests
         }
 
         var row = Assert.Single(await SetupRowsAsync(host));
-        Assert.Equal(host.TokenHashes.Hash(token), row.IdHash);
+        Assert.Equal(host.TokenHashes.Code(token), row.IdHash);
         Assert.Null(row.UserId);
         Assert.Null(row.UsedAt);
         Assert.Equal(host.Clock.Now + SetupTokens.Lifetime, row.ExpiresAt, TimeSpan.FromSeconds(1));
@@ -53,7 +53,7 @@ public sealed class SetupTokenTests
 
         Assert.Equal(first, kept.Trim());
         Assert.NotEqual(first, replaced);
-        Assert.Equal(host.TokenHashes.Hash(replaced), Assert.Single(await SetupRowsAsync(host)).IdHash);
+        Assert.Equal(host.TokenHashes.Code(replaced), Assert.Single(await SetupRowsAsync(host)).IdHash);
     }
 
     [PostgresFact]
@@ -71,7 +71,7 @@ public sealed class SetupTokenTests
         await issuer.RunOnceAsync(replaceLive: false, CancellationToken.None);
 
         var token = (await File.ReadAllTextAsync(host.TokenFile)).Trim();
-        Assert.Equal(host.TokenHashes.Hash(token), Assert.Single(await SetupRowsAsync(host)).IdHash);
+        Assert.Equal(host.TokenHashes.Code(token), Assert.Single(await SetupRowsAsync(host)).IdHash);
     }
 
     [PostgresFact]
@@ -85,7 +85,7 @@ public sealed class SetupTokenTests
 
         var row = Assert.Single(await SetupRowsAsync(host));
         Assert.NotEqual(first, second.Token);
-        Assert.Equal(host.TokenHashes.Hash(second.Token!), row.IdHash);
+        Assert.Equal(host.TokenHashes.Code(second.Token!), row.IdHash);
     }
 
     [PostgresFact]

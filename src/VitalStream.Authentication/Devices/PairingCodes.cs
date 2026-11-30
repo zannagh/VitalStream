@@ -36,7 +36,7 @@ public sealed class PairingCodes(BoundContextFactory contexts, ManifestAnchors a
 
         var code = SecretTokens.New(DevicePolicy.PairingCodeBytes);
         var expiresAt = now + DevicePolicy.PairingCodeLifetime;
-        var row = tokenRows.Issue(hashes.Hash(code), TokenPurpose.Pairing, userId, expiresAt);
+        var row = tokenRows.Issue(hashes.Code(code), TokenPurpose.Pairing, userId, expiresAt);
         context.OneTimeTokens.Add(row);
         await context.SaveChangesAsync(cancellationToken);
         return new IssuedPairingCode(code, row.ExpiresAt, identity);

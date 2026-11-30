@@ -19,7 +19,7 @@ public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashe
         {
             Id = Guid.NewGuid(),
             UserId = userId,
-            IdHash = hashes.Hash(token),
+            IdHash = hashes.Session(token),
             CreatedAt = now,
             LastSeenAt = now,
             ExpiresAt = now + SessionPolicy.Lifetime,
@@ -60,7 +60,7 @@ public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashe
             return null;
         }
 
-        var hash = hashes.Hash(token);
+        var hash = hashes.Session(token);
         await using var context = contexts.For(null);
         var sessions = context.Sessions.IgnoreQueryFilters();
         var session = await sessions.AsNoTracking().SingleOrDefaultAsync(s => s.IdHash == hash, cancellationToken);
@@ -98,7 +98,7 @@ public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashe
             return;
         }
 
-        var hash = hashes.Hash(token);
+        var hash = hashes.Session(token);
         await using var context = contexts.For(null);
         await context.Sessions.IgnoreQueryFilters().Where(s => s.IdHash == hash).ExecuteDeleteAsync(cancellationToken);
     }

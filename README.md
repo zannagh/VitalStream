@@ -214,7 +214,7 @@ anyone can create an account without a code: at most 10 uninvited sign-up starts
 uninvited sign-ups per hour for the whole instance. Invited sign-ups never count against either. Only the owner (the account that claimed the instance) can create invites.
 
 **Token hashes.** Session ids, pairing codes, invite codes and the setup token are stored as
-`HMAC-SHA256(HKDF(pepper, info = canon("VS1","token-hash")), token)`, never as a plain hash, so someone who can write
+`HMAC-SHA256(HKDF(pepper, info = canon("VS1","token-hash")), canon(purpose, token))`, purpose `session` or `code`,, never as a plain hash, so someone who can write
 the database but not read the key file cannot store a row for a token they chose (a session, or a pairing code that
 would enroll their own phone). Each row also carries an integrity tag under a pepper-derived key over every column the
 lookup trusts: a session over its id, account, id hash, creation and expiry; a code over its hash, purpose, account and
@@ -555,8 +555,10 @@ and the tombstones after 30, one account per transaction.
 
 **Device grants.** The server seals data to a phone (queued writes) or wakes it only if the phone is listed in
 `VitalStream:Keys:DeviceGrantFile`, outside Postgres and its backups, with the SHA-256 of the exact key it enrolled with.
-A phone is added before its enrollment commits and removed before its unpairing commits (also when its row is missing
-or already marked unpaired); a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
+A phone is added before its enrollment commits; an unpairing first suspends it and then removes it (also when its row
+is missing or already marked unpaired), except for a phone kept as the last canceller of a pending reset, which stays
+suspended so it can still sign in to cancel. A phone signs in at all only while the file names it for its account with
+its stored key (suspended or not), so a phone row moved to another account in the database signs in nowhere; a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
 only if its stored key still hashes the same. An hourly sweep removes entries whose enrollment never committed, whose phone was
 unpaired, or whose credential expired more than a day ago. A device row someone inserted into the database, a key swapped there, or
 an unpairing cleared there therefore gets nothing sealed to it. A missing file grants nothing. **Phones paired before

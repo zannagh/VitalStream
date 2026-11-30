@@ -47,6 +47,18 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
+    /// <summary>Suspends one phone of the account: it gets nothing sealed but may still sign in.</summary>
+    public void Suspend(Guid deviceId, Guid userId)
+    {
+        lock (gate)
+        {
+            if (Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && !grant.Suspended)
+            {
+                Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = Copy(grant, suspended: true) });
+            }
+        }
+    }
+
     /// <summary>Suspends every phone of the account. Call before a reset commits.</summary>
     public void SuspendAccount(Guid userId)
     {
@@ -75,6 +87,18 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
             }
 
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Whether the phone is recorded for this account with exactly this key, suspended or not: what a phone needs to
+    /// sign in at all (a suspended one still confirms itself after a reset or cancels it).
+    /// </summary>
+    public bool Names(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
+    {
+        lock (gate)
+        {
+            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && Matches(grant, publicKey);
         }
     }
 

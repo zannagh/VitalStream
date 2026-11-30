@@ -37,16 +37,19 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
                 .Select(d => new { d.RevokedAt })
                 .SingleOrDefaultAsync(cancellationToken);
 
-            // Outside Postgres and before anything else, whatever the row says or whether the unpairing goes ahead: a row
-            // hidden or edited in the database must not keep its grant, and a phone kept only as the last canceller of a
-            // pending reset needs no grant to cancel it.
-            grants.Withdraw(deviceId, userId);
+            // Outside Postgres and before anything else, whatever the row says or whether the unpairing goes ahead: the
+            // grant is suspended at once, so the phone gets no more writes. A phone kept only as the last canceller of a
+            // pending reset keeps the suspended grant, which still lets it sign in to cancel; otherwise it is withdrawn.
+            grants.Suspend(deviceId, userId);
             var now = time.GetUtcNow();
             if (device is { RevokedAt: null } && pending.Count == 1 && pending[0]
                 && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now, cancellationToken))
             {
                 return UnpairOutcome.LastCanceller;
             }
+
+            // A row hidden or edited in the database must not keep its grant either.
+            grants.Withdraw(deviceId, userId);
 
             if (device is null || pending.Count == 0)
             {

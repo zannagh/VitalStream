@@ -13,7 +13,11 @@ namespace VitalStream.Authentication;
 /// </summary>
 public sealed class TokenHashes(InstanceKeys instance)
 {
-    public byte[] Hash(string token) => TokenHash.Compute(instance.Pepper, token);
+    /// <summary>The stored hash of a session id.</summary>
+    public byte[] Session(string token) => TokenHash.Compute(instance.Pepper, TokenHash.SessionPurpose, token);
+
+    /// <summary>The stored hash of a setup token, invite code or pairing code.</summary>
+    public byte[] Code(string token) => TokenHash.Compute(instance.Pepper, TokenHash.CodePurpose, token);
 
     public override string ToString() => nameof(TokenHashes);
 }

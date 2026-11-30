@@ -82,7 +82,7 @@ public sealed class KeyChangeOrderTests
     private static async Task<Guid> SessionIdAsync(IdentityHost host, Guid userId, Browser browser)
     {
         await using var context = host.Contexts.For(userId);
-        var hash = host.TokenHashes.Hash(browser.Session!);
+        var hash = host.TokenHashes.Session(browser.Session!);
         return await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
     }
 }

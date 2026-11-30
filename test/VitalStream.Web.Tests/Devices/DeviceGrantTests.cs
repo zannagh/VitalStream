@@ -60,7 +60,26 @@ public sealed class DeviceGrantTests
 
     [PostgresFact]
     [Trait("Db", "Postgres")]
-    public async Task UnpairingRefusedForTheLastCanceller_StillWithdrawsTheGrant()
+    public async Task PhoneTheGrantFileDoesNotName_SignsInNowhere_ButASuspendedOneStillDoes()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, phone) = await PairedAsync(host);
+        var grants = Grants(host);
+
+        grants.SuspendAccount(userId);
+        using var suspended = await phone.GetAsync("/sync/v1/notices");
+        grants.Withdraw(phone.DeviceId, userId);
+        using var withdrawn = await phone.GetAsync("/sync/v1/notices");
+        using var reset = await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset");
+
+        Assert.Equal(HttpStatusCode.OK, suspended.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, withdrawn.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, reset.StatusCode);
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task UnpairingRefusedForTheLastCanceller_SuspendsTheGrant_AndTheCancellerCanStillSignIn()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await PairedAsync(host);
@@ -72,6 +91,7 @@ public sealed class DeviceGrantTests
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Null((await DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
         Assert.False(Grants(host).Allows(device));
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
     }
 
     [PostgresFact]
@@ -91,7 +111,9 @@ public sealed class DeviceGrantTests
 
         Assert.False(grants.Allows(device));
         Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await swapped.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
+
+        // The grant file names that phone with its enrolled key only, so with its key swapped it cannot even sign in.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await swapped.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
 
         Assert.True(grants.Allows(device));
         Assert.False(grants.Allows(other));

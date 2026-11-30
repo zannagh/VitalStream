@@ -15,12 +15,13 @@ public sealed class TokenHashTests
         using var other = Pepper.Create("2");
         const string Token = "c3ludGhldGljLXRva2Vu";
 
-        var hash = TokenHash.Compute(pepper, Token);
+        var hash = TokenHash.Compute(pepper, TokenHash.CodePurpose, Token);
 
         Assert.Equal(TokenHash.Size, hash.Length);
-        Assert.Equal(hash, TokenHash.Compute(pepper, Token));
-        Assert.NotEqual(hash, TokenHash.Compute(other, Token));
-        Assert.NotEqual(hash, TokenHash.Compute(pepper, Token + "x"));
+        Assert.Equal(hash, TokenHash.Compute(pepper, TokenHash.CodePurpose, Token));
+        Assert.NotEqual(hash, TokenHash.Compute(other, TokenHash.CodePurpose, Token));
+        Assert.NotEqual(hash, TokenHash.Compute(pepper, TokenHash.CodePurpose, Token + "x"));
+        Assert.NotEqual(hash, TokenHash.Compute(pepper, TokenHash.SessionPurpose, Token));
         Assert.NotEqual(hash, SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Token)));
         Assert.NotEqual(hash, CredentialRowMac.Compute(pepper, System.Text.Encoding.UTF8.GetBytes(Token)));
     }
