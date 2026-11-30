@@ -9,6 +9,9 @@ public enum AckOutcome
     /// <summary>Recorded, or the same report was already recorded.</summary>
     Recorded,
 
+    /// <summary>This phone may not get writes: not active, or not recorded with its key in the device grant file.</summary>
+    Forbidden,
+
     /// <summary>No such write for this phone.</summary>
     NotFound,
 

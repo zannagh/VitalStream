@@ -36,7 +36,6 @@ public sealed class WriteQueue(
 {
     private delegate Task<(WriteOutcome? Refusal, QueuedWrite? Write)> Plan(VitalStreamDbContext context, DateTimeOffset now);
 
-
     public async Task<WriteResult> EnqueueAsync(ApiCredential credential, WriteRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(credential);

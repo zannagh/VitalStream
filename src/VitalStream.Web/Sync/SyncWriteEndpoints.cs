@@ -27,7 +27,7 @@ public static class SyncWriteEndpoints
         }
 
         var writes = await leases.LeaseAsync(caller.UserId, caller.DeviceId, cancellationToken);
-        return Results.Ok(new { writes = writes.Select(View).ToList() });
+        return writes is null ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.Ok(new { writes = writes.Select(View).ToList() });
     }
 
     private static async Task<IResult> AckAsync(Guid id, AckRequest body, DeviceCaller caller, WriteLeases leases, CancellationToken cancellationToken)
@@ -47,6 +47,7 @@ public static class SyncWriteEndpoints
             AckOutcome.Recorded => Results.NoContent(),
             AckOutcome.NotFound => Results.NotFound(),
             AckOutcome.Conflict => Results.Conflict(),
+            AckOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
             _ => Results.UnprocessableEntity(),
         };
     }
