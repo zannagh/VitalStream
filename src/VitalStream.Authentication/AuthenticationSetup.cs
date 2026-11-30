@@ -93,6 +93,8 @@ public static class AuthenticationSetup
         services.AddScoped<ApiSampleReader>();
         services.AddScoped<SampleCatalog>();
         services.AddSingleton<WriteGrants>();
+        services.AddSingleton<WriteGrantSweep>();
+        services.AddHostedService(provider => provider.GetRequiredService<WriteGrantSweep>());
         services.AddSingleton<WriteSigning>();
         services.AddSingleton<WriteRequestMac>();
         services.AddScoped<WriteQueue>();

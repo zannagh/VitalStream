@@ -83,5 +83,5 @@ public sealed class WriteGrantsTests : IDisposable
         }
     }
 
-    private WriteGrants New() => new(Options.Create(new InstanceKeyOptions { WriteGrantFile = FilePath }));
+    private WriteGrants New() => new(Options.Create(new InstanceKeyOptions { WriteGrantFile = FilePath }), TimeProvider.System);
 }
