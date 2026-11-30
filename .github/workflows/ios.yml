@@ -47,3 +47,7 @@ jobs:
       # Reads the shared vectors from test/vectors and the server's type-group map; no simulator, no Keychain.
       - name: Test VitalStreamKit
         run: ios/scripts/test.sh
+
+      # Unsigned build for a generic simulator destination: no simulator is booted.
+      - name: Build the app
+        run: ios/scripts/build.sh simulator

@@ -1,0 +1,233 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		A51E00000000000000000201 /* VitalStream.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = VitalStream.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A51E00000000000000000202 /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		A51E00000000000000000203 /* VitalStream.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			path = VitalStream.xcconfig;
+			sourceTree = "<group>";
+		};
+		A51E00000000000000000205 /* VitalStream.entitlements */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			path = VitalStream.entitlements;
+			sourceTree = "<group>";
+		};
+		A51E00000000000000000401 /* VitalStream */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = VitalStream;
+			sourceTree = "<group>";
+		};
+		A51E00000000000000000301 /* VitalStreamKit in Frameworks */ = {
+			isa = PBXBuildFile;
+			productRef = A51E00000000000000000312 /* VitalStreamKit */;
+		};
+		A51E00000000000000000311 /* XCLocalSwiftPackageReference "VitalStreamKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = VitalStreamKit;
+		};
+		A51E00000000000000000312 /* VitalStreamKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VitalStreamKit;
+		};
+		A51E00000000000000000501 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A51E00000000000000000301 /* VitalStreamKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A51E00000000000000000702 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A51E00000000000000000703 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A51E00000000000000000601 /* Main group */ = {
+			isa = PBXGroup;
+			children = (
+				A51E00000000000000000401 /* VitalStream */,
+				A51E00000000000000000202 /* Info.plist */,
+				A51E00000000000000000203 /* VitalStream.xcconfig */,
+				A51E00000000000000000205 /* VitalStream.entitlements */,
+				A51E00000000000000000602 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A51E00000000000000000602 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A51E00000000000000000201 /* VitalStream.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A51E00000000000000000701 /* VitalStream */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A51E00000000000000000902;
+			buildPhases = (
+				A51E00000000000000000702,
+				A51E00000000000000000501,
+				A51E00000000000000000703,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A51E00000000000000000401,
+			);
+			name = VitalStream;
+			packageProductDependencies = (
+				A51E00000000000000000312 /* VitalStreamKit */,
+			);
+			productName = VitalStream;
+			productReference = A51E00000000000000000201 /* VitalStream.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A51E00000000000000000801 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = A51E00000000000000000901;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A51E00000000000000000601;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A51E00000000000000000311 /* XCLocalSwiftPackageReference "VitalStreamKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A51E00000000000000000602;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A51E00000000000000000701 /* VitalStream */,
+			);
+		};
+		A51E00000000000000000911 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A51E00000000000000000912 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A51E00000000000000000913 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A51E00000000000000000203 /* VitalStream.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = VitalStream.entitlements;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_PREPROCESS = YES;
+				INFOPLIST_PREPROCESSOR_DEFINITIONS = VS_LOCAL_NETWORKING;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = VitalStream;
+			};
+			name = Debug;
+		};
+		A51E00000000000000000914 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A51E00000000000000000203 /* VitalStream.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = VitalStream.entitlements;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_PREPROCESS = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_NAME = VitalStream;
+			};
+			name = Release;
+		};
+		A51E00000000000000000901 /* Configurations of project */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A51E00000000000000000911,
+				A51E00000000000000000912,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A51E00000000000000000902 /* Configurations of VitalStream */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A51E00000000000000000913,
+				A51E00000000000000000914,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = A51E00000000000000000801 /* Project object */;
+}
