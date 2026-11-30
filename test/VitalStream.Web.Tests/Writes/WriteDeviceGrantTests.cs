@@ -69,6 +69,8 @@ public sealed class WriteDeviceGrantTests
         using var fetch = await flows.Phone.GetAsync("/sync/v1/writes");
 
         Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, fetch.StatusCode);
+
+        // The device grant file names the phone with its enrolled key only, so with its key swapped it cannot sign in.
+        Assert.Equal(HttpStatusCode.Unauthorized, fetch.StatusCode);
     }
 }
