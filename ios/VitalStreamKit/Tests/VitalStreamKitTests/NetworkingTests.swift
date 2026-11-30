@@ -31,6 +31,9 @@ struct NetworkingTests {
         ("https://health.example/vs", "https://health.example/other/sync/v1", false),
         ("https://health.example/vs", "https://health.example/vs-evil/x", false),
         ("https://health.example/vs", "https://health.example/vs/../other", false),
+        ("https://health.example/vs", "https://health.example/vs/%2e%2e/admin", false),
+        ("https://health.example/vs", "https://health.example/vs/%2E%2E/admin", false),
+        ("https://health.example/vs", "https://health.example/vs/a%2Fb", false),
     ])
     func followsOnlyTheSameOrigin(from: String, to: String, allowed: Bool) {
         #expect(SameOriginRedirects.allows(from: URL(string: from), to: URL(string: to)) == allowed)
