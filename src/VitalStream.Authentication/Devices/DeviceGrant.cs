@@ -13,6 +13,13 @@ public sealed class DeviceGrant
     /// <summary>Gets or sets a value indicating whether a reset suspended it until its owner confirms the phone again.</summary>
     public bool Suspended { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the suspension is an unpairing held back only because the phone is the
+    /// last canceller of a pending reset: confirming the phone never lifts it, the phone may sign in for nothing but
+    /// cancelling the reset, and the grant is withdrawn when the unpairing proceeds or the reset ends.
+    /// </summary>
+    public bool UnpairPending { get; set; }
+
     /// <summary>Gets or sets when the phone was recorded, so the sweep leaves an enrollment that is still committing alone.</summary>
     public DateTimeOffset GrantedAt { get; set; }
 }

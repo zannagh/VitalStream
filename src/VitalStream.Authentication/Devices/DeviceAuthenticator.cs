@@ -74,8 +74,8 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
         return DeviceAuthResult.Refused(deviceId);
     }
 
-    private static DeviceAuthResult Accepted(Device device) =>
-        new(DeviceAuthOutcome.Accepted, device.Id, device.UserId, device.NeedsReconfirm);
+    private DeviceAuthResult Accepted(Device device) =>
+        new(DeviceAuthOutcome.Accepted, device.Id, device.UserId, device.NeedsReconfirm, grants.IsUnpairPending(device.Id, device.UserId));
 
     // Null when a conditional update found the row changed meanwhile; the caller reads it again.
     private async Task<DeviceAuthResult?> StepAsync(Device device, byte[] hash, byte[]? nextHash, CancellationToken cancellationToken)

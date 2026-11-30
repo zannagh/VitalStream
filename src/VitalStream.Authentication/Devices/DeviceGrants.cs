@@ -47,15 +47,47 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
-    /// <summary>Suspends one phone of the account: it gets nothing sealed but may still sign in.</summary>
-    public void Suspend(Guid deviceId, Guid userId)
+    /// <summary>
+    /// Holds back an unpairing: the phone gets nothing sealed, confirming it never resumes it, and it may sign in only to
+    /// cancel the pending reset (<see cref="IsUnpairPending"/>).
+    /// </summary>
+    public void SuspendForUnpair(Guid deviceId, Guid userId)
     {
         lock (gate)
         {
-            if (Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && !grant.Suspended)
+            if (Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && !grant.UnpairPending)
             {
-                Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = Copy(grant, suspended: true) });
+                var held = Copy(grant, suspended: true);
+                held.UnpairPending = true;
+                Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = held });
             }
+        }
+    }
+
+    /// <summary>Whether the phone's grant is an unpairing held back for a pending reset.</summary>
+    public bool IsUnpairPending(Guid deviceId, Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && grant.UnpairPending;
+        }
+    }
+
+    /// <summary>
+    /// Withdraws the account's held-back unpairings and returns those phones, whose unpairing the caller now completes.
+    /// Call when its pending reset ends (cancelled or carried out).
+    /// </summary>
+    public IReadOnlyList<Guid> WithdrawUnpairPending(Guid userId)
+    {
+        lock (gate)
+        {
+            var held = Load().Where(e => e.Value.UserId == userId && e.Value.UnpairPending).Select(e => e.Key).ToList();
+            if (held.Count > 0)
+            {
+                Store(Load().Where(e => !held.Contains(e.Key)).ToDictionary());
+            }
+
+            return held;
         }
     }
 
@@ -76,7 +108,8 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
     {
         lock (gate)
         {
-            if (!Load().TryGetValue(deviceId, out var grant) || grant.UserId != userId || !Matches(grant, publicKey))
+            // A held-back unpairing is never lifted by confirming the phone.
+            if (!Load().TryGetValue(deviceId, out var grant) || grant.UserId != userId || grant.UnpairPending || !Matches(grant, publicKey))
             {
                 return false;
             }
@@ -124,7 +157,7 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         CryptographicOperations.FixedTimeEquals(grant.KeyHash, SHA256.HashData(publicKey));
 
     private static DeviceGrant Copy(DeviceGrant grant, bool suspended) =>
-        new() { UserId = grant.UserId, KeyHash = grant.KeyHash, Suspended = suspended, GrantedAt = grant.GrantedAt };
+        new() { UserId = grant.UserId, KeyHash = grant.KeyHash, Suspended = suspended, GrantedAt = grant.GrantedAt, UnpairPending = grant.UnpairPending };
 
     private Dictionary<Guid, DeviceGrant> Load() => entries ??= DurableJsonFile.Read<DeviceGrant>(options.Value.DeviceGrantFile);
 
