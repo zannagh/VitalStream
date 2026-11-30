@@ -40,6 +40,11 @@ internal sealed class FakeAppleHandler(FakeApple apple) : HttpMessageHandler
         if (request.Method == HttpMethod.Post && url == AppleUrls.Revoke)
         {
             apple.RevokeRequests.Enqueue(await FormAsync(request, cancellationToken));
+            if (apple.OnRevoke is { } onRevoke)
+            {
+                await onRevoke();
+            }
+
             return new HttpResponseMessage(apple.RevokeFails ? HttpStatusCode.BadRequest : HttpStatusCode.OK);
         }
 

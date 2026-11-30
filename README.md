@@ -336,8 +336,9 @@ only drops sign-ins in progress. The app path's nonces use a key held in the pro
 
 **Notifications.** Apple posts events to `/auth/apple/notifications` as a signed JWT. Each is verified like an
 identity token (signature, issuer, audience the bundle id or the Services ID) and refused if its `iat` is more than 10
-minutes old. One already acted on, by the SHA-256 of its payload or of its event (type, user, event time, so the same
-event signed again counts too), does nothing again; those hashes are kept for an hour in `apple-notifications.json`
+minutes old. One already acted on, by the SHA-256 of its payload or, when it carries an event time, of its event (type,
+user, event time, so the same event signed again counts too), does nothing again; an event without an event time is
+deduped on its payload alone; those hashes are kept for an hour in `apple-notifications.json`
 next to the manifest anchor file, so a restart does not forget them. Events about an Apple user with a verified link
 (a planted, untagged link is ignored):
 
@@ -489,7 +490,10 @@ deleted). For each, in one transaction with the account row locked: the anchor m
 deletion as being carried out; the phones' grants (held-back ones included, through the same unpairing completion every
 reset path uses) and the API credentials' write grants are withdrawn from their files outside Postgres; the account's
 keys are dropped from this process; on an instance with Sign in with Apple, the kept refresh token is revoked at Apple
-(a failed revocation is logged and does not hold the deletion up); and every row of the account goes, in every table,
+before the transaction opens, never while the account row is locked (a refused revocation does not hold the deletion
+up: the token stays as a pending revocation, tried again from 5 minutes on with doubling pauses of at most 12 hours,
+and forgotten once Apple accepts or after 7 days; a deletion only found committed later, after a lost reply, gets the
+same); and every row of the account goes, in every table,
 the account row last. A failed
 transaction leaves the account and its request in place, with those grants already gone (rights are only ever taken
 away first), and the next run tries again; if the owner cancels after such a failure, a notice tells them to pair their

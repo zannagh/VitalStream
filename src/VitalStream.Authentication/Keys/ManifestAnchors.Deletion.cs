@@ -161,18 +161,19 @@ public sealed partial class ManifestAnchors
     /// <summary>
     /// Settles the account's deletion intents against the database: a request intent as in
     /// <see cref="ReconcileDeleteRequest"/>; a deletion being carried out is finished (<see cref="FinishDelete"/>) only if
-    /// the account row is gone, otherwise only the mark is dropped and the request stays as it was (fail closed).
+    /// the account row is gone, otherwise only the mark is dropped and the request stays as it was (fail closed). True when
+    /// this finished a deletion.
     /// </summary>
-    public void ReconcileDelete(Guid userId, bool rowExists, DateTimeOffset? dueAt, TimeSpan delay, DateTimeOffset now)
+    public bool ReconcileDelete(Guid userId, bool rowExists, DateTimeOffset? dueAt, TimeSpan delay, DateTimeOffset now)
     {
         ReconcileDeleteRequest(userId, dueAt, delay, now);
         if (!rowExists)
         {
-            FinishDelete(userId, now);
-            return;
+            return FinishDelete(userId, now);
         }
 
         Change(userId, entry => entry.DeleteCarryingOut is not null, entry => entry.DeleteCarryingOut = null);
+        return false;
     }
 
     /// <summary>
@@ -186,21 +187,22 @@ public sealed partial class ManifestAnchors
     /// After the deletion's transaction committed: the account's entry (manifests, identity key, reset and deletion
     /// requests) is removed, and a tombstone holding only the deletion time is kept under <see cref="TombstoneKey"/>, so
     /// the anchor no longer names the account but never vouches for it again. Repeat-safe; does nothing unless a
-    /// deletion is being carried out.
+    /// deletion is being carried out; true when this call finished it.
     /// </summary>
-    public void FinishDelete(Guid userId, DateTimeOffset now)
+    public bool FinishDelete(Guid userId, DateTimeOffset now)
     {
         lock (gate)
         {
             if (Load().GetValueOrDefault(userId) is not { DeleteCarryingOut: not null })
             {
-                return;
+                return false;
             }
 
             var next = new Dictionary<Guid, AnchorEntry>(Load()) { [TombstoneKey(userId)] = new AnchorEntry { DeletedAt = now } };
             next.Remove(userId);
             DurableJsonFile.Write(options.Value.AnchorFile, next);
             entries = next;
+            return true;
         }
     }
 

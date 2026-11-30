@@ -12,8 +12,8 @@ namespace VitalStream.Authentication.Apple;
 /// <summary>
 /// Apple's server-to-server notifications (<c>{"payload": "&lt;JWT&gt;"}</c>), verified like an identity token
 /// (signature, issuer, audience = the bundle id or the Services ID). One issued more than <see cref="MaxAge"/> ago is
-/// refused, and one already acted on (by the hash of its payload, or of its event's type, user and time; see
-/// <see cref="AppleNotificationLog"/>) does nothing again. For a user identifier with a verified link:
+/// refused, and one already acted on does nothing again: by the hash of its payload, and, when it carries an event time,
+/// of its event's type, user and time (<see cref="AppleNotificationLog"/>). For a user identifier with a verified link:
 /// <c>consent-revoked</c> unlinks and signs the account out (<see cref="AppleConsent"/>), never deletes anything;
 /// <c>account-delete</c> (and <c>account-deleted</c>) asks for the account's deletion with the usual grace
 /// (<see cref="AccountDeletion"/>), which the owner can cancel, never deletes at once. Only the event type is logged:
@@ -61,7 +61,9 @@ public sealed partial class AppleNotifications(
         var notice = AppleEvent.Read(claims);
         var type = notice.Type is { } named && KnownTypes.Contains(named) ? named : OtherType;
         LogReceived(type);
-        Guid[] keys = [AppleNotificationLog.KeyOf(payload!), AppleNotificationLog.KeyOf(notice.Identity)];
+        Guid[] keys = notice.Identity is { } identity
+            ? [AppleNotificationLog.KeyOf(payload!), AppleNotificationLog.KeyOf(identity)]
+            : [AppleNotificationLog.KeyOf(payload!)];
         await one.WaitAsync(cancellationToken);
         try
         {

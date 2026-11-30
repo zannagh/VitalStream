@@ -99,6 +99,43 @@ public sealed class AppleRefreshTokens(IOptions<InstanceKeyOptions> options, Ins
         }
     }
 
+    /// <summary>
+    /// After the account's deletion: keeps its token, if still there (Apple did not accept the revocation), as a pending
+    /// revocation whose next attempt is due at <paramref name="next"/>. Repeat-safe: an entry already pending stays as it is.
+    /// </summary>
+    public void MarkRevokePending(Guid userId, DateTimeOffset now, DateTimeOffset next)
+    {
+        lock (gate)
+        {
+            if (Load().GetValueOrDefault(userId) is { RevokePendingSince: null } entry)
+            {
+                Store(new Dictionary<Guid, AppleRefreshEntry>(Load()) { [userId] = Pending(entry, now, next, 0) });
+            }
+        }
+    }
+
+    /// <summary>Records a failed attempt for a pending revocation: <paramref name="attempts"/> so far, the next at <paramref name="next"/>.</summary>
+    public void Reschedule(Guid userId, int attempts, DateTimeOffset next)
+    {
+        lock (gate)
+        {
+            if (Load().GetValueOrDefault(userId) is { RevokePendingSince: { } since } entry)
+            {
+                Store(new Dictionary<Guid, AppleRefreshEntry>(Load()) { [userId] = Pending(entry, since, next, attempts) });
+            }
+        }
+    }
+
+    /// <summary>The pending revocations: account, since when, attempts, and when the next is due. Changes nothing.</summary>
+    public IReadOnlyList<(Guid UserId, DateTimeOffset Since, int Attempts, DateTimeOffset Next)> PendingRevokes()
+    {
+        lock (gate)
+        {
+            return [.. Load().Where(e => e.Value.RevokePendingSince is not null)
+                .Select(e => (e.Key, e.Value.RevokePendingSince!.Value, e.Value.Attempts, e.Value.NextAttemptAt ?? e.Value.RevokePendingSince!.Value))];
+        }
+    }
+
     /// <summary>Forgets the account's refresh token, if any.</summary>
     public void Forget(Guid userId)
     {
@@ -110,6 +147,18 @@ public sealed class AppleRefreshTokens(IOptions<InstanceKeyOptions> options, Ins
             }
         }
     }
+
+    private static AppleRefreshEntry Pending(AppleRefreshEntry entry, DateTimeOffset since, DateTimeOffset next, int attempts) => new()
+    {
+        LinkId = entry.LinkId,
+        Subject = entry.Subject,
+        Nonce = entry.Nonce,
+        Ciphertext = entry.Ciphertext,
+        StoredAt = entry.StoredAt,
+        RevokePendingSince = since,
+        NextAttemptAt = next,
+        Attempts = attempts,
+    };
 
     private static byte[] Aad(Guid linkId, Guid userId, string subject) =>
         new CanonicalWriter().Add(Vs1Suite.Name).Add(Label).Add(linkId).Add(userId).Add(subject).ToArray();
