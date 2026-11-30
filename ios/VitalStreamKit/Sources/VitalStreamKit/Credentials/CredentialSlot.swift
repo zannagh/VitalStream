@@ -10,6 +10,8 @@ public enum CredentialSlot: String, CaseIterable, Sendable {
     case pendingAcknowledged = "pending-acknowledged"
     /// The server, device id and pinned fingerprints. Not secret, but whoever changes it moves the pins.
     case pairing
+    /// The pin of the last accepted key manifest. Not secret, but whoever changes it moves the pin.
+    case manifestPin = "manifest-pin"
     /// The pairing code of an enrollment whose answer has not arrived, so a retry reuses the same key and secret.
     case enrollment
 }
