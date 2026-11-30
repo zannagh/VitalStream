@@ -552,7 +552,8 @@ and the tombstones after 30, one account per transaction.
 `VitalStream:Keys:DeviceGrantFile`, outside Postgres and its backups, with the SHA-256 of the exact key it enrolled with.
 A phone is added before its enrollment commits and removed before its unpairing commits (also when its row is missing
 or already marked unpaired); a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
-only if its stored key still hashes the same. A device row someone inserted into the database, a key swapped there, or
+only if its stored key still hashes the same. An hourly sweep removes entries whose enrollment never committed, whose phone was
+unpaired, or whose credential expired more than a day ago. A device row someone inserted into the database, a key swapped there, or
 an unpairing cleared there therefore gets nothing sealed to it. A missing file grants nothing. **Phones paired before
 this file existed, or after the data volume was lost, keep syncing but get no writes until they are paired again**
 (there is no backfill: the database alone cannot prove which key is genuine).

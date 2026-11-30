@@ -12,4 +12,7 @@ public sealed class DeviceGrant
 
     /// <summary>Gets or sets a value indicating whether a reset suspended it until its owner confirms the phone again.</summary>
     public bool Suspended { get; set; }
+
+    /// <summary>Gets or sets when the phone was recorded, so the sweep leaves an enrollment that is still committing alone.</summary>
+    public DateTimeOffset GrantedAt { get; set; }
 }

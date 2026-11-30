@@ -102,12 +102,42 @@ public sealed class DeviceGrantTests
     public void MissingFile_GrantsNothing()
     {
         var path = Path.Combine(Path.GetTempPath(), "vitalstream-device-grants-" + Guid.NewGuid().ToString("N") + ".json");
-        var grants = new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path }));
+        var grants = new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path }), TimeProvider.System);
         var (device, user, key) = (Guid.NewGuid(), Guid.NewGuid(), new byte[32]);
         grants.Grant(device, user, key);
         File.Delete(path);
 
-        Assert.False(new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path })).Allows(device, user, key));
+        Assert.False(new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path }), TimeProvider.System).Allows(device, user, key));
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task Sweep_DropsGrantsOfUnpairedLongExpiredOrNeverEnrolledPhones_AndKeepsLiveAndFreshOnes()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, live) = await PairedAsync(host);
+        using var unpaired = await SyntheticPhone.PairAsync(host, browser);
+        using var expired = await SyntheticPhone.PairAsync(host, browser);
+        var grants = Grants(host);
+        var neverEnrolled = Guid.NewGuid();
+        grants.Grant(neverEnrolled, userId, new byte[32]);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Devices.Where(d => d.Id == unpaired.DeviceId).ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.Now));
+            await context.Devices.Where(d => d.Id == expired.DeviceId)
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.ExpiresAt, host.Clock.Now - DeviceGrantSweep.ExpiryGrace));
+        }
+
+        var sweep = host.Factory.Services.GetRequiredService<DeviceGrantSweep>();
+        await sweep.SweepOnceAsync(CancellationToken.None);
+        Assert.True(grants.Allows(neverEnrolled, userId, new byte[32]));
+        host.Clock.Now += DeviceGrantSweep.Settle + TimeSpan.FromSeconds(1);
+        await sweep.SweepOnceAsync(CancellationToken.None);
+
+        Assert.True(grants.Allows(await DeviceAsync(host, userId, live.DeviceId)));
+        Assert.False(grants.Allows(await DeviceAsync(host, userId, unpaired.DeviceId)));
+        Assert.False(grants.Allows(await DeviceAsync(host, userId, expired.DeviceId)));
+        Assert.False(grants.Allows(neverEnrolled, userId, new byte[32]));
     }
 
     [Fact]
@@ -115,7 +145,7 @@ public sealed class DeviceGrantTests
     {
         var directory = Path.Combine(Path.GetTempPath(), "vitalstream-device-grants-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(directory, "device-grants.json");
-        var grants = new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path }));
+        var grants = new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path }), TimeProvider.System);
 
         grants.Grant(Guid.NewGuid(), Guid.NewGuid(), new byte[32]);
         grants.Grant(Guid.NewGuid(), Guid.NewGuid(), new byte[32]);
@@ -133,7 +163,7 @@ public sealed class DeviceGrantTests
     private static DeviceGrants Grants(IdentityHost host) => host.Factory.Services.GetRequiredService<DeviceGrants>();
 
     private static DeviceGrants Restarted(IdentityHost host) =>
-        new(Options.Create(new InstanceKeyOptions { DeviceGrantFile = host.DeviceGrantFile }));
+        new(Options.Create(new InstanceKeyOptions { DeviceGrantFile = host.DeviceGrantFile }), TimeProvider.System);
 
     // Marks the account's phones as needing confirmation, as a reset does, and optionally swaps the stored key.
     private static async Task NeedsReconfirmAsync(IdentityHost host, Guid userId, byte[]? key)

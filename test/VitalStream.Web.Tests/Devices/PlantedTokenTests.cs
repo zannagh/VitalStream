@@ -81,7 +81,7 @@ public sealed class PlantedTokenTests
 
     private static async Task AssertOnlyGrantAsync(IdentityHost host, Guid userId, Guid deviceId)
     {
-        var grants = new DeviceGrants(Microsoft.Extensions.Options.Options.Create(new Authentication.Keys.InstanceKeyOptions { DeviceGrantFile = host.DeviceGrantFile }));
+        var grants = new DeviceGrants(Microsoft.Extensions.Options.Options.Create(new Authentication.Keys.InstanceKeyOptions { DeviceGrantFile = host.DeviceGrantFile }), TimeProvider.System);
         await using var context = host.Contexts.For(userId);
         var devices = await context.Devices.AsNoTracking().ToListAsync();
         Assert.Equal([deviceId], devices.Select(d => d.Id));
