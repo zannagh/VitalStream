@@ -1,0 +1,15 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+namespace VitalStream.Authentication.Devices;
+
+/// <summary>One paired phone as the device grant file records it: its account, the SHA-256 of its key, and whether a reset suspended it.</summary>
+public sealed class DeviceGrant
+{
+    public Guid UserId { get; set; }
+
+    public byte[] KeyHash { get; set; } = [];
+
+    /// <summary>Gets or sets a value indicating whether a reset suspended it until its owner confirms the phone again.</summary>
+    public bool Suspended { get; set; }
+}

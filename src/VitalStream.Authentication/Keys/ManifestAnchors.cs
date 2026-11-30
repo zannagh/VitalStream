@@ -14,7 +14,7 @@ namespace VitalStream.Authentication.Keys;
 /// backup of it, cannot make the server vouch for an older manifest. Every manifest is proposed before its transaction
 /// commits and confirmed after; the stored manifest is accepted only if it is the confirmed one or one of the proposed
 /// ones (which it then becomes), never one below. Every change builds a new table, writes it durably
-/// (<see cref="AnchorFile"/>) and only then replaces the one in memory, so memory never runs ahead of the file; all of it
+/// (<see cref="DurableJsonFile"/>) and only then replaces the one in memory, so memory never runs ahead of the file; all of it
 /// under one lock (the instance runs as one replica). An account with no entry yet adopts its current manifest once.
 /// </summary>
 public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options, TimeProvider time)
@@ -169,13 +169,13 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         return new ManifestAnchor(manifest.Counter, SHA256.HashData(signedManifest), manifest.KeyEpoch, groups, manifest.IdentityPublicKey);
     }
 
-    private Dictionary<Guid, AnchorEntry> Load() => entries ??= AnchorFile.Read(options.Value.AnchorFile);
+    private Dictionary<Guid, AnchorEntry> Load() => entries ??= DurableJsonFile.Read<AnchorEntry>(options.Value.AnchorFile);
 
     // Called under the lock with a fresh entry; a failed write leaves memory as it was.
     private void Store(Guid userId, AnchorEntry entry)
     {
         var next = new Dictionary<Guid, AnchorEntry>(Load()) { [userId] = entry };
-        AnchorFile.Write(options.Value.AnchorFile, next);
+        DurableJsonFile.Write(options.Value.AnchorFile, next);
         entries = next;
     }
 }

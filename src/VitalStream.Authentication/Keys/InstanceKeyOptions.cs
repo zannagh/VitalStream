@@ -21,6 +21,12 @@ public sealed class InstanceKeyOptions
     public string AnchorFile { get; set; } = "/var/lib/vitalstream/manifest-anchors.json";
 
     /// <summary>
+    /// Gets or sets the file that lists the paired phones and their keys (<see cref="Devices.DeviceGrants"/>). Writable,
+    /// outside the database and its backups, like the anchor file.
+    /// </summary>
+    public string DeviceGrantFile { get; set; } = "/var/lib/vitalstream/device-grants.json";
+
+    /// <summary>
     /// Gets or sets a value indicating whether the host refuses to start when the anchor file is missing although
     /// accounts have manifests. On by default. Off, it starts, logs an error and marks the anchor lost
     /// (<see cref="ManifestAnchors.IsLost"/>): resets, recoveries and pairing stay refused until the operator deletes the

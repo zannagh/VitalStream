@@ -14,8 +14,9 @@ namespace VitalStream.Authentication.Devices;
 /// enrolled device is never unpaired, whoever asks, so one device that can cancel it always remains; a device whose
 /// credential expired does not count, since it can no longer cancel anything. The account row is
 /// locked for the check, and a reset request takes the same lock, so the check cannot race a request or a second unpair.
+/// The device's entry in <see cref="DeviceGrants"/> is removed before the unpairing commits.
 /// </summary>
-public sealed class DeviceUnpairing(BoundContextFactory contexts, TimeProvider time)
+public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, TimeProvider time)
 {
     public async Task<UnpairOutcome> UnpairAsync(Guid userId, Guid deviceId, NoticeKind notice, CancellationToken cancellationToken)
     {
@@ -34,6 +35,16 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, TimeProvider t
                 .Where(d => d.Id == deviceId)
                 .Select(d => new { d.RevokedAt })
                 .SingleOrDefaultAsync(cancellationToken);
+            var now = time.GetUtcNow();
+            if (device is { RevokedAt: null } && pending.Count == 1 && pending[0]
+                && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now, cancellationToken))
+            {
+                return UnpairOutcome.LastCanceller;
+            }
+
+            // Outside Postgres and before anything else, also for a row that is missing or already marked unpaired: a row
+            // hidden or edited in the database must not keep its grant.
+            grants.Withdraw(deviceId, userId);
             if (device is null || pending.Count == 0)
             {
                 return UnpairOutcome.NotFound;
@@ -42,12 +53,6 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, TimeProvider t
             if (device.RevokedAt is not null)
             {
                 return UnpairOutcome.AlreadyUnpaired;
-            }
-
-            var now = time.GetUtcNow();
-            if (pending[0] && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now, cancellationToken))
-            {
-                return UnpairOutcome.LastCanceller;
             }
 
             await context.Devices.Where(d => d.Id == deviceId).ExecuteUpdateAsync(

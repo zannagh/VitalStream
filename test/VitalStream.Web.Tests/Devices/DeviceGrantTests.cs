@@ -1,0 +1,112 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Keys;
+using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Identity;
+using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
+
+namespace VitalStream.Web.Tests.Devices;
+
+/// <summary>
+/// The device grant file outside the database: written at pairing, removed at unpairing, suspended by a reset and
+/// resumed by the owner's confirmation only for the key the phone enrolled with.
+/// </summary>
+public sealed class DeviceGrantTests
+{
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task Pairing_RecordsTheKey_AndUnpairingRemovesIt()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var grants = Grants(host);
+        var device = await DeviceAsync(host, userId, phone.DeviceId);
+
+        Assert.True(grants.Allows(device));
+        Assert.False(grants.Allows(device.Id, Guid.NewGuid(), device.PublicKey));
+        Assert.False(grants.Allows(device.Id, userId, new byte[32]));
+        Assert.True(Restarted(host).Allows(device));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
+
+        Assert.False(grants.Allows(device));
+        Assert.False(Restarted(host).Allows(device));
+        _ = browser;
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task UnpairingARowHiddenOrAlreadyMarkedInTheDatabase_StillRemovesTheGrant()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, passphrase, phone) = await PairedWithPassphraseAsync(host);
+        var device = await DeviceAsync(host, userId, phone.DeviceId);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.Now));
+        }
+
+        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
+
+        Assert.False(Grants(host).Allows(device));
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task Reset_Suspends_AndConfirmationResumesOnlyTheEnrolledKey()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, phone) = await PairedAsync(host);
+        var (otherUser, _, swapped) = await PairedAsync(host);
+        var grants = Grants(host);
+        var device = await DeviceAsync(host, userId, phone.DeviceId);
+        var other = await DeviceAsync(host, otherUser, swapped.DeviceId);
+        grants.SuspendAccount(userId);
+        grants.SuspendAccount(otherUser);
+        await NeedsReconfirmAsync(host, userId, null);
+        await NeedsReconfirmAsync(host, otherUser, new byte[32].Select((_, i) => (byte)(i + 9)).ToArray());
+
+        Assert.False(grants.Allows(device));
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await swapped.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
+
+        Assert.True(grants.Allows(device));
+        Assert.False(grants.Allows(other));
+        Assert.False(grants.Allows(await DeviceAsync(host, otherUser, swapped.DeviceId)));
+    }
+
+    [Fact]
+    public void MissingFile_GrantsNothing()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "vitalstream-device-grants-" + Guid.NewGuid().ToString("N") + ".json");
+        var grants = new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path }));
+        var (device, user, key) = (Guid.NewGuid(), Guid.NewGuid(), new byte[32]);
+        grants.Grant(device, user, key);
+        File.Delete(path);
+
+        Assert.False(new DeviceGrants(Options.Create(new InstanceKeyOptions { DeviceGrantFile = path })).Allows(device, user, key));
+    }
+
+    private static DeviceGrants Grants(IdentityHost host) => host.Factory.Services.GetRequiredService<DeviceGrants>();
+
+    private static DeviceGrants Restarted(IdentityHost host) =>
+        new(Options.Create(new InstanceKeyOptions { DeviceGrantFile = host.DeviceGrantFile }));
+
+    // Marks the account's phones as needing confirmation, as a reset does, and optionally swaps the stored key.
+    private static async Task NeedsReconfirmAsync(IdentityHost host, Guid userId, byte[]? key)
+    {
+        await using var context = host.Contexts.For(userId);
+        await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true));
+        if (key is not null)
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.PublicKey, key));
+        }
+    }
+}

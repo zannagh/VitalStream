@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// one transaction. The phone chose its first secret and sent its hash, so a retry after a lost reply (with the same code
 /// and hash) is recognised and answered with the same device, while another phone presenting the spent code is refused.
 /// </summary>
-public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, TimeProvider time)
+public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, DeviceGrants grants, TimeProvider time)
 {
     public async Task<EnrollmentResult> EnrollAsync(Enrollment request, CancellationToken cancellationToken)
     {
@@ -104,6 +104,9 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             CreatedAt = now,
             ExpiresAt = now + DevicePolicy.CredentialLifetime,
         };
+
+        // Recorded outside Postgres before the commit: only this key is ever sealed to for this device.
+        grants.Grant(device.Id, userId, device.PublicKey);
         context.Devices.Add(device);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceEnrolled, now, deviceId: device.Id));
         await context.SaveChangesAsync(cancellationToken);
