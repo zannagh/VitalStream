@@ -13,9 +13,15 @@ namespace VitalStream.Authentication.Devices;
 /// Every <see cref="Interval"/>: removes device grants whose enrollment never committed (no device row), whose device was
 /// unpaired, or whose credential expired more than <see cref="ExpiryGrace"/> ago (an expired phone cannot sign in again;
 /// it is paired anew under a new id). Grants younger than <see cref="Settle"/> are left alone, since a grant is recorded
-/// before its enrollment commits. The grant file only ever shrinks here; nothing in the database can add to it.
+/// before its enrollment commits. The grant file only ever shrinks here; nothing in the database can add to it. Each run
+/// first completes held-back unpairings whose account has no reset in the anchor (<see cref="HeldUnpairings.SettleAsync"/>).
 /// </summary>
-public sealed partial class DeviceGrantSweep(DeviceGrants grants, IServiceScopeFactory scopes, TimeProvider time, ILogger<DeviceGrantSweep> logger)
+public sealed partial class DeviceGrantSweep(
+    DeviceGrants grants,
+    HeldUnpairings unpairings,
+    IServiceScopeFactory scopes,
+    TimeProvider time,
+    ILogger<DeviceGrantSweep> logger)
     : BackgroundService
 {
     public const string Category = "VitalStream.Authentication.Devices.DeviceGrantSweep";
@@ -29,6 +35,11 @@ public sealed partial class DeviceGrantSweep(DeviceGrants grants, IServiceScopeF
     public async Task SweepOnceAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        await using (var settleScope = scopes.CreateAsyncScope())
+        {
+            await unpairings.SettleAsync(settleScope.ServiceProvider.GetRequiredService<BoundContextFactory>(), now, cancellationToken);
+        }
+
         var due = grants.GrantedBefore(now - Settle);
         if (due.Count == 0)
         {
@@ -57,9 +68,9 @@ public sealed partial class DeviceGrantSweep(DeviceGrants grants, IServiceScopeF
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Once at start, then every interval.
         while (!stoppingToken.IsCancellationRequested)
         {
-            await Task.Delay(Interval, time, stoppingToken);
             try
             {
                 await SweepOnceAsync(stoppingToken);
@@ -68,6 +79,8 @@ public sealed partial class DeviceGrantSweep(DeviceGrants grants, IServiceScopeF
             {
                 LogFailed(exception.GetType().FullName ?? "unknown");
             }
+
+            await Task.Delay(Interval, time, stoppingToken);
         }
     }
 

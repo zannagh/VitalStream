@@ -77,6 +77,28 @@ public sealed partial class ManifestAnchors
         }
     }
 
+    /// <summary>
+    /// Whether the account has a reset request anchored through this server that can still be cancelled: committed, and
+    /// not being carried out. A held-back unpairing is valid only while this holds. Changes nothing.
+    /// </summary>
+    public bool HasOpenResetRequest(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId) is { ResetRequestedAt: not null, ResetCarryingOut: null };
+        }
+    }
+
+    /// <summary>Whether the anchor holds anything about a reset for the account, an unsettled intent included.</summary>
+    public bool HasResetState(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId) is { } entry
+                && (entry.ResetRequestedAt is not null || entry.ResetRequestIntent is not null || entry.ResetCarryingOut is not null);
+        }
+    }
+
     /// <summary>Records that the due reset is being carried out. Call inside its transaction, before the commit.</summary>
     public void BeginReset(Guid userId) =>
         Change(userId, entry => entry.ResetRequestedAt is not null, entry => entry.ResetCarryingOut = entry.ResetRequestedAt);

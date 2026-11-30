@@ -4,6 +4,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -20,7 +21,13 @@ namespace VitalStream.Authentication.Devices;
 /// hands: the device is unpaired and a notice is raised. Every change is one conditional statement; one that loses a race
 /// is evaluated again against the row it lost to.
 /// </summary>
-public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpairing unpairing, DeviceTokenKeys tokens, DeviceGrants grants, TimeProvider time)
+public sealed class DeviceAuthenticator(
+    BoundContextFactory contexts,
+    DeviceUnpairing unpairing,
+    DeviceTokenKeys tokens,
+    DeviceGrants grants,
+    ManifestAnchors anchors,
+    TimeProvider time)
 {
     private const int MaxRounds = 3;
 
@@ -58,6 +65,12 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
             // Outside the database too: the device grant file must name this phone for this account with this key, so a
             // row moved to another account (or one the file never recorded) signs in nowhere.
             if (!grants.Names(device.Id, device.UserId, device.PublicKey))
+            {
+                return DeviceAuthResult.Refused(deviceId);
+            }
+
+            // A held-back unpairing lives only as long as the reset it was held back for, as the anchor records it.
+            if (grants.IsUnpairPending(device.Id, device.UserId) && !anchors.HasOpenResetRequest(device.UserId))
             {
                 return DeviceAuthResult.Refused(deviceId);
             }

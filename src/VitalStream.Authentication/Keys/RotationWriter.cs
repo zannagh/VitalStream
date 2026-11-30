@@ -39,7 +39,14 @@ public sealed class RotationWriter(
         if (counter is null)
         {
             var current = await context.Users.Select(u => u.IdentityPublicKey).SingleAsync(cancellationToken);
-            return current is not null && current.AsSpan().SequenceEqual(rotation.IdentityPublicKey);
+            var saved = current is not null && current.AsSpan().SequenceEqual(rotation.IdentityPublicKey);
+            if (saved)
+            {
+                // A repeat whose earlier attempt committed but lost its reply: finish what that attempt marked.
+                await unpairings.FinishMarkedAsync(context, rotation.UserId, cancellationToken);
+            }
+
+            return saved;
         }
 
         var rows = await context.GroupKeys.ToListAsync(cancellationToken);

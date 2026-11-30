@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
@@ -58,7 +59,7 @@ public sealed class HeldUnpairingTests
         var (userId, _, _, _, phone) = await HeldBackAsync(host);
 
         host.Clock.Advance(AccountReset.Delay);
-        await host.Factory.Services.GetServices<IHostedService>().OfType<ResetWorker>().Single().RunOnceAsync(CancellationToken.None);
+        await RunWorkerAsync(host);
 
         await AssertUnpairedAsync(host, userId, phone);
     }
@@ -107,6 +108,76 @@ public sealed class HeldUnpairingTests
         Assert.Null((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
     }
 
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task LostCommitReply_ThenUnpairingUndoneInTheDatabase_PhoneIsRefused_AndTheNextTickCompletesIt()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        var unpairings = host.Factory.Services.GetRequiredService<HeldUnpairings>();
+
+        // The worker's attempt commits (keys gone, phone marked unpaired), but its reply is lost: nothing after the commit runs.
+        anchors.BeginReset(userId);
+        await using (var outer = host.Contexts.For(userId))
+        {
+            await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var context = host.Contexts.For(userId);
+                await using var transaction = await context.Database.BeginTransactionAsync();
+                await context.Users.ExecuteUpdateAsync(u => u
+                    .SetProperty(x => x.ResetDueAt, (DateTimeOffset?)null)
+                    .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
+                    .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
+                    .SetProperty(x => x.Manifest, (byte[]?)null));
+                await unpairings.MarkAsync(context, userId, host.Clock.Now, CancellationToken.None);
+                await transaction.CommitAsync();
+            });
+        }
+
+        // A database writer then makes the row live again.
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, (DateTimeOffset?)null));
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
+        await RunWorkerAsync(host);
+
+        Assert.NotNull((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        Assert.False(Grants(host).IsUnpairPending(phone.DeviceId, userId));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
+    public async Task CancelWhoseDatabaseWriteFails_LeavesThePhoneRefused_AndTheNextTickCompletesIt()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        await using (var admin = host.Database.CreateContextWithoutRetries(null))
+        {
+            await admin.Database.ExecuteSqlRawAsync(
+                """
+                CREATE FUNCTION refuse_cancel() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic failure'; END $$;
+                CREATE TRIGGER refuse_cancel BEFORE UPDATE OF reset_due_at ON users
+                    FOR EACH ROW WHEN (OLD.reset_due_at IS NOT NULL AND NEW.reset_due_at IS NULL) EXECUTE FUNCTION refuse_cancel();
+                """);
+        }
+
+        await using (var scope = host.Factory.Services.CreateAsyncScope())
+        {
+            var reset = scope.ServiceProvider.GetRequiredService<AccountReset>();
+            await Assert.ThrowsAnyAsync<Exception>(() => reset.CancelAsync(userId, CancellationToken.None));
+        }
+
+        Assert.Null((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
+        await RunWorkerAsync(host);
+
+        await AssertUnpairedAsync(host, userId, phone);
+    }
+
     // An account with a pending reset whose only phone asked to be unpaired and was held back as the last canceller.
     private static async Task<(Guid UserId, Browser Browser, string Passphrase, string RecoveryCode, SyntheticPhone Phone)> HeldBackAsync(IdentityHost host)
     {
@@ -130,6 +201,9 @@ public sealed class HeldUnpairingTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
     }
+
+    private static Task RunWorkerAsync(IdentityHost host) =>
+        host.Factory.Services.GetServices<IHostedService>().OfType<ResetWorker>().Single().RunOnceAsync(CancellationToken.None);
 
     private static DeviceGrants Grants(IdentityHost host) => host.Factory.Services.GetRequiredService<DeviceGrants>();
 }

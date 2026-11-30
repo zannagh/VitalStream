@@ -58,6 +58,9 @@ public sealed partial class ResetWorker(
             await WipeAsync(contexts, userId, now, cancellationToken);
             vault.LockUser(userId);
         }
+
+        // Whatever any path left behind: held-back unpairings whose account has no reset in the anchor are completed.
+        await unpairings.SettleAsync(contexts, now, cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -95,6 +98,8 @@ public sealed partial class ResetWorker(
                     cancellationToken);
             if (claimed == 0)
             {
+                // Also a repeat whose earlier attempt committed but lost its reply: finish what that attempt marked.
+                await unpairings.FinishMarkedAsync(context, userId, cancellationToken);
                 return false;
             }
 
