@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Devices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -14,22 +15,27 @@ namespace VitalStream.Authentication.Writes;
 /// same report again is a no-op, a different one is refused. Expired writes are marked so on fetch. Everything runs
 /// under the account lock, like uploads, so a report and the upload that verifies it cannot race.
 /// </summary>
-public sealed class WriteLeases(BoundContextFactory contexts, TimeProvider time)
+public sealed class WriteLeases(BoundContextFactory contexts, DeviceGrants devices, TimeProvider time)
 {
     public const int MaxPerFetch = 20;
 
     public static readonly TimeSpan LeaseTime = TimeSpan.FromMinutes(5);
 
-    /// <summary>Leases the phone's next writes, oldest first.</summary>
-    public async Task<IReadOnlyList<QueuedWrite>> LeaseAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken)
+    /// <summary>Leases the phone's next writes; null when the phone may not get writes (see <see cref="SealableDevices"/>).</summary>
+    public async Task<IReadOnlyList<QueuedWrite>?> LeaseAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
-        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync<IReadOnlyList<QueuedWrite>?>(async () =>
         {
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
             var now = time.GetUtcNow();
+            if (!await IsSealableAsync(context, deviceId, now, cancellationToken))
+            {
+                return null;
+            }
+
             await context.WriteQueue
                 .Where(w => w.DeviceId == deviceId && (w.Status == WriteStatus.Pending || w.Status == WriteStatus.Leased) && w.ExpiresAt <= now)
                 .ExecuteUpdateAsync(u => u.SetProperty(w => w.Status, WriteStatus.Expired), cancellationToken);
@@ -60,6 +66,11 @@ public sealed class WriteLeases(BoundContextFactory contexts, TimeProvider time)
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
+            if (!await IsSealableAsync(context, deviceId, time.GetUtcNow(), cancellationToken))
+            {
+                return AckOutcome.Forbidden;
+            }
+
             var write = await context.WriteQueue.SingleOrDefaultAsync(w => w.Id == writeId && w.DeviceId == deviceId, cancellationToken);
             if (write is null)
             {
@@ -76,6 +87,14 @@ public sealed class WriteLeases(BoundContextFactory contexts, TimeProvider time)
 
             return outcome;
         });
+    }
+
+    // Active in the database and recorded with its stored key in the device grant file (outside it): a device row someone
+    // inserted, revived or re-keyed there can neither fetch nor report writes.
+    private async Task<bool> IsSealableAsync(VitalStreamDbContext context, Guid deviceId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var device = await context.Devices.AsNoTracking().Active(now).SingleOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
+        return device is not null && devices.Allows(device);
     }
 
     // Applies the report to the tracked row; Recorded also when the same report was there already.
