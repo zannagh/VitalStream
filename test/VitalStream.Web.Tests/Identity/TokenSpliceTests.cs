@@ -94,7 +94,7 @@ public sealed class TokenSpliceTests
     // Copies the account's own session row to another account (the owner column cannot be updated in place).
     private static async Task MoveSessionAsync(IdentityHost host, Guid from, Guid to, Browser browser)
     {
-        var hash = host.TokenHashes.Hash(browser.Session!);
+        var hash = host.TokenHashes.Session(browser.Session!);
         await using var source = host.Contexts.For(from);
         var row = await source.Sessions.AsNoTracking().SingleAsync(s => s.IdHash == hash);
         await source.Sessions.Where(s => s.Id == row.Id).ExecuteDeleteAsync();

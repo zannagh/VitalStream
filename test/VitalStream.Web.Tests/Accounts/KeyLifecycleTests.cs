@@ -174,7 +174,7 @@ public sealed class KeyLifecycleTests
     private static async Task<Guid> OtherSessionAsync(IdentityHost host, Guid userId, Browser other)
     {
         await using var context = host.Contexts.For(userId);
-        var hash = host.TokenHashes.Hash(other.Session!);
+        var hash = host.TokenHashes.Session(other.Session!);
         return await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
     }
 

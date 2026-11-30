@@ -30,7 +30,7 @@ public sealed class InviteTests
         Assert.False(me.GetProperty("isOwner").GetBoolean());
         await using var context = host.Contexts.For(null);
         var row = await context.OneTimeTokens.IgnoreQueryFilters().SingleAsync(t => t.Purpose == TokenPurpose.Invite);
-        Assert.Equal(host.TokenHashes.Hash(code), row.IdHash);
+        Assert.Equal(host.TokenHashes.Code(code), row.IdHash);
         Assert.NotNull(row.UsedAt);
         Assert.DoesNotContain(code, host.Logs.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(code, host.Spans.Text, StringComparison.Ordinal);

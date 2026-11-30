@@ -54,7 +54,7 @@ public sealed class SetupTokens(BoundContextFactory contexts, TokenHashes hashes
         await setupTokens.ExecuteDeleteAsync(cancellationToken);
         if (!claimed)
         {
-            context.OneTimeTokens.Add(tokenRows.Issue(hashes.Hash(token), TokenPurpose.Setup, null, now + Lifetime));
+            context.OneTimeTokens.Add(tokenRows.Issue(hashes.Code(token), TokenPurpose.Setup, null, now + Lifetime));
             await context.SaveChangesAsync(cancellationToken);
         }
 

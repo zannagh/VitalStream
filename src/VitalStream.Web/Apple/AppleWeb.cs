@@ -36,7 +36,7 @@ public static class AppleWeb
     /// <summary>The hash of the session cookie the request came with, if it looks like one.</summary>
     public static byte[]? SessionHash(HttpRequest request) =>
         request.Cookies.TryGetValue(SessionPolicy.CookieName, out var token) && SecretTokens.IsPlausible(token)
-            ? request.HttpContext.RequestServices.GetRequiredService<TokenHashes>().Hash(token)
+            ? request.HttpContext.RequestServices.GetRequiredService<TokenHashes>().Session(token)
             : null;
 
     /// <summary>
