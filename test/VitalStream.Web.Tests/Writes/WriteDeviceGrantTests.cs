@@ -44,8 +44,9 @@ public sealed class WriteDeviceGrantTests
         using var fetch = await forged.GetAsync("/sync/v1/writes");
         using var ack = await flows.AckAsync(id, new { outcome = "rejected", reason = "declined" }, forged);
 
-        Assert.Equal(HttpStatusCode.Forbidden, fetch.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, ack.StatusCode);
+        // Device secrets are stored keyed, so a row written into the database cannot even sign in as a phone.
+        Assert.Equal(HttpStatusCode.Unauthorized, fetch.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, ack.StatusCode);
         Assert.Equal(WriteStatus.Pending, (await flows.RowAsync(id)).Status);
     }
 
