@@ -193,6 +193,39 @@ public sealed class WritePhoneTests
     }
 
     [PostgresFact]
+    public async Task FinishedWrites_ArePurgedAfterTheTombstoneLifetime_WaitingOnesAreNot()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await StartAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        var declined = (await JsonAsync(await PostAsync(consumer, Request("d", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
+        var waiting = (await JsonAsync(await PostAsync(consumer, Request("w", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
+        await flows.FetchAsync();
+        (await flows.AckAsync(declined, new { outcome = "rejected", reason = "declined" })).EnsureSuccessStatusCode();
+        await WriteQueueTests.SetStatusAsync(flows, waiting, WriteStatus.Pending);
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            // Kept pending past its lifetime only to show that waiting rows are never purged.
+            await context.WriteQueue.Where(w => w.Id == waiting).ExecuteUpdateAsync(u => u.SetProperty(w => w.ExpiresAt, host.Clock.Now.AddDays(60)));
+        }
+
+        var sweeper = host.Factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<WriteQueueSweeper>().Single();
+        host.Clock.Now += WriteQueueSweeper.KeepFor - TimeSpan.FromMinutes(1);
+        await sweeper.SweepOnceAsync(CancellationToken.None);
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            Assert.Equal(2, await context.WriteQueue.CountAsync());
+        }
+
+        host.Clock.Now += TimeSpan.FromMinutes(1);
+        await sweeper.SweepOnceAsync(CancellationToken.None);
+
+        await using var check = host.Contexts.For(flows.UserId);
+        Assert.Equal([waiting], await check.WriteQueue.Select(w => w.Id).ToListAsync());
+    }
+
+    [PostgresFact]
     public async Task PhoneAwaitingReconfirmation_GetsNoWrites()
     {
         await using var host = IdentityHost.Start();

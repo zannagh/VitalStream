@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -15,7 +16,8 @@ namespace VitalStream.Authentication.Writes;
 /// <summary>
 /// Every <see cref="Interval"/>: marks writes no phone applied within their lifetime as expired, and tells the owner
 /// about writes a phone reported as applied more than <see cref="VerifyWithin"/> ago whose sample never came back in an
-/// upload (one notice per credential and sweep; each write is reported once). One account per transaction.
+/// upload (one notice per credential and sweep; each write is reported once), and deletes finished writes queued more
+/// than <see cref="KeepFor"/> ago. One account per transaction.
 /// </summary>
 public sealed partial class WriteQueueSweeper(IServiceScopeFactory scopes, TimeProvider time, ILogger<WriteQueueSweeper> logger)
     : BackgroundService
@@ -24,18 +26,26 @@ public sealed partial class WriteQueueSweeper(IServiceScopeFactory scopes, TimeP
 
     public static readonly TimeSpan VerifyWithin = TimeSpan.FromHours(24);
 
+    /// <summary>
+    /// How long finished writes (applied, rejected, expired) are kept, counted from when they were queued: as long as a
+    /// deleted sample's tombstone, and far longer than the daily budget's day. Idempotency keys can be used again after it.
+    /// </summary>
+    public static readonly TimeSpan KeepFor = DeletedSamplePurge.TombstoneLifetime;
+
     public async Task SweepOnceAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
         var now = time.GetUtcNow();
         var unverifiedBefore = now - VerifyWithin;
+        var purgeBefore = now - KeepFor;
         List<Guid> users;
         await using (var context = contexts.For(null))
         {
             users = await context.WriteQueue.IgnoreQueryFilters()
                 .Where(w => ((w.Status == WriteStatus.Pending || w.Status == WriteStatus.Leased) && w.ExpiresAt <= now)
-                            || (w.Status == WriteStatus.Applied && w.VerifiedAt == null && w.UnverifiedNoticeAt == null && w.AppliedAt <= unverifiedBefore))
+                            || (w.Status == WriteStatus.Applied && w.VerifiedAt == null && w.UnverifiedNoticeAt == null && w.AppliedAt <= unverifiedBefore)
+                            || (w.CreatedAt <= purgeBefore && w.Status != WriteStatus.Pending && w.Status != WriteStatus.Leased))
                 .Select(w => w.UserId).Distinct().ToListAsync(cancellationToken);
         }
 
@@ -56,6 +66,12 @@ public sealed partial class WriteQueueSweeper(IServiceScopeFactory scopes, TimeP
                 attempt.Notices.AddRange(credentials.Select(c => NoticeRows.New(userId, NoticeKind.WriteUnverified, now, credentialId: c)));
                 await attempt.SaveChangesAsync(cancellationToken);
                 await unverified.ExecuteUpdateAsync(u => u.SetProperty(w => w.UnverifiedNoticeAt, now), cancellationToken);
+
+                // Finished rows hold plaintext type, times, ids and outcomes; they go with the deleted samples' tombstones.
+                await attempt.WriteQueue
+                    .Where(w => w.CreatedAt <= purgeBefore && w.Status != WriteStatus.Pending && w.Status != WriteStatus.Leased
+                                && !(w.Status == WriteStatus.Applied && w.VerifiedAt == null && w.UnverifiedNoticeAt == null))
+                    .ExecuteDeleteAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             });
         }

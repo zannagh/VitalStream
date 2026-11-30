@@ -747,7 +747,8 @@ anything weaker than its own tier table, and opens the payload with its device k
 `POST /sync/v1/writes/{id}/ack`: `{"outcome":"applied","sampleUuid":…}` for a create, `{"outcome":"applied"}` for a
 delete, or `{"outcome":"rejected","reason":…}` with `declined`, `bad-signature`, `not-allowed`, `target-mismatch` or
 `failed`. A write is reported once: the same report again answers 204, a different one, one for a write never fetched
-or expired 409, another phone's write 404. Writes not applied within 14 days become `Expired`. `PUT /sync/v1/consumers/{credentialId}/mute` lets the owner mute a
+or expired 409, another phone's write 404. Writes not applied within 14 days become `Expired`. Finished writes (applied, rejected, expired) are
+deleted 30 days after they were queued, like deleted samples' tombstones; their idempotency keys can then be used again. `PUT /sync/v1/consumers/{credentialId}/mute` lets the owner mute a
 consumer from the phone: its waiting writes are rejected (`Muted`) and new ones get 403 until
 `DELETE …/mute`. Only a phone that may get writes (active and in the device grant file) can fetch, report or mute. A phone waiting for its
 owner's confirmation after a reset gets 403.
