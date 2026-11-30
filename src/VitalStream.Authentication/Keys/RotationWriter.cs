@@ -59,6 +59,7 @@ public sealed class RotationWriter(BoundContextFactory contexts, InstanceKeys in
         // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed.
         if (user.ResetDueAt is not null)
         {
+            anchors.CancelReset(rotation.UserId);
             user.ResetDueAt = null;
             context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.ResetCancelled, now));
         }

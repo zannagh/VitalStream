@@ -25,6 +25,7 @@ namespace VitalStream.Authentication.Accounts;
 public sealed partial class ResetWorker(
     IServiceScopeFactory scopes,
     KeyVault vault,
+    ManifestAnchors anchors,
     TimeProvider time,
     ILogger<ResetWorker> logger) : BackgroundService
 {
@@ -93,6 +94,13 @@ public sealed partial class ResetWorker(
                 return false;
             }
 
+            // The delay must have run from a request this server recorded outside Postgres; otherwise roll the claim back.
+            if (!anchors.TryCarryOutReset(userId, now, AccountReset.Delay))
+            {
+                LogNotRequested();
+                return false;
+            }
+
             await DeleteDataAsync(context, cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);
@@ -120,4 +128,7 @@ public sealed partial class ResetWorker(
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Carrying out due resets failed ({ThrownType})")]
     private partial void LogFailed(string thrownType);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "A reset is due in the database but was not requested through this server long enough ago; it is not carried out")]
+    private partial void LogNotRequested();
 }

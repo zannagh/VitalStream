@@ -14,7 +14,8 @@ namespace VitalStream.Authentication.Keys;
 /// At start, when the anchor file is missing although accounts already have manifests (the file was lost, or the data
 /// volume replaced), every account would silently adopt whatever manifest the database holds. That is logged as an
 /// error; with <see cref="InstanceKeyOptions.RefuseStartWithoutAnchorFile"/> the host does not start at all. Warning
-/// only, the check runs in the background so a slow database does not hold up the start.
+/// only, the check runs in the background so a slow database does not hold up the start. It also fills in the identity
+/// keys of anchor entries written before they were recorded (<see cref="FillIdentityKeysAsync"/>).
 /// </summary>
 public sealed partial class AnchorFileCheck(
     IServiceScopeFactory scopes,
@@ -52,16 +53,40 @@ public sealed partial class AnchorFileCheck(
         return true;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <summary>
+    /// Fills in the identity key of anchor entries written before it was recorded, from each account's stored manifest
+    /// when its hash is the anchored one (otherwise the entry stays without, and refuses key changes until it matches).
+    /// </summary>
+    public async Task FillIdentityKeysAsync(CancellationToken cancellationToken)
     {
-        if (options.Value.RefuseStartWithoutAnchorFile)
+        var missing = anchors.WithoutIdentityKey();
+        if (missing.Count == 0)
         {
             return;
         }
 
+        await using var scope = scopes.CreateAsyncScope();
+        await using var context = scope.ServiceProvider.GetRequiredService<BoundContextFactory>().For(null);
+        var manifests = await context.Users.IgnoreQueryFilters()
+            .Where(u => missing.Contains(u.Id) && u.Manifest != null)
+            .Select(u => new { u.Id, u.Manifest })
+            .ToListAsync(cancellationToken);
+        foreach (var row in manifests)
+        {
+            anchors.Check(row.Id, row.Manifest!);
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
         try
         {
-            await IsMissingAsync(stoppingToken);
+            if (!options.Value.RefuseStartWithoutAnchorFile)
+            {
+                await IsMissingAsync(stoppingToken);
+            }
+
+            await FillIdentityKeysAsync(stoppingToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
