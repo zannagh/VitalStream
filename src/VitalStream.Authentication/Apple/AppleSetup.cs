@@ -52,6 +52,7 @@ public static class AppleSetup
             new EphemeralDataProtectionProvider().CreateProtector(AppleAppNonces.Purpose),
             provider.GetRequiredKeyedService<SpentCeremonies>(SpentKey),
             provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<AppleAccountIntegrity>();
         services.AddScoped<AppleAccounts>();
         services.AddScoped<AppleSignIn>();
         services.AddSingleton<AppleNotifications>();

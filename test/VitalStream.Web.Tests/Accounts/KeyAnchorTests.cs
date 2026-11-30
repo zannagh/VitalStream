@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
-using VitalStream.Authentication.Passkeys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
@@ -32,7 +31,7 @@ public sealed class KeyAnchorTests
     public async Task PlantedPasskeyRow_SignsNobodyIn_ButATaggedOneDoes()
     {
         await using var host = IdentityHost.Start();
-        await host.Factory.Services.GetRequiredService<PasskeyTagUpgrade>().RunOnceAsync(CancellationToken.None);
+        await host.Factory.Services.GetRequiredService<RowTagUpgrade>().RunOnceAsync(CancellationToken.None);
         using var owner = new SoftwareAuthenticator();
         var userId = await PasskeyFlows.SeedAccountAsync(host, owner);
         using var attacker = new SoftwareAuthenticator();
@@ -49,7 +48,7 @@ public sealed class KeyAnchorTests
     public async Task UntaggedRowsFromBeforeTheUpgrade_AreTaggedOnce_AndNeverAgain()
     {
         await using var host = IdentityHost.Start();
-        var upgrade = host.Factory.Services.GetRequiredService<PasskeyTagUpgrade>();
+        var upgrade = host.Factory.Services.GetRequiredService<RowTagUpgrade>();
         await upgrade.RunOnceAsync(CancellationToken.None);
         File.Delete(upgrade.MarkerPath);
         using var early = new SoftwareAuthenticator();
@@ -128,6 +127,31 @@ public sealed class KeyAnchorTests
         using var attacker = await IdentityFlows.SignedInAsync(host, userId);
         await Assert.ThrowsAnyAsync<Exception>(async () => await SetUpAsync(attacker));
         Assert.Null((await UserAsync(host, userId)).IdentityPublicKey);
+    }
+
+    [PostgresFact]
+    public async Task DeviceRowPlantedWithASecretItKnows_CannotActAsAPhone()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, _, _) = await SetUpAccountAsync(host);
+        var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(Authentication.Devices.DeviceCredential.SecretBytes);
+        var deviceId = Guid.NewGuid();
+        await using (var context = host.Contexts.For(userId))
+        {
+            context.Devices.Add(new Device
+            {
+                Id = deviceId, UserId = userId, Model = "Planted", OsVersion = "0", PublicKey = new byte[32],
+                TokenHash = Authentication.Devices.DeviceCredential.Hash(secret), CreatedAt = host.Clock.Now, ExpiresAt = host.Clock.Now.AddDays(30),
+            });
+            await context.SaveChangesAsync();
+        }
+
+        using var client = host.Factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/sync/v1/notices");
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + Authentication.Devices.DeviceCredential.Format(deviceId, secret));
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     // Replaces the account's keys with a root key, identity key, group keys and recovery wrap of the attacker's own.

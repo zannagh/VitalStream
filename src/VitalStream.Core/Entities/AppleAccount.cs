@@ -23,4 +23,10 @@ public sealed class AppleAccount
     public bool IsPrivateEmail { get; set; }
 
     public DateTimeOffset LinkedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the server's integrity tag over the link (id, owner, subject, link time), keyed outside the database;
+    /// a link a database writer added or moved fails it and signs nobody in.
+    /// </summary>
+    public byte[]? RowMac { get; set; }
 }
