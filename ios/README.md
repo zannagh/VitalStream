@@ -24,12 +24,16 @@ which the tests read from the repository (never copied).
 | Part | What it does | Vectors |
 | --- | --- | --- |
 | `Encoding` | `canon(…)` writer and reader, UUID byte order, constant-time compare | `vs1/canon.json` |
-| `Keys` | Ed25519 and X25519 key rules (canonical, not small order), Ed25519 verify with canonical `s`, fingerprints | – |
+| `Keys` | Ed25519 and X25519 key rules (canonical, not small order), Ed25519 verify with canonical `s`, fingerprints | `vs1/manifest.json` |
 | `HPKE` | RFC 9180 base mode, X25519 / HKDF-SHA256 / ChaCha20-Poly1305, on CryptoKit's HPKE | `rfc9180/…base.json` |
 | `DataKeys` | Data keys sealed to a group key, the commitment tag | `vs1/data-key.json` |
 | `Payload` | Sample AAD, 64-byte-bucket padding, sealing and opening sample payloads | `vs1/sample-payload.json` |
 | `TypeGroups` | HealthKit type to key group; a byte-for-byte copy of the server's map, a test fails on drift | – |
 | `Writes` | Write-item message, payload hash and signature check (the policy comes with the write queue) | `vs1/write-item.json` |
 | `Devices` | Opening payloads sealed to this device's key | `vs1/wraps.json` (device seal) |
+| `Manifest` | Parsing, signature and cross-signature checks, pin rules (rotation, for-cause, rollback) | `vs1/manifest.json` |
+| `Wraps` | Wrap AAD, root-seal AAD, KEK and verifier derivations, KDF floor, recovery-code parsing | `vs1/wraps.json` |
 
-Key manifests and key wraps follow in the next change.
+The phone holds no root key, so it never opens wraps. CryptoKit has neither Argon2id nor XChaCha20-Poly1305, so the
+kit reproduces each wrap's key-encryption key and AAD byte for byte instead of opening it, and the two `must_fail`
+cases that need those primitives (wrong passphrase, flipped ciphertext) are counted by the tests rather than run.
