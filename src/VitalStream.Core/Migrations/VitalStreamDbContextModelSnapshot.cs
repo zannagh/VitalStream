@@ -58,6 +58,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_used_at");
 
+                    b.Property<DateTimeOffset?>("MutedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("muted_at");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")

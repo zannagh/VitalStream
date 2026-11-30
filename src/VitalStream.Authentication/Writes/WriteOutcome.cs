@@ -30,6 +30,9 @@ public enum WriteOutcome
     /// <summary>Too many of the credential's writes (or of its restricted-type writes) still wait for the phone.</summary>
     TooManyPending,
 
+    /// <summary>The owner muted this consumer on the phone.</summary>
+    Muted,
+
     /// <summary>For a delete: no live sample with that id was written by this credential.</summary>
     NotFound,
 

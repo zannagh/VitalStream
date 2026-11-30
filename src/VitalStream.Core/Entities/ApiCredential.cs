@@ -39,6 +39,12 @@ public sealed class ApiCredential
 
     public DateTimeOffset? LastUsedAt { get; set; }
 
+    /// <summary>
+    /// Gets or sets when the owner muted this consumer on the phone: its waiting writes were refused and it may queue no
+    /// more until unmuted. Bookkeeping, outside the integrity tag (muting can only take rights away).
+    /// </summary>
+    public DateTimeOffset? MutedAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset ExpiresAt { get; set; }

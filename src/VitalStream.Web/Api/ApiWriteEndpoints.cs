@@ -108,6 +108,7 @@ public static class ApiWriteEndpoints
             WriteOutcome.OverBudget or WriteOutcome.TooManyPending => Results.StatusCode(StatusCodes.Status429TooManyRequests),
             WriteOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             WriteOutcome.NotFound => Results.NotFound(),
+            WriteOutcome.Muted => Problem(StatusCodes.Status403Forbidden, "The owner muted this consumer on the phone."),
             _ => Results.StatusCode(StatusCodes.Status403Forbidden),
         };
 

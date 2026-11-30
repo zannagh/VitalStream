@@ -10,14 +10,18 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Writes;
 
 /// <summary>
-/// The phone's side of the queue. A phone fetches only writes addressed to it that have not expired, each leased for
-/// <see cref="LeaseTime"/> (a fetch after that hands it out again). It reports each one applied or rejected, once; the
+/// The phone's side of the queue. A phone fetches only writes addressed to it that have not expired, shared out round
+/// robin between the consumers that wrote them and skipping muted ones, each leased for <see cref="LeaseTime"/> (a fetch
+/// after that hands it out again). It reports each one applied or rejected, once; the
 /// same report again is a no-op, a different one is refused. Expired writes are marked so on fetch. Everything runs
 /// under the account lock, like uploads, so a report and the upload that verifies it cannot race.
 /// </summary>
 public sealed class WriteLeases(BoundContextFactory contexts, DeviceGrants devices, TimeProvider time)
 {
     public const int MaxPerFetch = 20;
+
+    /// <summary>Waiting writes looked at per fetch to share it out; above the per-credential caps times a few consumers.</summary>
+    public const int MaxConsidered = 1000;
 
     public static readonly TimeSpan LeaseTime = TimeSpan.FromMinutes(5);
 
@@ -39,12 +43,14 @@ public sealed class WriteLeases(BoundContextFactory contexts, DeviceGrants devic
             await context.WriteQueue
                 .Where(w => w.DeviceId == deviceId && (w.Status == WriteStatus.Pending || w.Status == WriteStatus.Leased) && w.ExpiresAt <= now)
                 .ExecuteUpdateAsync(u => u.SetProperty(w => w.Status, WriteStatus.Expired), cancellationToken);
-            var due = await context.WriteQueue
-                .Where(w => w.DeviceId == deviceId && w.ExpiresAt > now
+            var muted = context.ApiCredentials.Where(c => c.MutedAt != null).Select(c => c.Id);
+            var waiting = await context.WriteQueue
+                .Where(w => w.DeviceId == deviceId && w.ExpiresAt > now && !muted.Contains(w.CredentialId)
                             && (w.Status == WriteStatus.Pending || (w.Status == WriteStatus.Leased && w.LeaseExpiresAt <= now)))
                 .OrderBy(w => w.CreatedAt)
-                .Take(MaxPerFetch)
+                .Take(MaxConsidered)
                 .ToListAsync(cancellationToken);
+            var due = RoundRobin(waiting);
             foreach (var write in due)
             {
                 (write.Status, write.LeaseExpiresAt) = (WriteStatus.Leased, now + LeaseTime);
@@ -88,6 +94,17 @@ public sealed class WriteLeases(BoundContextFactory contexts, DeviceGrants devic
             return outcome;
         });
     }
+
+    // The oldest write of each credential first (credentials by their oldest write), then each one's second, and so on:
+    // one consumer's backlog cannot crowd out the others, and a phone asks about one consumer at a time only if it must.
+    private static List<QueuedWrite> RoundRobin(List<QueuedWrite> waiting) =>
+        [.. waiting
+            .GroupBy(w => w.CredentialId)
+            .SelectMany((group, order) => group.Select((write, rank) => (write, rank, order)))
+            .OrderBy(x => x.rank)
+            .ThenBy(x => x.order)
+            .Take(MaxPerFetch)
+            .Select(x => x.write)];
 
     // Active in the database and recorded with its stored key in the device grant file (outside it): a device row someone
     // inserted, revived or re-keyed there can neither fetch nor report writes.

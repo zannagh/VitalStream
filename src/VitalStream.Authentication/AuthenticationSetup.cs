@@ -99,6 +99,7 @@ public static class AuthenticationSetup
         services.AddSingleton<WriteRequestMac>();
         services.AddScoped<WriteQueue>();
         services.AddScoped<WriteLeases>();
+        services.AddScoped<ConsumerMutes>();
         services.AddHostedService<WriteQueueSweeper>();
         return services;
     }
