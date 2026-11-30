@@ -17,6 +17,8 @@ public static class AppleUrls
 
     public const string Keys = "https://appleid.apple.com/auth/keys";
 
+    public const string Revoke = "https://appleid.apple.com/auth/revoke";
+
     /// <summary>The path Apple posts the authorization to; with the public origin, the registered return URL.</summary>
     public const string CallbackPath = "/auth/apple/callback";
 

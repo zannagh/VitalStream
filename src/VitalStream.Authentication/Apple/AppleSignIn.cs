@@ -16,22 +16,29 @@ public sealed class AppleSignIn(
     AppleAccounts accounts,
     SessionStore sessions,
     AppleAppNonces appNonces,
+    AppleRefreshTokens refreshTokens,
     IOptions<AppleSecrets> secrets,
     IOptions<AppleOptions> options)
 {
     /// <summary>The web callback: exchanges the code and checks the identity token against the Services ID and the flow's nonce.</summary>
     public async Task<AppleResult> CompleteWebAsync(AppleFlow flow, string code, string redirectUri, CancellationToken cancellationToken)
     {
-        var idToken = await tokens.ExchangeAsync(code, redirectUri, cancellationToken);
-        var identity = await validator.ValidateIdentityAsync(idToken, secrets.Value.ServicesId!, AppleFlowSealer.NonceFor(flow.Nonce), cancellationToken);
+        var exchanged = await tokens.ExchangeAsync(code, redirectUri, cancellationToken);
+        var identity = await validator.ValidateIdentityAsync(exchanged.IdToken, secrets.Value.ServicesId!, AppleFlowSealer.NonceFor(flow.Nonce), cancellationToken);
         if (identity is null)
         {
             return new AppleResult(AppleOutcome.Refused);
         }
 
-        return flow.Intent == AppleIntent.Link
+        var result = flow.Intent == AppleIntent.Link
             ? await LinkAsync(flow, identity, cancellationToken)
             : await SignInAsync(identity, flow.PreviousSessionHash, cancellationToken);
+        if (exchanged.RefreshToken is { } refreshToken && result.Outcome is AppleOutcome.Linked or AppleOutcome.SignedIn)
+        {
+            await KeepRefreshTokenAsync(identity, refreshToken, cancellationToken);
+        }
+
+        return result;
     }
 
     /// <summary>The app: checks the identity token against the bundle id and the nonce it was issued, then uses the nonce up.</summary>
@@ -54,6 +61,15 @@ public sealed class AppleSignIn(
         await sessions.EndHashAsync(previousSessionHash, cancellationToken);
         var issued = await sessions.RotateAsync(userId, presentedToken: null, cancellationToken);
         return new AppleResult(AppleOutcome.SignedIn, issued);
+    }
+
+    // Only for the verified link of that very Apple user, so the token is bound to the link it belongs to.
+    private async Task KeepRefreshTokenAsync(AppleIdentity identity, string refreshToken, CancellationToken cancellationToken)
+    {
+        if (await accounts.FindVerifiedLinkAsync(identity.Subject, cancellationToken) is { } link)
+        {
+            refreshTokens.Keep(link, refreshToken);
+        }
     }
 
     private async Task<AppleResult> LinkAsync(AppleFlow flow, AppleIdentity identity, CancellationToken cancellationToken)

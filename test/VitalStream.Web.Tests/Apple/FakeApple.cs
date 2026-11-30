@@ -53,6 +53,18 @@ internal sealed class FakeApple : IDisposable
     /// <summary>Gets the forms posted to the token endpoint.</summary>
     public ConcurrentQueue<Dictionary<string, string>> TokenRequests { get; } = new();
 
+    /// <summary>Gets the forms posted to the revoke endpoint.</summary>
+    public ConcurrentQueue<Dictionary<string, string>> RevokeRequests { get; } = new();
+
+    /// <summary>Gets or sets a value indicating whether the revoke endpoint fails.</summary>
+    public bool RevokeFails { get; set; }
+
+    /// <summary>Gets or sets what runs while the revoke endpoint answers (a test looking at the server meanwhile).</summary>
+    public Func<Task>? OnRevoke { get; set; }
+
+    /// <summary>The refresh token the token endpoint hands out with <paramref name="code"/>.</summary>
+    public static string RefreshTokenFor(string code) => "synthetic-refresh-" + code;
+
     public static string Encode(object value) => Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(value));
 
     /// <summary>The settings that enable Sign in with Apple against this fake, with the key ring in <paramref name="keyRing"/>.</summary>
