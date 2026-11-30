@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Apple.KeyRing;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
@@ -56,5 +57,9 @@ public static class AppleSetup
         services.AddScoped<AppleAccounts>();
         services.AddScoped<AppleSignIn>();
         services.AddSingleton<AppleNotifications>();
+        services.AddSingleton<AppleNotificationLog>();
+        services.AddSingleton<AppleRefreshTokens>();
+        services.AddScoped<AppleConsent>();
+        services.AddSingleton<IAccountDeletionHook, AppleDeletionHook>();
     }
 }

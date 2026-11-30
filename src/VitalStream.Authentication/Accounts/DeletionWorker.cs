@@ -17,7 +17,8 @@ namespace VitalStream.Authentication.Accounts;
 /// bound to that account. Which deletions are due is the manifest anchor's to say alone: a request confirmed through
 /// this server at least <see cref="AccountDeletion.Delay"/> ago (the database column is for display only). Everything of the account
 /// goes: its rows in every table, the account row last; its phones' and credentials' grants outside Postgres (withdrawn
-/// before the commit, so a failure leaves rights taken away, never given); its unlocked keys in this process. The anchor
+/// before the commit, so a failure leaves rights taken away, never given); its unlocked keys in this process; and
+/// whatever the <see cref="IAccountDeletionHook"/>s hold outside (the Apple grant is revoked at Apple). The anchor
 /// keeps only a tombstone (<see cref="ManifestAnchors.FinishDelete"/>): no manifest, key or request time, and no
 /// account id in the clear; it lets nothing restored from an older database backup be vouched for again.
 /// </summary>
@@ -28,6 +29,7 @@ public sealed partial class DeletionWorker(
     DeviceGrants deviceGrants,
     HeldUnpairings unpairings,
     WriteGrants writeGrants,
+    IEnumerable<IAccountDeletionHook> hooks,
     TimeProvider time,
     ILogger<DeletionWorker> logger) : BackgroundService
 {
@@ -99,6 +101,10 @@ public sealed partial class DeletionWorker(
             }
 
             anchors.BeginDelete(userId, now);
+            foreach (var hook in hooks)
+            {
+                await hook.BeforeDeleteAsync(userId, cancellationToken);
+            }
 
             // Rights outside Postgres go first: phones (held-back ones included) and the credentials' write grants.
             var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
@@ -109,6 +115,11 @@ public sealed partial class DeletionWorker(
             await transaction.CommitAsync(cancellationToken);
             anchors.FinishDelete(userId, now);
             unpairings.Finish(userId, held);
+            foreach (var hook in hooks)
+            {
+                hook.AfterDelete(userId);
+            }
+
             return true;
         });
 
