@@ -37,13 +37,6 @@ migration:
 keys:
   secretName: ""
   secretKey: vitalstream-keys   # the item of that secret which holds the file
-  # Copies the file into memory, owned by the app user with mode 0400.
-  installImage:
-    repository: docker.io/library/busybox
-    digest: sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec  # 1.37
-  resources:
-    requests: {cpu: 10m, memory: 8Mi}
-    limits: {memory: 32Mi}
 
 # Setup token, manifest anchor, device and write grants, Apple files and key ring.
 files:
@@ -84,7 +77,7 @@ podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1654     # the image's APP_UID
   runAsGroup: 1654
-  fsGroup: 1654
+  fsGroup: 1654     # the app's group: it reads the key secret (mode 0440) through it
   fsGroupChangePolicy: OnRootMismatch
   seccompProfile: {type: RuntimeDefault}
 securityContext:

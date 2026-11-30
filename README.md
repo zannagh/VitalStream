@@ -361,7 +361,7 @@ database or backup cannot be used to test passphrases offline. Create it once, b
 
 ```bash
 (umask 077; printf 'pepper-id=1\npepper=%s\nqsk=%s\n' "$(head -c 32 /dev/urandom | base64)" "$(head -c 32 /dev/urandom | base64)" > vitalstream-keys)
-sudo chown 1654 vitalstream-keys   # the image's user (APP_UID); for a Kubernetes secret use defaultMode 0400 and fsGroup
+sudo chown 1654 vitalstream-keys   # the image's user (APP_UID); Kubernetes: defaultMode 0440 and fsGroup 1654
 ```
 
 Mount it read-only at `VitalStream:Keys:File` (a Kubernetes or Docker secret, or a config volume that is not backed

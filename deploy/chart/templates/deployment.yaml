@@ -26,23 +26,6 @@ spec:
       {{- end }}
     spec:
       {{- include "vitalstream.podOptions" . | nindent 6 }}
-      initContainers:
-        # A secret volume's files belong to root. This copy is owned by the app user with mode 0400.
-        - name: install-keys
-          image: "{{ .Values.keys.installImage.repository }}@{{ .Values.keys.installImage.digest }}"
-          command:
-            - sh
-            - -c
-            - >-
-              rm -f /keys/vitalstream-keys && umask 077 &&
-              cp /source/vitalstream-keys /keys/vitalstream-keys && chmod 0400 /keys/vitalstream-keys
-          securityContext:
-            {{- toYaml .Values.securityContext | nindent 12 }}
-          resources:
-            {{- toYaml .Values.keys.resources | nindent 12 }}
-          volumeMounts:
-            - {name: keys-source, mountPath: /source, readOnly: true}
-            - {name: keys, mountPath: /keys}
       containers:
         - name: web
           image: {{ include "vitalstream.image" . | quote }}
@@ -103,14 +86,12 @@ spec:
         - name: files
           persistentVolumeClaim:
             claimName: {{ required "files.existingClaim is required" .Values.files.existingClaim | quote }}
-        - name: keys-source
+        # root:<fsGroup>, so the app user reads it through its group.
+        - name: keys
           secret:
             secretName: {{ required "keys.secretName is required" .Values.keys.secretName | quote }}
-            defaultMode: 0400
+            defaultMode: 0440
             items:
               - {key: {{ .Values.keys.secretKey | quote }}, path: vitalstream-keys}
-        # In memory, so the copy of the pepper never reaches the node's disk.
-        - name: keys
-          emptyDir: {medium: Memory, sizeLimit: 1Mi}
         - name: tmp
           emptyDir: {medium: Memory, sizeLimit: 64Mi}
