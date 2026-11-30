@@ -1,0 +1,134 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+namespace VitalStream.Authentication.Keys;
+
+/// <summary>
+/// The account reset as the anchor records it. Every step that depends on a database transaction is written in two
+/// parts: an intent before the commit and its finalization after, so a commit that fails leaves only an intent, which
+/// gives no right and is dropped by <see cref="ReconcileReset"/> unless the database shows the step happened. Cancelling
+/// and forgetting only take rights away, so they are written first. While the anchor file is lost
+/// (<see cref="IsLost"/>), no reset is carried out.
+/// </summary>
+public sealed partial class ManifestAnchors
+{
+    /// <summary>How long a carried-out reset leaves to set up new keys under a new identity key.</summary>
+    public static readonly TimeSpan AllowanceLifetime = TimeSpan.FromDays(14);
+
+    /// <summary>How old a request intent must be before reconciling may drop it (its transaction may still be committing).</summary>
+    public static readonly TimeSpan IntentSettle = TimeSpan.FromMinutes(5);
+
+    private const string LostMarkerSuffix = ".lost";
+
+    /// <summary>Gets a value indicating whether the anchor file was found missing while accounts had manifests.</summary>
+    public bool IsLost => File.Exists(options.Value.AnchorFile + LostMarkerSuffix);
+
+    /// <summary>
+    /// Records that the anchor file was found missing while accounts had manifests. Resets, recoveries and pairing stay
+    /// refused until the operator, having restored the file or checked the accounts, deletes the marker.
+    /// </summary>
+    public void MarkLost()
+    {
+        var marker = options.Value.AnchorFile + LostMarkerSuffix;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(marker))!);
+        File.WriteAllText(marker, "The manifest anchor file was missing while accounts had manifests. See README (manifest anchor).\n");
+    }
+
+    /// <summary>Records a reset request at <paramref name="at"/> as an intent. Call before its transaction commits.</summary>
+    public void IntendResetRequest(Guid userId, DateTimeOffset at) =>
+        Change(userId, entry => entry.ResetRequestedAt is null && entry.ResetRequestIntent is null, entry => entry.ResetRequestIntent = at);
+
+    /// <summary>Makes a request intent the account's reset request. Call after its transaction committed.</summary>
+    public void ConfirmResetRequest(Guid userId, DateTimeOffset at) =>
+        Change(userId, entry => entry.ResetRequestIntent == at, entry => (entry.ResetRequestedAt, entry.ResetRequestIntent) = (at, null));
+
+    /// <summary>Forgets a requested reset (cancelled, or made moot by a rotation or recovery). Call first, before the database.</summary>
+    public void CancelReset(Guid userId) =>
+        Change(userId, entry => entry.ResetRequestedAt is not null || entry.ResetRequestIntent is not null, entry => (entry.ResetRequestedAt, entry.ResetRequestIntent) = (null, null));
+
+    /// <summary>
+    /// Whether a reset may be carried out now: not while the anchor file is lost; then either the account has nothing
+    /// anchored, or a request committed through this server is at least <paramref name="delay"/> old (a due time set in
+    /// the database alone does not count). Changes nothing.
+    /// </summary>
+    public bool IsResetDue(Guid userId, DateTimeOffset now, TimeSpan delay)
+    {
+        if (IsLost)
+        {
+            return false;
+        }
+
+        lock (gate)
+        {
+            var entry = Load().GetValueOrDefault(userId);
+            return entry is null || (entry.Committed is null && entry.Pending.Count == 0)
+                || (entry.ResetRequestedAt is { } requested && requested + delay <= now);
+        }
+    }
+
+    /// <summary>Records that the due reset is being carried out. Call inside its transaction, before the commit.</summary>
+    public void BeginReset(Guid userId) =>
+        Change(userId, entry => entry.ResetRequestedAt is not null, entry => entry.ResetCarryingOut = entry.ResetRequestedAt);
+
+    /// <summary>
+    /// After the reset's transaction committed: the request is done, and the account may anchor one new identity key
+    /// without a cross-signature, bound to this reset, until <see cref="AllowanceLifetime"/> has passed.
+    /// </summary>
+    public void FinishReset(Guid userId, DateTimeOffset now) =>
+        Change(userId, entry => entry.ResetCarryingOut is not null, entry =>
+        {
+            entry.Allowance = new NewIdentityAllowance(entry.ResetCarryingOut!.Value, now + AllowanceLifetime);
+            (entry.ResetRequestedAt, entry.ResetCarryingOut) = (null, null);
+        });
+
+    /// <summary>The accounts with an intent that has not been finalized or dropped.</summary>
+    public IReadOnlyList<Guid> WithResetIntents()
+    {
+        lock (gate)
+        {
+            return [.. Load().Where(e => e.Value.ResetRequestIntent is not null || e.Value.ResetCarryingOut is not null).Select(e => e.Key)];
+        }
+    }
+
+    /// <summary>
+    /// Settles the account's intents against what the database holds: a request intent is confirmed only if the stored
+    /// due time is exactly the one that request set (<paramref name="dueAt"/> = intent + <paramref name="delay"/>), a
+    /// carried-out reset is finished only if the account's keys are gone; any other intent is dropped (fail closed). A
+    /// request intent younger than <see cref="IntentSettle"/> is left alone, since its transaction may still commit.
+    /// </summary>
+    public void ReconcileReset(Guid userId, DateTimeOffset? dueAt, bool keysGone, TimeSpan delay, DateTimeOffset now)
+    {
+        Change(userId, entry => entry.ResetRequestIntent + IntentSettle <= now || entry.ResetCarryingOut is not null, entry =>
+        {
+            if (entry.ResetRequestIntent is { } intent && intent + IntentSettle <= now)
+            {
+                var matches = dueAt is { } due && Micros(due) == Micros(intent + delay);
+                (entry.ResetRequestedAt, entry.ResetRequestIntent) = (matches ? intent : entry.ResetRequestedAt, null);
+            }
+
+            if (entry.ResetCarryingOut is { } carried)
+            {
+                entry.Allowance = keysGone ? new NewIdentityAllowance(carried, now + AllowanceLifetime) : entry.Allowance;
+                (entry.ResetRequestedAt, entry.ResetCarryingOut) = (keysGone ? null : entry.ResetRequestedAt, null);
+            }
+        });
+    }
+
+    private static long Micros(DateTimeOffset time) => (time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) / 10;
+
+    // Applies a change to a copy of the account's entry when it applies, and stores it durably; under the lock.
+    private void Change(Guid userId, Func<AnchorEntry, bool> applies, Action<AnchorEntry> change)
+    {
+        lock (gate)
+        {
+            if (Load().GetValueOrDefault(userId) is not { } current || !applies(current))
+            {
+                return;
+            }
+
+            var entry = Copy(current);
+            change(entry);
+            Store(userId, entry);
+        }
+    }
+}

@@ -118,7 +118,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Setup:TokenFile` | `/var/lib/vitalstream/setup-token` | Where an unclaimed instance writes its setup token (see Sign-in). Put it on a volume only the operator can read |
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
-| `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `false` | Refuse to start when the anchor file is missing although accounts have manifests; otherwise only an error is logged |
+| `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Refuse to start when the anchor file is missing although accounts have manifests. Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
 | `VitalStream:Apple:Enabled` | `false` | Offer Sign in with Apple (see Sign in with Apple). Off, its endpoints do not exist and its secrets are not needed |
 | `VitalStream:Apple:AppBundleId` | `me.zannagh.vitalstream` | The iOS app's bundle id: the audience of identity tokens the app sends |
@@ -186,10 +186,13 @@ token and a name, and create a passkey: that passkey is how the owner signs in f
 
 **Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). Every passkey row carries an integrity tag,
 `HMAC(pepper-derived key, canon("VS1","passkey-row",id,user_id,credential_id,public_key,created_at))`, checked before a
-sign-in, so a passkey row someone added or changed in the database signs nobody in. **Upgrading:** the first start of
-this version tags every existing passkey once and writes `passkey-tags-v1.done` next to the manifest anchor file; after
-that, an untagged row is never tagged and stays refused. Until that first tagging has finished (it runs in the
-background), existing passkeys cannot sign in. The relying party id is the host name of the public
+sign-in, so a passkey row someone added or changed in the database signs nobody in. Apple links carry the same kind
+of tag over id, user, subject and link time (see Sign in with Apple). **Upgrading:** the first start of this version
+tags every existing passkey and Apple link once, writes `row-tags-v1.done` next to the manifest anchor file, and leaves
+each affected account a notice; after that, an untagged row is never tagged and stays refused. Until that first
+tagging has finished (it runs in the background), existing passkeys and Apple links cannot sign in. **The upgrade
+cannot tell a genuine row from one added to the database before that first start, so after upgrading, check every
+account's passkeys and Apple link** (the notice asks the owner to) and remove any you do not recognise. The relying party id is the host name of the public
 origin, and only that exact origin is accepted, so a passkey made for one host name does not work on another: choose the
 host name before claiming. Passkeys must be discoverable and verify the user (biometrics or device PIN). Challenges are
 issued by the server and nothing is kept for a ceremony in progress: its state is sealed with a key that lives only in
@@ -233,7 +236,10 @@ forgotten to make room, and the new one is counted by its coarsest key. Like eve
 
 Off unless `VitalStream:Apple:Enabled` is set. Only an account that already exists can use it: the owner links an
 Apple account to their account first, and from then on can sign in with Apple. An Apple account that is not linked
-signs in nowhere, and nothing is created for it.
+signs in nowhere, and nothing is created for it. Each link carries an integrity tag,
+`HMAC(pepper-derived key, canon("VS1","apple-row",id,user_id,subject,linked_at))`, checked at every Apple sign-in: a
+link someone added to the database, or moved to another account there, signs nobody in (see Passkeys for the
+upgrade).
 
 **Apple setup.** Team `5MAFJY995R`. The web uses the Services ID `me.zannagh.vitalstream.web`, grouped under the App ID
 `me.zannagh.vitalstream`, with the return URL `https://vitalstream.zannagh.me/auth/apple/callback` (the public origin
@@ -438,7 +444,9 @@ first secret); a retry with the same code and secret gets the same device, any o
 Enrollment raises a notice. Device notices show the device's model and enrollment date.
 
 **Device credential.** `vsd_<device id, 32 hex>_<secret, 43 base64url>`, as `Authorization: Bearer`, valid for 30 days
-from its last rotation; the server stores only SHA-256 of the 32 secret bytes. The phone makes each next secret itself,
+from its last rotation; the server stores only a keyed hash of the 32 secret bytes,
+`HMAC(pepper-derived key, canon("VS1","device-token",SHA-256(secret)))`, so a device row someone wrote into the
+database cannot be given a secret they know (upgrading to this version signs every phone out: pair them again). The phone makes each next secret itself,
 keeps it before it sends anything, and proposes it with the header `VitalStream-Next-Secret-Hash` (base64url of its
 hash) on a request made with the current secret. The current secret stays valid until the proposed one is used once;
 that use replaces it. Proposing the same hash again changes nothing; a different one while the first is unused gets 409
@@ -466,8 +474,11 @@ directory is flushed too, so it survives a power loss. The freshness statement i
 database holds the committed manifest or one recorded since; a manifest below that (a database writer putting back an
 older one, or a restore of an older database backup) gets 503, and an upload's epochs must also match the anchor. An
 account without an entry adopts its current manifest once. If the whole file is missing while accounts already have
-manifests (a lost or replaced data volume), the host logs an error at start, or, with
-`VitalStream:Keys:RefuseStartWithoutAnchorFile`, does not start. **After restoring the database from a backup older than the
+manifests (a lost or replaced data volume), the host does not start (`VitalStream:Keys:RefuseStartWithoutAnchorFile`,
+on by default). With it set to `false` it starts, logs an error and writes `<anchor file>.lost`; while that marker
+exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database says
+which keys are the accounts' (unlocks still work). Delete the marker only after restoring the file, or after checking
+each account's keys, while the host is stopped. **After restoring the database from a backup older than the
 anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
 removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
 restored manifest as on first use. Phones still refuse any manifest older than the one they pinned.
@@ -479,10 +490,14 @@ its stored manifest and the anchor vouches for that manifest. A root key, identi
 passphrase wrap someone planted in the database therefore unlock nothing, however well they open, and a phone never
 pins a planted identity key. A new manifest is anchored only if it follows an anchored one as a phone would accept it:
 the same identity key with a higher counter, or a new identity key cross-signed by the anchored one (full rotation,
-recovery). The one other way to a new identity key is a reset: its request time is recorded in the anchor, and the
-worker carries a reset out only once that recorded time is 72 hours old (a due time set in the database alone does
-nothing; cancelling clears the record first). Only then may the next setup anchor a new identity key without a
-cross-signature, once. Anchor entries written before identity keys were recorded are completed at start (and at the
+recovery). The one other way to a new identity key is a reset. Its request is recorded in the anchor as an intent
+before its transaction commits and confirmed after; the worker carries a reset out only once a confirmed request is 72
+hours old (a due time set in the database alone does nothing), again as an intent before the commit, finished after.
+Intents whose commit failed are settled at the next worker run against the database and dropped unless it shows the
+step (fail closed). Cancelling, a rotation and a recovery clear the anchored request first, whatever the database says.
+A finished reset gives a single allowance, bound to that reset and valid for 14 days, to anchor one new identity key
+without a cross-signature; it is used up the moment a manifest with a new identity key becomes the committed one,
+whether that happens at the commit or at the next check. Anchor entries written before identity keys were recorded are completed at start (and at the
 next sync) from the stored manifest when its hash matches; an entry that cannot be completed refuses key changes until
 the operator removes it while the host is stopped, as above, which is also how an operator confirms a key change the
 anchor cannot see.

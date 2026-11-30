@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Keys;
 /// (<see cref="AnchorFile"/>) and only then replaces the one in memory, so memory never runs ahead of the file; all of it
 /// under one lock (the instance runs as one replica). An account with no entry yet adopts its current manifest once.
 /// </summary>
-public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options, TimeProvider time)
+public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options, TimeProvider time)
 {
     private const int MaxPending = 8;
 
@@ -57,17 +57,7 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options, TimePr
         var confirmed = Describe(signedManifest);
         lock (gate)
         {
-            var entry = Copy(Load().GetValueOrDefault(userId));
-            var before = entry.Committed;
-            entry = Promoted(entry, confirmed);
-            if (AnchorRules.ChangesIdentity(before, entry.Committed!))
-            {
-                // The reset's new keys (or a cross-signed rotation) are in place: no further unsigned key change.
-                entry.NewIdentityAllowed = false;
-                entry.ResetRequestedAt = null;
-            }
-
-            Store(userId, entry);
+            Store(userId, Promoted(Copy(Load().GetValueOrDefault(userId)), confirmed));
         }
     }
 
@@ -87,62 +77,6 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options, TimePr
         var manifest = ManifestSigner.Decode(user.Manifest);
         return manifest.UserId == user.Id && manifest.KeyEpoch == user.KeyEpoch
             && CryptographicOperations.FixedTimeEquals(manifest.IdentityPublicKey, user.IdentityPublicKey);
-    }
-
-    /// <summary>Records that a reset was requested at <paramref name="at"/> (the earliest request counts). Call before it commits.</summary>
-    public void RequestReset(Guid userId, DateTimeOffset at)
-    {
-        lock (gate)
-        {
-            var entry = Copy(Load().GetValueOrDefault(userId));
-            if (entry.ResetRequestedAt is null)
-            {
-                entry.ResetRequestedAt = at;
-                Store(userId, entry);
-            }
-        }
-    }
-
-    /// <summary>Forgets a requested reset (cancelled, or made moot by a rotation or recovery). Call before that commits.</summary>
-    public void CancelReset(Guid userId)
-    {
-        lock (gate)
-        {
-            if (Load().GetValueOrDefault(userId) is { ResetRequestedAt: not null } current)
-            {
-                var entry = Copy(current);
-                entry.ResetRequestedAt = null;
-                Store(userId, entry);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Whether a reset may be carried out now: one was requested through this server at least <paramref name="delay"/>
-    /// ago (a due time set in the database alone does not count), or the account has nothing anchored. On true, the
-    /// account may anchor a new identity key without a cross-signature once. Call inside the reset's transaction.
-    /// </summary>
-    public bool TryCarryOutReset(Guid userId, DateTimeOffset now, TimeSpan delay)
-    {
-        lock (gate)
-        {
-            var current = Load().GetValueOrDefault(userId);
-            if (current is null || (current.Committed is null && current.Pending.Count == 0))
-            {
-                return true;
-            }
-
-            if (current.ResetRequestedAt is not { } requested || requested + delay > now)
-            {
-                return false;
-            }
-
-            var entry = Copy(current);
-            entry.ResetRequestedAt = null;
-            entry.NewIdentityAllowed = true;
-            Store(userId, entry);
-            return true;
-        }
     }
 
     /// <summary>The accounts whose anchored manifest does not record its identity key yet.</summary>
@@ -201,17 +135,27 @@ public sealed class ManifestAnchors(IOptions<InstanceKeyOptions> options, TimePr
         Committed = entry?.Committed,
         Pending = [.. entry?.Pending ?? []],
         ResetRequestedAt = entry?.ResetRequestedAt,
-        NewIdentityAllowed = entry?.NewIdentityAllowed ?? false,
+        ResetRequestIntent = entry?.ResetRequestIntent,
+        ResetCarryingOut = entry?.ResetCarryingOut,
+        Allowance = entry?.Allowance,
     };
 
+    // Whichever path makes a manifest the committed one (Confirm, or Check finding it stored), a new identity key
+    // consumes the allowance in the same write, so it can never anchor a second unsigned key.
     private static AnchorEntry Promoted(AnchorEntry entry, ManifestAnchor anchor)
     {
+        var before = entry.Committed;
         if (entry.Committed is null || anchor.Counter > entry.Committed.Counter)
         {
             entry.Committed = anchor;
         }
 
         entry.Pending.RemoveAll(p => p.Counter <= entry.Committed.Counter);
+        if (!ReferenceEquals(before, entry.Committed) && AnchorRules.ChangesIdentity(before, entry.Committed))
+        {
+            entry.Allowance = null;
+        }
+
         return entry;
     }
 

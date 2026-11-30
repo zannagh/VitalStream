@@ -50,6 +50,7 @@ public sealed partial class AnchorFileCheck(
         }
 
         LogMissing();
+        anchors.MarkLost();
         return true;
     }
 
