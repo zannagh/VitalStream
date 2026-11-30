@@ -14,6 +14,8 @@ internal static class TestKeyFile
 
     private static readonly Lazy<string> DeviceGrants = new(() => WriteLines("{}"));
 
+    private static readonly Lazy<string> Grants = new(() => WriteLines("{}"));
+
     public static string Path => File.Value;
 
     /// <summary>Gets an empty anchor file for hosts without a database, which never write it.</summary>
@@ -21,6 +23,9 @@ internal static class TestKeyFile
 
     /// <summary>Gets an empty device grant file for hosts without a database.</summary>
     public static string DeviceGrantPath => DeviceGrants.Value;
+
+    /// <summary>Gets an empty write grant file for hosts without a database.</summary>
+    public static string WriteGrantPath => Grants.Value;
 
     /// <summary>A key file with the given lines, in a fresh directory, for tests of the file format.</summary>
     public static string WriteLines(params string[] lines)

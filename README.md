@@ -4,8 +4,8 @@ A self-hostable open-source application that collects Apple HealthKit data and p
 
 **Status:** early. The web host has its security baseline, health endpoints, passkey sign-in, server-side sessions on a
 PostgreSQL database, account setup with the encryption keys, phone pairing and upload of encrypted samples, API
-credentials, the web pages for the account, where the owner can read their samples, and read endpoints of the REST
-API. There are no API writes yet.
+credentials, the web pages for the account, where the owner can read their samples, read endpoints of the REST API, and
+the write queue's API side (consumers queue writes; the phone's side of the queue comes next).
 
 ## Layout
 
@@ -119,6 +119,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:DeviceGrantFile` | `/var/lib/vitalstream/device-grants.json` | Which phones, with which key, the server may seal to (see Devices). Writable, outside the database and its backups |
+| `VitalStream:Keys:WriteGrantFile` | `/var/lib/vitalstream/write-grants.json` | Which API credentials may queue writes (see Write queue). Writable, outside the database and its backups |
 | `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts have manifests (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
 | `VitalStream:Keys:RetagSignInRows` | `false` | Allow tagging existing passkeys and Apple links on an instance with accounts whose anchor file was missing at start or is marked lost (see Passkeys). Set only after checking those rows |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
@@ -603,8 +604,8 @@ none, such as reproductive); `write:<type>` for one standard type, or for one re
 carbohydrates, alcohol, every reproductive and cycle type) only when the request's `consentedRestrictedTypes` names
 exactly the restricted types asked for; `writes:read`. Insulin delivery, medication dose events and medication records
 cannot be granted, alone or through a group.
-Writes themselves are not served yet; the scopes are stored for the write queue. A credential expires after 90 days
-unless asked otherwise, at most after 365.
+What writes do with these scopes is described under Write queue. A credential expires after 90 days unless asked
+otherwise, at most after 365.
 
 **Management** (web session only; the API cannot reach it). `GET /account/credentials` lists them without secrets, with
 last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
@@ -676,8 +677,55 @@ row with its old integrity tag, for example one revoked since. That credential t
 whose keys its old wraps still open, which are the groups not rotated since (revoking as leaked rotates them). Reads
 accept this because it hands out no key that secret did not already hold (to cut a holder off from a group's data,
 revoke the credential as leaked so the group rotates). A write endpoint gains nothing from keys, so the same restored
-row would let a revoked credential write. Future write endpoints must check the credential's current state
-(revocation, scopes, row integrity against something the database cannot roll back) and not what the secret opens.
+row would let a revoked credential write. Write endpoints therefore check the credential's current state against files
+the database cannot roll back (see Write queue), never what the secret opens.
+
+## Write queue
+
+An API credential with a `write:` scope asks for a sample to be written; the owner's phone fetches it, checks it, asks
+its owner where needed, and writes it to HealthKit. The server never writes health data itself.
+
+**Queueing.** `POST /api/v1/writes` with `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`), `type`, `startUs`,
+`endUs` (microseconds since the Unix epoch, UTC), `value` and `unit` answers 202 with the write (`id`, `status`,
+`tier`, …). The same key with the same request answers 200 with the same write; with a different request 409. Problem
+titles are fixed texts: nothing the client sent is echoed.
+
+* **Allow-list.** Only the types in
+  [`vs1-writable-types.json`](src/VitalStream.Authentication/Writes/vs1-writable-types.json) can be written, each with
+  its one unit (HealthKit syntax), its value range and its longest span; a category type takes one of its listed raw
+  values and no unit. Read-only and unsupported types, a wrong unit, a value out of range, a sample starting more than
+  30 days ago or ending more than a day ahead get 422. The iOS app mirrors the file and keeps its own table, which wins.
+* **Tiers.** Blocked types (insulin delivery, medication dose events and records) are refused at the server, whatever
+  the scopes say (422). Restricted types (glucose, blood pressure, carbohydrates, blood alcohol, alcoholic beverages and
+  the reproductive group) need a `write:<type>` scope the owner consented to, and the phone asks its owner for every one
+  (`every`). Everything else is standard: the first write of a credential and type needs the owner's confirmation on the
+  phone (`first_use`); once the phone applied one, later ones are marked `auto`. A `write:<group>` scope covers only the
+  group's standard types, never a restricted or blocked one. The phone checks each item against its own tiers and
+  refuses one marked weaker.
+* **Who may write.** A write is never allowed because of what the presented secret opens. The credential must be listed
+  in `VitalStream:Keys:WriteGrantFile`, outside Postgres and its backups: a credential with a write scope is added before
+  its row commits, and removed first thing when it is revoked (before the row is even looked up) or its account is reset;
+  an hourly sweep also removes grants whose row is missing, revoked, expired or fails its integrity tag. A revoked credential row put
+  back in the database, with its old integrity tag, can therefore still read what its old keys open, but cannot write.
+  Its scopes must cover the type, and its key epoch must be the account's and the one the manifest anchor records. A
+  missing file grants nothing: after losing the data volume, make write credentials again.
+* **Which phone.** The write goes to the account's most recently enrolled phone that is paired, not expired, not
+  waiting for its owner's confirmation after a reset, and listed with its stored key in the device grant file (see
+  Devices), so a device row inserted or revived in the database is never sealed to; without one the answer is 409. It is applied there or not at all.
+* **Sealing and signing.** The payload (versioned JSON with the write id, which becomes the HealthKit sync identifier,
+  the type, times, value, unit, and the consumer's name and credential id for HealthKit metadata) is padded to 64-byte
+  buckets and sealed with HPKE to the phone's key (`info = canon("VS1","device",user_id,device_id,write_id)`). The
+  queue-signing key signs `canon("VS1","write-item",write_id,user_id,device_id,credential_id,op,type,tier,confirmation,
+  SHA-256(hpke_enc‖ciphertext),expires_at_ms)` (vector: [`test/vectors/vs1/write-item.json`](test/vectors/vs1/write-item.json)).
+  The phone checks the signature against the key it pinned at pairing, so a row someone put into the database without
+  that key is refused. A write expires after 14 days. What the phone must check for every item, including replays of
+  rows set back to pending, is listed in [`test/vectors/README.md`](test/vectors/README.md).
+* **Limits.** 20 write requests per credential and minute, 2000 queued writes per credential and rolling day (counted in
+  the database), and at most 50 writes of one credential waiting for the phone at once, 5 of them of restricted types;
+  past any of these the answer is 429.
+
+**Status.** `GET /api/v1/writes/{id}` shows a write to the credential that made it, if it holds `writes:read` (403
+otherwise); any other id answers 404.
 
 ## Container
 

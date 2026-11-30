@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -29,6 +30,7 @@ public sealed partial class ResetWorker(
     ManifestAnchors anchors,
     DeviceGrants deviceGrants,
     HeldUnpairings unpairings,
+    WriteGrants grants,
     TimeProvider time,
     ILogger<ResetWorker> logger) : BackgroundService
 {
@@ -115,6 +117,9 @@ public sealed partial class ResetWorker(
             // The phones need their owner's confirmation again; their grants (outside Postgres) are suspended first.
             deviceGrants.SuspendAccount(userId);
             var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
+
+            // The credentials go with the data; their write grants (outside Postgres) go first.
+            grants.WithdrawAccount(userId);
             await DeleteDataAsync(context, cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);
