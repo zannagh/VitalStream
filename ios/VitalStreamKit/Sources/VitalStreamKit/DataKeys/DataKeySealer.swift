@@ -14,8 +14,9 @@ public enum DataKeySealer {
         }
         let key = SymmetricKey(size: .bits256)
         let dataKey = try DataKey(key: key, context: context)
-        let plaintext = key.withUnsafeBytes { Data($0) }
-        let sealed = try VS1HPKE.seal(plaintext, to: groupKey, info: try context.hpkeInfo())
+        let info = try context.hpkeInfo()
+        // Sealed straight from the key's bytes, without a copy of the key in a `Data`.
+        let sealed = try key.withUnsafeBytes { try VS1HPKE.seal($0, to: groupKey, info: info) }
         let result = SealedDataKey(
             encapsulatedKey: sealed.encapsulatedKey,
             wrappedKey: sealed.ciphertext,

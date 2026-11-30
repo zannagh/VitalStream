@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import VitalStreamKit
@@ -41,6 +42,21 @@ struct PrimitiveTests {
         let signed = try #require(Data(hex: "0100000000000000000000000000000000000000000000000000000000000080"))
         #expect(!PublicKeyRules.isAcceptableEd25519(identity))
         #expect(!PublicKeyRules.isAcceptableEd25519(signed))
+    }
+
+    @Test func signaturesWithASmallOrderRAreRefused() throws {
+        let identity = try #require(Data(hex: "0100000000000000000000000000000000000000000000000000000000000000"))
+        #expect(Ed25519Signature.hasSmallOrderR(identity + Data(count: 32)))
+        let key = Curve25519.Signing.PrivateKey()
+        let signature = try key.signature(for: Data("synthetic".utf8))
+        #expect(!Ed25519Signature.hasSmallOrderR(signature))
+        #expect(Ed25519Signature.isValid(signature, of: Data("synthetic".utf8), publicKey: key.publicKey.rawRepresentation))
+    }
+
+    @Test func hpkeRefusesASmallOrderEncapsulatedKey() {
+        let recipient = Curve25519.KeyAgreement.PrivateKey()
+        let sealed = HPKESealed(encapsulatedKey: Data(count: 32), ciphertext: Data(count: 48))
+        #expect(throws: VS1Error.authenticationFailed) { try VS1HPKE.open(sealed, with: recipient, info: Data()) }
     }
 
     @Test func constantTimeEquals() {
