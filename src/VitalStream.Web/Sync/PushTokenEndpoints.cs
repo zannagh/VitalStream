@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Push;
 using VitalStream.Core.Data;
 
@@ -32,24 +33,38 @@ public static class PushTokenEndpoints
     public static bool IsToken(string? token) =>
         token is { Length: >= MinLength and <= MaxLength } && token.Length % 2 == 0 && token.All(char.IsAsciiHexDigit);
 
-    private static async Task<IResult> SetAsync(PushTokenRequest body, DeviceCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
+    private static async Task<IResult> SetAsync(
+        PushTokenRequest body,
+        DeviceCaller caller,
+        BoundContextFactory contexts,
+        DeviceGrants grants,
+        TimeProvider time,
+        CancellationToken cancellationToken)
     {
         if (!IsToken(body.Token))
         {
             return Results.UnprocessableEntity();
         }
 
-        return await StoreAsync(caller, contexts, body.Token!.ToLowerInvariant(), cancellationToken);
+        // Only a phone that may get writes (active, and in the device grant file with its stored key) registers a token.
+        await using var context = contexts.For(caller.UserId);
+        var device = await context.Devices.AsNoTracking().Active(time.GetUtcNow()).SingleOrDefaultAsync(d => d.Id == caller.DeviceId, cancellationToken);
+        if (device is null || !grants.Allows(device))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        await context.Devices.Where(d => d.Id == caller.DeviceId)
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, body.Token!.ToLowerInvariant()), cancellationToken);
+        return Results.NoContent();
     }
 
-    private static Task<IResult> ClearAsync(DeviceCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken) =>
-        StoreAsync(caller, contexts, null, cancellationToken);
-
-    private static async Task<IResult> StoreAsync(DeviceCaller caller, BoundContextFactory contexts, string? token, CancellationToken cancellationToken)
+    // Forgetting a token is always allowed for the phone itself, whatever its state.
+    private static async Task<IResult> ClearAsync(DeviceCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(caller.UserId);
-        var updated = await context.Devices.Where(d => d.Id == caller.DeviceId && d.RevokedAt == null)
-            .ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, token), cancellationToken);
-        return updated == 1 ? Results.NoContent() : Results.StatusCode(StatusCodes.Status403Forbidden);
+        await context.Devices.Where(d => d.Id == caller.DeviceId)
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.PushToken, (string?)null), cancellationToken);
+        return Results.NoContent();
     }
 }
