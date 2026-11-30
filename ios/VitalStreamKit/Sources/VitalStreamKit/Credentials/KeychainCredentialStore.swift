@@ -5,9 +5,18 @@ import Security
 /// unlock (for background sync) and never leave this device (no backup, no iCloud Keychain).
 public struct KeychainCredentialStore: CredentialStore {
     private let service: String
+    private let onWipe: @Sendable () -> Void
 
-    public init(service: String = "me.zannagh.vitalstream.pairing") {
+    public init(
+        service: String = "me.zannagh.vitalstream.pairing",
+        onWipe: @escaping @Sendable () -> Void = {}
+    ) {
         self.service = service
+        self.onWipe = onWipe
+    }
+
+    public func didWipe() {
+        onWipe()
     }
 
     /// Falls back to the scratch item, which holds the value if a replacement stopped between its two last steps.
