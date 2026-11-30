@@ -2,7 +2,13 @@
 
 Shared with other implementations of suite VS1, chiefly the iOS app. Each JSON file states its encoding in
 `description`. `rfc9180/` holds the RFC 9180 suite vector; `vs1/` holds the VS1 encodings, data keys, sample payloads,
-key wraps, key manifests and write-queue items.
+key wraps, key manifests, write-queue items and fingerprint words.
+
+## Fingerprint words (`vs1/fingerprint-words.json`)
+
+At first pairing the web page and the phone show the identity key's fingerprint as eight words, which the person
+compares. Word `i` is number `u32_be(fingerprint[4i..4i+3]) mod 7776` (from 0) of the EFF large wordlist the server
+embeds. Every implementation must give the vector's words.
 
 ## Write-queue items (`vs1/write-item.json`)
 

@@ -129,6 +129,12 @@ summary {
   user-select: all;
 }
 
+.fingerprint-words {
+    display: block;
+    margin-top: 0.5rem;
+    font-family: ui-monospace, monospace;
+}
+
 /* A QR code stays black on white in both themes: scanners expect it. */
 .qr {
     display: block;
