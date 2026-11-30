@@ -21,8 +21,9 @@ ios/scripts/build.sh device         # app for a generic iOS device, unsigned
 
 Both build without signing (`CODE_SIGNING_ALLOWED=NO`) and neither boots a simulator, opens Xcode or touches the
 Keychain. To run on a phone, put `DEVELOPMENT_TEAM` and `CODE_SIGN_STYLE = Automatic` in
-`ios/Signing.local.xcconfig` (ignored by git); `VitalStream.xcconfig` includes it when present. A signed build also
-needs the HealthKit capability on the App ID.
+`ios/Signing.local.xcconfig` (ignored by git); `VitalStream.xcconfig` includes it when present. The App ID already
+has HealthKit (with background delivery), Sign in with Apple and push; the app's entitlements turn on only what the
+current step uses (HealthKit for now).
 
 CI (`.github/workflows/ios.yml`) runs both on the `xcode-27` runner, only when `ios/`, `test/vectors/`, the server's
 type-group map or the workflow change.
