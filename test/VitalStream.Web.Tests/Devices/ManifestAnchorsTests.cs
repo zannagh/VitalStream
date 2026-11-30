@@ -37,20 +37,19 @@ public sealed class ManifestAnchorsTests : IDisposable
     }
 
     [Fact]
-    public void NewIdentityKeyWithoutCrossSignature_IsAnchoredOnlyOnceAfterAResetRequestedHereAndItsDelay()
+    public void NewIdentityKeyWithoutCrossSignature_IsAnchoredOnlyOnceAfterACommittedResetRequestAndItsDelay()
     {
-        var userId = Guid.NewGuid();
-        var anchors = Open();
-        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
-        var now = DateTimeOffset.UtcNow;
+        var (userId, anchors, now) = Anchored();
 
         Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, 2, epoch: 2)));
-        Assert.False(anchors.TryCarryOutReset(userId, now, TimeSpan.FromHours(72)));
-        anchors.RequestReset(userId, now - TimeSpan.FromHours(71));
-        Assert.False(anchors.TryCarryOutReset(userId, now, TimeSpan.FromHours(72)));
-        anchors.CancelReset(userId);
-        anchors.RequestReset(userId, now - TimeSpan.FromHours(72));
-        Assert.True(anchors.TryCarryOutReset(userId, now, TimeSpan.FromHours(72)));
+        Assert.False(anchors.IsResetDue(userId, now, Delay));
+        anchors.IntendResetRequest(userId, now - Delay);
+        Assert.False(anchors.IsResetDue(userId, now, Delay));
+        anchors.ConfirmResetRequest(userId, now - Delay + TimeSpan.FromSeconds(1));
+        Assert.False(anchors.IsResetDue(userId, now, Delay));
+        anchors.ConfirmResetRequest(userId, now - Delay);
+        Assert.True(anchors.IsResetDue(userId, now, Delay));
+        CarryOut(anchors, userId, now);
 
         var renewed = Fresh(userId, 3, epoch: 2);
         anchors.Propose(userId, renewed);
@@ -58,6 +57,63 @@ public sealed class ManifestAnchorsTests : IDisposable
         Assert.NotNull(anchors.Check(userId, renewed));
         Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, 4, epoch: 3)));
         Assert.Throws<InvalidOperationException>(() => Open().Propose(userId, Fresh(userId, 4, epoch: 3)));
+    }
+
+    [Fact]
+    public void Allowance_IsUsedUpWhenTheNewKeyIsPromotedByCheck_EvenWithoutConfirm()
+    {
+        var (userId, anchors, now) = Anchored();
+        Request(anchors, userId, now - Delay);
+        CarryOut(anchors, userId, now);
+        var renewed = Fresh(userId, 3, epoch: 2);
+        anchors.Propose(userId, renewed);
+
+        Assert.NotNull(anchors.Check(userId, renewed));
+
+        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, 4, epoch: 3)));
+    }
+
+    [Fact]
+    public void Allowance_Expires()
+    {
+        var (userId, anchors, now) = Anchored();
+        Request(anchors, userId, now - Delay - ManifestAnchors.AllowanceLifetime);
+        CarryOut(anchors, userId, now - ManifestAnchors.AllowanceLifetime);
+
+        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, 3, epoch: 2)));
+    }
+
+    [Fact]
+    public void Reconcile_ConfirmsOrFinishesOnlyWhatTheDatabaseShows_AndDropsTheRest()
+    {
+        var (userId, anchors, now) = Anchored();
+        var at = now - Delay - ManifestAnchors.IntentSettle;
+        anchors.IntendResetRequest(userId, at);
+        anchors.ReconcileReset(userId, at + Delay + TimeSpan.FromMilliseconds(1), keysGone: false, Delay, now);
+        Assert.False(anchors.IsResetDue(userId, now, Delay));
+
+        anchors.IntendResetRequest(userId, at);
+        anchors.ReconcileReset(userId, at + Delay, keysGone: false, Delay, now);
+        Assert.True(anchors.IsResetDue(userId, now, Delay));
+
+        anchors.BeginReset(userId);
+        anchors.ReconcileReset(userId, null, keysGone: false, Delay, now);
+        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, 3, epoch: 2)));
+
+        anchors.BeginReset(userId);
+        anchors.ReconcileReset(userId, null, keysGone: true, Delay, now);
+        anchors.Propose(userId, Fresh(userId, 3, epoch: 2));
+    }
+
+    [Fact]
+    public void LostAnchorFile_RefusesResets()
+    {
+        var (userId, anchors, now) = Anchored();
+        Request(anchors, userId, now - Delay);
+        anchors.MarkLost();
+
+        Assert.True(anchors.IsLost);
+        Assert.False(anchors.IsResetDue(userId, now, Delay));
     }
 
     public void Dispose()
@@ -86,6 +142,29 @@ public sealed class ManifestAnchorsTests : IDisposable
         using var qsk = SigningKeys.Create();
         user.KeyEpoch = epoch;
         return ManifestSigner.Sign(ManifestRows.Build(user, counter, SigningKeys.PublicKeyBytes(qsk), groups, null), identity);
+    }
+
+    private static readonly TimeSpan Delay = TimeSpan.FromHours(72);
+
+    private static void Request(ManifestAnchors anchors, Guid userId, DateTimeOffset at)
+    {
+        anchors.IntendResetRequest(userId, at);
+        anchors.ConfirmResetRequest(userId, at);
+    }
+
+    private static void CarryOut(ManifestAnchors anchors, Guid userId, DateTimeOffset now)
+    {
+        anchors.BeginReset(userId);
+        anchors.FinishReset(userId, now);
+    }
+
+    // An account whose manifest 1 is anchored, the anchors, and now.
+    private (Guid UserId, ManifestAnchors Anchors, DateTimeOffset Now) Anchored()
+    {
+        var userId = Guid.NewGuid();
+        var anchors = Open();
+        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        return (userId, anchors, DateTimeOffset.UtcNow);
     }
 
     private ManifestAnchors Open() =>

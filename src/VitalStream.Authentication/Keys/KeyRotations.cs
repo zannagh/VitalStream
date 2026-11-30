@@ -77,6 +77,12 @@ public sealed class KeyRotations(
         Action onFailure,
         CancellationToken cancellationToken)
     {
+        // Without the anchor file, nothing outside the database says which keys are the account's: no recovery.
+        if (anchors.IsLost)
+        {
+            return (RotationOutcome.KeysMismatch, null);
+        }
+
         var (user, rows) = await LoadAsync(userId, sessionId, cancellationToken);
         var wrap = rows?.Wraps.SingleOrDefault(w => w.Kind == KeyWrapKind.Recovery && w.KeyEpoch == user!.KeyEpoch);
         if (user is null || wrap is null)

@@ -11,7 +11,7 @@ namespace VitalStream.Authentication.Keys;
 /// first setup). Otherwise the manifest must follow one already anchored (committed or proposed) the way a phone checks
 /// it against its pin (<see cref="ManifestVerifier.Verify"/>): the same identity key with a higher counter and the same
 /// key epoch, or a new identity key cross-signed by the anchored one in the next key epoch. The one exception is a reset
-/// that was carried out after its delay (<see cref="AnchorEntry.NewIdentityAllowed"/>): then a new identity key
+/// that was carried out after its delay (<see cref="AnchorEntry.Allowance"/>, unexpired): then a new identity key
 /// without a cross-signature, in a later key epoch, is taken. An anchored manifest whose identity key is not recorded
 /// yet takes nothing but that exception, so it fails closed until the key is filled in from a matching stored manifest.
 /// </summary>
@@ -38,7 +38,7 @@ internal static class AnchorRules
             }
         }
 
-        if (entry?.NewIdentityAllowed != true)
+        if (entry?.Allowance is not { } allowance || allowance.ExpiresAt <= now)
         {
             return false;
         }

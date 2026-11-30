@@ -22,9 +22,11 @@ public sealed class InstanceKeyOptions
 
     /// <summary>
     /// Gets or sets a value indicating whether the host refuses to start when the anchor file is missing although
-    /// accounts have manifests. Off by default: then it only logs an error at start.
+    /// accounts have manifests. On by default. Off, it starts, logs an error and marks the anchor lost
+    /// (<see cref="ManifestAnchors.IsLost"/>): resets, recoveries and pairing stay refused until the operator deletes the
+    /// marker.
     /// </summary>
-    public bool RefuseStartWithoutAnchorFile { get; set; }
+    public bool RefuseStartWithoutAnchorFile { get; set; } = true;
 
     /// <summary>
     /// Gets or sets a value indicating whether the host may start although memory cannot be locked, so unlocked keys
