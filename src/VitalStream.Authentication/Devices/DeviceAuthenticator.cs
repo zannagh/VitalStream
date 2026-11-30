@@ -36,10 +36,7 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
             return DeviceAuthResult.Unknown;
         }
 
-        // From here on every hash is in its stored, keyed form.
-        var hash = tokens.Stored(deviceId, presented);
-        nextHash = nextHash is null ? null : tokens.Stored(deviceId, nextHash);
-
+        var proposed = nextHash;
         for (var round = 0; round < MaxRounds; round++)
         {
             Device? device;
@@ -58,7 +55,10 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
                 return DeviceAuthResult.Refused(deviceId);
             }
 
-            if (await StepAsync(device, hash, nextHash, cancellationToken) is { } result)
+            // From here on every hash is in its stored form, keyed and bound to this device and its account.
+            var hash = tokens.Stored(device.Id, device.UserId, presented);
+            var next = proposed is null ? null : tokens.Stored(device.Id, device.UserId, proposed);
+            if (await StepAsync(device, hash, next, cancellationToken) is { } result)
             {
                 return result;
             }

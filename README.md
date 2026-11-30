@@ -187,7 +187,9 @@ token and a name, and create a passkey: that passkey is how the owner signs in f
 
 **Passkeys.** Sign-in uses WebAuthn passkeys only (no passwords). Every passkey row carries an integrity tag,
 `HMAC(pepper-derived key, canon("VS1","passkey-row",id,user_id,credential_id,public_key,created_at))`, checked before a
-sign-in, so a passkey row someone added or changed in the database signs nobody in. Apple links carry the same kind
+sign-in, so a passkey row someone added or changed in the database signs nobody in. The sign count is outside the tag (it changes with every
+sign-in), so someone who can write the database can blind the check that spots a cloned authenticator; a clone still
+needs the authenticator's private key. Apple links carry the same kind
 of tag over id, user, subject and link time (see Sign in with Apple). **Upgrading:** the first start of this version
 tags every existing passkey and Apple link once, writes `row-tags-v1.done` next to the manifest anchor file, and leaves
 each affected account a notice; after that, an untagged row is never tagged and stays refused. On an instance with
@@ -195,7 +197,9 @@ accounts whose anchor file was missing at start or is marked lost (a replaced da
 rather than never written), it tags nothing unless `VitalStream:Keys:RetagSignInRows` is set. Until that first
 tagging has finished (it runs in the background), existing passkeys and Apple links cannot sign in. **The upgrade
 cannot tell a genuine row from one added to the database before that first start, so after upgrading, check every
-account's passkeys and Apple link** (the notice asks the owner to) and remove any you do not recognise. The relying party id is the host name of the public
+account's passkeys and Apple link** and remove any you do not recognise. The notice asks the owner to, but someone who
+can write the database can delete notices: the operator's review of the passkey and Apple link lists is the real
+control. The relying party id is the host name of the public
 origin, and only that exact origin is accepted, so a passkey made for one host name does not work on another: choose the
 host name before claiming. Passkeys must be discoverable and verify the user (biometrics or device PIN). Challenges are
 issued by the server and nothing is kept for a ceremony in progress: its state is sealed with a key that lives only in
