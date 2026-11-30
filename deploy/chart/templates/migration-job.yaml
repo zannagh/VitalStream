@@ -1,0 +1,45 @@
+{{- if .Values.migration.enabled -}}
+{{- $ctx := dict "root" . "component" "migration" -}}
+{{- $secret := .Values.database.connectionStringSecret -}}
+{{- if .Values.migration.connectionStringSecret.name -}}
+{{- $secret = .Values.migration.connectionStringSecret -}}
+{{- end -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "vitalstream.fullname" . }}-migrate
+  labels:
+    {{- include "vitalstream.labels" $ctx | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    # The same for plain helm.
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migration.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "vitalstream.selectorLabels" $ctx | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "vitalstream.podOptions" . | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "vitalstream.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [migrate]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            {{- include "vitalstream.connectionString" $secret | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migration.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+{{- end }}
