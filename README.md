@@ -213,8 +213,15 @@ owner: 128 random bits, valid for 7 days, usable once, stored only as a hash and
 anyone can create an account without a code: at most 10 uninvited sign-up starts per client and hour, and 50 finished
 uninvited sign-ups per hour for the whole instance. Invited sign-ups never count against either. Only the owner (the account that claimed the instance) can create invites.
 
+**Token hashes.** Session ids, pairing codes, invite codes and the setup token are stored as
+`HMAC-SHA256(HKDF(pepper, info = canon("VS1","token-hash")), token)`, never as a plain hash, so someone who can write
+the database but not read the key file cannot store a row for a token they chose (a session, or a pairing code that
+would enroll their own phone). **Upgrading to this version ends every session and voids every unused invite and
+pairing code** (sign in again and ask for new codes); the setup token of an unclaimed instance is issued anew at every
+start anyway. Replacing the pepper has the same effect.
+
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
-domain), a random 256-bit value. The server stores only its SHA-256 hash. A session ends after 12 hours, or after 60
+domain), a random 256-bit value. The server stores only its keyed hash (see Token hashes). A session ends after 12 hours, or after 60
 minutes without a request, or when it is ended at `POST /auth/logout` or `DELETE /auth/sessions/{id}`. Sign-in always
 issues a new session and ends the one the browser came with. An account keeps at most 20 sessions; a new sign-in beyond
 that ends the oldest.
@@ -441,7 +448,7 @@ key before they change anything, so keys read before a change can never be store
 ## Devices
 
 **Pairing.** A phone enrolls only with a pairing code: 128 random bits, single-use, valid for 10 minutes, stored as a
-hash. `POST /account/devices/pairing` hands one out to a session whose passphrase was typed within the last 10 minutes,
+keyed hash (see Token hashes). `POST /account/devices/pairing` hands one out to a session whose passphrase was typed within the last 10 minutes,
 with the server URL and the fingerprints (SHA-256, lowercase hex) of the account's identity key and the instance's
 queue-signing key, which the phone pins; the web page shows this JSON as a QR code. A phone without a QR code signs in
 with a passkey, unlocks on the same `POST /account/unlock` as the web (same queue, limits and lockout), and asks for a

@@ -8,7 +8,7 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Sessions;
 
 /// <summary>Issues, resumes and revokes server-side sessions.</summary>
-public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time)
+public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashes, TimeProvider time)
 {
     /// <summary>A new session for <paramref name="userId"/>, not yet saved: the caller adds it to its own transaction.</summary>
     public IssuedSession Create(Guid userId)
@@ -19,7 +19,7 @@ public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time
         {
             Id = Guid.NewGuid(),
             UserId = userId,
-            IdHash = SecretTokens.Hash(token),
+            IdHash = hashes.Hash(token),
             CreatedAt = now,
             LastSeenAt = now,
             ExpiresAt = now + SessionPolicy.Lifetime,
@@ -59,7 +59,7 @@ public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time
             return null;
         }
 
-        var hash = SecretTokens.Hash(token);
+        var hash = hashes.Hash(token);
         await using var context = contexts.For(null);
         var sessions = context.Sessions.IgnoreQueryFilters();
         var session = await sessions.AsNoTracking().SingleOrDefaultAsync(s => s.IdHash == hash, cancellationToken);
@@ -95,7 +95,7 @@ public sealed class SessionStore(BoundContextFactory contexts, TimeProvider time
             return;
         }
 
-        var hash = SecretTokens.Hash(token);
+        var hash = hashes.Hash(token);
         await using var context = contexts.For(null);
         await context.Sessions.IgnoreQueryFilters().Where(s => s.IdHash == hash).ExecuteDeleteAsync(cancellationToken);
     }

@@ -28,7 +28,7 @@ public sealed class SessionTests
         Assert.True(me.GetProperty("isOwner").GetBoolean());
         await using var context = host.Contexts.For(userId);
         var stored = await context.Sessions.SingleAsync();
-        Assert.Equal(SecretTokens.Hash(browser.Session!), stored.IdHash);
+        Assert.Equal(host.TokenHashes.Hash(browser.Session!), stored.IdHash);
         Assert.Equal(SessionPolicy.TokenBytes, Base64Url.DecodeFromChars(browser.Session).Length);
     }
 

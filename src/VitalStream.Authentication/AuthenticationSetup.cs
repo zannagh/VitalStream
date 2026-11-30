@@ -61,6 +61,7 @@ public static class AuthenticationSetup
 
         services.AddScoped<PairingCodes>();
         services.AddSingleton<DeviceTokenKeys>();
+        services.AddSingleton<TokenHashes>();
         services.AddSingleton<DeviceGrants>();
         services.AddScoped<DeviceEnrollment>();
         services.AddScoped<DeviceUnpairing>();

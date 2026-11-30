@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// one transaction. The phone chose its first secret and sent its hash, so a retry after a lost reply (with the same code
 /// and hash) is recognised and answered with the same device, while another phone presenting the spent code is refused.
 /// </summary>
-public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, DeviceGrants grants, TimeProvider time)
+public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAnchors anchors, DeviceTokenKeys tokens, DeviceGrants grants, TokenHashes hashes, TimeProvider time)
 {
     public async Task<EnrollmentResult> EnrollAsync(Enrollment request, CancellationToken cancellationToken)
     {
@@ -28,7 +28,7 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             return EnrollmentResult.Refused;
         }
 
-        var codeHash = SecretTokens.Hash(request.Code);
+        var codeHash = hashes.Hash(request.Code);
         Guid? userId;
         await using (var lookup = contexts.For(null))
         {
