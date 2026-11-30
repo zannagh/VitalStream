@@ -58,6 +58,13 @@ expect_refusal "without the instance key file" "VitalStream:Keys:File" \
 expect_refusal "without lockable memory" "memlock" "${mount_keys[@]}" \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test --ulimit memlock=0
 
+# The migrate command exits by itself, with an error when there is no database. It needs no other setting.
+if migration="$(docker run --rm --read-only --tmpfs /tmp --cap-drop ALL -e "ConnectionStrings__VitalStream=$database" \
+    "$image" migrate 2>&1)"; then
+    fail "migrate succeeded without a database"
+fi
+grep -q 'MigrateCommand' <<<"$migration" || fail "migrate did not run: $migration"
+
 # Requests through a published port reach the container from the default bridge network.
 bridge="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Subnet}}')"
 docker run -d --name "$name" \

@@ -12,6 +12,12 @@ using VitalStream.Web.Ui;
 
 CrashExit.Register();
 
+if (args is [MigrateCommand.Name])
+{
+    await MigrateCommand.RunAsync();
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.AddVitalStreamLogging();
 builder.AddVitalStreamHosting();

@@ -1,0 +1,160 @@
+name: Helm chart
+
+# deploy/chart: lint, render and validate it on every change (deploy/chart/tests/), and publish it with its image when a
+# release is published. The chart version is the app version: release vX.Y.Z pushes the image
+# ghcr.io/zannagh/vitalstream:X.Y.Z and the chart oci://ghcr.io/zannagh/charts/vitalstream X.Y.Z, which pins that
+# image by digest.
+#
+# The test job runs on pull requests: do not give it secrets, and never switch to pull_request_target.
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/chart/**'
+      - '.github/workflows/chart.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'deploy/chart/**'
+      - '.github/workflows/chart.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v4.3.0
+  KUBECONFORM_VERSION: v0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+
+jobs:
+  chart:
+    name: Lint and render
+    # RUNS_ON as in main.yml: no entry, or a pull request from a fork, means ubuntu-latest.
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').chart) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      # yq (mikefarah v4) comes with the runner image.
+      - name: Install kubeconform
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLO "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "$KUBECONFORM_SHA256  kubeconform-linux-amd64.tar.gz" | sha256sum -c -
+          mkdir -p kubeconform-bin
+          tar -xzf kubeconform-linux-amd64.tar.gz -C kubeconform-bin kubeconform
+          echo "$RUNNER_TEMP/kubeconform-bin" >> "$GITHUB_PATH"
+
+      - name: Chart tests (lint, template, kubeconform, render rules)
+        run: deploy/chart/tests/chart-test.sh
+
+  publish:
+    name: Publish image and chart
+    needs: chart
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '{}').publish || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Version from the release tag
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="${TAG#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release tag '$TAG' is not vX.Y.Z"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image for the smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          tags: vitalstream:release
+          build-args: VERSION=${{ steps.version.outputs.version }}
+
+      # The self-hosted runner is itself a container, so the smoke test's bind mounts do not reach its files. The same
+      # Dockerfile is smoke-tested by the image job of every pull request; here it runs only on GitHub-hosted runners.
+      - name: Smoke test with a read-only filesystem
+        if: runner.environment != 'self-hosted'
+        run: docker/smoke-test.sh vitalstream:release
+
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The build stage runs natively and the output is portable IL, so no emulation is needed for arm64.
+      - name: Build and push image
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/zannagh/vitalstream:${{ steps.version.outputs.version }}
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Pin the image digest, package and push the chart
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest"; exit 1; }
+          DIGEST="$DIGEST" yq e -i '.image.digest = strenv(DIGEST)' deploy/chart/values.yaml
+          helm package deploy/chart --version "$VERSION" --app-version "$VERSION" --destination dist
+          helm show values "dist/vitalstream-$VERSION.tgz" | grep -qF "$DIGEST"
+          printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GHCR_USER" --password-stdin
+          helm push "dist/vitalstream-$VERSION.tgz" oci://ghcr.io/zannagh/charts
+
+      # A package GHCR creates is private on its first push, and GitHub has no API to change that. Argo CD and the
+      # nodes need either credentials or public packages.
+      - name: Note whether the chart is pullable anonymously
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          export HELM_REGISTRY_CONFIG="$RUNNER_TEMP/no-login.json"
+          if ! helm show chart oci://ghcr.io/zannagh/charts/vitalstream --version "$VERSION" > /dev/null; then
+            echo "::warning::chart $VERSION was pushed but is not public. Argo CD needs registry credentials for it (and the cluster a pull secret for the image), or the owner makes both packages public in the GitHub UI."
+          fi
