@@ -14,7 +14,8 @@ namespace VitalStream.Authentication.Devices;
 /// enrolled device is never unpaired, whoever asks, so one device that can cancel it always remains; a device whose
 /// credential expired does not count, since it can no longer cancel anything. The account row is
 /// locked for the check, and a reset request takes the same lock, so the check cannot race a request or a second unpair.
-/// The device's entry in <see cref="DeviceGrants"/> is removed before the unpairing commits.
+/// The device's entry in <see cref="DeviceGrants"/> is removed first, also when the unpairing is then refused because
+/// the device is the last canceller.
 /// </summary>
 public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, TimeProvider time)
 {
@@ -35,6 +36,11 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
                 .Where(d => d.Id == deviceId)
                 .Select(d => new { d.RevokedAt })
                 .SingleOrDefaultAsync(cancellationToken);
+
+            // Outside Postgres and before anything else, whatever the row says or whether the unpairing goes ahead: a row
+            // hidden or edited in the database must not keep its grant, and a phone kept only as the last canceller of a
+            // pending reset needs no grant to cancel it.
+            grants.Withdraw(deviceId, userId);
             var now = time.GetUtcNow();
             if (device is { RevokedAt: null } && pending.Count == 1 && pending[0]
                 && !await context.Devices.AnyAsync(d => d.Id != deviceId && d.RevokedAt == null && d.ExpiresAt > now, cancellationToken))
@@ -42,9 +48,6 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
                 return UnpairOutcome.LastCanceller;
             }
 
-            // Outside Postgres and before anything else, also for a row that is missing or already marked unpaired: a row
-            // hidden or edited in the database must not keep its grant.
-            grants.Withdraw(deviceId, userId);
             if (device is null || pending.Count == 0)
             {
                 return UnpairOutcome.NotFound;
