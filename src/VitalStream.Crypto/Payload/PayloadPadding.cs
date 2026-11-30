@@ -9,7 +9,7 @@ namespace VitalStream.Crypto.Payload;
 /// ISO/IEC 7816-4 padding to 64-byte buckets: one 0x80 byte, then zeros up to the next multiple of 64. Every
 /// payload gets at least one padding byte, so the marker always sits in the last bucket.
 /// </summary>
-internal static class PayloadPadding
+public static class PayloadPadding
 {
     public const int BucketSize = 64;
 
