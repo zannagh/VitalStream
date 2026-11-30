@@ -43,7 +43,7 @@ public sealed class PushHintTests
     public async Task QueuedWrite_HintsItsPhone_AtMostOnceEvery20Minutes()
     {
         var fake = new FakePushSender();
-        await using var host = IdentityHost.Start(services => services.Replace(ServiceDescriptor.Singleton<IPushHintSender>(fake)), PushSecrets.Settings());
+        await using var host = StartWith(fake);
         await using var flows = await StartAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
@@ -69,7 +69,7 @@ public sealed class PushHintTests
     public async Task GoneToken_IsForgotten_AndMalformedTokensAreRefused()
     {
         var fake = new FakePushSender { Answer = PushResult.TokenGone };
-        await using var host = IdentityHost.Start(services => services.Replace(ServiceDescriptor.Singleton<IPushHintSender>(fake)), PushSecrets.Settings());
+        await using var host = StartWith(fake);
         await using var flows = await StartAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
@@ -97,7 +97,7 @@ public sealed class PushHintTests
     public async Task PhoneMayForgetItsToken_AndUnpairedPhonesGetNoHint()
     {
         var fake = new FakePushSender();
-        await using var host = IdentityHost.Start(services => services.Replace(ServiceDescriptor.Singleton<IPushHintSender>(fake)), PushSecrets.Settings());
+        await using var host = StartWith(fake);
         await using var flows = await StartAsync(host);
         (await flows.Phone.SendAsync(HttpMethod.Put, "/sync/v1/device/push-token", body: new { token = Token })).EnsureSuccessStatusCode();
 
@@ -115,4 +115,12 @@ public sealed class PushHintTests
         Assert.Equal(HttpStatusCode.NoContent, cleared.StatusCode);
         Assert.Empty(fake.Tokens);
     }
+
+    internal static IdentityHost StartWith(FakePushSender fake) => IdentityHost.Start(
+        services =>
+        {
+            services.Replace(ServiceDescriptor.Singleton<IPushHintSender>(fake));
+            PushSecrets.Supply(services);
+        },
+        PushSecrets.Settings());
 }
