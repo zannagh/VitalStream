@@ -11,7 +11,7 @@ public struct SampleAAD: Equatable, Sendable {
     public let startMicros: Int64
     public let endMicros: Int64
     public let sourceId: UUID
-    public let payloadVersion: Int64
+    public let payloadVersion: Int32
 
     public init(
         userId: UUID,
@@ -20,7 +20,7 @@ public struct SampleAAD: Equatable, Sendable {
         startMicros: Int64,
         endMicros: Int64,
         sourceId: UUID,
-        payloadVersion: Int64
+        payloadVersion: Int32
     ) {
         self.userId = userId
         self.sampleUUID = sampleUUID
@@ -42,7 +42,7 @@ public struct SampleAAD: Equatable, Sendable {
             try writer.add(startMicros)
             try writer.add(endMicros)
             try writer.add(sourceId)
-            try writer.add(payloadVersion)
+            try writer.add(Int64(payloadVersion))
             try writer.add(dataKeyCommitTag)
         }
     }

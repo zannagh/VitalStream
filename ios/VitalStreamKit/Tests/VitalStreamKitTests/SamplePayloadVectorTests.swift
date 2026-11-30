@@ -77,7 +77,7 @@ struct SamplePayloadVectorTests {
             startMicros: try fields["start_us"].int64,
             endMicros: try fields["end_us"].int64,
             sourceId: try fields["source_id"].uuid,
-            payloadVersion: try fields["payload_version"].int64
+            payloadVersion: Int32(try fields["payload_version"].int64)
         )
     }
 }
