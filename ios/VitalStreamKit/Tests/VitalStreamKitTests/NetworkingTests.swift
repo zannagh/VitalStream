@@ -1,0 +1,71 @@
+import Foundation
+import Testing
+@testable import VitalStreamKit
+
+/// Server address parsing, same-origin redirects and the JSON client, against an in-process stub.
+struct NetworkingTests {
+    @Test(arguments: [
+        ("https://health.example", "https://health.example"),
+        ("  health.example/ ", "https://health.example"),
+        ("HTTPS://Health.Example:8443/vs/", "https://health.example:8443/vs"),
+    ])
+    func normalisesServerAddresses(input: String, expected: String) {
+        #expect(ServerURL.parse(input)?.absoluteString == expected)
+    }
+
+    @Test(arguments: [
+        "", "   ", "http://health.example", "ftp://health.example", "https://user:pw@health.example",
+        "https://health.example?x=1", "https://health.example#f", "https://", "two words",
+    ])
+    func refusesUnusableAddresses(input: String) {
+        #expect(ServerURL.parse(input) == nil)
+    }
+
+    @Test(arguments: [
+        ("https://health.example/a", "https://health.example/b", true),
+        ("https://health.example/a", "https://other.example/b", false),
+        ("https://health.example/a", "http://health.example/b", false),
+        ("https://health.example/a", "https://health.example:8443/b", false),
+    ])
+    func followsOnlyTheSameOrigin(from: String, to: String, allowed: Bool) {
+        #expect(SameOriginRedirects.allows(from: URL(string: from), to: URL(string: to)) == allowed)
+    }
+
+    @Test func sendsTheCredentialAsABearerToken() async throws {
+        let (session, base) = StubURLProtocol.session { _ in (204, [:], Data()) }
+        let client = APIClient(baseURL: base, authorizer: BearerAuthorizer(credential: "synthetic"), session: session)
+        try await client.send("sync/v1/manifest", method: "GET")
+        let request = try #require(StubURLProtocol.recorded(for: base).first)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
+        #expect(request.url?.path() == "/sync/v1/manifest")
+    }
+
+    @Test func reportsA401AndThrows() async throws {
+        let (session, base) = StubURLProtocol.session { _ in (401, [:], Data()) }
+        let calls = Locked(0)
+        let client = APIClient(baseURL: base, session: session, onUnauthorized: { calls.withLock { $0 += 1 } })
+        await #expect(throws: APIError.unauthorized) { try await client.send("x", method: "GET") }
+        #expect(calls.withLock { $0 } == 1)
+    }
+
+    @Test func passesRetryAfterOnAnOverloadedServer() async throws {
+        let (session, base) = StubURLProtocol.session { _ in (503, ["Retry-After": "7"], Data()) }
+        let client = APIClient(baseURL: base, session: session)
+        await #expect(throws: APIError.retryLater(after: 7)) { try await client.send("x", method: "GET") }
+    }
+
+    @Test func otherStatusesDoNotReportUnauthorized() async throws {
+        let (session, base) = StubURLProtocol.session { _ in (500, [:], Data()) }
+        let calls = Locked(0)
+        let client = APIClient(baseURL: base, session: session, onUnauthorized: { calls.withLock { $0 += 1 } })
+        await #expect(throws: APIError.status(500)) { try await client.send("x", method: "GET") }
+        #expect(calls.withLock { $0 } == 0)
+    }
+
+    @Test func aQueryStaysAQuery() throws {
+        let base = try #require(URL(string: "https://health.example/vs"))
+        let url = APIClient.url(for: "/api/v1/samples?since=1", on: base)
+        #expect(url.path() == "/vs/api/v1/samples")
+        #expect(url.query() == "since=1")
+    }
+}

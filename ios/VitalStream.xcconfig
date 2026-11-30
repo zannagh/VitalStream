@@ -1,0 +1,8 @@
+// App identity and version. No signing settings here: CI and local checks build with CODE_SIGNING_ALLOWED=NO.
+// To run on a device, put DEVELOPMENT_TEAM and CODE_SIGN_STYLE in Signing.local.xcconfig next to this file
+// (ignored by git); it is included if present.
+PRODUCT_BUNDLE_IDENTIFIER = me.zannagh.vitalstream
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+#include? "Signing.local.xcconfig"
