@@ -5,6 +5,7 @@
 @inject AccountReset Reset
 @inject AccountDeletion Deletion
 @inject BoundContextFactory BoundContexts
+@inject ManifestAnchors Anchors
 @inject TimeProvider Time
 @inject PageActions Actions
 @inject NavigationManager Navigation
@@ -72,7 +73,7 @@
         await using var context = await Contexts.CreateDbContextAsync();
         var account = await context.Users.AsNoTracking().SingleAsync();
         (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
-        feed = await NoticeEndpoints.FeedAsync(context, CancellationToken.None);
+        feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);
     }
 
     private async Task MarkReadAsync()
@@ -89,7 +90,7 @@
 
     private async Task CancelDeletionAsync()
     {
-        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.CancelAsync(Viewer, Deletion, Vault, BoundContexts, Time, Http.RequestAborted));
+        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.CancelAsync(Viewer, Deletion, Vault, Anchors, BoundContexts, Time, Http.RequestAborted));
         Finish(outcome, "Unlock first to cancel the deletion.");
     }
 

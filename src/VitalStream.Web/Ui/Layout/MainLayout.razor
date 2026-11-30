@@ -68,6 +68,6 @@
 
         unlocked = Vault.IsUnlocked(sessionId, userId);
         resetDueAt = await Reset.DueAsync(userId, CancellationToken.None);
-        deletionDueAt = await Deletion.DueAsync(userId, CancellationToken.None);
+        deletionDueAt = Deletion.Due(userId);
     }
 }

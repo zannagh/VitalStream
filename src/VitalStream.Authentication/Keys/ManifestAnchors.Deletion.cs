@@ -40,6 +40,30 @@ public sealed partial class ManifestAnchors
     }
 
     /// <summary>
+    /// When the account's deletion is due as the anchor records it (its request, confirmed or still an intent, plus
+    /// <paramref name="delay"/>), or null when none is recorded. This, not the database column, is what pages, the notice
+    /// feed and the worker go by; the column is kept for display only.
+    /// </summary>
+    public DateTimeOffset? DeleteDueAt(Guid userId, TimeSpan delay)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId) is { } entry && (entry.DeleteRequestedAt ?? entry.DeleteRequestIntent) is { } requested
+                ? requested + delay
+                : null;
+        }
+    }
+
+    /// <summary>Whether the anchor holds a manifest (committed or proposed) for the account, so the account has keys.</summary>
+    public bool HasAnchoredKeys(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId) is { } entry && (entry.Committed is not null || entry.Pending.Count > 0);
+        }
+    }
+
+    /// <summary>
     /// Whether the deletion may be carried out now: not while the anchor file is lost, and only once a request committed
     /// through this server is at least <paramref name="delay"/> old. Changes nothing.
     /// </summary>

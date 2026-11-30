@@ -451,9 +451,15 @@ so someone holding just a passkey cannot keep the owner's deletion from happenin
 cannot be unlocked, cancels with a passkey sign-in at most 10 minutes old. A key rotation or recovery does not cancel
 it. `GET /account/deletion` and the notice feed (`deletionDueAt`, also on the phones' `GET /sync/v1/notices`) show the
 due time, every page shows a banner, and each step leaves a notice. As for a reset, the request is recorded in the
-manifest anchor as an intent before its transaction commits and confirmed after; only a confirmed request counts, so a
-due time set in the database alone deletes nothing, and asking again replaces such a due time with a real request.
-Cancelling clears the anchored request first, whatever the database says. While a deletion is pending the last
+manifest anchor as an intent before its transaction commits and confirmed after. **The anchor alone says whether and
+when a deletion is due**: pages, the banner, the notice feed, the unpairing hold-back and the worker read it, and
+`users.delete_due_at` is written for display only, so clearing or setting that column in the database neither stops,
+hastens nor fakes a deletion. Cancelling clears the anchored request first, whatever the database says. A new request
+wakes the account's phones with the usual push hint where APNs is on (at most one per phone every 20 minutes), so they
+read the notice well within the grace; phones that only poll see it at their next sync. Whether an account without
+keys may cancel with a fresh sign-in is also the anchor's call: an account whose anchor holds a manifest has keys,
+whatever its row says. Deleting the owner account leaves the server without an owner: it opens its setup again at its
+next start, and the delete page says so. While a deletion is pending the last
 enrolled phone cannot be unpaired (see Devices); cancelling completes such a held-back unpairing.
 
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
