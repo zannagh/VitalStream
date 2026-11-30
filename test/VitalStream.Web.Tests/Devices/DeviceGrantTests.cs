@@ -60,6 +60,22 @@ public sealed class DeviceGrantTests
 
     [PostgresFact]
     [Trait("Db", "Postgres")]
+    public async Task UnpairingRefusedForTheLastCanceller_StillWithdrawsTheGrant()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var device = await DeviceAsync(host, userId, phone.DeviceId);
+        Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
+
+        using var refused = await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device");
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Null((await DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
+        Assert.False(Grants(host).Allows(device));
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
     public async Task Reset_Suspends_AndConfirmationResumesOnlyTheEnrolledKey()
     {
         await using var host = IdentityHost.Start();
