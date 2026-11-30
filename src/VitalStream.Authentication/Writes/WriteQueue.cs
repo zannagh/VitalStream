@@ -7,6 +7,7 @@ using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Push;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -22,7 +23,8 @@ namespace VitalStream.Authentication.Writes;
 /// wrote (verified when it came back in an upload) and goes to the phone that uploaded it, under the same device checks. Items are sealed to that
 /// phone's key and signed with the queue-signing key. A restricted type needs the owner's confirmation on the phone for
 /// every write; a standard type for the first create (and the first delete) of each credential and type that the phone
-/// applied. The phone keeps its own tiers and wins. Everything runs under the account lock, so idempotency and the daily
+/// applied. The phone keeps its own tiers and wins. A queued write asks for a silent hint to its phone
+/// (<see cref="PushHints"/>; nothing happens without APNs). Everything runs under the account lock, so idempotency and the daily
 /// budget cannot race.
 /// </summary>
 public sealed class WriteQueue(
@@ -32,6 +34,7 @@ public sealed class WriteQueue(
     WriteSigning signing,
     WriteRequestMac macs,
     ManifestAnchors anchors,
+    PushHints hints,
     TimeProvider time)
 {
     private delegate Task<(WriteOutcome? Refusal, QueuedWrite? Write)> Plan(VitalStreamDbContext context, DateTimeOffset now);
@@ -115,6 +118,7 @@ public sealed class WriteQueue(
             context.WriteQueue.Add(write);
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            hints.Notify(write.UserId, write.DeviceId);
             return new WriteResult(WriteOutcome.Queued, write);
         });
     }

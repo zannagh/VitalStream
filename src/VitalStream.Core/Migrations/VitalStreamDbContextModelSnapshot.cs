@@ -245,6 +245,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("public_key");
 
+                    b.Property<string>("PushToken")
+                        .HasColumnType("text")
+                        .HasColumnName("push_token");
+
                     b.Property<byte[]>("RetiredTokenHash")
                         .HasColumnType("bytea")
                         .HasColumnName("retired_token_hash");
