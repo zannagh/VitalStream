@@ -1,0 +1,14 @@
+{{- $ctx := dict "root" . "component" "web" -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vitalstream.fullname" . }}
+  labels:
+    {{- include "vitalstream.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "vitalstream.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

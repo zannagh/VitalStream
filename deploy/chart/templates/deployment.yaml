@@ -1,0 +1,97 @@
+{{- $ctx := dict "root" . "component" "web" -}}
+{{- $files := .Values.files.mountPath | trimSuffix "/" -}}
+{{- $origin := required "publicOrigin is required, e.g. https://health.example.org" .Values.publicOrigin -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vitalstream.fullname" . }}
+  labels:
+    {{- include "vitalstream.labels" $ctx | nindent 4 }}
+spec:
+  # 0 or 1, never more: the files on the one volume, rate limits and sign-in state allow one process only.
+  replicas: {{ .Values.replicas }}
+  # The old pod is gone before the new one starts, so two processes never write the files.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "vitalstream.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vitalstream.selectorLabels" $ctx | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "vitalstream.podOptions" . | nindent 6 }}
+      containers:
+        - name: web
+          image: {{ include "vitalstream.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - {name: http, containerPort: 8080}
+            # Internal: the probes only. No Service exposes it.
+            - {name: health, containerPort: 8081}
+          env:
+            {{- include "vitalstream.connectionString" .Values.database.connectionStringSecret | nindent 12 }}
+            - {name: VitalStream__Hosting__PublicOrigin, value: {{ $origin | quote }}}
+            - {name: VitalStream__Hosting__Replicas, value: "1"}
+            {{- range $i, $proxy := .Values.trustedProxies }}
+            - {name: VitalStream__Hosting__TrustedProxies__{{ $i }}, value: {{ $proxy | quote }}}
+            {{- end }}
+            - {name: VitalStream__Keys__File, value: /run/vitalstream/keys/vitalstream-keys}
+            - {name: VitalStream__Keys__AnchorFile, value: "{{ $files }}/manifest-anchors.json"}
+            - {name: VitalStream__Keys__DeviceGrantFile, value: "{{ $files }}/device-grants.json"}
+            - {name: VitalStream__Keys__WriteGrantFile, value: "{{ $files }}/write-grants.json"}
+            - {name: VitalStream__Apple__KeyRingDirectory, value: "{{ $files }}/apple-keyring"}
+            - {name: VitalStream__Setup__TokenFile, value: "{{ $files }}/setup-token"}
+            - {name: VitalStream__Apple__Enabled, value: {{ .Values.apple.enabled | quote }}}
+            - {name: VitalStream__Apns__Enabled, value: {{ .Values.apns.enabled | quote }}}
+            - {name: VitalStream__Apns__UseSandbox, value: {{ .Values.apns.useSandbox | quote }}}
+            {{- range $name, $value := .Values.env }}
+            - {name: {{ $name }}, value: {{ $value | toString | quote }}}
+            {{- end }}
+          {{- if or .Values.apple.enabled .Values.apns.enabled }}
+          envFrom:
+            {{- if .Values.apple.enabled }}
+            - secretRef:
+                name: {{ required "apple.secretName is required when apple.enabled" .Values.apple.secretName | quote }}
+            {{- end }}
+            {{- if .Values.apns.enabled }}
+            - secretRef:
+                name: {{ required "apns.secretName is required when apns.enabled" .Values.apns.secretName | quote }}
+            {{- end }}
+          {{- end }}
+          startupProbe:
+            httpGet: {path: /alive, port: health}
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: {path: /alive, port: health}
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /health, port: health}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: files, mountPath: {{ $files | quote }}}
+            - {name: keys, mountPath: /run/vitalstream/keys, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: files
+          persistentVolumeClaim:
+            claimName: {{ required "files.existingClaim is required" .Values.files.existingClaim | quote }}
+        # root:<fsGroup>, so the app user reads it through its group.
+        - name: keys
+          secret:
+            secretName: {{ required "keys.secretName is required" .Values.keys.secretName | quote }}
+            defaultMode: 0440
+            items:
+              - {key: {{ .Values.keys.secretKey | quote }}, path: vitalstream-keys}
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}

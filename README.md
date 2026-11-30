@@ -49,8 +49,11 @@ docker stop vitalstream-testpg
 `ConnectionStrings:VitalStream` (environment variable `ConnectionStrings__VitalStream`, for example from an existing
 Kubernetes secret). There is no default; the web host does not start without it.
 
-Migrations are not applied at startup, so that the app can run with a database role that cannot change the schema. To add
-one after changing the model, with the `dotnet-ef` tool:
+Migrations are not applied at startup, so that the app can run with a database role that cannot change the schema. Apply
+them with the image's `migrate` command (`docker run … <image> migrate`, or `dotnet VitalStream.Web.dll migrate`): it
+needs only `ConnectionStrings__VitalStream`, of a role that may change the schema, and exits with a non-zero code when it
+fails. The [Helm chart](deploy/chart/README.md) runs it before every sync; [restoring](docs/restore.md) has its own
+runbook. To add a migration after changing the model, with the `dotnet-ef` tool:
 
 ```bash
 dotnet ef migrations add <Name> --project src/VitalStream.Core --output-dir Migrations
@@ -358,7 +361,7 @@ database or backup cannot be used to test passphrases offline. Create it once, b
 
 ```bash
 (umask 077; printf 'pepper-id=1\npepper=%s\nqsk=%s\n' "$(head -c 32 /dev/urandom | base64)" "$(head -c 32 /dev/urandom | base64)" > vitalstream-keys)
-sudo chown 1654 vitalstream-keys   # the image's user (APP_UID); for a Kubernetes secret use defaultMode 0400 and fsGroup
+sudo chown 1654 vitalstream-keys   # the image's user (APP_UID); Kubernetes: defaultMode 0440 and fsGroup 1654
 ```
 
 Mount it read-only at `VitalStream:Keys:File` (a Kubernetes or Docker secret, or a config volume that is not backed
@@ -876,6 +879,12 @@ The image runs as a non-root user, contains no shell and no secrets, and switche
 dumps. It listens on 8080 (public) and 8081 (health), and declares only 8080; never publish 8081. It has no
 `HEALTHCHECK`: let your platform probe `/alive` and `/health` on 8081. Also give the container no swap and no core
 dumps where your platform allows it.
+
+## Deployment
+
+The Helm chart is in [`deploy/chart`](deploy/chart/README.md). Publishing a release `vX.Y.Z` pushes the image
+`ghcr.io/zannagh/vitalstream:X.Y.Z` and the chart `oci://ghcr.io/zannagh/charts/vitalstream` of the same version, which
+pins that image by digest. Before restoring or upgrading, read the [restore and upgrade runbook](docs/restore.md).
 
 ## Security rules for new code
 

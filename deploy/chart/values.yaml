@@ -1,0 +1,91 @@
+# See README.md in this folder. The chart creates no Secret, no database and no volume: they are referenced by name.
+
+# 0 (stopped, for a restore) or 1. Never more: files on one volume, rate limits and sign-in state in the process.
+replicas: 1
+
+image:
+  repository: ghcr.io/zannagh/vitalstream
+  tag: ""          # "" = the chart's appVersion
+  digest: ""       # Set in the published chart to the release's image; wins over the tag. Do not override.
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Required. https, no path. Choose it before claiming the instance: passkeys are bound to its host name.
+publicOrigin: ""
+# Required behind an ingress: the proxy's addresses, or private CIDR ranges of at most /16 (IPv6 /48).
+trustedProxies: []
+
+database:
+  # ConnectionStrings__VitalStream, an Npgsql connection string ("Host=…;Database=…;Username=…;Password=…").
+  connectionStringSecret:
+    name: ""       # required
+    key: connectionString
+
+migration:
+  enabled: true
+  # A role that may change the schema. name "" = database.connectionStringSecret.
+  connectionStringSecret:
+    name: ""
+    key: connectionString
+  backoffLimit: 1
+  activeDeadlineSeconds: 1800
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+
+# The instance key file (pepper and queue-signing key). Required.
+keys:
+  secretName: ""
+  secretKey: vitalstream-keys   # the item of that secret which holds the file
+
+# Setup token, manifest anchor, device and write grants, Apple files and key ring.
+files:
+  existingClaim: ""             # required
+  mountPath: /var/lib/vitalstream
+
+apple:
+  enabled: false
+  # A secret with APPLE_SIGNIN_PRIVATE_KEY, APPLE_SIGNIN_KEY_ID, APPLE_SIGNIN_TEAM_ID, APPLE_SIGNIN_SERVICES_ID.
+  secretName: vitalstream-apple-signin
+
+apns:
+  enabled: false
+  useSandbox: false
+  # A secret with APNS_PRIVATE_KEY, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC.
+  secretName: vitalstream-apns
+
+# Further plain settings from the app's README, such as VitalStream__SignUp__PublicEnabled or
+# VitalStream__Keys__AllowUnlockedMemory. Never secrets. Settings the chart sets itself are rejected.
+env: {}
+
+service:
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tlsSecretName: ""
+
+resources:
+  requests: {cpu: 100m, memory: 512Mi}
+  # Each passphrase unlock runs Argon2id with 128 MiB, two at once.
+  limits: {memory: 1Gi}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654     # the image's APP_UID
+  runAsGroup: 1654
+  fsGroup: 1654     # the app's group: it reads the key secret (mode 0440) through it
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
