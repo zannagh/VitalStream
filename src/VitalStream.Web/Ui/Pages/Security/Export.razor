@@ -1,0 +1,33 @@
+@page "/security/export"
+@inject RequestUser Viewer
+@inject KeyVault Vault
+
+<PageTitle>Export · VitalStream</PageTitle>
+
+<h1>Export your data</h1>
+<p>
+    The export is a ZIP file with your account, your phones and API credentials (without secrets), and every stored
+    sample exactly as your phone encrypted it. The server decrypts nothing for it: only your recovery code opens the
+    data, on your own computer. The file's <code>README.txt</code> says how. Keep it as safe as the recovery code.
+</p>
+
+@if (recent)
+{
+    <form method="post" action="/account/export">
+        <button type="submit" class="primary">Download the export</button>
+    </form>
+}
+else
+{
+    <p>
+        Downloading needs your passphrase typed within the last 10 minutes.
+        <a href="/unlock?next=security-export">Enter your passphrase</a>, then come back.
+    </p>
+}
+
+@code {
+    private bool recent;
+
+    protected override void OnInitialized() =>
+        recent = Viewer is { UserId: { } userId, SessionId: { } sessionId } && Vault.HasRecentPassphrase(sessionId, userId);
+}
