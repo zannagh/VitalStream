@@ -10,13 +10,14 @@ public struct DataKey: Sendable {
     /// The most payloads one data key may seal, the server's `DataKey.MaxSeals`.
     public static let maxSeals: Int64 = 1 << 20
 
-    public let key: SymmetricKey
+    let key: SymmetricKey
     public let context: DataKeyContext
     public let commitTag: Data
     private let seals: SealCounter
 
-    /// Wraps `key` after computing its commitment tag.
-    public init(key: SymmetricKey, context: DataKeyContext) throws {
+    /// Wraps `key` after computing its commitment tag. Internal, as on the server: data keys come only from
+    /// `DataKeySealer`, so re-wrapping a key cannot start a fresh seal count.
+    init(key: SymmetricKey, context: DataKeyContext) throws {
         try self.init(key: key, context: context, sealLimit: Self.maxSeals)
     }
 
