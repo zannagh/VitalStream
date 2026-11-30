@@ -119,6 +119,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Keys:File` | `/run/secrets/vitalstream-keys` | The instance key file (see Instance keys). Without it the host does not start |
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts have manifests (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
+| `VitalStream:Keys:RetagSignInRows` | `false` | Allow tagging existing passkeys and Apple links on an instance with accounts whose anchor file was missing at start or is marked lost (see Passkeys). Set only after checking those rows |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
 | `VitalStream:Apple:Enabled` | `false` | Offer Sign in with Apple (see Sign in with Apple). Off, its endpoints do not exist and its secrets are not needed |
 | `VitalStream:Apple:AppBundleId` | `me.zannagh.vitalstream` | The iOS app's bundle id: the audience of identity tokens the app sends |
@@ -189,7 +190,9 @@ token and a name, and create a passkey: that passkey is how the owner signs in f
 sign-in, so a passkey row someone added or changed in the database signs nobody in. Apple links carry the same kind
 of tag over id, user, subject and link time (see Sign in with Apple). **Upgrading:** the first start of this version
 tags every existing passkey and Apple link once, writes `row-tags-v1.done` next to the manifest anchor file, and leaves
-each affected account a notice; after that, an untagged row is never tagged and stays refused. Until that first
+each affected account a notice; after that, an untagged row is never tagged and stays refused. On an instance with
+accounts whose anchor file was missing at start or is marked lost (a replaced data volume, where the marker may be gone
+rather than never written), it tags nothing unless `VitalStream:Keys:RetagSignInRows` is set. Until that first
 tagging has finished (it runs in the background), existing passkeys and Apple links cannot sign in. **The upgrade
 cannot tell a genuine row from one added to the database before that first start, so after upgrading, check every
 account's passkeys and Apple link** (the notice asks the owner to) and remove any you do not recognise. The relying party id is the host name of the public
@@ -445,8 +448,9 @@ Enrollment raises a notice. Device notices show the device's model and enrollmen
 
 **Device credential.** `vsd_<device id, 32 hex>_<secret, 43 base64url>`, as `Authorization: Bearer`, valid for 30 days
 from its last rotation; the server stores only a keyed hash of the 32 secret bytes,
-`HMAC(pepper-derived key, canon("VS1","device-token",SHA-256(secret)))`, so a device row someone wrote into the
-database cannot be given a secret they know (upgrading to this version signs every phone out: pair them again). The phone makes each next secret itself,
+`HMAC(pepper-derived key, canon("VS1","device-token",device_id,SHA-256(secret)))`, bound to its device, so a device
+row someone wrote into the database cannot be given a secret they know, nor the stored secret of their own phone
+(upgrading to this version signs every phone out: pair them again). The phone makes each next secret itself,
 keeps it before it sends anything, and proposes it with the header `VitalStream-Next-Secret-Hash` (base64url of its
 hash) on a request made with the current secret. The current secret stays valid until the proposed one is used once;
 that use replaces it. Proposing the same hash again changes nothing; a different one while the first is unused gets 409
@@ -475,7 +479,8 @@ database holds the committed manifest or one recorded since; a manifest below th
 older one, or a restore of an older database backup) gets 503, and an upload's epochs must also match the anchor. An
 account without an entry adopts its current manifest once. If the whole file is missing while accounts already have
 manifests (a lost or replaced data volume), the host stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`, on by
-default). It finds out without holding up its start: whenever the file is missing at start, resets, recoveries and
+default). An instance counts as fresh only if it has no account row at all and neither the row-tag nor the lost marker
+exists next to the anchor file. It finds out without holding up its start: whenever the file is missing at start, resets, recoveries and
 pairing are refused until the database has answered; with no manifests there (a fresh instance) that ends, otherwise it
 logs an error, writes `<anchor file>.lost` and stops. With the setting `false` it keeps running instead; while the
 marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database
@@ -548,10 +553,11 @@ added in the database opens nothing, and the verifier in a backup cannot derive 
 lets an unlocked session give a rotated group's new key to the remaining credentials without their secrets; the root key
 already opens every group key, and it cannot be used to act as the credential, which needs the secret.
 
-**Integrity tag.** Every credential row carries an HMAC-SHA256 tag over its id, account, verifier, scopes, expiry,
+**Integrity tag.** Every credential row carries an HMAC-SHA256 tag over its id, account, name (shown to the phone as the consumer of its
+writes), verifier, scopes, expiry,
 revocation and key epoch, under a key derived from the instance pepper (`canon("VS1","credential-row")`), which is not in
 the database or its backups. A row someone made, revived, extended or widened in the database fails the tag and is
-refused; a leaked revoke of such a row rotates every group. Replacing the pepper therefore invalidates every credential:
+refused; a leaked revoke of such a row rotates every group. Upgrading to the version that added the name to the tag, and replacing the pepper, both invalidate every credential:
 make them again afterwards. Group rotations carry a credential along only if its wrap of the previous epoch opens to the
 stored key; one whose key material does not open is skipped and named in a notice, and the rotation goes on.
 

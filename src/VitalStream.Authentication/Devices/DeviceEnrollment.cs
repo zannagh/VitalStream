@@ -59,7 +59,6 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
     private async Task<EnrollmentResult> AttemptAsync(Guid userId, byte[] codeHash, Enrollment request, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
-        var stored = tokens.Stored(request.SecretHash);
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
@@ -71,11 +70,14 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         if (claimed == 0)
         {
             // Spent already: by this phone (a retry, maybe after a lost commit reply) or by another one.
-            var earlier = await context.Devices.AsNoTracking()
-                .Where(d => d.TokenHash == stored && d.RevokedAt == null)
-                .Select(d => new { d.Id, d.ExpiresAt })
-                .SingleOrDefaultAsync(cancellationToken);
+            var earlier = await HoldingSecretAsync(context, request.SecretHash, cancellationToken);
             return earlier is null ? EnrollmentResult.Refused : new EnrollmentResult(EnrollmentOutcome.Enrolled, earlier.Id, earlier.ExpiresAt);
+        }
+
+        // A secret one of the account's phones already holds is not a fresh random one.
+        if (await HoldingSecretAsync(context, request.SecretHash, cancellationToken) is not null)
+        {
+            return EnrollmentResult.Refused;
         }
 
         // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database.
@@ -90,14 +92,15 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             return new EnrollmentResult(EnrollmentOutcome.TooManyDevices);
         }
 
+        var deviceId = Guid.NewGuid();
         var device = new Device
         {
-            Id = Guid.NewGuid(),
+            Id = deviceId,
             UserId = userId,
             Model = request.Model,
             OsVersion = request.OsVersion,
             PublicKey = request.PublicKey,
-            TokenHash = stored,
+            TokenHash = tokens.Stored(deviceId, request.SecretHash),
             CreatedAt = now,
             ExpiresAt = now + DevicePolicy.CredentialLifetime,
         };
@@ -106,5 +109,13 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new EnrollmentResult(EnrollmentOutcome.Enrolled, device.Id, device.ExpiresAt);
+    }
+
+    // The account's active phone whose stored secret is this one, if any. The stored value is bound to its device id,
+    // so each of the account's few phones is checked.
+    private async Task<Device?> HoldingSecretAsync(VitalStreamDbContext context, byte[] secretHash, CancellationToken cancellationToken)
+    {
+        var devices = await context.Devices.AsNoTracking().Where(d => d.RevokedAt == null).ToListAsync(cancellationToken);
+        return devices.FirstOrDefault(d => DeviceCredential.Matches(tokens.Stored(d.Id, secretHash), d.TokenHash));
     }
 }

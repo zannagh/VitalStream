@@ -37,8 +37,8 @@ public sealed class DeviceAuthenticator(BoundContextFactory contexts, DeviceUnpa
         }
 
         // From here on every hash is in its stored, keyed form.
-        var hash = tokens.Stored(presented);
-        nextHash = nextHash is null ? null : tokens.Stored(nextHash);
+        var hash = tokens.Stored(deviceId, presented);
+        nextHash = nextHash is null ? null : tokens.Stored(deviceId, nextHash);
 
         for (var round = 0; round < MaxRounds; round++)
         {

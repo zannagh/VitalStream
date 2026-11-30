@@ -29,6 +29,13 @@ public sealed class InstanceKeyOptions
     public bool RefuseStartWithoutAnchorFile { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the operator allows tagging untagged passkeys and Apple links once more
+    /// although the instance has accounts and its anchor file was missing at start or is marked lost (a lost or replaced
+    /// data volume). Off by default: then those rows stay untagged and refused. Set it only after checking the rows.
+    /// </summary>
+    public bool RetagSignInRows { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the host may start although memory cannot be locked, so unlocked keys
     /// could be swapped out. Off by default.
     /// </summary>
