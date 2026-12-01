@@ -43,6 +43,7 @@ public sealed class SampleBrowserTests
 
         var type = Assert.Single(types!);
         Assert.Equal((SyntheticBatch.StepType, 3, 0L, 2_000_000L), (type.Type, type.Count, type.FirstStartUs, type.LastStartUs));
+        Assert.Equal(host.Clock.GetUtcNow().ToUnixTimeMilliseconds(), type.LastUploadedAt.ToUnixTimeMilliseconds());
         Assert.Equal(["synthetic0", "synthetic1", "synthetic2"], samples!.Samples.Select(s => s.Payload));
         Assert.False(samples.MoreExist);
     }

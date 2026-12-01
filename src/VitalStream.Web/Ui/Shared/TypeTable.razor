@@ -10,6 +10,7 @@
                 <th scope="col">Samples</th>
                 <th scope="col">First start (UTC)</th>
                 <th scope="col">Last start (UTC)</th>
+                <th scope="col">Last upload (UTC)</th>
             </tr>
         </thead>
         <tbody>
@@ -20,6 +21,7 @@
                     <td>@type.Count</td>
                     <td>@SampleTime.Text(type.FirstStartUs)</td>
                     <td>@SampleTime.Text(type.LastStartUs)</td>
+                    <td>@SampleTime.Text(type.LastUploadedAt)</td>
                 </tr>
             }
         </tbody>

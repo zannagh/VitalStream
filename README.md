@@ -173,7 +173,7 @@ redirect starts at the root.
 | `/` | Overview: security notices and cancelling a pending reset or account deletion |
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
-| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large |
+| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out. Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
 | `/security` | Passphrase change |
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
@@ -630,12 +630,19 @@ must match. The same device and batch id with the same hash returns the stored r
 was lost; with another hash it gets 409. Sample UUIDs the account already holds, live or tombstoned, are refused and
 listed in the answer; the rest is stored. Uploads of one account run one after another under a lock on its row.
 
-**Upload budgets.** On one UTC day a device may upload 1,000,000 samples or 512 MiB of ciphertext and an account
-2,000,000 or 1 GiB; beyond that a batch gets 429 with `Retry-After` until the next UTC midnight. The counts come from
-per-device daily rows (`upload_days`) that the database trigger on samples keeps, so no samples are recounted. An account stores at most 5,000,000 samples
-or 2 GiB of payloads (counted by database triggers on every change, so purges free room); beyond that a batch gets 413
-with `Retry-After: 86400`. A refused batch is not recorded, so the phone sends it again later, and the owner gets one
-unread notice per device. All six numbers are settings (`VitalStream:Uploads:DeviceDailySamples`, `DeviceDailyBytes`,
+**Upload budgets.** On one UTC day a device may upload 5,000,000 samples or 4 GiB of ciphertext and an account
+10,000,000 or 8 GiB; beyond that a batch gets 429 with `Retry-After` until the next UTC midnight. The counts come from
+per-device daily rows (`upload_days`) that the database trigger on samples keeps, so no samples are recounted; samples
+the account already holds count for nothing, so a phone that sends its history again costs no budget. An account
+stores at most 60,000,000 samples or 48 GiB of payloads (counted by database triggers on every change, so purges free
+room); beyond that a batch gets 413 with `Retry-After: 86400`. A refused batch is not recorded, so the phone sends it
+again later, the owner gets one unread notice per device, and the log gets a warning naming the budget (event 1 of
+`UploadBudget`; no counts, types or identifiers). The numbers fit the first sync of a heavy Apple Watch wearer: 10,000
+to 20,000 samples a day, so 20 to 50 million for 6 to 8 years, at about 700 bytes of ciphertext each, arrive within 4
+to 10 days and stay below the account's cap. Uploads and deletes finish their transaction even when the phone hangs
+up (it sends the same batch again and gets the stored result); any other request a client cancels is logged as a
+cancellation (event 4 of `ExceptionBoundaryMiddleware`, status 499) rather than as an error, and the data layer's
+errors that only report that cancellation are left out of the log. All six numbers are settings (`VitalStream:Uploads:DeviceDailySamples`, `DeviceDailyBytes`,
 `AccountDailySamples`, `AccountDailyBytes`, `AccountMaxSamples`, `AccountMaxBytes`).
 
 **Device deletes.** `POST /sync/v1/deletes` with up to 500 UUIDs tombstones samples the device uploaded itself (others
