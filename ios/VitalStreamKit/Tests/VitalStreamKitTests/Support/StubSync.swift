@@ -24,7 +24,7 @@ final class StubSync: SyncRunning {
     func fail(with stop: SyncStop?) { state.withLock { $0.failure = stop } }
 
     func completed(at date: Date) {
-        var saved = SyncState(deviceId: UUID())
+        var saved = SyncState(deviceId: UUID(), now: date)
         saved.lastCompleted = date
         let value = saved
         state.withLock { $0.saved = value }

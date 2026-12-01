@@ -1,17 +1,84 @@
 import Foundation
 
 /// What the sync remembers between runs. Nothing in it is a credential or says which data a person has: anchors, the
-/// salt of the source ids and when a sync last completed. It belongs to one pairing and goes when that is wiped.
+/// salt of the source ids, the start of the recent window, when a sync last completed and until when the server asked
+/// it to pause. It belongs to one pairing and goes when that is wiped.
 public struct SyncState: Equatable, Sendable, Codable {
+    /// Anchors of an older scan are dropped once and everything is read again. Scan 2 recovers phones whose anchors
+    /// version 1 lost (it deleted the state when the Keychain could not be read for a moment) or saved while a read
+    /// permission was still missing; the server refuses the samples it already holds, which costs no upload budget.
+    public static let currentScan = 2
+    /// How far back the recent window reaches when a scan starts.
+    public static let recentWindow: TimeInterval = 14 * 24 * 3600
+
     public let deviceId: UUID
-    public var anchors: [String: Data]
     public let sourceSalt: Data
     public var lastCompleted: Date?
+    public var scan: Int
+    /// Samples starting from here are read first (`recentAnchors`), older ones after (`historyAnchors`).
+    public var windowStart: Date
+    public var recentAnchors: [String: Data]
+    public var historyAnchors: [String: Data]
+    /// No upload before this time: the server refused one with a long `Retry-After` (429) or said storage is full (413).
+    public var pausedUntil: Date?
 
-    public init(deviceId: UUID) {
+    public init(deviceId: UUID, now: Date) {
         self.deviceId = deviceId
-        anchors = [:]
         var generator = SystemRandomNumberGenerator()
         sourceSalt = Data((0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
+        scan = Self.currentScan
+        windowStart = now.addingTimeInterval(-Self.recentWindow)
+        recentAnchors = [:]
+        historyAnchors = [:]
+    }
+
+    /// A state written before scans were counted is scan 1; its `anchors` are not read.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        deviceId = try container.decode(UUID.self, forKey: .deviceId)
+        sourceSalt = try container.decode(Data.self, forKey: .sourceSalt)
+        lastCompleted = try container.decodeIfPresent(Date.self, forKey: .lastCompleted)
+        scan = try container.decodeIfPresent(Int.self, forKey: .scan) ?? 1
+        windowStart = try container.decodeIfPresent(Date.self, forKey: .windowStart) ?? .distantPast
+        recentAnchors = try container.decodeIfPresent([String: Data].self, forKey: .recentAnchors) ?? [:]
+        historyAnchors = try container.decodeIfPresent([String: Data].self, forKey: .historyAnchors) ?? [:]
+        pausedUntil = try container.decodeIfPresent(Date.self, forKey: .pausedUntil)
+    }
+
+    /// Whether the anchors belong to an older scan and everything has to be read again.
+    public var needsRescan: Bool {
+        scan < Self.currentScan
+    }
+
+    /// Drops every anchor and starts reading again, recent window first. The salt stays, so source ids do not change.
+    public mutating func startScan(now: Date) {
+        scan = Self.currentScan
+        windowStart = now.addingTimeInterval(-Self.recentWindow)
+        recentAnchors = [:]
+        historyAnchors = [:]
+        lastCompleted = nil
+    }
+
+    public func window(recent: Bool) -> SampleWindow {
+        recent ? .startingFrom(windowStart) : .startingBefore(windowStart)
+    }
+
+    public func anchor(of type: String, recent: Bool) -> Data? {
+        recent ? recentAnchors[type] : historyAnchors[type]
+    }
+
+    public mutating func setAnchor(_ anchor: Data?, of type: String, recent: Bool) {
+        guard let anchor else {
+            return
+        }
+        if recent {
+            recentAnchors[type] = anchor
+        } else {
+            historyAnchors[type] = anchor
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil
     }
 }

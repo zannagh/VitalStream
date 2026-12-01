@@ -12,8 +12,10 @@ struct SyncStateFileTests {
         }
         let store = FileSyncStateStore(url: url)
         #expect(try store.load() == nil)
-        var state = SyncState(deviceId: UUID())
-        state.anchors["HKQuantityTypeIdentifierStepCount"] = Data([1, 2, 3])
+        var state = SyncState(deviceId: UUID(), now: Date(timeIntervalSince1970: 1_800_000_000))
+        state.historyAnchors["HKQuantityTypeIdentifierStepCount"] = Data([1, 2, 3])
+        state.recentAnchors["HKQuantityTypeIdentifierStepCount"] = Data([4])
+        state.pausedUntil = Date(timeIntervalSince1970: 1_800_000_100)
         try store.save(state)
         #expect(try FileSyncStateStore(url: url).load() == state)
         try Data("not json".utf8).write(to: url)
