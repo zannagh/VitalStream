@@ -1,0 +1,213 @@
+@page "/api-access"
+@using Microsoft.Extensions.Options
+@using VitalStream.Authentication.Credentials
+@using VitalStream.Core.Entities
+@using VitalStream.Web.Credentials
+@using VitalStream.Web.Hosting
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject CredentialIssuer Issuer
+@inject CredentialRevocation Revocation
+@inject KeyVault Vault
+@inject IOptions<HostingOptions> Hosting
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>API access · VitalStream</PageTitle>
+
+<h1>API access</h1>
+<p>
+    A credential lets a script of yours read your data through the VitalStream API, without you signing in. It can only
+    read the data groups you choose, and it stops working on its expiry date.
+</p>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" Next="api-access" />
+<Alert Text="@DoneText" Success="true" />
+
+@if (created is not null)
+{
+    <CredentialSecret Secret="@created.Credential" Expires="created.ExpiresAt" Origin="@Hosting.Value.PublicOrigin" />
+}
+
+@if (confirming is not null)
+{
+    <section aria-labelledby="revoke-title">
+        <h2 id="revoke-title">Revoke <bdi>@confirming.Name</bdi>?</h2>
+        <p>Whoever holds its secret is cut off at once. This cannot be undone.</p>
+        <form method="post" @formname="revoke" @onsubmit="RevokeAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Credential" value="@confirming.Id" />
+            <div class="choices">
+                <button type="submit" name="Reason" value="@RevokeRequest.Routine" class="danger">Revoke it</button>
+                <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Revoke it, the secret leaked</button>
+                <a class="button" href="/api-access">Keep it</a>
+            </div>
+        </form>
+        <p class="meta">
+            If the secret leaked, the data groups it could read also get new keys, so data stored from now on stays out of
+            its reach. That needs your passphrase typed within the last 10 minutes.
+        </p>
+    </section>
+}
+
+<section aria-labelledby="create-title">
+    <h2 id="create-title">New credential</h2>
+    <form method="post" @formname="create" @onsubmit="CreateAsync">
+        <AntiforgeryToken />
+        <label for="credential-name">Name, for example the script that uses it</label>
+        <input id="credential-name" name="Name" value="@Name" maxlength="64" autocomplete="off" required />
+        <fieldset>
+            <legend>What it may read</legend>
+            @foreach (var group in Groups)
+            {
+                <label class="check"><input type="checkbox" name="Groups" value="@group" checked="@(chosen.Contains(group))" /> @group</label>
+            }
+        </fieldset>
+        <label for="credential-days">Valid for</label>
+        <select id="credential-days" name="Days">
+            @foreach (var days in Lifetimes)
+            {
+                <option value="@days" selected="@(days == (Days ?? CredentialPolicy.DefaultLifetimeDays))">@days days</option>
+            }
+        </select>
+        <p class="meta">Creating one needs your passphrase typed within the last 10 minutes. It can only read, never write.</p>
+        <button type="submit" class="primary">Create the credential</button>
+    </form>
+</section>
+
+<section aria-labelledby="list-title">
+    <h2 id="list-title">Your credentials</h2>
+    <form method="post" @formname="renew" @onsubmit="RenewAsync">
+        <AntiforgeryToken />
+        <CredentialList Credentials="credentials" />
+    </form>
+</section>
+
+@code {
+    private static readonly int[] Lifetimes = [7, 30, 90, 180, 365];
+
+    private static readonly string[] Groups = [.. Enum.GetValues<TypeGroup>().Select(TypeGroupNames.NameOf)];
+
+    private IReadOnlyList<CredentialView> credentials = [];
+    private HashSet<string> chosen = [];
+    private CreatedCredentialView? created;
+    private CredentialView? confirming;
+    private string? error;
+    private bool stepUpNeeded;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    [SupplyParameterFromQuery(Name = "revoke")]
+    private Guid? RevokeId { get; set; }
+
+    [SupplyParameterFromForm(Name = "Name", FormName = "create")]
+    private string? Name { get; set; }
+
+    [SupplyParameterFromForm(Name = "Days", FormName = "create")]
+    private int? Days { get; set; }
+
+    [SupplyParameterFromForm(Name = "Credential", FormName = "renew")]
+    private Guid RenewId { get; set; }
+
+    [SupplyParameterFromForm(Name = "Credential", FormName = "revoke")]
+    private Guid RevokeTarget { get; set; }
+
+    [SupplyParameterFromForm(Name = "Reason", FormName = "revoke")]
+    private string? Reason { get; set; }
+
+    private string? DoneText => Done switch
+    {
+        "revoked" => "The credential was revoked. Its secret no longer opens anything.",
+        "leaked" => "The credential was revoked, and the data groups it could read got new keys.",
+        _ => null,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        confirming = credentials.FirstOrDefault(c => c.Id == RevokeId && c.RevokedAt is null);
+    }
+
+    private async Task LoadAsync()
+    {
+        var listed = await CredentialEndpoints.ListAsync(Viewer, Contexts, Http.RequestAborted);
+        credentials = PageOutcome.From(listed).Value as IReadOnlyList<CredentialView> ?? [];
+    }
+
+    private async Task CreateAsync()
+    {
+        chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
+        var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays);
+        await IssueAsync(request, chosen.Count == 0 ? "Choose at least one data group it may read." : null);
+    }
+
+    private async Task RenewAsync()
+    {
+        var old = credentials.FirstOrDefault(c => c.Id == RenewId);
+        if (old is null || !CredentialList.ReadOnly(old))
+        {
+            error = CommonMessages.For(StatusCodes.Status404NotFound);
+            return;
+        }
+
+        var groups = CredentialScopes.ReadGroups(old.Scopes).Select(TypeGroupNames.NameOf).ToArray();
+        await IssueAsync(new CredentialRequest(old.Name, groups, null, false, null, CredentialPolicy.DefaultLifetimeDays), null);
+    }
+
+    private async Task IssueAsync(CredentialRequest request, string? invalid)
+    {
+        if (invalid is not null)
+        {
+            error = invalid;
+            return;
+        }
+
+        var outcome = await Actions.StepUpAsync(
+            Http,
+            () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
+        if (outcome.Value is CreatedCredentialView view)
+        {
+            (created, chosen, Name) = (view, [], null);
+            await LoadAsync();
+            return;
+        }
+
+        Refuse(outcome, outcome.Status switch
+        {
+            StatusCodes.Status400BadRequest => "Give it a name without control characters, and choose at least one group.",
+            StatusCodes.Status409Conflict => "Your keys changed meanwhile, or this session is locked. Unlock again and retry.",
+            var status => CommonMessages.For(status),
+        });
+    }
+
+    private async Task RevokeAsync()
+    {
+        var leaked = Reason == RevokeRequest.Leaked;
+        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(
+            RevokeTarget, new RevokeRequest(Reason), Viewer, Vault, Revocation, Http.RequestAborted);
+        var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo(leaked ? "/api-access?done=leaked" : "/api-access?done=revoked");
+            return;
+        }
+
+        confirming = credentials.FirstOrDefault(c => c.Id == RevokeTarget);
+        Refuse(outcome, outcome.Status switch
+        {
+            StatusCodes.Status404NotFound => "That credential does not exist.",
+            StatusCodes.Status409Conflict => "It was revoked, but a data group could not get a new key. Unlock again and revoke it again.",
+            var status => CommonMessages.For(status),
+        });
+    }
+
+    private void Refuse(PageOutcome outcome, string message)
+    {
+        stepUpNeeded = outcome.StepUpRequired;
+        error = stepUpNeeded ? null : message;
+    }
+}

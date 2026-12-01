@@ -702,7 +702,7 @@ cannot be granted, alone or through a group.
 What writes do with these scopes is described under Write queue. A credential expires after 90 days unless asked
 otherwise, at most after 365.
 
-**Management** (web session only; the API cannot reach it). `GET /account/credentials` lists them without secrets, with
+**Management** (web session only; the API cannot reach it). The web page **API access** (`/api-access`, see [docs/api.md](docs/api.md)) makes, lists, renews and revokes read credentials with the same checks as these routes. `GET /account/credentials` lists them without secrets, with
 last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
 `readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes` and `expiresInDays` needs the passphrase within 10
 minutes, because the server wraps the group keys from the unlocked session. `POST /account/credentials/{id}/revoke` with

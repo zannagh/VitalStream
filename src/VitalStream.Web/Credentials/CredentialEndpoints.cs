@@ -26,7 +26,7 @@ public static class CredentialEndpoints
         account.MapPost("/credentials/{id:guid}/revoke", RevokeAsync);
     }
 
-    private static async Task<IResult> ListAsync(RequestUser user, IDbContextFactory<VitalStreamDbContext> contexts, CancellationToken cancellationToken)
+    internal static async Task<IResult> ListAsync(RequestUser user, IDbContextFactory<VitalStreamDbContext> contexts, CancellationToken cancellationToken)
     {
         if (user.UserId is null)
         {
@@ -52,7 +52,7 @@ public static class CredentialEndpoints
         return Results.Ok(rows);
     }
 
-    private static async Task<IResult> CreateAsync(
+    internal static async Task<IResult> CreateAsync(
         HttpContext http,
         CredentialRequest? body,
         RequestUser user,
@@ -73,7 +73,7 @@ public static class CredentialEndpoints
             : Results.Conflict();
     }
 
-    private static async Task<IResult> RevokeAsync(
+    internal static async Task<IResult> RevokeAsync(
         Guid id,
         RevokeRequest? body,
         RequestUser user,
