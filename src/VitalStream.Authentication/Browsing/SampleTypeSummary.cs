@@ -3,8 +3,11 @@
 
 namespace VitalStream.Authentication.Browsing;
 
-/// <summary>One sample type an account holds. Never prints its values: they are health metadata.</summary>
-public sealed record SampleTypeSummary(string Type, int Count, long FirstStartUs, long LastStartUs)
+/// <summary>
+/// One sample type an account holds, with when its newest sample arrived (a type whose uploads stalled keeps an old
+/// time there). Never prints its values: they are health metadata.
+/// </summary>
+public sealed record SampleTypeSummary(string Type, int Count, long FirstStartUs, long LastStartUs, DateTimeOffset LastUploadedAt)
 {
     public override string ToString() => nameof(SampleTypeSummary);
 }

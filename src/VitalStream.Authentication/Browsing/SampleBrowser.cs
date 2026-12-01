@@ -39,10 +39,10 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         await using var context = contexts.For(userId);
         var types = await Live(context, userId)
             .GroupBy(s => s.Type)
-            .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(s => s.StartUs), Last = g.Max(s => s.StartUs) })
+            .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(s => s.StartUs), Last = g.Max(s => s.StartUs), Uploaded = g.Max(s => s.UploadedAt) })
             .OrderBy(t => t.Type)
             .ToListAsync(cancellationToken);
-        return [.. types.Select(t => new SampleTypeSummary(t.Type, t.Count, t.First, t.Last))];
+        return [.. types.Select(t => new SampleTypeSummary(t.Type, t.Count, t.First, t.Last, t.Uploaded))];
     }
 
     /// <summary>The newest <see cref="MaxRows"/> matching samples, or null when the session is locked.</summary>

@@ -7,7 +7,9 @@ namespace VitalStream.Web.Sync;
 
 /// <summary>
 /// <c>POST /sync/v1/batches</c> and <c>POST /sync/v1/deletes</c>. A device waiting for its owner's confirmation after a
-/// reset, or unpaired, gets 403 for both; the services check that again inside their transaction.
+/// reset, or unpaired, gets 403 for both; the services check that again inside their transaction. Both finish their
+/// transaction even when the phone hangs up (only stopping the host cancels them): the phone sends the same batch again
+/// and gets the stored result, so finishing wastes nothing, while cancelling would abort the transaction half way.
 /// </summary>
 public static class UploadEndpoints
 {
@@ -23,7 +25,7 @@ public static class UploadEndpoints
         BatchUploads uploads,
         HttpContext http,
         TimeProvider time,
-        CancellationToken cancellationToken)
+        IHostApplicationLifetime lifetime)
     {
         if (caller.NeedsReconfirm)
         {
@@ -35,7 +37,7 @@ public static class UploadEndpoints
             return Results.UnprocessableEntity();
         }
 
-        var result = await uploads.UploadAsync(caller.UserId, caller.DeviceId, body, cancellationToken);
+        var result = await uploads.UploadAsync(caller.UserId, caller.DeviceId, body, lifetime.ApplicationStopping);
         return result.Outcome switch
         {
             UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [])),
@@ -53,7 +55,7 @@ public static class UploadEndpoints
         return Results.StatusCode(status);
     }
 
-    private static async Task<IResult> DeleteAsync(DeleteRequest body, DeviceCaller caller, DeviceDeletes deletes, CancellationToken cancellationToken)
+    private static async Task<IResult> DeleteAsync(DeleteRequest body, DeviceCaller caller, DeviceDeletes deletes, IHostApplicationLifetime lifetime)
     {
         if (caller.NeedsReconfirm)
         {
@@ -65,7 +67,7 @@ public static class UploadEndpoints
             return Results.UnprocessableEntity();
         }
 
-        return await deletes.RequestAsync(caller.UserId, caller.DeviceId, uuids, cancellationToken) is { } result
+        return await deletes.RequestAsync(caller.UserId, caller.DeviceId, uuids, lifetime.ApplicationStopping) is { } result
             ? Results.Ok(result)
             : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
