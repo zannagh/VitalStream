@@ -13,6 +13,7 @@ public static class NextPages
     {
         "data" => "/data",
         "devices" => "/devices",
+        "api-access" => "/api-access",
         "security" => "/security",
         "security-keys" => "/security/keys",
         "security-export" => "/security/export",
