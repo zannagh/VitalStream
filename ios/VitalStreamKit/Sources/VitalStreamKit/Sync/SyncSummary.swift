@@ -14,7 +14,7 @@ public struct SyncSummary: Equatable, Sendable {
                 detail: hasCompleted ? "Sending new health data." : "Sending your history. This can take several runs.")
         }
         if let stop {
-            let waiting = [.offline, .tryLater, .healthLocked].contains(stop)
+            let waiting = stop.isWaiting
             return SyncSummary(
                 tone: waiting ? .warn : .error, label: waiting ? "Waiting" : "Sync stopped", detail: stop.explanation)
         }

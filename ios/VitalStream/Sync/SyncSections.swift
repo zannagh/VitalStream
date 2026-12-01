@@ -22,6 +22,9 @@ struct SyncSections: View {
         }
         status
         lastSeen
+        Section {
+            NavigationLink("Sync diagnostics") { SyncDiagnosticsView() }
+        }
     }
 
     private var status: some View {
@@ -79,8 +82,7 @@ struct SyncSections: View {
     }
 
     private func shortName(_ type: String) -> String {
-        type.replacingOccurrences(
-            of: "^HK(Quantity|Category)TypeIdentifier|^HK|TypeIdentifier$", with: "", options: .regularExpression)
+        TypeDiagnosticsRow.shortName(type)
     }
 
     private func start() async {
