@@ -11,6 +11,14 @@ public struct HealthKitInventory: HealthInventory {
     }
 
     public func requestStatus(of type: String) async -> HealthRequestStatus {
+        let members = HealthTypeCatalog.members(of: type)
+        if !members.isEmpty {
+            var statuses: [HealthRequestStatus] = []
+            for member in members {
+                statuses.append(await requestStatus(of: member))
+            }
+            return Self.combined(statuses)
+        }
         guard let sampleType = HealthTypeCatalog.sampleType(named: type),
               let status = try? await store.statusForAuthorizationRequest(toShare: [], read: [sampleType])
         else {
@@ -21,6 +29,14 @@ public struct HealthKitInventory: HealthInventory {
         case .unnecessary: return .asked
         default: return .unknown
         }
+    }
+
+    /// A correlation counts as asked once all its members are; one not asked yet makes it not asked.
+    static func combined(_ members: [HealthRequestStatus]) -> HealthRequestStatus {
+        if members.contains(.unknown) {
+            return .unknown
+        }
+        return members.allSatisfy { $0 == .asked } ? .asked : .notAsked
     }
 
     public func dateRange(of type: String) async throws -> ClosedRange<Date>? {
