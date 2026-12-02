@@ -24,8 +24,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - Charging changes are recorded when the app runs or wakes, comparing with the last state it saw.
 - The phone records only while its toggle is on **and** the last verified manifest lists the two groups; it checks that
   before recording and before sending. When the manifest drops them, recording stops and the unsent log is erased.
-- Events wait in one file on the phone (readable after first unlock, not backed up, 28 days and 5,000 events at most;
-  event numbers are never reused, even after a wipe or an unreadable file; nothing older than 28 days is sent). They are sealed and sent with the normal sync, dropped from the
+- Events wait in one file on the phone (readable after first unlock, not backed up, 21 days and 5,000 events at most;
+  event numbers are never reused, even after a wipe or an unreadable file; nothing older than 21 days is sent). They are sealed and sent with the normal sync, dropped from the
   file once acknowledged, and follow "Upload over mobile data": they are small, so they go on cellular unless that
   setting is Off.
 - A Wi-Fi join takes one location fix at reduced accuracy (about 100 m), at most once in ten minutes.
@@ -36,7 +36,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
   the owner has context data on. Turning it on or off publishes a new manifest (counter up, signed with the identity key
   in the unlocked session), so a database writer cannot turn it on: the upload check also needs the group in the
   anchored manifest. `users.context_data_enabled` mirrors it for the pages. A full key rotation and an account reset start with it off.
-  Every other manifest (a group rotation, a new queue-signing key) carries the context state of the signed manifest it
+  A manifest is published only if the stored one is the anchored one and signed by the
+  unlocked identity key. Every other manifest (a group rotation, a new queue-signing key) carries the context state of the signed manifest it
   replaces, never the database flag. Turning it on for an account older than this feature first creates the two group
   keys.
   While off, a batch of either group is refused with **423**; the phone pauses only those groups for six hours and
@@ -58,7 +59,7 @@ names or whether a Wi-Fi event is a connect or disconnect; those are inside the 
 a Wi-Fi or charging event happened, and timing leaks routine (when a phone leaves Wi-Fi). While the web session is
 unlocked the server holds the plaintext for the pages and API reads that decrypt, as with health data (design D2).
 
-**Retention.** On the phone: unsent events stay for 28 days (inside the server's 30-day tombstone window, so nothing
+**Retention.** On the phone: unsent events stay for 21 days (inside the 23 days a deletion's tombstone lasts at least: 30 days, minus the undo window deletion skips, so nothing
 is resent after its tombstone is gone) or until 5,000 newer ones push them out; sent ones are dropped; erased at once when the feature is turned off or the phone is unpaired. On the
 server: kept until the owner deletes it; deletion drops the ciphertext within an hour and the tombstone after 30 days.
 Backups keep it for up to 30 days like all deleted data.

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
 using VitalStream.Authentication.Credentials;
@@ -117,6 +118,35 @@ public sealed class KeyManifestUpdates(
         return user is not null && await PublishAsync(user, sessionId, null, null, null, cancellationToken, enabled);
     }
 
+    /// <summary>
+    /// Whether the account's stored manifest is the anchored one (<see cref="ManifestAnchors.Check"/>) and signed by the
+    /// identity key this session unlocked. True when there is none.
+    /// </summary>
+    private bool StoredIsGenuine(Guid sessionId, User user)
+    {
+        if (user.Manifest is not { } signed)
+        {
+            return true;
+        }
+
+        try
+        {
+            if (anchors.Check(user.Id, signed) is null
+                || !vault.TryUse(sessionId, user.Id, k => k.IdentityKey!.PublicKey.Export(KeyBlobFormat.RawPublicKey), out var identity))
+            {
+                return false;
+            }
+
+            var claimed = ManifestSigner.Decode(signed);
+            ManifestVerifier.Verify(signed, new ManifestPin(user.Id, identity!, claimed.KeyEpoch, claimed.Counter, SHA256.HashData(signed)), time.GetUtcNow());
+            return true;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
     private static bool Hand(UnlockedKeys keys, TypeGroup group, int epoch, Key key)
     {
         keys.Add(group, epoch, key);
@@ -183,6 +213,14 @@ public sealed class KeyManifestUpdates(
             }
 
             var current = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+
+            // The next manifest takes over the stored one's context switch and cross-signature, so the stored one must be
+            // genuine: anything a database writer put there (an older manifest, or a made-up one) stops every publish.
+            if (!StoredIsGenuine(sessionId, current))
+            {
+                return false;
+            }
+
             var stored = ManifestRows.Stored(current);
             if (added is null && contextData is null && stored is not null && stored.QueueSigningPublicKey.AsSpan().SequenceEqual(instance.QueueSigningPublicKey))
             {
