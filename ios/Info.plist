@@ -20,7 +20,7 @@
     <key>NSAllowsLocalNetworking</key><true/>
   </dict>
 #endif
-  <!-- Interim wording until the consent texts are final. The app does not write to HealthKit yet. -->
+  <!-- Interim wording until the consent texts are final. The app writes only items you confirm (or an app and type you confirmed before). -->
   <key>NSHealthShareUsageDescription</key><string>VitalStream reads the health data you choose and uploads it, end-to-end encrypted, to your own VitalStream server.</string>
   <key>NSHealthUpdateUsageDescription</key><string>Placeholder: VitalStream writes health data that you confirm on this iPhone, from apps you connected to your own server.</string>
   <key>NSCameraUsageDescription</key><string>VitalStream uses the camera to scan the pairing code your own server shows.</string>

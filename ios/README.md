@@ -128,6 +128,20 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
 **On a device, still to check:** that the system accepts the full read-authorization request, background delivery and
 both background tasks (the simulator has neither).
 
+## Write queue (phone side)
+
+Items queued by an API credential or the web are fetched inside the one serialized sync (`SyncEngine.run`, after its
+uploads; there is no second loop). The phone is the authority. For each item `WriteVerifier` checks, in order: the
+queue-signing key's signature over the phone's **own** user and device id; expiry by the phone's clock; the payload,
+opened with the device key and matched to the signed write id, operation, type and credential; the phone's own
+allow-list (`Resources/vs1-writable-types.json`, a copy of the server's file that a test keeps byte-equal) and tier
+table (`WriteTier`; blocked types are never written, a signed tier weaker than the local one is refused, restricted
+types need `every`); then value, unit, span and start time. `WriteLedger` remembers outcomes (replay), confirmed
+(credential, type) pairs (first use) and applied write ids (delete targets). Restricted types, `every` items and a first
+use wait in `WriteQueue.pending`; restricted and `every` need Face ID or the passcode, and a local notification says only
+that something waits. HealthKit write permission is requested per type, right after a confirmation. The outcome is
+reported with `POST sync/v1/writes/{id}/ack` and repeated by the next sync if that failed.
+
 ## TestFlight
 
 Not run by CI. Both scripts need Xcode 27; the second needs an App Store Connect API key.

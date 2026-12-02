@@ -1,3 +1,4 @@
+import CryptoKit
 import HealthKit
 import VitalStreamKit
 
@@ -10,6 +11,9 @@ final class AppServices {
     let coordinator: SyncCoordinator
     let background: BackgroundSync
     let consent: SyncConsent
+    let writes: WriteQueue
+    let lock: AppLock
+    let lockPresenter: LockWindowPresenter
     private let health: HealthAccess
     private let engine: SyncEngine
     private let store: HKHealthStore
@@ -17,8 +21,11 @@ final class AppServices {
     private init() {
         let states = FileSyncStateStore.standard()
         // Unpairing also removes what sync kept for the pairing.
+        let ledger = WriteLedger.standard()
         let credentials = KeychainCredentialStore(onWipe: {
             try? states.delete()
+            ledger.wipe()
+            Task { @MainActor in AppServices.shared.writes.reset() }
             SyncConsent.forget()
         })
         let store = HKHealthStore()
@@ -26,6 +33,13 @@ final class AppServices {
         let conditions = BulkUploadConditions()
         let consent = SyncConsent(credentials: credentials)
         pairing = PairingStore.system(credentials: credentials)
+        let owner = SystemOwnerAuthenticator()
+        let writes = WriteQueue(
+            client: WriteQueueClient(device: pairing.deviceSession),
+            verifier: WriteVerifier(deviceKey: {
+                (try? credentials.read(.deviceKey)).flatMap { try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: $0) }
+            }),
+            ledger: ledger, applier: HealthKitWriter(store: store), owner: owner, notifier: SystemWriteNotifier())
         let engine = SyncEngine(
             store: credentials,
             // The one object through which the device credential is used.
@@ -33,15 +47,21 @@ final class AppServices {
             source: HealthKitChangeSource(store: store),
             states: states,
             onRotation: { await notifier.keysRotated() },
-            bulkAllowed: { await conditions.allowed() })
+            bulkAllowed: { await conditions.allowed() },
+            // The one sync also looks at the write queue; there is no second loop.
+            writes: writes)
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(
-            engine: engine, owner: SystemOwnerAuthenticator(), notifier: notifier,
+            engine: engine, owner: owner, notifier: notifier,
             isEnabled: { consent.isGiven })
         background = BackgroundSync(coordinator: coordinator, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)
         self.consent = consent
+        self.writes = writes
+        let lock = AppLock(owner: owner)
+        self.lock = lock
+        lockPresenter = LockWindowPresenter(lock: lock)
     }
 
     /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only.
