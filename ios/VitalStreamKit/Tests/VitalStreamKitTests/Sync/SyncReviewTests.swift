@@ -73,6 +73,31 @@ struct SyncReviewTests {
     }
 }
 
+extension SyncReviewTests {
+    @Test func losingWiFiMidHistoryStopsTheRescanAtTheNextRound() async throws {
+        let old = """
+            {"deviceId":"\(fixture.record.deviceId.uuidString)","sourceSalt":"\(Data(repeating: 2, count: 32).base64EncodedString())"}
+            """
+        try fixture.states.save(try JSONDecoder().decode(SyncState.self, from: Data(old.utf8)))
+        let pages = (0..<3).map { _ in [FakeHealthSource.sample()] }
+        let source = FakeHealthSource([Self.heart: pages.map { ($0, []) }])
+        // Wi-Fi for the first round of the history, then gone.
+        let checks = Locked(0)
+        let bulk: @Sendable () async -> Bool = {
+            checks.withLock { count in
+                count += 1
+                return count == 1
+            }
+        }
+
+        let stop = await fixture.stop { _ = try await fixture.engine(source, bulk: bulk).run() }
+
+        #expect(stop == .waitingForWiFiOrPower)
+        #expect(fixture.server.batches.flatMap { $0.samples.map(\.uuid) } == [pages[0][0].uuid])
+        #expect(fixture.states.state.withLock { $0?.historyAnchors[Self.heart] } == Data([1]))
+    }
+}
+
 /// Stores the first POST, then refuses the next one for good (a status the uploader does not retry).
 private struct StopAfterFirstPost: DeviceRequesting {
     let server: FakeSyncServer

@@ -18,7 +18,7 @@ public struct SyncEngine: SyncRunning {
     let progressLog = TypeProgressLog()
     let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
-    private let bulkAllowed: @Sendable () async -> Bool
+    let bulkAllowed: @Sendable () async -> Bool
 
     public init(
         store: any CredentialStore,
@@ -101,10 +101,6 @@ public struct SyncEngine: SyncRunning {
         }
         do {
             try await pass(recent: true, run: &run)
-            // A re-scan sends the whole history again; that waits for Wi-Fi or charging. Recent data does not.
-            if run.state.rescanPending, await !bulkAllowed() {
-                throw SyncStop.waitingForWiFiOrPower
-            }
             try await pass(recent: false, run: &run)
         } catch let stop as SyncStop {
             try pause(after: stop, run: &run)
