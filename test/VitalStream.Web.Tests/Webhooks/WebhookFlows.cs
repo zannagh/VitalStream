@@ -6,10 +6,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
-using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Webhooks;
@@ -19,7 +17,7 @@ internal static class WebhookFlows
 {
     public const string Url = "https://hooks.example.test/in";
 
-    public static object Body(params string[] groups) => new { name = "Synthetic hook", url = Url, groups };
+    public static object Body(params string[] groups) => new { name = "Synthetic hook", url = Url, publicKey = ReceiverKey.PublicText, groups };
 
     public static async Task<(Guid Id, string Secret)> CreatedAsync(Browser browser, params string[] groups)
     {
@@ -65,20 +63,16 @@ internal static class WebhookFlows
 
     public static byte[] SecretBytes(string secret) => Base64Url.DecodeFromChars(secret.AsSpan(WebhookToken.Prefix.Length + 33));
 
-    /// <summary>Every (group, epoch) whose stored wrap the secret opens.</summary>
-    public static async Task<List<(TypeGroup Group, int Epoch)>> OpenedAsync(IdentityHost host, Guid userId, Guid id, string secret)
+    /// <summary>Every (group, epoch) whose stored wrap the receiver's private key opens.</summary>
+    public static async Task<List<(TypeGroup Group, int Epoch)>> OpenedAsync(IdentityHost host, Guid userId, Guid id, ReceiverKey? receiver = null)
     {
         var (_, credential) = await RowsAsync(host, userId, id);
         await using var context = host.Contexts.For(userId);
         var wraps = await context.KeyWraps.AsNoTracking().Where(w => w.CredentialId == credential.Id).ToListAsync();
-        using var access = CredentialAccessKey.OpenWithSecret(
-            CredentialKeyRows.AccessHeader(credential),
-            SecretBytes(secret),
-            new WrappedKey(null, credential.AccessWrapNonce!, credential.AccessWrapCiphertext!));
         var opened = new List<(TypeGroup, int)>();
         foreach (var wrap in wraps)
         {
-            using var key = CredentialKeyRows.OpenGroupWrap(access, wrap);
+            using var key = (receiver ?? ReceiverKey.Shared).Open(wrap);
             opened.Add((wrap.Group!.Value, wrap.GroupEpoch!.Value));
         }
 

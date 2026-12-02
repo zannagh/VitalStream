@@ -92,6 +92,9 @@ public static class CredentialScopes
     /// <summary>The groups a webhook with <paramref name="scopes"/> delivers.</summary>
     public static IReadOnlyList<TypeGroup> HookGroups(IEnumerable<string> scopes) => Groups(scopes, HookPrefix);
 
+    /// <summary>Every group whose keys a credential with <paramref name="scopes"/> is given, of whatever kind it is.</summary>
+    public static IReadOnlyList<TypeGroup> AllGroups(IReadOnlyCollection<string> scopes) => [.. ReadGroups(scopes).Union(HookGroups(scopes))];
+
     private static IReadOnlyList<TypeGroup> Groups(IEnumerable<string> scopes, string prefix) =>
         [.. scopes
             .Where(s => s.StartsWith(prefix, StringComparison.Ordinal))

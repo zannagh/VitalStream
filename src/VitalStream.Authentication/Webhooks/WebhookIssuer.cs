@@ -15,12 +15,12 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
-/// Makes webhooks from an unlocked session, and gives one a new secret. Either way a new <see cref="ApiCredential"/>
-/// with <c>hook:</c> scopes is made: a fresh access key wrapped under the new secret and sealed under the root key (so a
-/// group rotation can wrap the new group key for it), and wraps of exactly the chosen groups. Its stored verifier is
-/// random, so the secret authenticates nothing. A new secret keeps the hook's id, cursor and log; the former key
-/// material is revoked in the same transaction, anchored outside Postgres right before the commit. If that commit fails
-/// for good, the hook stays stopped and can only be deleted: nothing is left live that the anchor calls revoked.
+/// Makes webhooks from an unlocked session, and gives one a new secret or receiver key. Either way a new
+/// <see cref="ApiCredential"/> with <c>hook:</c> scopes is made, whose wraps hold exactly the chosen groups' keys, sealed
+/// to the receiver's public key. The server keeps nothing that opens them. The secret only signs; the stored verifier is
+/// random, so it authenticates nothing. The hook keeps its id, cursor and log; the former key is revoked in the same
+/// transaction, anchored outside Postgres right before the commit. If that commit fails for good, the hook stays stopped
+/// and can only be deleted: nothing is left live that the anchor calls revoked.
 /// </summary>
 public sealed class WebhookIssuer(
     BoundContextFactory contexts,
@@ -50,7 +50,7 @@ public sealed class WebhookIssuer(
         var secret = RandomNumberGenerator.GetBytes(WebhookToken.SecretBytes);
         try
         {
-            if (!vault.TryUse(sessionId, userId, keys => keys.AreCurrentFor(user) ? Prepare(credential, secret, keys, spec.Groups) : null, out var wraps)
+            if (!vault.TryUse(sessionId, userId, keys => keys.AreCurrentFor(user) ? Prepare(credential, keys, spec.Groups) : null, out var wraps)
                 || wraps is null)
             {
                 return (WebhookOutcome.NoKeys, null);
@@ -69,18 +69,11 @@ public sealed class WebhookIssuer(
         }
     }
 
-    // Fills the credential's key material and returns its group wraps. Runs under the vault entry's lock.
-    private static List<KeyWrap> Prepare(ApiCredential credential, byte[] secret, UnlockedKeys keys, IReadOnlyList<TypeGroup> groups)
-    {
-        using var access = CredentialAccessKey.Create();
-        var accessWrap = access.WrapWithSecret(CredentialKeyRows.AccessHeader(credential), secret);
-        credential.AccessWrapNonce = accessWrap.Nonce;
-        credential.AccessWrapCiphertext = accessWrap.Ciphertext;
-        credential.SealedAccessKey = access.SealWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential));
-        return [.. keys.AllGroupKeys
+    // Every epoch of the chosen groups' keys, sealed to the receiver. Runs under the vault entry's lock.
+    private static List<KeyWrap> Prepare(ApiCredential credential, UnlockedKeys keys, IReadOnlyList<TypeGroup> groups) =>
+        [.. keys.AllGroupKeys
             .Where(entry => groups.Contains(entry.Key.Group))
-            .Select(entry => CredentialKeyRows.GroupWrap(access, credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
-    }
+            .Select(entry => CredentialKeyRows.ReceiverWrap(credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
 
     private ApiCredential NewCredential(User user, WebhookSpec spec)
     {
@@ -91,6 +84,7 @@ public sealed class WebhookIssuer(
             Id = Guid.NewGuid(),
             UserId = user.Id,
             Name = spec.Name,
+            PublicKey = spec.PublicKey,
             Scopes = [.. spec.Groups.Select(g => CredentialScopes.HookPrefix + TypeGroupNames.NameOf(g)).Order(StringComparer.Ordinal)],
             KeyEpoch = user.KeyEpoch,
             CreatedAt = now,
