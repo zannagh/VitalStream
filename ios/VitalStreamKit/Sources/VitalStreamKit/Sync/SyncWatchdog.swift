@@ -6,14 +6,15 @@ public struct SyncWatchdog: Sendable {
     let tick: Duration
     /// Ticks without progress after which the run is ended. Longer than the longest single step can take.
     let stalledTicks: Int
-    /// Ticks without progress after which "Sync now" starts over instead of joining the run.
+    /// Ticks without progress after which "Sync now" starts over instead of joining the run: 150 seconds, more than a
+    /// Health query (60 seconds) or a request without any data going out (130 seconds) takes.
     let stuckTicks: Int
     /// How long a cancelled run may take to end by itself.
     let grace: Duration
     let wait: Deadline.Wait
 
     public init(
-        tick: Duration = .seconds(15), stalledTicks: Int = 40, stuckTicks: Int = 2, grace: Duration = .seconds(2),
+        tick: Duration = .seconds(15), stalledTicks: Int = 40, stuckTicks: Int = 10, grace: Duration = .seconds(2),
         wait: @escaping Deadline.Wait = { try await Task.sleep(for: $0) }
     ) {
         self.tick = tick

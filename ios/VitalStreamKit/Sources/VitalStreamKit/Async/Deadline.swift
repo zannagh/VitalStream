@@ -2,8 +2,14 @@ import Foundation
 
 /// Bounds a wait. At the limit, or when the caller is cancelled, the caller goes on at once even if the work never
 /// answers: the work is told to stop, and whatever it answers later is ignored.
+///
+/// The limit counts short ticks instead of the time of day: however long iOS suspends the app, that is one tick, so
+/// work that was suspended too still has the rest of its time when the app wakes up.
 public enum Deadline {
+    /// Waits for one tick.
     public typealias Wait = @Sendable (Duration) async throws -> Void
+
+    static let tick: Duration = .seconds(1)
 
     /// `start` begins the work, answers through the reply, and returns how to stop it.
     public static func run<Value: Sendable>(
@@ -17,7 +23,7 @@ public enum Deadline {
         let stop = start(reply)
         let timer = Task {
             do {
-                try await wait(limit)
+                try await activeTime(limit, wait: wait)
             } catch {
                 return
             }
@@ -55,6 +61,16 @@ public enum Deadline {
             }
             return { task.cancel() }
         })
+    }
+
+    /// Returns after `limit` of time in which the app ran.
+    static func activeTime(_ limit: Duration, wait: Wait) async throws {
+        var left = limit
+        while left > .zero {
+            try Task.checkCancellation()
+            try await wait(min(tick, left))
+            left -= tick
+        }
     }
 
     /// Waits for `operation` up to `limit`, then goes on without it.

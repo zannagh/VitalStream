@@ -9,6 +9,8 @@ public final class SyncCoordinator {
     public private(set) var isSyncing = false
     /// The step the running sync is in.
     public private(set) var phase: CrashPhase?
+    /// The running sync got nowhere for long: "Sync now" replaces it.
+    public private(set) var isStuck = false
     /// Why the last failed sync failed; nil once one completed.
     public private(set) var lastError: LastSyncError?
     /// Why the last sync stopped; nil after a complete one.
@@ -30,6 +32,10 @@ public final class SyncCoordinator {
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var timer: Task<Void, Never>?
+    /// Goes on by itself after a stop that ends by itself, while the app is open (`timer`).
+    @ObservationIgnored private var resume: Task<Void, Never>?
+    @ObservationIgnored private var resumeWait: Deadline.Wait = { try await Task.sleep(for: $0) }
+    @ObservationIgnored private var failures = 0
 
     /// `isEnabled` says whether the owner has turned syncing on for the current pairing.
     public init(
@@ -109,6 +115,7 @@ public final class SyncCoordinator {
         guard timer == nil else {
             return
         }
+        resumeWait = wait
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.sync()
@@ -124,6 +131,24 @@ public final class SyncCoordinator {
     public func stopForeground() {
         timer?.cancel()
         timer = nil
+        resume?.cancel()
+        resume = nil
+    }
+
+    private func scheduleResume(completed: Bool) {
+        resume?.cancel()
+        resume = nil
+        failures = completed ? 0 : failures + 1
+        guard timer != nil, !completed, let delay = stop?.resumeDelay(failures: failures, now: now()) else {
+            return
+        }
+        let wait = resumeWait
+        resume = Task { [weak self] in
+            guard (try? await wait(delay)) != nil, !Task.isCancelled else {
+                return
+            }
+            await self?.sync()
+        }
     }
 
     /// "This was me" for a for-cause rotation: device-owner authentication, then the new pin, then a sync.
@@ -145,11 +170,12 @@ public final class SyncCoordinator {
 
     private func runUntilSettled() async -> Bool {
         isSyncing = true
+        var completed = false
         defer {
             isSyncing = false
             current = nil
+            scheduleResume(completed: completed)
         }
-        var completed: Bool
         repeat {
             again = false
             completed = await runOnce()
@@ -207,7 +233,7 @@ public final class SyncCoordinator {
         }
         defer {
             watch.cancel()
-            idleTicks = 0
+            note(idleTicks: 0)
         }
         return try await withTaskCancellationHandler {
             try await reply.value()
@@ -222,6 +248,7 @@ public final class SyncCoordinator {
 
     private func note(idleTicks ticks: Int) {
         idleTicks = ticks
+        isStuck = ticks >= watchdog.stuckTicks
     }
 
     private static func reason(for error: any Error) -> SyncStop {

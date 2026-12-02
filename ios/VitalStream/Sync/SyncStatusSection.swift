@@ -8,6 +8,8 @@ struct SyncStatusSection: View {
     @State private var connectivity = ConnectivityMonitor()
     @State private var isEnabled = AppServices.shared.consent.isGiven
     @State private var failure: String?
+    /// Answers the last tap on "Sync now".
+    @State private var feedback: String?
     @State private var serverAnswers: Bool?
 
     private var coordinator: SyncCoordinator {
@@ -65,8 +67,9 @@ struct SyncStatusSection: View {
     @ViewBuilder
     private var button: some View {
         if isEnabled {
-            Button("Sync now", systemImage: "arrow.clockwise") {
-                Task { await coordinator.syncNow() }
+            syncNow
+            if let feedback {
+                Text(feedback).font(.footnote).foregroundStyle(.secondary)
             }
             Button("Allow new types in Health", systemImage: "heart.text.square") {
                 Task { await allowNewTypes() }
@@ -78,6 +81,33 @@ struct SyncStatusSection: View {
                 Task { await start() }
             }
         }
+    }
+
+    private var syncNow: some View {
+        let control = SyncNowControl.make(
+            isSyncing: coordinator.isSyncing, isStuck: coordinator.isStuck, phase: coordinator.phase)
+        return Button {
+            Task { await runNow() }
+        } label: {
+            HStack(spacing: 8) {
+                if control.showsProgress {
+                    ProgressView()
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+                Text(control.title)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(!control.isEnabled)
+    }
+
+    private func runNow() async {
+        feedback = SyncNowControl.started
+        let completed = await coordinator.syncNow()
+        feedback = SyncNowControl.outcome(completed: completed, stop: coordinator.stop)
     }
 
     private func start() async {
@@ -101,7 +131,8 @@ struct SyncStatusSection: View {
 
     private func probe() async {
         serverAnswers = nil
-        if coordinator.stop == .offline || coordinator.stop == .tryLater || coordinator.stop == .serverTimedOut {
+        // Only where no answer came; a busy or failing server did answer.
+        if coordinator.stop == .offline || coordinator.stop == .serverTimedOut {
             serverAnswers = await ServerHealth.isReachable(record.server.url)
         }
     }

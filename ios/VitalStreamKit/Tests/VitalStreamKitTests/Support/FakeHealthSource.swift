@@ -8,6 +8,8 @@ final class FakeHealthSource: HealthChangeSource {
     private let history: [String: [HealthChanges]]
     private let recent: [String: [HealthChanges]]
     private let log = Locked<[String]>([])
+    /// Types whose first history page gets no answer for any of its series.
+    let silent = Locked<Set<String>>([])
     private let failing = Locked<[String: SyncStop]>([:])
 
     /// Each query as `type` (history) or `type@recent`.
@@ -64,7 +66,9 @@ final class FakeHealthSource: HealthChangeSource {
         }
         let page = list[index]
         let deferred = index == 0 && !isRecent ? deferring.withLock { $0[type] ?? [] } : []
-        return HealthChanges(added: page.added, deleted: page.deleted, anchor: page.anchor, deferred: deferred)
+        return HealthChanges(
+            added: page.added, deleted: page.deleted, anchor: page.anchor, deferred: deferred,
+            timedOut: index == 0 && !isRecent && silent.withLock { $0.contains(type) })
     }
 
     private static func numbered(_ list: [(added: [HealthSample], deleted: [UUID])]) -> [HealthChanges] {
