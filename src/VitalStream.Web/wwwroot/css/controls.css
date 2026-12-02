@@ -203,3 +203,17 @@ td code {
     stroke-width: 6;
     stroke-linecap: round;
 }
+
+/* An API credential: long, so it wraps anywhere and stays selectable in one go. */
+#credential-secret {
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+}
+
+.example {
+    padding: 0.8rem 1rem;
+    overflow-x: auto;
+    font: 0.9rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--surface);
+    border-radius: 0.5rem;
+}
