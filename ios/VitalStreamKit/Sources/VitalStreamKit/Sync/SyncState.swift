@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the sync remembers between runs. Nothing in it is a credential or says which data a person has: anchors, the
+/// What the sync remembers between runs. Nothing in it is a credential and it never leaves the phone: anchors, the
 /// salt of the source ids, the start of the recent window, when a sync last completed and until when the server asked
 /// it to pause. It belongs to one pairing and goes when that is wiped.
 public struct SyncState: Equatable, Sendable, Codable {
@@ -32,6 +32,8 @@ public struct SyncState: Equatable, Sendable, Codable {
     /// Types that appeared after the first run (a newer app, a group key that arrived). Their recent window is read at
     /// once; their history waits for an inexpensive network or charging, as a re-scan's does, until it has been read.
     public var newTypes: [String]
+    /// Series Health has not yet given whole, each read again later (see `DeferredSeries`). Local only.
+    public var deferredSeries: [DeferredSeries]
 
     public init(deviceId: UUID, now: Date) {
         self.deviceId = deviceId
@@ -43,6 +45,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         historyAnchors = [:]
         rescanPending = false
         newTypes = []
+        deferredSeries = []
     }
 
     /// A state written before scans were counted is scan 1; its `anchors` are not read.
@@ -60,6 +63,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         rescanPending = try container.decodeIfPresent(Bool.self, forKey: .rescanPending) ?? false
         knownTypes = try container.decodeIfPresent([String].self, forKey: .knownTypes)
         newTypes = try container.decodeIfPresent([String].self, forKey: .newTypes) ?? []
+        deferredSeries = try container.decodeIfPresent([DeferredSeries].self, forKey: .deferredSeries) ?? []
     }
 
     /// Whether the anchors belong to an older scan and everything has to be read again.
@@ -91,6 +95,13 @@ public struct SyncState: Equatable, Sendable, Codable {
         knownTypes = current.sorted()
     }
 
+    /// Notes series left out of a page, to be read again later.
+    public mutating func deferSeries(_ series: [UUID], of type: String, now: Date) {
+        for uuid in series where !deferredSeries.contains(where: { $0.uuid == uuid }) {
+            deferredSeries.append(DeferredSeries(type: type, uuid: uuid, failures: 0, retryAt: now.addingTimeInterval(DeferredSeries.backoff(after: 0))))
+        }
+    }
+
     /// The type's history has been read to its end.
     public mutating func historyRead(of type: String) {
         newTypes.removeAll { $0 == type }
@@ -117,6 +128,6 @@ public struct SyncState: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil, nextGroup
-        case rescanPending, knownTypes, newTypes
+        case rescanPending, knownTypes, newTypes, deferredSeries
     }
 }

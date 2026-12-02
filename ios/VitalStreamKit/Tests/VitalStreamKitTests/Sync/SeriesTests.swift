@@ -9,11 +9,10 @@ struct SeriesTests {
     private static let heartbeat = "HKDataTypeIdentifierHeartbeatSeries"
     private static let route = "HKWorkoutRouteTypeIdentifier"
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
-    private static let ids = SeriesIDs(key: Data(repeating: 7, count: 32))
 
-    private static func info(count: Int, seconds: Double = 600) -> SeriesInfo {
+    private static func info(count: Int, seconds: Double = 600, uuid: UUID = UUID()) -> SeriesInfo {
         SeriesInfo(
-            uuid: UUID(), start: start, end: start.addingTimeInterval(seconds), count: count,
+            uuid: uuid, start: start, end: start.addingTimeInterval(seconds), count: count,
             sourceName: "Synthetic", sourceBundleId: "test.source", metadata: nil)
     }
 
@@ -27,7 +26,7 @@ struct SeriesTests {
 
     private static func records(_ series: SeriesInfo, kind: SeriesKind, points: [[Double]]) -> [HealthSample] {
         SeriesMapper.records(
-            series, as: kind == .heartbeat ? heartbeat : route, kind: kind, points: points, ids: ids)
+            series, as: kind == .heartbeat ? heartbeat : route, kind: kind, points: points)
     }
 
     @Test func aSeriesIsOneSummaryAndItsPointsInChunks() throws {
@@ -46,16 +45,24 @@ struct SeriesTests {
         #expect(Set(records.map(\.uuid)).count == 4)
     }
 
-    @Test func idsAreKeyedSoTheServerCannotRelateThemToHealthKitsOrToEachOther() {
+    @Test func idsAreDerivedFromTheSeriesUuidAloneSoTheySurviveRePairingAndRotation() {
         let series = UUID()
-        let other = SeriesIDs(key: Data(repeating: 8, count: 32))
-        #expect(Self.ids.summary(of: series) == Self.ids.summary(of: series))
-        #expect(Self.ids.summary(of: series) != series)
-        #expect(Self.ids.summary(of: series) != other.summary(of: series))
-        #expect(Self.ids.chunk(of: series, index: 0) == Self.ids.chunk(of: series, index: 0))
-        #expect(Self.ids.chunk(of: series, index: 0) != Self.ids.chunk(of: series, index: 1))
-        #expect(Self.ids.chunk(of: series, index: 0) != other.chunk(of: series, index: 0))
-        #expect(Self.ids.chunk(of: series, index: 0) != Self.ids.summary(of: series))
+        #expect(SeriesIDs.summary(of: series) == SeriesIDs.summary(of: series))
+        #expect(SeriesIDs.chunk(of: series, index: 0) == SeriesIDs.chunk(of: series, index: 0))
+        // Two syncs of one series, as before and after a re-pairing, upload the same samples.
+        let first = Self.records(Self.info(count: 3, uuid: series), kind: .heartbeat, points: Self.beats(3))
+        let again = Self.records(Self.info(count: 3, uuid: series), kind: .heartbeat, points: Self.beats(3))
+        #expect(first.map(\.uuid) == again.map(\.uuid))
+    }
+
+    @Test func theServerCannotRelateTheIdsToHealthKitsOrToEachOther() {
+        let series = UUID()
+        #expect(SeriesIDs.summary(of: series) != series)
+        #expect(SeriesIDs.chunk(of: series, index: 0) != SeriesIDs.chunk(of: series, index: 1))
+        #expect(SeriesIDs.chunk(of: series, index: 0) != SeriesIDs.summary(of: series))
+        #expect(SeriesIDs.summary(of: series) != SeriesIDs.summary(of: UUID()))
+        // What the server holds (the summary's id) is not the key of the chunks' ids.
+        #expect(SeriesIDs.chunk(of: SeriesIDs.summary(of: series), index: 0) != SeriesIDs.chunk(of: series, index: 0))
     }
 
     @Test func everyRecordOfASeriesCarriesTheSeriesStartAndEnd() {
@@ -188,10 +195,10 @@ struct SeriesTests {
 
     @Test func aDeletedSeriesIsDeletedUnderItsKeyedSummaryIdOnly() {
         let series = UUID()
-        let deleted = HealthKitChangeSource.deletions([series], of: Self.route, ids: Self.ids)
-        #expect(deleted == [Self.ids.summary(of: series)])
+        let deleted = HealthKitChangeSource.deletions([series], of: Self.route)
+        #expect(deleted == [SeriesIDs.summary(of: series)])
         let other = UUID()
-        #expect(HealthKitChangeSource.deletions([other], of: "HKQuantityTypeIdentifierHeartRate", ids: Self.ids) == [other])
+        #expect(HealthKitChangeSource.deletions([other], of: "HKQuantityTypeIdentifierHeartRate") == [other])
     }
 
     @Test func aSeriesUploadsAsManySamplesAsItHasRecordsInGroupRoutesAndKeepsTheServersLimits() async throws {

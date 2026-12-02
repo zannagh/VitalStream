@@ -76,7 +76,8 @@ own start and end, and every chunk is padded (`pad`) to one size, so nothing but
 series is. A heartbeat point is `[seconds since the series start, 1 if a gap precedes it else 0]`, at most 1000 per chunk.
 A route point is `[seconds since the start, latitude, longitude, altitude in metres, horizontal accuracy in metres]`, at
 most 500 per chunk. `omitted` counts the points beyond the 64th chunk. The uuids are not HealthKit's: the phone derives
-them with a keyed hash, so they cannot be matched to the phone's own. Deleting a series deletes the summary and, with it,
+them with a keyed hash whose key is the series' own HealthKit uuid (never sent), so they cannot be matched to the phone's
+own and stay the same after a re-pairing. Deleting a series deletes the summary and, with it,
 the other live samples of the same device, type, start and end.
 
 ## Paging

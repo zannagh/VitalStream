@@ -23,6 +23,13 @@ struct SyncDiagnosticsView: View {
             } footer: {
                 Text("Read on this iPhone only; nothing on this screen is uploaded. Uploaded counts are since the app started.")
             }
+            if model.waitingSeries > 0 {
+                Section {
+                    Label("\(model.waitingSeries) heartbeat series or routes wait", systemImage: "clock")
+                    Text("Health gave fewer points of them than it holds. Nothing of them is sent until it gives all; VitalStream asks again later and the rest of the sync goes on.")
+                        .font(.footnote)
+                }
+            }
             unmapped
             Section {
                 ForEach(model.rows) { row in

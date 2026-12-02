@@ -19,7 +19,7 @@ public struct HealthKitChangeSource: HealthChangeSource {
     }
 
     public func changes(
-        of type: String, in window: SampleWindow, after anchor: Data?, limit: Int, seriesKey: Data
+        of type: String, in window: SampleWindow, after anchor: Data?, limit: Int
     ) async throws -> HealthChanges {
         guard let sampleType = HealthTypeCatalog.readable[type], !HealthTypeCatalog.isOff(type, optedIn: optedIn()) else {
             return HealthChanges(added: [], deleted: [], anchor: anchor)
@@ -30,10 +30,10 @@ public struct HealthKitChangeSource: HealthChangeSource {
             limit: SeriesKind(type: type) == nil ? limit : min(limit, Self.seriesPageSize))
         do {
             let result = try await descriptor.result(for: store)
+            let (added, deferred) = try await records(of: result.addedSamples, as: type)
             return HealthChanges(
-                added: try await records(of: result.addedSamples, as: type, ids: SeriesIDs(key: seriesKey)),
-                deleted: Self.deletions(result.deletedObjects.map(\.uuid), of: type, ids: SeriesIDs(key: seriesKey)),
-                anchor: try AnchorArchive.encode(result.newAnchor))
+                added: added, deleted: Self.deletions(result.deletedObjects.map(\.uuid), of: type),
+                anchor: try AnchorArchive.encode(result.newAnchor), deferred: deferred)
         } catch let error as HKError where error.code == .errorDatabaseInaccessible {
             throw SyncStop.healthLocked
         } catch let error as HKError where error.code == .errorAuthorizationNotDetermined {
@@ -42,33 +42,68 @@ public struct HealthKitChangeSource: HealthChangeSource {
         }
     }
 
-    /// The uuids to delete on the server. A series goes under its keyed summary id; the server deletes the chunks that
-    /// belong to it with it.
-    static func deletions(_ uuids: [UUID], of type: String, ids: SeriesIDs) -> [UUID] {
-        SeriesKind(type: type) == nil ? uuids : uuids.map(ids.summary(of:))
+    public func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry {
+        guard let kind = SeriesKind(type: type), let sampleType = HealthTypeCatalog.readable[type],
+              !HealthTypeCatalog.isOff(type, optedIn: optedIn())
+        else {
+            return .gone
+        }
+        let query = HKSampleQueryDescriptor(
+            predicates: [.sample(type: sampleType, predicate: HKQuery.predicateForObject(with: uuid))],
+            sortDescriptors: [], limit: 1)
+        do {
+            guard let series = try await query.result(for: store).first as? HKSeriesSample else {
+                return .gone
+            }
+            guard let points = try await points(of: series, kind: kind) else {
+                return .incomplete
+            }
+            return .records(SeriesMapper.records(SeriesInfo(series), as: type, kind: kind, points: points))
+        } catch let error as HKError where error.code == .errorDatabaseInaccessible {
+            throw SyncStop.healthLocked
+        }
     }
 
-    /// A series is its summary and chunks. Its points are read until HealthKit has given as many as it holds; a failure
-    /// (a locked phone, a cancellation, a short read) ends the page and the sync, and the page is read again later. A
-    /// series is never uploaded without its points.
-    private func records(of samples: [HKSample], as type: String, ids: SeriesIDs) async throws -> [HealthSample] {
+    /// The uuids to delete on the server. A series goes under its derived summary id; the server deletes the chunks that
+    /// belong to it with it.
+    static func deletions(_ uuids: [UUID], of type: String) -> [UUID] {
+        SeriesKind(type: type) == nil ? uuids : uuids.map(SeriesIDs.summary(of:))
+    }
+
+    /// A series is its summary and chunks. Its points are read until HealthKit has given as many as it holds. A series
+    /// Health still gives short after several reads is left out and returned as deferred (it is read again later, never
+    /// uploaded partial, and never holds up the sync); a locked phone, a cancellation or any other failure ends the page
+    /// and the sync, and the page is read again.
+    private func records(of samples: [HKSample], as type: String) async throws -> ([HealthSample], [UUID]) {
         guard let kind = SeriesKind(type: type) else {
-            return samples.compactMap { HealthSampleMapper.map($0, as: type) }
+            return (samples.compactMap { HealthSampleMapper.map($0, as: type) }, [])
         }
-        let reader = HealthKitSeriesReader(store: store)
         var records: [HealthSample] = []
+        var deferred: [UUID] = []
         for case let series as HKSeriesSample in samples {
-            let points: [[Double]]
             do {
-                points = try await SeriesLoader.load(count: series.count, cap: SeriesKind.cap(kind)) {
-                    try await reader.read(series)
+                if let points = try await points(of: series, kind: kind) {
+                    records += SeriesMapper.records(SeriesInfo(series), as: type, kind: kind, points: points)
+                } else {
+                    deferred.append(series.uuid)
                 }
             } catch let error as HKError where error.code == .errorDatabaseInaccessible {
                 throw SyncStop.healthLocked
             }
-            records += SeriesMapper.records(SeriesInfo(series), as: type, kind: kind, points: points, ids: ids)
         }
-        return records
+        return (records, deferred)
+    }
+
+    /// The points of a series, or nil when Health stays short of what it holds.
+    private func points(of series: HKSeriesSample, kind: SeriesKind) async throws -> [[Double]]? {
+        let reader = HealthKitSeriesReader(store: store)
+        do {
+            return try await SeriesLoader.load(count: series.count, cap: SeriesKind.cap(kind)) {
+                try await reader.read(series)
+            }
+        } catch SyncStop.healthIncomplete {
+            return nil
+        }
     }
 
     /// By start date, so the two windows split the samples without overlap.

@@ -62,8 +62,7 @@ extension SyncEngine {
             pages[type] = try await recording([type], device: run.record.deviceId) {
                 try await source.changes(
                     of: type, in: run.state.window(recent: recent),
-                    after: run.state.anchor(of: type, recent: recent), limit: Self.pageSize,
-                    seriesKey: run.state.sourceSalt)
+                    after: run.state.anchor(of: type, recent: recent), limit: Self.pageSize)
             }
         }
         return pages
@@ -106,6 +105,7 @@ extension SyncEngine {
             if !recent, page.isEmpty {
                 run.state.historyRead(of: type)
             }
+            run.state.deferSeries(page.deferred, of: type, now: now())
         }
         let received = pages.filter { !$0.value.added.isEmpty }.map(\.key)
         seen.record(received, at: now(), for: run.record.deviceId)
