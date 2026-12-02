@@ -27,6 +27,47 @@ public sealed class SampleDisplayTests
         Assert.Equal("2", SampleValue.Read($$"""{"value":2,"unit":"{{new string('u', 33)}}"}""")!.Text);
     }
 
+    private const string Systolic = "HKQuantityTypeIdentifierBloodPressureSystolic";
+
+    private const string Diastolic = "HKQuantityTypeIdentifierBloodPressureDiastolic";
+
+    [Fact]
+    public void ABloodPressureCorrelation_ShowsSystolicOverDiastolic_InAnyMemberOrder()
+    {
+        var payload = $$"""{"kind":"correlation","members":[{"type":"{{Diastolic}}","value":80,"unit":"mmHg"},{"type":"{{Systolic}}","value":120,"unit":"mmHg"}]}""";
+
+        Assert.Equal("120/80 mmHg", CorrelationSummary.Read(payload));
+    }
+
+    [Fact]
+    public void AFoodCorrelation_ShowsHowManyMembersItHolds_OmittedOnesIncluded()
+    {
+        var payload = """{"kind":"correlation","members":[{"type":"HKQuantityTypeIdentifierDietaryProtein","value":3,"unit":"g"},{"type":"HKQuantityTypeIdentifierDietarySugar","value":1,"unit":"g"}],"membersOmitted":5}""";
+
+        Assert.Equal("7 members", CorrelationSummary.Read(payload));
+        Assert.Equal("1 member", CorrelationSummary.Read("""{"kind":"correlation","members":[{"type":"x"}]}"""));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not json")]
+    [InlineData("""{"kind":"quantity","value":1}""")]
+    [InlineData("""{"kind":"correlation"}""")]
+    [InlineData("""{"kind":"correlation","members":"x"}""")]
+    [InlineData("""{"kind":"correlation","members":[]}""")]
+    public void ApayloadThatIsNotACorrelationWithMembers_HasNoSummary(string? payload) => Assert.Null(CorrelationSummary.Read(payload));
+
+    [Fact]
+    public void BloodPressureWithAMissingOrBadReading_FallsBackToTheMemberCount_AndNeverEchoesText()
+    {
+        var odd = $$"""{"kind":"correlation","members":[{"type":"{{Systolic}}","value":"<b>x</b>","unit":"mmHg"},{"type":"{{Diastolic}}","value":80}]}""";
+        var summary = CorrelationSummary.Read(odd);
+
+        Assert.Equal("2 members", summary);
+        var longUnit = $$"""{"kind":"correlation","members":[{"type":"{{Systolic}}","value":120,"unit":"{{new string('u', 33)}}"},{"type":"{{Diastolic}}","value":80}]}""";
+        Assert.Equal("120/80", CorrelationSummary.Read(longUnit));
+    }
+
     [Theory]
     [InlineData(long.MinValue)]
     [InlineData(long.MaxValue)]
