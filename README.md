@@ -714,9 +714,17 @@ holds the secret and an older backup. If a rotation fails, the request gets 409 
 rotated by hand (`POST /account/groups/{group}/rotate`) also carries the credentials of that group along. Creation,
 revocation and the first use from a network (the very first use included) raise a notice naming the credential.
 
-**Full rotation and recovery** give the account a new root key, and credentials are not carried into it yet: the live
-ones become stale. A stale credential is refused, shows `stale: true` in the list, and the key change raises one notice.
-Make them again afterwards.
+**Full rotation and recovery** give the account a new root key and carry the live credentials into it, without their
+secrets. Both have the old and the new root key at hand: for each live credential the server checks its integrity tag,
+opens its access key from the copy sealed under the old root key, checks that each of its group wraps opens to exactly
+the key stored for that group and epoch (and that it holds the newest epoch of each of its groups), then seals the
+access key under the new root key, wraps again every key it held under the new epoch, and adds the new epoch of each of
+its groups. It reads what it read and nothing more. The wrap of the access key under the secret cannot be redone without
+the secret, so it keeps the epoch it was made in (`access_wrap_epoch`, which only that wrap's AAD uses); the key epoch
+in the row, the tag and the other wraps moves on. The save runs under the account lock and refuses (the owner starts the
+rotation again) if a live credential was made, or one that was moved was changed, since the rotation was prepared. A
+credential that fails a check is left behind: it is refused, shows `stale: true` in the list, and the key change raises
+one notice. Make those again afterwards. Revoked and expired credentials are not carried.
 
 **API** (`/api/v1`, bearer only, paths matched ignoring case). Like the sync API it skips the Origin check and the
 session middleware: a cookie sent there is ignored. Its middleware checks the credential before a body is read (64 KiB

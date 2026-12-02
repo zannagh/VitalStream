@@ -3,6 +3,7 @@
 
 using NSec.Cryptography;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
@@ -25,6 +26,8 @@ public sealed class PreparedRotation : IPendingKeys
     private readonly List<GroupKey> added = [];
 
     private readonly List<KeyWrap> wraps = [];
+
+    private readonly Dictionary<TypeGroup, (int Epoch, Key Key)> fresh = [];
 
     private RootKey? rootKey;
 
@@ -61,6 +64,12 @@ public sealed class PreparedRotation : IPendingKeys
 
     public int FailedConfirmations => lastGroup?.Failures ?? 0;
 
+    /// <summary>Gets the API credentials moved into the new key epoch (their rows and wraps to replace).</summary>
+    public IReadOnlyList<CarriedCredential> Carried { get; private set; } = [];
+
+    /// <summary>Gets the live API credentials that could not be moved; they stay behind in the old epoch (stale).</summary>
+    public IReadOnlyList<Guid> LeftBehind { get; private set; } = [];
+
     /// <summary>Gets the existing group keys, sealed again under the new root key: the rows to update.</summary>
     public IReadOnlyList<GroupKey> Resealed => resealed;
 
@@ -69,7 +78,8 @@ public sealed class PreparedRotation : IPendingKeys
     /// <summary>
     /// Makes the new keys from <paramref name="current"/> (the unlocked keys of the session, or those the recovery code
     /// opened). Argon2id runs here, so call it through the <see cref="KdfQueue"/>. Returns the rotation and the new
-    /// recovery code, which the caller shows once and never stores or logs.
+    /// recovery code, which the caller shows once and never stores or logs. With <paramref name="carry"/>, the live API
+    /// credentials are moved into the new epoch (see <see cref="CredentialCarryOver"/>); without it they stay behind.
     /// </summary>
     public static (PreparedRotation Rotation, string RecoveryCode) Create(
         User user,
@@ -78,7 +88,8 @@ public sealed class PreparedRotation : IPendingKeys
         Pepper pepper,
         KdfParameters kdf,
         bool forCause,
-        NoticeKind notice)
+        NoticeKind notice,
+        CarryInput? carry = null)
     {
         var rotation = new PreparedRotation(user, forCause, notice);
         try
@@ -88,6 +99,12 @@ public sealed class PreparedRotation : IPendingKeys
             rotation.IdentityPublicKey = SigningKeys.PublicKeyBytes(rotation.identityKey);
             rotation.WrappedIdentityKey = rotation.rootKey.SealPrivateKey(rotation.identityKey, RootSealSlot.Identity(user.Id, rotation.KeyEpoch));
             rotation.SealGroups(current);
+            if (carry is not null)
+            {
+                var (carried, left) = CredentialCarryOver.Carry(carry, current, rotation.rootKey, rotation.KeyEpoch, rotation.fresh);
+                (rotation.Carried, rotation.LeftBehind) = (carried, left);
+            }
+
             rotation.CrossSignature = ManifestSigner.CrossSign(current.IdentityKey!, user.Id, rotation.IdentityPublicKey, rotation.KeyEpoch, forCause);
             var code = rotation.Wrap(passphrase, pepper, kdf);
             rotation.lastGroup = new LastGroupCheck(code);
@@ -138,6 +155,10 @@ public sealed class PreparedRotation : IPendingKeys
     {
         rootKey?.Dispose();
         identityKey?.Dispose();
+        foreach (var (_, key) in fresh.Values)
+        {
+            key.Dispose();
+        }
     }
 
     public override string ToString() => nameof(PreparedRotation);
@@ -153,7 +174,8 @@ public sealed class PreparedRotation : IPendingKeys
         foreach (var group in Enum.GetValues<TypeGroup>())
         {
             var epoch = current.AllGroupKeys.Keys.Where(k => k.Group == group).Select(k => k.Epoch).DefaultIfEmpty(0).Max() + 1;
-            using var key = GroupKeys.Create();
+            var key = GroupKeys.Create();
+            fresh[group] = (epoch, key);
             var slot = RootSealSlot.Group(UserId, KeyEpoch, TypeGroupNames.NameOf(group), epoch);
             added.Add(new GroupKey { UserId = UserId, Group = group, GroupEpoch = epoch, PublicKey = GroupKeys.PublicKeyBytes(key), WrappedPrivateKey = rootKey!.SealPrivateKey(key, slot) });
         }

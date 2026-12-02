@@ -33,6 +33,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("access_wrap_ciphertext");
 
+                    b.Property<int>("AccessWrapEpoch")
+                        .HasColumnType("integer")
+                        .HasColumnName("access_wrap_epoch");
+
                     b.Property<byte[]>("AccessWrapNonce")
                         .HasColumnType("bytea")
                         .HasColumnName("access_wrap_nonce");

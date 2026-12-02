@@ -45,7 +45,7 @@ public static class CredentialKeyRows
         return access.UnwrapGroupKey(header, wrap.CredentialId!.Value, TypeGroupNames.NameOf(wrap.Group!.Value), wrap.GroupEpoch!.Value, new WrappedKey(null, wrap.Nonce, wrap.Ciphertext));
     }
 
-    public static WrapHeader AccessHeader(ApiCredential credential) => new(credential.UserId, credential.Id, credential.KeyEpoch);
+    public static WrapHeader AccessHeader(ApiCredential credential) => new(credential.UserId, credential.Id, credential.AccessWrapEpoch);
 
     public static RootSealSlot AccessSlot(ApiCredential credential) => RootSealSlot.Credential(credential.UserId, credential.KeyEpoch, credential.Id);
 }
