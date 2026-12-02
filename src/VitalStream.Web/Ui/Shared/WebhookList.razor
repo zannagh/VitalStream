@@ -1,0 +1,79 @@
+@* Rows of the webhook list. Never any secret. *@
+@using VitalStream.Web.Webhooks
+
+@if (Webhooks.Count == 0)
+{
+    <p class="empty">No webhook yet.</p>
+}
+else
+{
+    <form method="post" @formname="act" @onsubmit="OnAct">
+        <AntiforgeryToken />
+        <ul class="rows">
+            @foreach (var hook in Webhooks)
+            {
+                <li>
+                    <p><strong><bdi>@hook.Name</bdi></strong> <span class="tag">@Label(hook.State)</span></p>
+                    <p class="meta">
+                        Sends <bdi>@string.Join(", ", hook.Groups)</bdi> to <bdi>@hook.Url</bdi>.
+                        Created <Moment At="hook.CreatedAt" />.
+                        @if (hook.ExpiresAt is { } expires)
+                        {
+                            <span>Expires <Moment At="expires" />.</span>
+                        }
+                        @if (hook.LastSuccessAt is { } success)
+                        {
+                            <span>Last delivered <Moment At="success" />.</span>
+                        }
+                        else
+                        {
+                            <span>Nothing delivered yet.</span>
+                        }
+                        @if (hook.ConsecutiveFailures > 0)
+                        {
+                            <span>Failed @hook.ConsecutiveFailures times in a row.</span>
+                        }
+                    </p>
+                    <div class="choices">
+                        @if (hook.State is "active")
+                        {
+                            <button type="submit" name="Act" value="pause:@hook.Id">Pause</button>
+                        }
+                        @if (hook.State is "paused" or "failing")
+                        {
+                            <button type="submit" name="Act" value="resume:@hook.Id">Resume</button>
+                        }
+                        @if (hook.State is "active" or "paused" or "failing")
+                        {
+                            <button type="submit" name="Act" value="ping:@hook.Id">Send a test ping</button>
+                        }
+                        <a class="button" href="/webhooks?log=@hook.Id">Deliveries</a>
+                        @if (hook.State is not "tampered")
+                        {
+                            <a class="button" href="/webhooks?rotate=@hook.Id">@(hook.State is "stopped" ? "Create a replacement secret" : "New secret")</a>
+                        }
+                        <a class="button danger" href="/webhooks?delete=@hook.Id">Delete</a>
+                    </div>
+                </li>
+            }
+        </ul>
+    </form>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WebhookView> Webhooks { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public EventCallback OnAct { get; set; }
+
+    private static string Label(string state) => state switch
+    {
+        "active" => "Active",
+        "paused" => "Paused",
+        "failing" => "Paused after repeated failures",
+        "stopped" => "Stopped: the keys were replaced",
+        "expired" => "Expired",
+        _ => "Failed an integrity check, delete it",
+    };
+}

@@ -92,7 +92,7 @@ public sealed class WebhookIssuer(
             Scopes = [.. spec.Groups.Select(g => CredentialScopes.HookPrefix + TypeGroupNames.NameOf(g)).Order(StringComparer.Ordinal)],
             KeyEpoch = user.KeyEpoch,
             CreatedAt = now,
-            ExpiresAt = now.AddDays(WebhookPolicy.LifetimeDays),
+            ExpiresAt = spec.LifetimeDays is { } days ? now.AddDays(days) : WebhookPolicy.NoExpiry,
             Verifier = RandomNumberGenerator.GetBytes(CredentialWraps.VerifierSize),
         };
     }

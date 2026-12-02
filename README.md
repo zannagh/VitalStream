@@ -18,6 +18,7 @@ and the write queue between API consumers and the phone.
 | `src/VitalStream.Web` | Web host |
 | `test/` | xunit tests |
 | `src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json` | Sample type to key group map, the single source of truth for server and iOS |
+| `docs/webhooks.md` | Webhooks: message format, signature check and code to open messages |
 | `test/vectors` | Test vectors shared with other implementations: VS1 encodings, data keys, sample payloads, key wraps, key manifests and the RFC 9180 suite vector |
 
 ## Build and test

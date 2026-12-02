@@ -1,3 +1,5 @@
+#nullable enable
+
 // Needs the package NSec.Cryptography.
 using System.Buffers.Binary;
 using System.Buffers.Text;

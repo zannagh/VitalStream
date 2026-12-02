@@ -1003,6 +1003,14 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("cursor");
 
+                    b.Property<DateTimeOffset?>("IdleNotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("idle_notified_at");
+
+                    b.Property<DateTimeOffset?>("LastSuccessAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_success_at");
+
                     b.Property<DateTimeOffset?>("LeasedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("leased_until");

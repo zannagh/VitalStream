@@ -8,8 +8,8 @@ public static class WebhookPolicy
     /// <summary>The most webhooks an account can have.</summary>
     public const int MaxPerAccount = 10;
 
-    /// <summary>A webhook's key material is refused after this long; a new secret starts it again.</summary>
-    public const int LifetimeDays = 365;
+    /// <summary>The longest expiry an owner can choose; without one a webhook does not expire.</summary>
+    public const int MaxLifetimeDays = 3650;
 
     public const int MaxUrlLength = 2048;
 
@@ -36,6 +36,12 @@ public static class WebhookPolicy
 
     /// <summary>How long a worker holds a webhook; far longer than an attempt, so a crash frees it.</summary>
     public static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
+
+    /// <summary>A webhook without a successful delivery for this long gets a notice, and again after as long.</summary>
+    public static readonly TimeSpan IdleNotice = TimeSpan.FromDays(90);
+
+    /// <summary>The expiry of a webhook that does not expire.</summary>
+    public static readonly DateTimeOffset NoExpiry = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public static readonly TimeSpan LogRetention = TimeSpan.FromDays(7);
 

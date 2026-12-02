@@ -33,6 +33,11 @@ public sealed class Webhook
     /// <summary>Gets or sets until when a worker holds the hook, so it has one delivery at a time.</summary>
     public DateTimeOffset? LeasedUntil { get; set; }
 
+    public DateTimeOffset? LastSuccessAt { get; set; }
+
+    /// <summary>Gets or sets when the owner was last told that nothing was delivered for long.</summary>
+    public DateTimeOffset? IdleNotifiedAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>Gets or sets the integrity tag over owner, credential, address and signing key, keyed outside the database.</summary>

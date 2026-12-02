@@ -1,0 +1,114 @@
+@page "/webhooks"
+@using VitalStream.Authentication.Webhooks
+@using VitalStream.Core.Entities
+@using VitalStream.Web.Credentials
+@using VitalStream.Web.Webhooks
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject WebhookIssuer Issuer
+@inject WebhookLifecycle Lifecycle
+@inject WebhookManualDeliveries Manual
+@inject WebhookGate Gate
+@inject KeyVault Vault
+@inject TimeProvider Time
+@inject FormNonces Nonces
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Webhooks · VitalStream</PageTitle>
+
+<h1>Webhooks</h1>
+<p>
+    A webhook sends new and deleted records to a server of yours as they arrive. Records are sent encrypted; only the
+    webhook's secret opens them.
+</p>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" Next="webhooks" />
+<Alert Text="@DoneText" Success="true" />
+
+@if (created is not null)
+{
+    <WebhookSecret Secret="@created.Secret" />
+}
+
+@if (Find(DeleteId) is { } deleting)
+{
+    <section aria-labelledby="delete-title">
+        <h2 id="delete-title">Delete <bdi>@deleting.Name</bdi>?</h2>
+        <p>It stops sending at once, and its log is deleted. This cannot be undone.</p>
+        <form method="post" @formname="delete" @onsubmit="DeleteAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Webhook" value="@deleting.Id" />
+            <div class="choices">
+                <button type="submit" name="Reason" value="@RevokeRequest.Routine" class="danger">Delete it</button>
+                <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Delete it, the secret leaked</button>
+                <a class="button" href="/webhooks">Keep it</a>
+            </div>
+        </form>
+        <p class="meta">
+            If the secret leaked, its data groups also get new keys, so data stored from now on stays out of its reach. That
+            needs your passphrase typed within the last 10 minutes.
+        </p>
+    </section>
+}
+
+@if (Find(RotateId) is { State: not "tampered" } rotating && created is null)
+{
+    <section aria-labelledby="rotate-title">
+        <h2 id="rotate-title">New secret for <bdi>@rotating.Name</bdi></h2>
+        <p>
+            It keeps sending <bdi>@string.Join(", ", rotating.Groups)</bdi> to the same address, from where it stopped. Messages
+            from now on need the new secret; the old one is retired.
+        </p>
+        <form method="post" @formname="rotate" @onsubmit="RotateAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Nonce" value="@Nonce" />
+            <input type="hidden" name="Webhook" value="@rotating.Id" />
+            <p class="meta">This needs your passphrase typed within the last 10 minutes.</p>
+            <div class="choices">
+                <button type="submit" class="primary">Make a new secret</button>
+                <a class="button" href="/webhooks">Cancel</a>
+            </div>
+        </form>
+    </section>
+}
+
+@if (Find(LogId) is { } logged && log is not null)
+{
+    <section aria-labelledby="log-title">
+        <h2 id="log-title">Deliveries of <bdi>@logged.Name</bdi></h2>
+        <WebhookLog Deliveries="log" OnRedeliver="RedeliverAsync" />
+    </section>
+}
+
+<section aria-labelledby="create-title">
+    <h2 id="create-title">New webhook</h2>
+    <form method="post" @formname="create" @onsubmit="CreateAsync">
+        <AntiforgeryToken />
+        <input type="hidden" name="Nonce" value="@Nonce" />
+        <label for="webhook-name">Name</label>
+        <input id="webhook-name" name="Name" value="@Name" maxlength="64" autocomplete="off" required />
+        <label for="webhook-url">Address, starting with https://</label>
+        <input id="webhook-url" name="Url" type="url" value="@Url" maxlength="@WebhookPolicy.MaxUrlLength" autocomplete="off" required />
+        <CredentialChoices Groups="Groups" Chosen="chosen" Legend="What it sends" />
+        @foreach (var (group, noun) in RestrictedGroups.All)
+        {
+            <label class="check"><input type="checkbox" name="@RestrictedGroups.Field(group)" value="yes" /> I confirm that a webhook with the @group group may send my @noun.</label>
+        }
+        <label for="webhook-days">Expires</label>
+        <select id="webhook-days" name="Days">
+            <option value="0" selected="@(Days is null or 0)">Never</option>
+            @foreach (var days in Lifetimes)
+            {
+                <option value="@days" selected="@(days == Days)">After @days days</option>
+            }
+        </select>
+        <p class="meta">Making one needs your passphrase typed within the last 10 minutes. Only public addresses work.</p>
+        <button type="submit" class="primary">Create the webhook</button>
+    </form>
+</section>
+
+<section aria-labelledby="list-title">
+    <h2 id="list-title">Your webhooks</h2>
+    <WebhookList Webhooks="webhooks" OnAct="ActAsync" />
+</section>

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Webhooks;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -88,9 +89,9 @@ public sealed class CredentialRevocation(
             // Outside Postgres and before the row changes: if this write fails nothing is revoked and the owner asks
             // again; if the commit fails after it, the credential stays refused and a repeat finishes the revoke.
             // The expiry of a row that fails its tag is not trusted (a database writer may have set it in the past so the
-            // entry would be forgotten at once): such a row is anchored for the longest lifetime a credential can have.
+            // entry would be forgotten at once): such a row is anchored for good, since it may have been a webhook, which can live for good.
             var now = time.GetUtcNow();
-            var anchoredUntil = integrity.Verify(credential) ? credential.ExpiresAt : now.AddDays(CredentialPolicy.MaxLifetimeDays);
+            var anchoredUntil = integrity.Verify(credential) ? credential.ExpiresAt : WebhookPolicy.NoExpiry;
             anchors.RevokeCredential(userId, credentialId, anchoredUntil, now);
             await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)

@@ -137,4 +137,7 @@ public enum NoticeKind
 
     /// <summary>A webhook was paused because its deliveries kept failing.</summary>
     WebhookPaused,
+
+    /// <summary>A webhook has delivered nothing for 90 days; it may no longer be needed.</summary>
+    WebhookIdle,
 }
