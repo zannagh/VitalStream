@@ -15,6 +15,7 @@ final class AppServices {
     let lock: AppLock
     let lockPresenter: LockWindowPresenter
     let notices: NoticeCenter
+    let breadcrumb = CrashBreadcrumb.standard()
     private let health: HealthAccess
     private let engine: SyncEngine
     private let store: HKHealthStore
@@ -59,7 +60,8 @@ final class AppServices {
             onRotation: { await notifier.keysRotated() },
             bulkAllowed: { await conditions.allowed() },
             // The one sync also looks at the write queue; there is no second loop.
-            writes: writes)
+            writes: writes,
+            breadcrumb: breadcrumb)
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(
@@ -96,6 +98,8 @@ final class AppServices {
     }
 
     func launch() {
+        breadcrumb.begin(.launch)
+        defer { breadcrumb.end(.launch) }
         SystemBackgroundScheduler.register(background)
         coordinator.loadSaved()
         // Also without consent: an observer with nothing to do completes at once.
@@ -108,7 +112,7 @@ final class AppServices {
     /// Asks again for read access, for types that came with an update and were never asked for (the system sheet lists
     /// only those), then observes them too and syncs. Types already answered are not asked again.
     func allowNewTypes() async throws {
-        try await health.requestReadAccess()
+        try await requestReadAccess()
         health.observe(coordinator)
         await health.enableBackgroundDelivery()
         await coordinator.sync()
@@ -116,11 +120,17 @@ final class AppServices {
 
     /// Asks for read access, then turns syncing on for the current pairing.
     func startSyncing() async throws {
-        try await health.requestReadAccess()
+        try await requestReadAccess()
         consent.give()
         health.observe(coordinator)
         await health.enableBackgroundDelivery()
         background.scheduleAll()
         await coordinator.sync()
+    }
+
+    private func requestReadAccess() async throws {
+        breadcrumb.begin(.permissions)
+        defer { breadcrumb.end(.permissions) }
+        try await health.requestReadAccess()
     }
 }

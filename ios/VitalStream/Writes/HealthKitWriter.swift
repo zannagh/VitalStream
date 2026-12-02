@@ -57,7 +57,10 @@ struct HealthKitWriter: WriteApplying {
             credentialKey: write.credentialId.uuidString,
         ]
         if let type = type as? HKQuantityType, let unit {
-            let quantity = HKQuantity(unit: HKUnit(from: unit), doubleValue: value)
+            guard let unit = HealthUnits.unit(unit, for: type) else {
+                throw WriteRejection.failed
+            }
+            let quantity = HKQuantity(unit: unit, doubleValue: value)
             return HKQuantitySample(type: type, quantity: quantity, start: start, end: end, metadata: metadata)
         }
         if let type = type as? HKCategoryType {
