@@ -8,3 +8,14 @@ final class StubOwner: OwnerAuthenticating {
         allows
     }
 }
+
+/// An owner whose answer takes a moment in which the app can change under it.
+@MainActor
+final class HookedOwner: OwnerAuthenticating {
+    var during: (() -> Void)?
+
+    func authenticate(reason: String) async -> Bool {
+        during?()
+        return true
+    }
+}

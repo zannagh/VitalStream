@@ -13,7 +13,12 @@ struct RootView: View {
                 .navigationBarTitleDisplayMode(.inline)
         }
         .task { pairing.load() }
+        .onChange(of: AppServices.shared.lock.showsCover, initial: true) {
+            AppServices.shared.lockPresenter.refresh()
+        }
         .onChange(of: scenePhase, initial: true) {
+            AppServices.shared.lock.scenePhaseChanged(scenePhase)
+            AppServices.shared.lockPresenter.refresh()
             if scenePhase == .active {
                 pairing.load()
                 // Syncs now and every five minutes while the app is open.

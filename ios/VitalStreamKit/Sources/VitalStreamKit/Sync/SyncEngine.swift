@@ -19,6 +19,7 @@ public struct SyncEngine: SyncRunning {
     let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
     let bulkAllowed: @Sendable () async -> Bool
+    private let writes: (any WriteQueuePolling)?
 
     public init(
         store: any CredentialStore,
@@ -28,6 +29,7 @@ public struct SyncEngine: SyncRunning {
         now: @escaping @Sendable () -> Date = { Date() },
         onRotation: @escaping @Sendable () async -> Void = {},
         bulkAllowed: @escaping @Sendable () async -> Bool = { true },
+        writes: (any WriteQueuePolling)? = nil,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.store = store
@@ -36,6 +38,7 @@ public struct SyncEngine: SyncRunning {
         self.now = now
         self.onRotation = onRotation
         self.bulkAllowed = bulkAllowed
+        self.writes = writes
         gate = ManifestGate(store: store, device: device, now: now)
         uploader = BatchUploader(device: device, wait: wait, now: now)
     }
@@ -110,6 +113,9 @@ public struct SyncEngine: SyncRunning {
         run.state.rescanPending = false
         run.state.lastCompleted = now()
         try save(run.state, for: record)
+        // The same serialized run, after the uploads: what this sync just uploaded is what verifies earlier writes.
+        await writes?.poll(WriteContext(
+            userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey))
         return run.report
     }
 
