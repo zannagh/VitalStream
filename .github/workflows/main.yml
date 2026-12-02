@@ -103,17 +103,28 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # oasdiff v1.41.0, pinned by the digest of its multi-platform image. It runs without network, sees only the two
-      # documents (read-only) and gets no token, so nothing is sent anywhere.
+      # oasdiff v1.41.0, the release binary pinned by the sha256 of its archive (from the release's checksums.txt). It
+      # reads two local documents and gets no token. No docker here: the self-hosted runner is a container itself, so a
+      # bind mount of its files would not reach the daemon's host.
       - name: Fail on breaking changes
         if: steps.base.outputs.exists == 'true'
+        env:
+          OASDIFF_VERSION: 1.41.0
+          OASDIFF_SHA256_AMD64: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
+          OASDIFF_SHA256_ARM64: 8d4b8ddd467440885675db918e229ab8db330111c6428eb864e7eb766a7f4071
         run: |
-          mkdir -p "$RUNNER_TEMP/openapi"
-          cp base-openapi.json "$RUNNER_TEMP/openapi/base.json"
-          cp docs/openapi/v1.json "$RUNNER_TEMP/openapi/revision.json"
-          docker run --rm --network none -v "$RUNNER_TEMP/openapi:/specs:ro" \
-            tufin/oasdiff@sha256:cb7cd2acde680a724c9d08c27bc687c83628c02c5869ead033b857935fb4e9f4 \
-            breaking /specs/base.json /specs/revision.json --fail-on ERR
+          case "$(uname -m)" in
+            x86_64) arch=amd64; sha="$OASDIFF_SHA256_AMD64" ;;
+            aarch64|arm64) arch=arm64; sha="$OASDIFF_SHA256_ARM64" ;;
+            *) echo "::error::no oasdiff build for $(uname -m)"; exit 1 ;;
+          esac
+          archive="oasdiff_${OASDIFF_VERSION}_linux_${arch}.tar.gz"
+          mkdir -p "$RUNNER_TEMP/oasdiff"
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${archive}"
+          echo "$sha  $RUNNER_TEMP/$archive" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/oasdiff" oasdiff
+          "$RUNNER_TEMP/oasdiff/oasdiff" breaking base-openapi.json docs/openapi/v1.json --fail-on ERR
 
   image:
     name: Container image
