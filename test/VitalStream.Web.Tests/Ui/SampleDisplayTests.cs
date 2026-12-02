@@ -69,6 +69,35 @@ public sealed class SampleDisplayTests
     }
 
     [Theory]
+    [InlineData("""{"kind":"series","series":{"count":2300,"chunks":3}}""", "2300 points in 3 chunks")]
+    [InlineData("""{"kind":"series","series":{"count":1,"chunks":1}}""", "1 point in 1 chunk")]
+    [InlineData("""{"kind":"series","series":{"count":2340,"chunks":2,"omitted":40}}""", "2340 points in 2 chunks, 40 left out")]
+    [InlineData("""{"kind":"series","series":{"count":10,"chunks":0,"incomplete":true}}""", "10 points, not read")]
+    [InlineData("""{"kind":"seriesChunk","chunk":{"series":"x","index":0,"points":[[0,0],[1,0],[2,1]]}}""", "chunk 1: 3 points")]
+    [InlineData("""{"kind":"seriesChunk","chunk":{"series":"x","index":4,"points":[[0,0]]}}""", "chunk 5: 1 point")]
+    public void ASeriesRecordAndItsChunks_ShowCountsOnly(string payload, string text) => Assert.Equal(text, SeriesSummary.Read(payload));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not json")]
+    [InlineData("""{"kind":"series"}""")]
+    [InlineData("""{"kind":"series","series":{"count":"<b>9</b>","chunks":1}}""")]
+    [InlineData("""{"kind":"series","series":{"count":-1,"chunks":1}}""")]
+    [InlineData("""{"kind":"seriesChunk","chunk":{"index":0}}""")]
+    [InlineData("""{"kind":"seriesChunk","chunk":{"index":"x","points":[]}}""")]
+    [InlineData("""{"kind":"quantity","value":1}""")]
+    public void ApayloadThatIsNotAWellFormedSeries_HasNoSummary(string? payload) => Assert.Null(SeriesSummary.Read(payload));
+
+    [Fact]
+    public void TheValueColumn_PrefersANumber_ThenACorrelation_ThenASeries_ElseSaysSo()
+    {
+        Assert.Equal("61 count/min", PayloadSummary.Read("""{"value":61,"unit":"count/min"}"""));
+        Assert.Equal("2 members", PayloadSummary.Read("""{"kind":"correlation","members":[{"type":"a"},{"type":"b"}]}"""));
+        Assert.Equal("3 points in 1 chunk", PayloadSummary.Read("""{"kind":"series","series":{"count":3,"chunks":1}}"""));
+        Assert.Equal("No number", PayloadSummary.Read("""{"kind":"category"}"""));
+    }
+
+    [Theory]
     [InlineData(long.MinValue)]
     [InlineData(long.MaxValue)]
     public void AnyTime_Renders(long microseconds) => Assert.NotEmpty(SampleTime.Text(microseconds));
