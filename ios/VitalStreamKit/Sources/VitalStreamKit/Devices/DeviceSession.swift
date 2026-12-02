@@ -44,6 +44,7 @@ public actor DeviceSession {
             let (data, http) = try await client.response(request.path, method: request.method, body: request.body)
             if !Self.refusesCredential(http) {
                 try await client.check(http)
+                try ensureStillPaired(record)
                 try promote(pending)
                 return data
             }
@@ -65,6 +66,8 @@ public actor DeviceSession {
                 body: request.body,
                 headers: [Self.nextSecretHeader: Base64URL.encode(next.hash)]
             )
+            // An unpairing during the request must not get its secrets written back.
+            try ensureStillPaired(record)
             // If this cannot be stored, the same proposal is simply made again.
             try? store.save(next.hash, in: .pendingAcknowledged)
             return data
@@ -88,6 +91,16 @@ public actor DeviceSession {
             authorizer: BearerAuthorizer(credential: secret.credential(deviceId: record.deviceId)),
             session: session
         )
+    }
+
+    /// The pairing this request began with is still the stored one. Checked after the round trip, before anything is
+    /// saved, so a wipe that ran meanwhile is not undone.
+    private func ensureStillPaired(_ record: PairingRecord) throws {
+        guard let stored = try store.read(.pairing).flatMap({ try? JSONDecoder().decode(PairingRecord.self, from: $0) }),
+              stored.deviceId == record.deviceId
+        else {
+            throw DeviceSessionError.notPaired
+        }
     }
 
     private func secret(_ slot: CredentialSlot) throws -> DeviceSecret? {

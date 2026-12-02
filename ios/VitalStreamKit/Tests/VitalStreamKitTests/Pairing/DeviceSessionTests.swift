@@ -118,4 +118,22 @@ struct DeviceSessionTests {
             try await empty.send("sync/v1/notices", method: "GET")
         }
     }
+
+    @Test func aRequestInFlightDuringAnUnpairingWritesNothingBack() async throws {
+        let secret = DeviceSecret.random()
+        let server = RotatingServer(secret: secret.bytes)
+        let box = Locked<InMemoryCredentialStore?>(nil)
+        let (urlSession, base) = StubURLProtocol.session { request in
+            // The person unpairs while the request is on its way.
+            try? box.withLock { $0 }?.wipe()
+            return server.answer(request)
+        }
+        let store = try PairingFixtures.paired(base, secret: secret)
+        box.withLock { $0 = store }
+        let session = DeviceSession(store: store, session: urlSession)
+        await #expect(throws: DeviceSessionError.notPaired) { try await session.send("sync/v1/notices", method: "GET") }
+        for slot in [CredentialSlot.deviceSecret, .pendingSecret, .pendingAcknowledged, .pairing, .deviceKey] {
+            #expect(try store.read(slot) == nil)
+        }
+    }
 }

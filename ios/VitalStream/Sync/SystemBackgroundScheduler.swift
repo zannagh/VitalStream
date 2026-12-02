@@ -18,6 +18,10 @@ struct SystemBackgroundScheduler: BackgroundTaskSubmitting {
         try BGTaskScheduler.shared.submit(task)
     }
 
+    func cancelAll() {
+        BGTaskScheduler.shared.cancelAllTaskRequests()
+    }
+
     /// Must run before the app finishes launching.
     @MainActor
     static func register(_ background: BackgroundSync) {

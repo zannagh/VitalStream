@@ -180,4 +180,4 @@ queues became batches), the server reachability check (against `/health`) and th
 
 - **I4 write queue:** expiry, replay, payload-field and tier checks on top of `WriteItemSignature`, on-device
   confirmation, local notifications, polling.
-- **I5 settings:** notices, reset and deletion cancel, in-app deletion, demo mode with synthetic data.
+- **I5 settings:** settings screen, notices, cancel of a pending reset or deletion, demo mode with synthetic data. Requesting a deletion stays web-only (there is no in-app deletion request).

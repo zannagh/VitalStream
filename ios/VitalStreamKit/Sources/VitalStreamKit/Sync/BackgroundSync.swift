@@ -38,6 +38,12 @@ public struct BackgroundSync {
         return await coordinator.sync()
     }
 
+    /// Unpairing: no run is left scheduled, and one that is running ends.
+    public func cancelAll() {
+        scheduler.cancelAll()
+        coordinator.cancel()
+    }
+
     public func expire() {
         coordinator.cancel()
     }

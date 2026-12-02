@@ -173,6 +173,18 @@ struct PairingStoreTests {
         #expect(setup.credentials.slots.isEmpty)
     }
 
+    @Test func aServerThatUnpairedThisPhoneSendsItBackToTheStartWithAMessage() async {
+        let setup = Setup()
+        setup.store.scanned(setup.qr)
+        await setup.store.confirmPairing()
+        setup.store.serverUnpairedThisPhone()
+        #expect(setup.store.state == .enterServer)
+        #expect(setup.store.notice?.contains("unpaired this iPhone") == true)
+        #expect(setup.credentials.slots.isEmpty)
+        setup.store.serverUnpairedThisPhone()
+        #expect(setup.store.state == .enterServer)
+    }
+
     @Test func anUnreachableOldServerIsMentioned() async {
         let setup = Setup()
         setup.store.scanned(setup.qr)
