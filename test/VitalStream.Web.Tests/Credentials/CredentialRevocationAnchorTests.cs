@@ -32,9 +32,6 @@ public sealed class CredentialRevocationAnchorTests
         {
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, (DateTimeOffset?)null)
-                .SetProperty(c => c.AccessWrapNonce, backup.AccessWrapNonce)
-                .SetProperty(c => c.AccessWrapCiphertext, backup.AccessWrapCiphertext)
-                .SetProperty(c => c.SealedAccessKey, backup.SealedAccessKey)
                 .SetProperty(c => c.RowMac, backup.RowMac));
             context.KeyWraps.AddRange(backedUpWraps.Select(w => new KeyWrap
             {
@@ -69,9 +66,6 @@ public sealed class CredentialRevocationAnchorTests
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, (DateTimeOffset?)null)
                 .SetProperty(c => c.ExpiresAt, original.ExpiresAt)
-                .SetProperty(c => c.AccessWrapNonce, original.AccessWrapNonce)
-                .SetProperty(c => c.AccessWrapCiphertext, original.AccessWrapCiphertext)
-                .SetProperty(c => c.SealedAccessKey, original.SealedAccessKey)
                 .SetProperty(c => c.RowMac, original.RowMac));
             context.KeyWraps.AddRange(wraps.Select(w => new KeyWrap
             {

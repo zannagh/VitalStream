@@ -49,7 +49,6 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     internal static ApiCredential Copy(ApiCredential c) => new()
     {
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
-        AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
         CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac, PublicKey = c.PublicKey, IssuedBy = c.IssuedBy,
     };
 

@@ -38,9 +38,6 @@ public sealed class CredentialStopTests
         foreach (var (id, secret) in new[] { (first, firstSecret), (second, secondSecret) })
         {
             var row = await RowAsync(host, userId, id);
-            Assert.Null(row.SealedAccessKey);
-            Assert.Null(row.AccessWrapCiphertext);
-            Assert.Null(row.AccessWrapNonce);
             Assert.Empty(await WrapsAsync(host, userId, id));
             Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
             Assert.True(ListedStale(await ListedAsync(browser), id));
@@ -64,7 +61,6 @@ public sealed class CredentialStopTests
         Assert.Equal(HttpStatusCode.NoContent, (await fresh.PostAsync("/account/keys/confirm", new { lastGroup = LastGroup(newCode) })).StatusCode);
 
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
-        Assert.Null((await RowAsync(host, userId, id)).SealedAccessKey);
         Assert.Empty(await WrapsAsync(host, userId, id));
         Assert.Contains("CredentialStopped", await NoticeKindsAsync(fresh));
     }

@@ -102,8 +102,6 @@ public sealed class CredentialManagementTests
         var row = await RowAsync(host, userId, id);
         Assert.NotNull(row.RevokedAt);
         Assert.False(row.RevokedForCause);
-        Assert.Null(row.SealedAccessKey);
-        Assert.Null(row.AccessWrapCiphertext);
         Assert.Empty(await WrapsAsync(host, userId, id));
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "CredentialRevoked"));
     }

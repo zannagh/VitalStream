@@ -27,21 +27,12 @@ public sealed class ApiCredential
 
     /// <summary>
     /// Gets or sets the receiver's X25519 public key, which group keys are sealed to; the server never has the private
-    /// key. Null on keys of the former kind, whose access key the secret opens.
+    /// key. Null on a key that only writes.
     /// </summary>
     public byte[]? PublicKey { get; set; }
 
     /// <summary>Gets or sets the management key that made this webhook key; null when the owner did.</summary>
     public Guid? IssuedBy { get; set; }
-
-    /// <summary>Gets or sets the nonce of the access key wrapped under the secret's KEK; null once revoked.</summary>
-    public byte[]? AccessWrapNonce { get; set; }
-
-    /// <summary>Gets or sets the access key wrapped under the secret's KEK; null once revoked.</summary>
-    public byte[]? AccessWrapCiphertext { get; set; }
-
-    /// <summary>Gets or sets the access key sealed under the root key of <see cref="KeyEpoch"/>; null once revoked.</summary>
-    public byte[]? SealedAccessKey { get; set; }
 
     /// <summary>Gets or sets the networks (IPv4 /24, IPv6 /48) the credential was used from, oldest first, at most a few.</summary>
     public string[] KnownNetworks { get; set; } = [];

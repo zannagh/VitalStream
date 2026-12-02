@@ -59,10 +59,7 @@ public sealed class WriteGrantSweepTests
         await using (var context = host.Contexts.For(flows.UserId))
         {
             await context.ApiCredentials.Where(x => x.Id == revoked).ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.RevokedAt, host.Clock.Now)
-                .SetProperty(x => x.AccessWrapNonce, (byte[]?)null)
-                .SetProperty(x => x.AccessWrapCiphertext, (byte[]?)null)
-                .SetProperty(x => x.SealedAccessKey, (byte[]?)null));
+                .SetProperty(x => x.RevokedAt, host.Clock.Now));
             await context.ApiCredentials.Where(x => x.Id == tampered).ExecuteUpdateAsync(u => u.SetProperty(x => x.Scopes, new[] { "write:vitals" }));
         }
 
