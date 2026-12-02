@@ -41,7 +41,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
   replaces, never the database flag. Turning it on for an account older than this feature first creates the two group
   keys.
   While off, a batch of either group is refused with **423**; the phone pauses only those groups for six hours and
-  everything else syncs.
+  everything else syncs. "Sync now" ends that pause too.
 - The owner turns it on or off on `/security/context`; every change needs the passphrase typed in the last 10 minutes.
   Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).

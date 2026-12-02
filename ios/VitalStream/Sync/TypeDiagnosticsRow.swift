@@ -16,7 +16,10 @@ struct TypeDiagnosticsRow: View {
             }
             line("Group", row.group ?? "Not mapped")
             line("Read access", row.request.rawValue)
-            line("In Health", row.healthCount.map(String.init) ?? "Not counted")
+            line("In Health", count)
+            if let error = row.countError {
+                Text(error).font(.footnote).foregroundStyle(.orange)
+            }
             if let range = row.range {
                 line("First – last", "\(range.lowerBound.formatted(date: .abbreviated, time: .omitted)) – "
                     + range.upperBound.formatted(date: .abbreviated, time: .omitted))
@@ -31,6 +34,16 @@ struct TypeDiagnosticsRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+    }
+
+    private var count: String {
+        guard let count = row.healthCount else {
+            return row.isCounting ? "Counting…" : "Not counted"
+        }
+        if row.isCounting {
+            return "\(count) so far"
+        }
+        return row.countError == nil ? String(count) : "At least \(count)"
     }
 
     private func line(_ label: String, _ value: String) -> some View {

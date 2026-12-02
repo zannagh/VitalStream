@@ -17,7 +17,9 @@ public struct HealthAuthorization: Sendable {
     func requestStatus(read types: Set<HKSampleType>) async -> HealthRequestStatus {
         let types = Self.acceptable(types)
         guard !types.isEmpty,
-              let status = try? await store.statusForAuthorizationRequest(toShare: [], read: types)
+              let status = try? await Deadline.run(
+                  within: HealthLimits.requestStatus, error: SyncStop.healthTimedOut,
+                  operation: { [store] in try await store.statusForAuthorizationRequest(toShare: [], read: types) })
         else {
             return .unknown
         }

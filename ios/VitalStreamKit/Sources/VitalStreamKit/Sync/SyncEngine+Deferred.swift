@@ -15,7 +15,8 @@ extension SyncEngine {
             else {
                 continue
             }
-            switch try await source.retrySeries(of: entry.type, uuid: entry.uuid) {
+            SyncProgress.report()
+            switch try await retry(entry) {
             case .gone:
                 run.state.deferredSeries.removeAll { $0.uuid == entry.uuid }
             case .incomplete:
@@ -32,7 +33,16 @@ extension SyncEngine {
                 try await upload(samples, group: group, history: history, run: &run)
                 run.state.deferredSeries.removeAll { $0.uuid == entry.uuid }
             }
-            try save(run.state, for: run.record)
+            try save(run)
+        }
+    }
+
+    /// One that Health does not answer for waits longer, as a short one does.
+    private func retry(_ entry: DeferredSeries) async throws -> SeriesRetry {
+        do {
+            return try await source.retrySeries(of: entry.type, uuid: entry.uuid)
+        } catch SyncStop.healthTimedOut {
+            return .incomplete
         }
     }
 }

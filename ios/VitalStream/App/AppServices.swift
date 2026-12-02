@@ -19,6 +19,7 @@ final class AppServices {
     private let health: HealthAccess
     private let engine: SyncEngine
     private let store: HKHealthStore
+    private var diagnosticsModel: SyncDiagnosticsModel?
     let conditions: NetworkConditions
     let context: ContextCollector
 
@@ -37,6 +38,7 @@ final class AppServices {
                 AppServices.shared.context.turnOff()
             }
             SyncConsent.forget()
+            LastSyncError.forget(.standard)
             SeenNotices(defaults: .standard).forget()
             Task { @MainActor in await AppServices.shared.stopSyncing() }
         })
@@ -81,7 +83,7 @@ final class AppServices {
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(
-            engine: engine, owner: owner, notifier: notifier,
+            engine: engine, owner: owner, notifier: notifier, defaults: .standard,
             isEnabled: { consent.isGiven })
         background = BackgroundSync(coordinator: coordinator, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)
@@ -97,11 +99,19 @@ final class AppServices {
             onUnpaired: { AppServices.shared.pairing.serverUnpairedThisPhone() })
     }
 
-    /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only.
+    /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only. Kept, so
+    /// that a screen opened again shows the running count instead of starting a second one. Other types get a new one
+    /// once nothing is being counted.
     func diagnostics() -> SyncDiagnosticsModel {
-        SyncDiagnosticsModel(
-            types: HealthTypeCatalog.names(optedIn: OptInStore.groups), inventory: HealthKitInventory(store: store),
+        let types = HealthTypeCatalog.names(optedIn: OptInStore.groups)
+        if let model = diagnosticsModel, model.isCounting || model.reads(types) {
+            return model
+        }
+        let model = SyncDiagnosticsModel(
+            types: types, inventory: HealthKitInventory(store: store),
             state: { [engine] in engine.savedState() }, progress: { [engine] in engine.progress() })
+        diagnosticsModel = model
+        return model
     }
 
     /// What Health holds, for the settings screen's permission summary. Read on this iPhone only.
