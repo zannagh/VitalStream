@@ -25,6 +25,9 @@ public static class RestrictedGroups
 
     public static string Field(string group) => "Confirm-" + group;
 
+    /// <summary>The restricted groups ticked in <paramref name="form"/>.</summary>
+    public static IReadOnlyList<string> Confirmed(IFormCollection form) => [.. All.Where(r => form[Field(r.Group)] == "yes").Select(r => r.Group)];
+
     /// <summary>What the first unconfirmed restricted group of <paramref name="groups"/> is, or null.</summary>
     public static string? Unconfirmed(IEnumerable<string> groups, IFormCollection form) =>
         All.Where(r => groups.Contains(r.Group) && form[Field(r.Group)] != "yes").Select(r => r.Noun).FirstOrDefault();
