@@ -5,7 +5,7 @@ enum HealthSampleMapper {
     static func map(
         _ sample: HKSample, as type: String, memberLimit: Int = CorrelationMapper.memberLimit
     ) -> HealthSample? {
-        guard let payload = payload(of: sample, memberLimit: memberLimit) else {
+        guard let payload = payload(of: sample, as: type, memberLimit: memberLimit) else {
             return nil
         }
         return HealthSample(
@@ -16,7 +16,7 @@ enum HealthSampleMapper {
             payload: payload)
     }
 
-    private static func payload(of sample: HKSample, memberLimit: Int) -> SamplePayload? {
+    private static func payload(of sample: HKSample, as type: String, memberLimit: Int) -> SamplePayload? {
         var payload: SamplePayload
         switch sample {
         case let quantity as HKQuantitySample:
@@ -35,7 +35,7 @@ enum HealthSampleMapper {
                 durationSeconds: workout.duration)
         case let correlation as HKCorrelation:
             payload = SamplePayload(kind: .correlation)
-            let (members, omitted) = CorrelationMapper.members(of: correlation, limit: memberLimit)
+            let (members, omitted) = CorrelationMapper.members(of: correlation, in: VS1TypeGroups.group(of: type), limit: memberLimit)
             payload.members = members
             payload.membersOmitted = omitted == 0 ? nil : omitted
         default:
