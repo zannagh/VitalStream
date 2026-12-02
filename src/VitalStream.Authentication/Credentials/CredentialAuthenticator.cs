@@ -50,7 +50,9 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
         // A deleted account's rows put back from a backup authenticate nothing (its tombstone in the anchor).
         // Refused too when the anchor file is lost (what it knows of revocations is gone) or lists the credential as revoked.
         var anchored = !anchors.IsLost && !anchors.IsCredentialRevoked(credential.UserId, credential.Id);
-        var outcome = matches && live && anchored && integrity.Verify(credential) && !anchors.IsDeleted(credential.UserId)
+
+        // A webhook's key material is no API credential (its stored verifier is random too, so nothing matches it).
+        var outcome = matches && live && !CredentialScopes.IsHook(credential.Scopes) && anchored && integrity.Verify(credential) && !anchors.IsDeleted(credential.UserId)
             ? CredentialAuthOutcome.Accepted
             : CredentialAuthOutcome.Refused;
         return new CredentialAuthResult(outcome, credential);

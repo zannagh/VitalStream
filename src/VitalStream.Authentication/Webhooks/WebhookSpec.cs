@@ -1,0 +1,12 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Webhooks;
+
+/// <summary>A webhook to make, already checked: its name, target and groups.</summary>
+public sealed record WebhookSpec(string Name, string Url, IReadOnlyList<TypeGroup> Groups)
+{
+    public override string ToString() => nameof(WebhookSpec);
+}

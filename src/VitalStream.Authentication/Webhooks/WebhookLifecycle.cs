@@ -1,0 +1,122 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Credentials;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Webhooks;
+
+/// <summary>New secret, pause, resume and delete of an existing webhook.</summary>
+public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer issuer, WebhookGate gate, CredentialRevocation revocation)
+{
+    /// <summary>
+    /// Gives the hook a new secret with fresh keys, also after a full key change stopped it. Its groups are never taken
+    /// from the scopes text alone: the rows must pass their tags, and while the keys are current the groups must be ones
+    /// its wraps cover. The former secret is revoked afterwards; if that fails the hook already uses the new one.
+    /// </summary>
+    public async Task<(WebhookOutcome Outcome, IssuedWebhook? Issued)> RotateAsync(Guid userId, Guid sessionId, Guid webhookId, CancellationToken cancellationToken)
+    {
+        Webhook? webhook;
+        ApiCredential credential;
+        List<TypeGroup> groups;
+        await using (var context = contexts.For(userId))
+        {
+            webhook = await context.Webhooks.AsNoTracking().SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken);
+            if (webhook is null)
+            {
+                return (WebhookOutcome.NotFound, null);
+            }
+
+            credential = await context.ApiCredentials.AsNoTracking().SingleAsync(c => c.Id == webhook.CredentialId, cancellationToken);
+            groups = await GroupsAsync(context, credential, cancellationToken);
+        }
+
+        if (!gate.IsAuthentic(webhook, credential) || credential.RevokedAt is not null || groups.Count == 0)
+        {
+            return (WebhookOutcome.Tampered, null);
+        }
+
+        var result = await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups), webhook, cancellationToken);
+        if (result.Outcome == WebhookOutcome.Done)
+        {
+            await revocation.RevokeAsync(userId, sessionId, credential.Id, asLeaked: false, cancellationToken);
+        }
+
+        return result;
+    }
+
+    /// <summary>Revokes the key material (anchored outside Postgres first), then removes the hook and its log. Repeat-safe.</summary>
+    public async Task<RevokeOutcome> DeleteAsync(Guid userId, Guid sessionId, Guid webhookId, bool asLeaked, CancellationToken cancellationToken)
+    {
+        Guid? credentialId;
+        await using (var context = contexts.For(userId))
+        {
+            credentialId = await context.Webhooks.Where(h => h.Id == webhookId).Select(h => (Guid?)h.CredentialId).SingleOrDefaultAsync(cancellationToken);
+        }
+
+        if (credentialId is not { } id)
+        {
+            return RevokeOutcome.NotFound;
+        }
+
+        // A failed rotation leaves the (revoked) hook listed, so the owner can ask again.
+        var outcome = await revocation.RevokeAsync(userId, sessionId, id, asLeaked, cancellationToken);
+        if (outcome == RevokeOutcome.Revoked)
+        {
+            await RemoveAsync(userId, webhookId, id, cancellationToken);
+        }
+
+        return outcome;
+    }
+
+    /// <summary>Pauses the hook or lets it deliver again, from where it stopped; false when there is no such hook.</summary>
+    public async Task<bool> SetPausedAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
+    {
+        var state = paused ? WebhookState.Paused : WebhookState.Active;
+        await using var context = contexts.For(userId);
+        return await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
+            u => u.SetProperty(h => h.State, state)
+                .SetProperty(h => h.ConsecutiveFailures, 0)
+                .SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
+            cancellationToken) > 0;
+    }
+
+    private static async Task<List<TypeGroup>> GroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
+    {
+        var groups = CredentialScopes.HookGroups(credential.Scopes).Order().ToList();
+        var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
+        if (credential.KeyEpoch != epoch)
+        {
+            return groups;
+        }
+
+        var wrapped = await context.KeyWraps.AsNoTracking()
+            .Where(w => w.CredentialId == credential.Id && w.Group != null)
+            .Select(w => w.Group!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return [.. groups.Intersect(wrapped)];
+    }
+
+    // Not when a new secret came in between: that hook's key material is live and must be revoked by its own delete.
+    private async Task RemoveAsync(Guid userId, Guid webhookId, Guid credentialId, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            await AccountLock.TakeAsync(context, userId, cancellationToken);
+            if (await context.Webhooks.AnyAsync(h => h.Id == webhookId && h.CredentialId == credentialId, cancellationToken))
+            {
+                await context.WebhookDeliveries.Where(d => d.WebhookId == webhookId).ExecuteDeleteAsync(cancellationToken);
+                await context.Webhooks.Where(h => h.Id == webhookId).ExecuteDeleteAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        });
+    }
+}

@@ -162,6 +162,8 @@ public sealed partial class ResetWorker(
         await context.GroupKeys.ExecuteDeleteAsync(cancellationToken);
         await context.Notices.Where(n => n.CredentialId != null)
             .ExecuteUpdateAsync(u => u.SetProperty(n => n.CredentialId, (Guid?)null), cancellationToken);
+        await context.WebhookDeliveries.ExecuteDeleteAsync(cancellationToken);
+        await context.Webhooks.ExecuteDeleteAsync(cancellationToken);
         await context.ApiCredentials.ExecuteDeleteAsync(cancellationToken);
         await context.OneTimeTokens.Where(t => t.Purpose == TokenPurpose.Pairing).ExecuteDeleteAsync(cancellationToken);
         await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true), cancellationToken);

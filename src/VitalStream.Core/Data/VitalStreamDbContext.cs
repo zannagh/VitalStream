@@ -75,6 +75,10 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<AppleAccount> AppleAccounts => Set<AppleAccount>();
 
+    public DbSet<Webhook> Webhooks => Set<Webhook>();
+
+    public DbSet<WebhookDelivery> WebhookDeliveries => Set<WebhookDelivery>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         ChangeTracker.EnsureOwnedChanges(CurrentUserId);
@@ -97,6 +101,9 @@ public partial class VitalStreamDbContext : DbContext
         configurationBuilder.Properties<ConfirmationMode>().HaveConversion<string>();
         configurationBuilder.Properties<WriteStatus>().HaveConversion<string>();
         configurationBuilder.Properties<NoticeKind>().HaveConversion<string>();
+        configurationBuilder.Properties<WebhookState>().HaveConversion<string>();
+        configurationBuilder.Properties<WebhookDeliveryStatus>().HaveConversion<string>();
+        configurationBuilder.Properties<WebhookEvent>().HaveConversion<string>();
 
         // Groups are the exception: their stored names come from the crypto suite.
         configurationBuilder.Properties<TypeGroup>().HaveConversion<TypeGroupConverter>();

@@ -1,0 +1,55 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Webhooks;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Web.Webhooks;
+
+/// <summary>The account's webhooks as they are shown.</summary>
+public static class WebhookViews
+{
+    public static async Task<IReadOnlyList<WebhookView>> ListAsync(VitalStreamDbContext context, WebhookGate gate, TimeProvider time, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(gate);
+        ArgumentNullException.ThrowIfNull(time);
+        var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
+        var rows = await context.Webhooks.AsNoTracking()
+            .Join(context.ApiCredentials.AsNoTracking(), h => h.CredentialId, c => c.Id, (h, c) => new { Webhook = h, Credential = c })
+            .OrderBy(r => r.Webhook.CreatedAt)
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(r => new WebhookView(
+            r.Webhook.Id,
+            r.Credential.Name,
+            r.Webhook.Url,
+            [.. CredentialScopes.HookGroups(r.Credential.Scopes).Order().Select(TypeGroupNames.NameOf)],
+            State(r.Webhook, r.Credential, gate, epoch, time.GetUtcNow()),
+            r.Webhook.ConsecutiveFailures,
+            r.Webhook.CreatedAt,
+            r.Credential.ExpiresAt))];
+    }
+
+    private static string State(Webhook webhook, ApiCredential credential, WebhookGate gate, int epoch, DateTimeOffset now)
+    {
+        if (!gate.IsAuthentic(webhook, credential))
+        {
+            return "tampered";
+        }
+
+        if (credential.RevokedAt is not null || credential.KeyEpoch != epoch)
+        {
+            return "stopped";
+        }
+
+        if (credential.ExpiresAt <= now)
+        {
+            return "expired";
+        }
+
+        return gate.Allows(webhook, credential, epoch) ? webhook.State.ToString().ToLowerInvariant() : "stopped";
+    }
+}
