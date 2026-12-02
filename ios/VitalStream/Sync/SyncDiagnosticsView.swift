@@ -5,7 +5,6 @@ import VitalStreamKit
 /// here is read on this iPhone and never uploaded.
 struct SyncDiagnosticsView: View {
     @State private var model = AppServices.shared.diagnostics()
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         List {
@@ -33,13 +32,7 @@ struct SyncDiagnosticsView: View {
                 Label("Types VitalStream reads", systemImage: "list.bullet")
             }
         }
-        .redacted(reason: scenePhase == .active ? [] : .privacy)
-        .overlay {
-            // The app switcher's snapshot is taken when the app leaves the foreground: it shows none of this.
-            if scenePhase != .active {
-                Rectangle().fill(.background).ignoresSafeArea()
-            }
-        }
+        .privacyCover()
         .navigationTitle("Sync diagnostics")
         .task { await model.load() }
         .refreshable { model.refresh() }
