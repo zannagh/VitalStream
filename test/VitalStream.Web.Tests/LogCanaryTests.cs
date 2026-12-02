@@ -82,7 +82,8 @@ public sealed class LogCanaryTests
     {
         await using var factory = CreateFactory("Development");
 
-        var provider = Assert.Single(factory.Services.GetServices<ILoggerProvider>());
+        // TestHost adds one provider of its own, which only remembers how a refused start failed.
+        var provider = Assert.Single(factory.Services.GetServices<ILoggerProvider>().Where(p => p is not StartRefusal));
 
         Assert.IsType<Logging.AllowListLoggerProvider>(provider);
     }

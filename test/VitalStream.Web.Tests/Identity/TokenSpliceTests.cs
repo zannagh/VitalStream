@@ -70,6 +70,10 @@ public sealed class TokenSpliceTests
     public async Task OwnInviteTurnedIntoASetupToken_ClaimsNothing()
     {
         await using var host = IdentityHost.Start();
+
+        // The host's issuer writes the instance's setup token in the background after start. Until its file is there it
+        // may still insert or replace that row, which would race with the row arranged below.
+        await host.SetupTokenAsync();
         var issuerId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         string code;
         await using (var scope = host.Factory.Services.CreateAsyncScope())

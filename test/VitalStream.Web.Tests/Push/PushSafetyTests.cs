@@ -31,9 +31,8 @@ public sealed class PushSafetyTests
                 (ApnsSecrets.TopicName, PushSecrets.Topic),
             ]);
 
-        var thrown = Record.Exception(() => factory.Services);
+        var thrown = TestHost.RefusedStart<Microsoft.Extensions.Options.OptionsValidationException>(factory);
 
-        Assert.NotNull(thrown);
         Assert.Contains(ApnsSecrets.PrivateKeyName, thrown.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("PRIVATE KEY", thrown.ToString(), StringComparison.Ordinal);
     }
