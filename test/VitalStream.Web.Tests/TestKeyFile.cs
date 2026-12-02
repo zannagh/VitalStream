@@ -16,7 +16,13 @@ internal static class TestKeyFile
 
     private static readonly Lazy<string> Grants = new(() => WriteLines("{}"));
 
+    private static readonly Lazy<string> DataProtection = new(() =>
+        System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vitalstream-dp-" + Guid.NewGuid().ToString("N")));
+
     public static string Path => File.Value;
+
+    /// <summary>Gets a data protection key ring directory (created by the host) shared by the test hosts of one run.</summary>
+    public static string DataProtectionPath => DataProtection.Value;
 
     /// <summary>Gets an empty anchor file for hosts without a database, which never write it.</summary>
     public static string AnchorPath => Anchors.Value;

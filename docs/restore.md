@@ -8,7 +8,7 @@ the reference; this page is the order of work.
 | Part | Holds | Backup |
 | --- | --- | --- |
 | PostgreSQL | Accounts, wrapped keys, encrypted samples, signed manifests and their counters | Regular database backups |
-| Files volume | Manifest anchor, device and write grants, Apple refresh tokens, notification hashes, Apple key ring, row-tag and lost markers, setup token | **Separately** from the database, as its own job with its own retention |
+| Files volume | Manifest anchor, device and write grants, Apple refresh tokens, notification hashes, Apple key ring, data protection key ring, row-tag and lost markers, setup token | **Separately** from the database, as its own job with its own retention |
 | Instance key file | Pepper and queue-signing key | Offline copy, never in either backup |
 
 The files volume is outside the database on purpose: it is what lets the server notice a database that was put back or

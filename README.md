@@ -125,6 +125,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Keys:AnchorFile` | `/var/lib/vitalstream/manifest-anchors.json` | Where each account's newest signed manifest is anchored (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:DeviceGrantFile` | `/var/lib/vitalstream/device-grants.json` | Which phones, with which key, the server may seal to (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:WriteGrantFile` | `/var/lib/vitalstream/write-grants.json` | Which API credentials may queue writes (see Write queue). Writable, outside the database and its backups |
+| `VitalStream:Keys:DataProtectionDirectory` | `/var/lib/vitalstream/data-protection` | The host's data protection key ring (antiforgery tokens), so a restart does not invalidate open forms. Writable, persistent, outside the database and its backups; each key is encrypted with a key derived from the instance pepper. The host does not start if it cannot create and write to it |
 | `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts have manifests (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
 | `VitalStream:Keys:RetagSignInRows` | `false` | Allow tagging existing passkeys and Apple links on an instance with accounts whose anchor file was missing at start or is marked lost (see Passkeys). Set only after checking those rows |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
@@ -922,6 +923,11 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
 * **Logs:** only the template and a few listed fields are written; see `Logging/AllowedLogFields.cs`. Exception
   messages, scopes and all other values are dropped. Keep templates constant (the build enforces it) and never add a
   field that can hold health data, a secret or client-chosen text.
+* **Request log:** `RequestLogMiddleware` writes one Information line per request: method, route template (never the
+  path), status and duration. Health probes are Debug. Never add the query string, body, headers, user or device
+  identifiers, type names or counts to it; `RequestLogTests` checks a query and a body stay out.
+* **Key ring:** the data protection keys live only in `VitalStream:Keys:DataProtectionDirectory`, encrypted under a
+  key derived from the instance pepper (`DataProtectionSetup`); never in the database or the image.
 * **Canary:** `LogCanaryTests` plants a marker and fails if it shows up in a log, a trace or a response. Add every
   new way of getting data in to it.
 * **Traces:** only the tags listed in `Telemetry/SpanAllowListProcessor.cs` are kept, and a span with events or

@@ -25,6 +25,7 @@ internal static class HostProcess
         start.Environment["ConnectionStrings__VitalStream"] = TestHost.UnreachableDatabase;
         start.Environment["VitalStream__Keys__File"] = TestKeyFile.Path;
         start.Environment["VitalStream__Keys__AnchorFile"] = TestKeyFile.AnchorPath;
+        start.Environment["VitalStream__Keys__DataProtectionDirectory"] = TestKeyFile.DataProtectionPath;
         start.Environment["VitalStream__Keys__AllowUnlockedMemory"] = "true";
         foreach (var (name, value) in environment)
         {
