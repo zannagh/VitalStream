@@ -69,6 +69,7 @@ public static class WebhookDeliveryEndpoints
     {
         ManualOutcome.Queued => Results.Accepted(),
         ManualOutcome.NotFound => Results.NotFound(),
+        ManualOutcome.NotActive => Results.Conflict(),
         _ => Results.StatusCode(StatusCodes.Status429TooManyRequests),
     };
 }

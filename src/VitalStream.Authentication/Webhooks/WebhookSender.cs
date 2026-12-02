@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
+using Microsoft.Extensions.Options;
 
 namespace VitalStream.Authentication.Webhooks;
 
@@ -19,14 +20,17 @@ public sealed class WebhookSender : IWebhookSender, IDisposable
 
     private readonly HttpClient client;
 
-    public WebhookSender()
-        : this(WebhookConnector.Production, new SslClientAuthenticationOptions())
+    private readonly WebhookOptions options;
+
+    public WebhookSender(IOptions<WebhookOptions> options)
+        : this(new WebhookConnector(Dns.GetHostAddressesAsync, options.Value.AllowsAddress), new SslClientAuthenticationOptions(), options.Value)
     {
     }
 
     // Tests pass a connector that reaches their own server, and its certificate.
-    internal WebhookSender(WebhookConnector connector, SslClientAuthenticationOptions tls)
+    internal WebhookSender(WebhookConnector connector, SslClientAuthenticationOptions tls, WebhookOptions options)
     {
+        this.options = options;
         client = new HttpClient(new SocketsHttpHandler
         {
             ConnectCallback = connector.ConnectAsync,
@@ -48,7 +52,7 @@ public sealed class WebhookSender : IWebhookSender, IDisposable
     public async Task<WebhookSendResult> SendAsync(WebhookMessage message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (!WebhookUrl.TryNormalize(message.Url, out var url))
+        if (!WebhookUrl.TryNormalize(message.Url, out var url) || !options.AllowsPort(new Uri(url).Port))
         {
             return new WebhookSendResult(null, WebhookSendResult.Address);
         }

@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Credentials;
@@ -29,6 +30,7 @@ public sealed class WebhookIssuer(
     CredentialIntegrity credentials,
     WebhookIntegrity webhooks,
     ManifestAnchors anchors,
+    IOptions<WebhookOptions> options,
     TimeProvider time)
 {
     /// <summary>Makes a webhook, or replaces the key material of <paramref name="existing"/>.</summary>
@@ -40,6 +42,11 @@ public sealed class WebhookIssuer(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        if (!options.Value.AllowsPort(new Uri(spec.Url).Port))
+        {
+            return (WebhookOutcome.PortRefused, null);
+        }
+
         User user;
         await using (var context = contexts.For(userId))
         {
@@ -112,6 +119,7 @@ public sealed class WebhookIssuer(
                 Url = spec.Url,
                 SealedSigningKey = WebhookSigningKey.Seal(instance.Pepper, credential.UserId, credential.Id, signing),
                 CreatedAt = existing?.CreatedAt ?? credential.CreatedAt,
+                CaughtUpAt = credential.CreatedAt,
             };
             webhook.RowMac = webhooks.Tag(webhook);
             return webhook;
@@ -142,6 +150,11 @@ public sealed class WebhookIssuer(
             if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id, cancellationToken))
             {
                 return WebhookOutcome.Done;
+            }
+
+            if (!await WebhookBudget.TryIssueAsync(context, credential.UserId, replaced is null ? null : webhook.Id, time.GetUtcNow(), cancellationToken))
+            {
+                return WebhookOutcome.TooOften;
             }
 
             if (!await CredentialIssuer.CoversAsync(context, wraps, groups, cancellationToken))
@@ -205,11 +218,12 @@ public sealed class WebhookIssuer(
             }
 
             // Only what changes from now on is delivered.
+            var start = await SampleQueries.NewestChangeAsync(context, cancellationToken);
             context.Webhooks.Add(new Webhook
             {
                 Id = webhook.Id, UserId = webhook.UserId, CredentialId = webhook.CredentialId, Url = webhook.Url,
                 SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhook.RowMac,
-                Cursor = await SampleQueries.NewestChangeAsync(context, cancellationToken),
+                Cursor = start, StartSeq = start, CaughtUpAt = webhook.CaughtUpAt,
             });
             return WebhookOutcome.Done;
         }
@@ -222,6 +236,7 @@ public sealed class WebhookIssuer(
         }
 
         (row.CredentialId, row.Url, row.SealedSigningKey, row.RowMac) = (webhook.CredentialId, webhook.Url, webhook.SealedSigningKey, webhook.RowMac);
+        row.State = row.State == WebhookState.Stopped ? WebhookState.Active : row.State;
         return WebhookOutcome.Done;
     }
 }

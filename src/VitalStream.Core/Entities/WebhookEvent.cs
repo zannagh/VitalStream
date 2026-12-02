@@ -10,4 +10,7 @@ public enum WebhookEvent
 
     /// <summary>A test asked for by the owner; carries no records.</summary>
     Ping,
+
+    /// <summary>Deletions may have been missed: the receiver drops what it holds, and everything since the hook was made comes again.</summary>
+    Resync,
 }

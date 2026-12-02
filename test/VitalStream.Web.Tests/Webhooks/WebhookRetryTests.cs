@@ -73,10 +73,10 @@ public sealed class WebhookRetryTests
     public async Task AHook_HasOneAttemptAtATime()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await CreatedAsync(stage.Browser, "activity");
         await stage.UploadAsync(1);
         var inside = 0;
-        stage.Sender.Meanwhile = async () => inside += await stage.RunAsync();
+        stage.Sender.Meanwhile = async () => inside += await stage.DispatchAsync(id) ? 1 : 0;
 
         Assert.Equal(1, await stage.RunAsync());
 
@@ -132,10 +132,12 @@ public sealed class WebhookRetryTests
         Assert.Equal(HttpStatusCode.TooManyRequests, (await stage.Browser.PostAsync($"/account/webhooks/{id}/ping", new { })).StatusCode);
         await using (var context = stage.Host.Contexts.For(stage.UserId))
         {
-            context.WebhookDeliveries.Add(new WebhookDelivery
+            // Dropping the log frees nothing: the counters are their own.
+            await context.WebhookDeliveries.Where(d => d.Status != WebhookDeliveryStatus.Pending).ExecuteDeleteAsync();
+            context.WebhookUsages.Add(new WebhookUsage
             {
-                Id = Guid.NewGuid(), UserId = stage.UserId, WebhookId = id, Status = WebhookDeliveryStatus.Delivered,
-                SentBytes = WebhookPolicy.AccountDailyBytes, CreatedAt = stage.Host.Clock.Now, LastAttemptAt = stage.Host.Clock.Now,
+                UserId = stage.UserId, Meter = WebhookMeter.BytesPerDay, Used = WebhookPolicy.AccountDailyBytes,
+                WindowStart = new DateTimeOffset(stage.Host.Clock.Now.UtcDateTime.Date, TimeSpan.Zero),
             });
             await context.SaveChangesAsync();
         }

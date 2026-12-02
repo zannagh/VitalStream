@@ -15,8 +15,6 @@ public sealed class WebhookConnector(
     Func<string, CancellationToken, Task<IPAddress[]>> resolve,
     Func<IPAddress, bool> allowed)
 {
-    public static WebhookConnector Production { get; } = new(Dns.GetHostAddressesAsync, PublicAddresses.IsPublic);
-
     /// <summary>The allowed addresses of <paramref name="host"/>.</summary>
     /// <exception cref="AddressRefusedException">There is none, or one of them is refused.</exception>
     public async Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellationToken)
