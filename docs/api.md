@@ -12,8 +12,9 @@ guide; the [README](../README.md) (API credentials, REST read API) is the refere
 3. Confirm with your passphrase when asked. The page needs it typed within the last 10 minutes, because the server
    wraps the keys of the chosen groups for the new credential from your unlocked session.
 4. **Copy the credential now.** It looks like `vs_<32 hex>_<43 characters>` and is shown once. The server does not store
-   it and cannot show it again; if you lose it, revoke it and make a new one (**Renew** on the list does that with the
-   same groups).
+   it and cannot show it again. If you lose it, use **Replace with a new secret** on the list: it makes a new credential
+   for the same groups (with fresh keys, after your confirmation and passphrase) and revokes the old one in the same
+   step, so scripts that still use the old secret stop.
 
 The page offers read access only. The credential opens the data groups you chose and nothing else: the choice is
 enforced by keys, not only by a setting.
@@ -121,7 +122,7 @@ access page.
   Do not print it in logs or CI output.
 * Give each script its own credential with the fewest groups it needs. Names tell you in the list which one a notice is
   about.
-* Prefer a short expiry and renew it. A credential that is no longer used should be revoked, not left to expire.
+* Prefer a short expiry and replace the credential before it ends. A credential that is no longer used should be revoked, not left to expire.
 * If the secret may have leaked, revoke it as leaked at once. Rotate whatever stored it.
 * The API is read-only here. Writing samples to your phone needs a credential with a write scope, which this page does not
   make.
