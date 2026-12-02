@@ -30,8 +30,8 @@ struct CorrelationTests {
             #expect(HealthTypeCatalog.readable[name] != nil, Comment(rawValue: name))
         }
         // HealthKit raises when read access is requested for a correlation: only member types are asked for.
-        #expect(!HealthTypeCatalog.requestable.contains { $0 is HKCorrelationType })
-        #expect(HealthTypeCatalog.requestable.count == HealthTypeCatalog.readable.count - 2)
+        #expect(!HealthTypeCatalog.requestable().contains { $0 is HKCorrelationType })
+        #expect(HealthTypeCatalog.requestable(optedIn: ["routes"]).count == HealthTypeCatalog.readable.count - 2)
         #expect(Set(HealthTypeCatalog.members(of: Self.pressure))
             == ["HKQuantityTypeIdentifierBloodPressureSystolic", "HKQuantityTypeIdentifierBloodPressureDiastolic"])
         #expect(HealthTypeCatalog.members(of: Self.food).contains("HKQuantityTypeIdentifierDietaryEnergyConsumed"))

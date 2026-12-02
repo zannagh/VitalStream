@@ -28,6 +28,8 @@ extension SyncEngine {
         }
         let sealer = BatchSealer(manifest: run.manifest, groupKey: key, sourceSalt: run.state.sourceSalt)
         for batch in try sealer.seal(samples) {
+            // A sync that was cancelled (a background task out of time) seals and sends nothing more.
+            try Task.checkCancellation()
             try requireSamePairing(run.record)
             try await uploader.upload(batch)
         }

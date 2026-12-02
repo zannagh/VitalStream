@@ -68,6 +68,18 @@ each, with `"kind":"correlation"` and a `members` array of `{uuid, type, value, 
 `membersOmitted` says how many more there were. The member samples are also stored as samples of their own types, with
 their own uuids.
 
+A heartbeat series (`HKDataTypeIdentifierHeartbeatSeries`, group `vitals`) and a workout route
+(`HKWorkoutRouteTypeIdentifier`, group `routes`, which a phone sends only when its owner turned it on) are several samples
+of that type: one summary (`"kind":"series"`, `series: {count, chunks, omitted?}`) and up to 64 chunks
+(`"kind":"seriesChunk"`, `chunk: {series, index, points}`; `series` is the summary's uuid). All of them carry the series'
+own start and end, and every chunk is padded (`pad`) to one size, so nothing but the number of chunks says how long the
+series is. A heartbeat point is `[seconds since the series start, 1 if a gap precedes it else 0]`, at most 1000 per chunk.
+A route point is `[seconds since the start, latitude, longitude, altitude in metres, horizontal accuracy in metres]`, at
+most 500 per chunk. `omitted` counts the points beyond the 64th chunk. The uuids are not HealthKit's: the phone derives
+them with a keyed hash whose key is the series' own HealthKit uuid (never sent), so they cannot be matched to the phone's
+own and stay the same after a re-pairing. Deleting a series deletes the summary and, with it,
+the other live samples of the same device, type, start and end.
+
 ## Paging
 
 Lists come in pages of 1 to 500 rows (default 100; a `limit` outside that answers 400). A page that has more behind it

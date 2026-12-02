@@ -42,6 +42,26 @@ public sealed class DataPageTests
     }
 
     [PostgresFact]
+    public async Task ARouteIsShownAsCountsOnly_NeverAsACoordinate()
+    {
+        const string Route = "HKWorkoutRouteTypeIdentifier";
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(
+            host, userId, [Guid.NewGuid()], group: "routes", type: Route,
+            payload: _ => """{"kind":"seriesChunk","chunk":{"series":"s","index":0,"points":[[0,52.1234567,13.7654321,30.5,4.2]]}}""");
+        using var owned = dataKey;
+        await Devices.UploadTests.UploadAsync(phone, batch);
+
+        var shown = await browser.SubmitAsync("/data", "show", ("Type", Route));
+
+        Assert.Contains("chunk 1: 1 point", shown.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("52.1234567", shown.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("13.7654321", shown.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("chart-line", shown.Html, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task AHostilePayload_IsShownAsText()
     {
         await using var host = IdentityHost.Start();
