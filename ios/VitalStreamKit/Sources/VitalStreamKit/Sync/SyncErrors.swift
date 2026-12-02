@@ -18,9 +18,12 @@ enum SyncErrors {
         case APIError.status(403): SyncStop.notAllowed
         case APIError.status(423): SyncStop.contextOff
         case APIError.status(413): SyncStop.storageFull
-        case APIError.status(let status) where status >= 500: SyncStop.tryLater
+        case APIError.status(let status) where status >= 500: SyncStop.serverError(status)
         case APIError.status(let status): SyncStop.batchRefused(status)
-        case APIError.retryLater, APIError.notHTTP: SyncStop.tryLater
+        case APIError.retryLater: SyncStop.serverBusy
+        case APIError.notHTTP: SyncStop.tryLater
+        case URLError.cancelled: CancellationError()
+        case URLError.timedOut: SyncStop.serverTimedOut
         case is URLError: SyncStop.offline
         case is CredentialStoreError: SyncStop.storageUnavailable
         default: error

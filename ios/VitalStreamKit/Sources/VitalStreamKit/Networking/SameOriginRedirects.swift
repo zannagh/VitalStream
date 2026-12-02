@@ -6,8 +6,22 @@ import Foundation
 public final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     private let base: URL
 
-    public init(base: URL) {
+    private let onSent: @Sendable () -> Void
+
+    /// `onSent` is called each time a part of the request body went out.
+    public init(base: URL, onSent: @escaping @Sendable () -> Void = {}) {
         self.base = base
+        self.onSent = onSent
+    }
+
+    public func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64,
+        totalBytesExpectedToSend: Int64
+    ) {
+        onSent()
     }
 
     public func urlSession(

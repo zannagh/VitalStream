@@ -7,6 +7,12 @@ import Observation
 @Observable
 public final class SyncCoordinator {
     public private(set) var isSyncing = false
+    /// The step the running sync is in.
+    public private(set) var phase: CrashPhase?
+    /// The running sync got nowhere for long: "Sync now" replaces it.
+    public private(set) var isStuck = false
+    /// Why the last failed sync failed; nil once one completed.
+    public private(set) var lastError: LastSyncError?
     /// Why the last sync stopped; nil after a complete one.
     public private(set) var stop: SyncStop?
     public private(set) var report: SyncReport?
@@ -20,19 +26,37 @@ public final class SyncCoordinator {
     @ObservationIgnored private let isEnabled: @MainActor () -> Bool
     @ObservationIgnored private var current: Task<Bool, Never>?
     @ObservationIgnored private var again = false
+    /// Watchdog ticks since the running sync last got anywhere.
+    @ObservationIgnored private(set) var idleTicks = 0
+    @ObservationIgnored private let watchdog: SyncWatchdog
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var timer: Task<Void, Never>?
+    /// Goes on by itself after a stop that ends by itself, while the app is open (`timer`).
+    @ObservationIgnored private var resume: Task<Void, Never>?
+    @ObservationIgnored private var resumeWait: Deadline.Wait = { try await Task.sleep(for: $0) }
+    @ObservationIgnored private var failures = 0
 
     /// `isEnabled` says whether the owner has turned syncing on for the current pairing.
     public init(
         engine: any SyncRunning,
         owner: any OwnerAuthenticating,
         notifier: (any SyncNotifying)? = nil,
+        watchdog: SyncWatchdog = SyncWatchdog(),
+        defaults: UserDefaults? = nil,
+        now: @escaping @Sendable () -> Date = { Date() },
         isEnabled: @escaping @MainActor () -> Bool = { true }
     ) {
         self.isEnabled = isEnabled
         self.engine = engine
         self.owner = owner
         self.notifier = notifier
+        self.watchdog = watchdog
+        self.defaults = defaults
+        self.now = now
+        engine.activity.observe { [weak self] _ in
+            Task { @MainActor in self?.phase = self?.engine.activity.phase }
+        }
     }
 
     /// Shows what earlier runs left behind.
@@ -40,6 +64,7 @@ public final class SyncCoordinator {
         let state = engine.savedState()
         lastCompleted = state?.lastCompleted
         lastSeen = engine.lastSeen()
+        lastError = LastSyncError.load(defaults)
     }
 
     /// Starts a sync, or joins the running one and has it run once more, since there may be newer data. Returns whether
@@ -50,25 +75,29 @@ public final class SyncCoordinator {
         guard isEnabled() else {
             return true
         }
-        if let current {
-            // A sync that was cancelled (a background task out of time) will not run again: a trigger that arrives
-            // meanwhile waits for it to end and then starts its own, instead of being lost with it.
-            if current.isCancelled {
-                _ = await current.value
-                return await sync()
+        if let running = current {
+            guard running.isCancelled else {
+                again = true
+                return await running.value
             }
-            again = true
-            return await current.value
+            // A sync that was cancelled (a background task out of time) will not run again: a trigger that arrives
+            // meanwhile waits for it to end and then starts its own, unless it was cancelled itself.
+            _ = await running.value
+            return Task.isCancelled ? false : await sync()
         }
         let task = Task { await runUntilSettled() }
         current = task
         return await task.value
     }
 
-    /// "Sync now": ends a pause the server asked for, then syncs.
+    /// "Sync now": ends a pause the server asked for, ends a run that gets nowhere, then syncs.
     @discardableResult
     public func syncNow() async -> Bool {
         engine.clearPause()
+        if let running = current, idleTicks >= watchdog.stuckTicks {
+            cancel()
+            _ = await running.value
+        }
         return await sync()
     }
 
@@ -87,6 +116,7 @@ public final class SyncCoordinator {
         guard timer == nil else {
             return
         }
+        resumeWait = wait
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.sync()
@@ -102,6 +132,24 @@ public final class SyncCoordinator {
     public func stopForeground() {
         timer?.cancel()
         timer = nil
+        resume?.cancel()
+        resume = nil
+    }
+
+    private func scheduleResume(completed: Bool) {
+        resume?.cancel()
+        resume = nil
+        failures = completed ? 0 : failures + 1
+        guard timer != nil, !completed, let delay = stop?.resumeDelay(failures: failures, now: now()) else {
+            return
+        }
+        let wait = resumeWait
+        resume = Task { [weak self] in
+            guard (try? await wait(delay)) != nil, !Task.isCancelled else {
+                return
+            }
+            await self?.sync()
+        }
     }
 
     /// "This was me" for a for-cause rotation: device-owner authentication, then the new pin, then a sync.
@@ -123,11 +171,12 @@ public final class SyncCoordinator {
 
     private func runUntilSettled() async -> Bool {
         isSyncing = true
+        var completed = false
         defer {
             isSyncing = false
             current = nil
+            scheduleResume(completed: completed)
         }
-        var completed: Bool
         repeat {
             again = false
             completed = await runOnce()
@@ -137,19 +186,73 @@ public final class SyncCoordinator {
 
     private func runOnce() async -> Bool {
         do {
-            report = try await engine.run()
+            report = try await watchedRun()
             stop = nil
+            LastSyncError.forget(defaults)
             loadSaved()
+            lastError = nil
             return true
         } catch {
-            let reason = error as? SyncStop ?? .tryLater
+            let reason = Self.reason(for: error)
             let isNew = reason != stop
             stop = reason
             loadSaved()
+            if reason.isFailure {
+                lastError = LastSyncError(text: reason.explanation, date: now())
+                lastError?.save(defaults)
+            }
             if isNew, reason.concernsKeys {
-                await notifier?.syncStopped(reason.explanation)
+                await Deadline.atMost(SyncEngine.notifyLimit) { [notifier] in
+                    await notifier?.syncStopped(reason.explanation)
+                }
             }
             return false
         }
+    }
+
+    /// One run of the engine. It ends when the engine does, when the watchdog sees no progress, or shortly after a
+    /// cancellation, even if the engine never returns. A run given up on can no longer save (`RunLease`).
+    private func watchedRun() async throws -> SyncReport {
+        let reply = OneReply<SyncReport>()
+        let (engine, watchdog) = (engine, watchdog)
+        idleTicks = 0
+        let work = Task {
+            do {
+                reply.finish(.success(try await engine.run()))
+            } catch {
+                reply.finish(.failure(error))
+            }
+        }
+        let watch = Task {
+            let stalled = await watchdog.stalls(engine.activity) { ticks in
+                await self.note(idleTicks: ticks)
+            }
+            if stalled {
+                reply.finish(.failure(SyncStop.stalled(engine.activity.phase)))
+                work.cancel()
+            }
+        }
+        defer {
+            watch.cancel()
+            note(idleTicks: 0)
+        }
+        return try await withTaskCancellationHandler {
+            try await reply.value()
+        } onCancel: {
+            work.cancel()
+            Task {
+                try? await watchdog.wait(watchdog.grace)
+                reply.finish(.failure(CancellationError()))
+            }
+        }
+    }
+
+    private func note(idleTicks ticks: Int) {
+        idleTicks = ticks
+        isStuck = ticks >= watchdog.stuckTicks
+    }
+
+    private static func reason(for error: any Error) -> SyncStop {
+        error is CancellationError ? .interrupted : error as? SyncStop ?? .tryLater
     }
 }

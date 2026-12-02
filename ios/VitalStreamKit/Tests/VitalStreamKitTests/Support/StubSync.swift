@@ -14,6 +14,7 @@ final class StubSync: SyncRunning {
         var pauseCleared = 0
     }
 
+    let activity = SyncActivity()
     private let state = Locked(State())
 
     var runs: Int { state.withLock { $0.runs } }

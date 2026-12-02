@@ -71,10 +71,26 @@ public struct APIClient: Sendable {
             request.setValue(value, forHTTPHeaderField: name)
         }
         // The per-task delegate decides every redirect of this request (see `SameOriginRedirects`).
-        let (data, response) = try await session.data(
-            for: authorizer.authorize(request),
-            delegate: SameOriginRedirects(base: baseURL)
-        )
+        let authorized = try await authorizer.authorize(request)
+        let progress = SyncProgress.report
+        progress()
+        try Task.checkCancellation()
+        let end = TransportEnd()
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Deadline.run(
+                within: APISession.limit(forBody: body?.count ?? 0), error: URLError(.timedOut)
+            ) { [session, baseURL] in
+                defer { end.reached() }
+                return try await session.data(
+                    for: authorized, delegate: SameOriginRedirects(base: baseURL, onSent: progress))
+            }
+        } catch {
+            // Given up on, or cancelled: the next request waits until this one is off the line.
+            await end.wait()
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else {
             throw APIError.notHTTP
         }
