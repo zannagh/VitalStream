@@ -9,7 +9,9 @@ struct PairedView: View {
     var body: some View {
         Form {
             NoticeSection()
+            WriteQueueSection(queue: AppServices.shared.writes)
             SyncSections(record: record)
+            AppLockSection(lock: AppServices.shared.lock)
             Section("Paired with") {
                 ServerIdentityView(host: record.server.host, fullURL: record.server.url.absoluteString)
             }
