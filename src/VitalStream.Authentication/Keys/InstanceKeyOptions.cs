@@ -33,6 +33,14 @@ public sealed class InstanceKeyOptions
     public string WriteGrantFile { get; set; } = "/var/lib/vitalstream/write-grants.json";
 
     /// <summary>
+    /// Gets or sets the directory of the host's data protection key ring (antiforgery tokens and whatever else the
+    /// framework protects). Writable and persistent, outside the database and its backups, on the data volume by
+    /// default; the keys in it are encrypted with a key derived from the instance pepper (<see cref="DataProtectionSetup"/>).
+    /// The host refuses to start if it cannot create and write to it.
+    /// </summary>
+    public string DataProtectionDirectory { get; set; } = "/var/lib/vitalstream/data-protection";
+
+    /// <summary>
     /// Gets or sets a value indicating whether the host refuses to start when the anchor file is missing although
     /// accounts have manifests. On by default. Off, it starts, logs an error and marks the anchor lost
     /// (<see cref="ManifestAnchors.IsLost"/>): resets, recoveries and pairing stay refused until the operator deletes the

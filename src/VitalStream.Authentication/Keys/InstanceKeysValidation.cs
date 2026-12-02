@@ -17,7 +17,9 @@ public sealed class InstanceKeysValidation : IValidateOptions<InstanceKeyOptions
         {
             MemoryGuard.Apply(options.AllowUnlockedMemory);
             using var keys = InstanceKeys.Load(options.File);
-            return ValidateOptionsResult.Success;
+            return DataProtectionSetup.CheckDirectory(options.DataProtectionDirectory)
+                ? ValidateOptionsResult.Success
+                : ValidateOptionsResult.Fail(DataProtectionSetup.DirectoryRefused);
         }
         catch (OptionsValidationException refused)
         {
