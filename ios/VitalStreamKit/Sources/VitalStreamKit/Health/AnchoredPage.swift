@@ -8,9 +8,9 @@ struct AnchoredPage: Sendable {
 
     static func read(
         _ type: HKSampleType, predicate: NSPredicate? = nil, after anchor: HKQueryAnchor?, limit: Int,
-        from store: HKHealthStore
+        within time: Duration = HealthLimits.query, from store: HKHealthStore
     ) async throws -> AnchoredPage {
-        try await Deadline.run(within: HealthLimits.query, error: SyncStop.healthTimedOut, start: { reply in
+        try await Deadline.run(within: time, error: SyncStop.healthTimedOut, start: { reply in
             let query = HKAnchoredObjectQuery(
                 type: type, predicate: predicate, anchor: anchor, limit: limit
             ) { @Sendable _, added, deleted, next, error in

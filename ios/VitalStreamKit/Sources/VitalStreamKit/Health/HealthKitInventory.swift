@@ -48,15 +48,17 @@ public struct HealthKitInventory: HealthInventory {
         return first...max(first, last)
     }
 
-    public func count(of type: String) async throws -> Int {
+    public func count(of type: String, soFar: @escaping @Sendable (Int) -> Void) async throws -> Int {
         guard let sampleType = HealthTypeCatalog.sampleType(named: type) else {
             return 0
         }
         var anchor: HKQueryAnchor?
         var total = 0
         while true {
-            let page = try await AnchoredPage.read(sampleType, after: anchor, limit: Self.countPage, from: store)
+            let page = try await AnchoredPage.read(
+                sampleType, after: anchor, limit: Self.countPage, within: HealthLimits.inventory, from: store)
             total += page.added.count
+            soFar(total)
             anchor = page.anchor
             if page.added.count < Self.countPage {
                 return total
@@ -72,7 +74,7 @@ public struct HealthKitInventory: HealthInventory {
             predicates: [.sample(type: sampleType)], sortDescriptors: [SortDescriptor(\.startDate, order: order)],
             limit: 1)
         return try await Deadline.run(
-            within: HealthLimits.query, error: SyncStop.healthTimedOut
+            within: HealthLimits.inventory, error: SyncStop.healthTimedOut
         ) { [store] in try await query.result(for: store).first?.startDate }
     }
 }
