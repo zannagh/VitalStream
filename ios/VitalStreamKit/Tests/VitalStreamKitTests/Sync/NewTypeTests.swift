@@ -45,16 +45,34 @@ struct NewTypeTests {
         #expect(try fixture.states.load()?.newTypes == [])
     }
 
-    @Test func aFirstSyncAndAnOlderStateMarkNothingNew() async throws {
+    @Test func aFirstSyncMarksNothingNew() async throws {
         let (source, _, history) = source()
         _ = try await fixture.engine(source, bulkAllowed: false).run()
         #expect(fixture.server.batches.flatMap { $0.samples.map(\.uuid) }.contains(history.uuid))
         let state = try #require(try fixture.states.load())
         #expect(state.newTypes.isEmpty && state.knownTypes?.contains(Self.rowing) == true)
 
-        try saveState(knowing: nil)
+    }
+
+    @Test func aStateFromBeforeKnownTypesTreatsTypesWithoutAnAnchorAsNew() async throws {
+        var state = SyncState(deviceId: fixture.record.deviceId, now: FakeSyncServer.now)
+        state.lastCompleted = FakeSyncServer.now
+        state.historyAnchors[Self.heart] = Data([1])
+        try fixture.states.save(state)
+        let (source, recent, history) = source()
+
         _ = try await fixture.engine(source, bulkAllowed: false).run()
-        #expect(try fixture.states.load()?.newTypes.isEmpty == true)
+
+        let sent = fixture.server.batches.flatMap { $0.samples.map(\.uuid) }
+        #expect(sent.contains(recent.uuid) && !sent.contains(history.uuid))
+        #expect(!source.historyQueries.contains(Self.rowing))
+        #expect(try fixture.states.load()?.newTypes == [Self.rowing])
+    }
+
+    @Test func aStateThatNeverSyncedMarksNothingNewEvenWithoutKnownTypes() {
+        var state = SyncState(deviceId: UUID(), now: Date())
+        state.noteTypes(["a", "b"])
+        #expect(state.newTypes.isEmpty && state.knownTypes == ["a", "b"])
     }
 
     @Test func aTypeThatArrivesLaterIsNewOnlyOnce() {
