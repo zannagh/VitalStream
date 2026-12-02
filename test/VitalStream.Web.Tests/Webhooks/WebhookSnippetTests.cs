@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using NSec.Cryptography;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Web.Tests.Ui;
 
 namespace VitalStream.Web.Tests.Webhooks;
@@ -26,7 +28,7 @@ public sealed class WebhookSnippetTests
             except ValueError:
                 continue
             sys.exit("accepted a wrong message")
-        print(json.dumps([p.decode() for _, p in r.open_records(v["secret"], json.loads(body)) if p is not None]))
+        print(json.dumps([p.decode() for _, p in r.open_records(v["privateKey"], json.loads(body)) if p is not None]))
         """;
 
     private const string NodeDriver = """
@@ -40,7 +42,7 @@ public sealed class WebhookSnippetTests
           let refused = false; try { verify(v.secret, ...args); } catch { refused = true; }
           if (!refused) throw new Error("accepted a wrong message");
         }
-        console.log(JSON.stringify(openRecords(v.secret, JSON.parse(v.body)).filter((r) => r.payload).map((r) => r.payload.toString())));
+        console.log(JSON.stringify(openRecords(v.privateKey, JSON.parse(v.body)).filter((r) => r.payload).map((r) => r.payload.toString())));
         """;
 
     private static string Snippets => Path.Combine(RepositoryPaths.Root(), "docs", "snippets");
@@ -51,7 +53,7 @@ public sealed class WebhookSnippetTests
     public void CSharp_ChecksAndOpensTheDelivery()
     {
         var v = WebhookVector.Load();
-        var receiver = new WebhookReceiver(v.Secret);
+        var receiver = new WebhookReceiver(v.Secret, v.PrivateKey);
         var (body, now) = (Encoding.UTF8.GetBytes(v.Body), DateTimeOffset.FromUnixTimeSeconds(long.Parse(v.Timestamp)));
 
         receiver.Verify(v.DeliveryId, v.Timestamp, v.Signature, body, now);
@@ -72,6 +74,47 @@ public sealed class WebhookSnippetTests
     [ToolFact("python3", "-c", "import cryptography")]
     public async Task Python_ChecksAndOpensTheDelivery() =>
         Assert.Equal(WebhookVector.Load().Payloads, await RunAsync(Python, ["-B", "-I", "-c", PythonDriver, Snippets], string.Empty));
+
+    [ToolFact("node", "--version")]
+    public Task JavaScript_MakesAUsableKeyPair() => KeygenAsync("node", "receiver.mjs");
+
+    [ToolFact("python3", "-c", "import cryptography")]
+    public Task Python_MakesAUsableKeyPair() => KeygenAsync(Python, "receiver.py");
+
+    [Fact]
+    public void CSharp_MakesAUsableKeyPair()
+    {
+        var (privateKey, publicKey) = WebhookReceiver.NewKeyPair();
+        Assert.True(ClientPublicKey.TryParse(publicKey, out _));
+        Assert.Equal(publicKey, PublicOf(privateKey));
+    }
+
+    private static async Task KeygenAsync(string tool, string script)
+    {
+        var file = Path.Combine(Path.GetTempPath(), "vitalstream-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(tool, [Path.Combine(Snippets, script), "keygen", file]) { RedirectStandardOutput = true })!;
+            var publicKey = (await process.StandardOutput.ReadToEndAsync()).Trim();
+            await process.WaitForExitAsync();
+            Assert.True(ClientPublicKey.TryParse(publicKey, out _));
+            Assert.Equal(publicKey, PublicOf(await File.ReadAllTextAsync(file)));
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
+            }
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    private static string PublicOf(string privateKey)
+    {
+        using var key = Key.Import(KeyAgreementAlgorithm.X25519, Convert.FromBase64String(privateKey.Trim()), KeyBlobFormat.RawPrivateKey);
+        return Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey));
+    }
 
     private static async Task<string[]> RunAsync(string tool, string[] arguments, string receiver)
     {

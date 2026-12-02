@@ -7,7 +7,7 @@ using VitalStream.Web.Tests.Ui;
 namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>The recorded synthetic delivery of <c>test/vectors/vs1/webhook-delivery.json</c>.</summary>
-internal sealed record WebhookVector(string Description, string Secret, string DeliveryId, string Timestamp, string Signature, string Body, string[] Payloads)
+internal sealed record WebhookVector(string Description, string Secret, string PrivateKey, string DeliveryId, string Timestamp, string Signature, string Body, string[] Payloads)
 {
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
