@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
@@ -9,7 +10,7 @@ using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
 namespace VitalStream.Web.Tests.Ui;
 
-/// <summary>Making, listing, renewing and revoking API credentials through the page, with the checks of the JSON routes.</summary>
+/// <summary>Making, listing, replacing and revoking API credentials through the page, with the checks of the JSON routes.</summary>
 [Trait("Db", "Postgres")]
 public sealed class ApiAccessPageTests
 {
@@ -27,8 +28,7 @@ public sealed class ApiAccessPageTests
         Assert.Empty((await ListedAsync(browser)).EnumerateArray());
 
         await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=api-access");
-        var page = await browser.OpenAsync(Path);
-        using var response = await browser.PostFormAsync(Path, Fields(page.Html, "create", ("Name", "Nightly export"), ("Groups", "sleep"), ("Groups", "vitals"), ("Days", "30")));
+        using var response = await SendAsync(browser, Path, (await browser.OpenAsync(Path)).Html, "create", [("Name", "Nightly export"), ("Groups", "sleep"), ("Groups", "vitals"), ("Days", "30")]);
         var html = await response.Content.ReadAsStringAsync();
         var secret = PageForms.Secret(html);
 
@@ -55,7 +55,7 @@ public sealed class ApiAccessPageTests
 
         var page = await browser.OpenAsync(Path);
 
-        Assert.True(page.Status == HttpStatusCode.OK, $"{page.Status} {page.Location}");
+        Assert.Equal(HttpStatusCode.OK, page.Status);
         Assert.DoesNotContain("checked", page.Html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("write:", page.Html, StringComparison.Ordinal);
         Assert.Contains("<option value=\"90\" selected", page.Html, StringComparison.Ordinal);
@@ -89,6 +89,37 @@ public sealed class ApiAccessPageTests
     }
 
     [PostgresFact]
+    public async Task Create_SentTwice_MakesOneCredential()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var html = (await browser.OpenAsync(Path)).Html;
+        (string, string)[] fields = [("Name", "Once only"), ("Groups", "sleep"), ("Days", "90")];
+
+        using var first = await SendAsync(browser, Path, html, "create", fields);
+        using var second = await SendAsync(browser, Path, html, "create", fields);
+
+        Assert.Contains("class=\"secret\"", await first.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("already used", WebUtility.HtmlDecode(await second.Content.ReadAsStringAsync()), StringComparison.Ordinal);
+        Assert.Single((await ListedAsync(browser)).EnumerateArray());
+    }
+
+    [PostgresFact]
+    public async Task ReadingTheReproductiveGroup_NeedsAnExplicitConfirmation()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, _) = await UnlockedAccountAsync(host);
+
+        var refused = await Create(browser, "Cycle report", ["reproductive"], 30);
+        Assert.Empty((await ListedAsync(browser)).EnumerateArray());
+        var made = await Create(browser, "Cycle report", ["reproductive"], 30, ("ConfirmReproductive", "yes"));
+
+        Assert.Contains("reproductive health data", refused.Text, StringComparison.Ordinal);
+        Assert.Contains("class=\"secret\"", made.Html, StringComparison.Ordinal);
+        Assert.Single((await ListedAsync(browser)).EnumerateArray());
+    }
+
+    [PostgresFact]
     public async Task Revoke_AsksFirst_ThenStopsTheCredential_AndLeakedNeedsThePassphrase()
     {
         await using var host = IdentityHost.Start();
@@ -100,45 +131,78 @@ public sealed class ApiAccessPageTests
         Assert.Contains("Revoke <bdi>Synthetic consumer</bdi>?", ask.Html, StringComparison.Ordinal);
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
 
-        var routine = await browser.SubmitAsync(Path + "?revoke=" + first, "revoke", ("Credential", first.ToString()), ("Reason", "routine"));
+        var routine = await Post(browser, Path + "?revoke=" + first, "revoke", ("Credential", first.ToString()), ("Reason", "routine"));
         Assert.Equal("api-access?done=revoked", routine.Location?.TrimStart('/'));
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
         Assert.Contains("was revoked", (await browser.OpenAsync(Path + "?done=revoked")).Text, StringComparison.Ordinal);
 
         host.Clock.Advance(TimeSpan.FromMinutes(11));
-        var refused = await browser.SubmitAsync(Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
+        var refused = await Post(browser, Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
         Assert.Contains("within the last 10 minutes", refused.Text, StringComparison.Ordinal);
-        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
         Assert.Null((await RowAsync(host, userId, second)).RevokedAt);
 
         await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=api-access");
-        var leaked = await browser.SubmitAsync(Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
+        var leaked = await Post(browser, Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
         Assert.Equal("api-access?done=leaked", leaked.Location?.TrimStart('/'));
         Assert.True((await RowAsync(host, userId, second)).RevokedForCause);
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, other));
     }
 
     [PostgresFact]
-    public async Task Renew_MakesANewSecretWithTheSameGroups_AndLeavesTheOldOneUntilRevoked()
+    public async Task Replace_MakesFreshKeysForTheSameGroups_AndRevokesTheOldOneInTheSameStep()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, passphrase) = await UnlockedAccountAsync(host);
         var (oldId, oldSecret) = await CreatedAsync(browser, Body(read: ["sleep", "vitals"]));
+        var url = Path + "?replace=" + oldId;
+        Assert.Contains("Replace <bdi>Synthetic consumer</bdi>", (await browser.OpenAsync(url)).Text, StringComparison.Ordinal);
 
-        var renewed = await browser.SubmitAsync(Path, "renew", ("Credential", oldId.ToString()));
-
-        var secret = PageForms.Secret(renewed.Html);
-        Assert.NotEqual(oldSecret, secret);
-        var rows = (await ListedAsync(browser)).EnumerateArray().ToList();
-        Assert.Equal(2, rows.Count);
-        var newId = rows.Select(r => r.GetProperty("id").GetGuid()).Single(id => id != oldId);
-        Assert.Equal((await RowAsync(host, userId, oldId)).Scopes, (await RowAsync(host, userId, newId)).Scopes);
-        Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
+        host.Clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Contains("within the last 10 minutes", (await Post(browser, url, "replace", ("Credential", oldId.ToString()))).Text, StringComparison.Ordinal);
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, oldSecret));
+
+        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=api-access");
+        var replaced = await Post(browser, url, "replace", ("Credential", oldId.ToString()));
+
+        var secret = PageForms.Secret(replaced.Html);
+        var newId = (await ListedAsync(browser)).EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).Single(id => id != oldId);
+        Assert.Equal((await RowAsync(host, userId, oldId)).Scopes, (await RowAsync(host, userId, newId)).Scopes);
+        Assert.Equal(["sleep", "vitals"], await ReadableGroupsAsync(host, userId, newId, secret));
+        Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
+        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, oldSecret));
+        Assert.NotNull((await RowAsync(host, userId, oldId)).RevokedAt);
     }
 
     [PostgresFact]
-    public async Task OtherAccounts_CannotRenewOrConfirmRevokingACredential()
+    public async Task Replace_RefusesRevokedTamperedAndWritingCredentials()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (revoked, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        var (tampered, tamperedSecret) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        var (writer, _) = await CreatedAsync(browser, Body(read: ["sleep"], writes: ["vitals"]));
+        Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, revoked)).StatusCode);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.ApiCredentials.Where(c => c.Id == tampered)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.Scopes, new[] { "read:sleep", "read:reproductive" }));
+        }
+
+        foreach (var id in new[] { revoked, tampered, writer })
+        {
+            var page = await browser.OpenAsync(Path + "?replace=" + id);
+            Assert.DoesNotContain("id=\"replace-title\"", page.Html, StringComparison.Ordinal);
+            var posted = await Post(browser, Path + "?replace=" + id, "replace", ("Credential", id.ToString()));
+            Assert.DoesNotContain("class=\"secret\"", posted.Html, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("Failed an integrity check", (await browser.OpenAsync(Path)).Text, StringComparison.Ordinal);
+        Assert.Equal(3, (await ListedAsync(browser)).GetArrayLength());
+        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, tamperedSecret));
+    }
+
+    [PostgresFact]
+    public async Task OtherAccounts_CannotReplaceOrConfirmRevokingACredential()
     {
         await using var host = IdentityHost.Start();
         var (userId, alice, _) = await UnlockedAccountAsync(host);
@@ -146,22 +210,32 @@ public sealed class ApiAccessPageTests
         var (id, _) = await CreatedAsync(alice);
 
         var asked = await bob.OpenAsync(Path + "?revoke=" + id);
-        var renewed = await bob.SubmitAsync(Path, "renew", ("Credential", id.ToString()));
-        var revoked = await bob.SubmitAsync(Path + "?revoke=" + id, "revoke", ("Credential", id.ToString()), ("Reason", "routine"));
+        var replaced = await Post(bob, Path + "?replace=" + id, "replace", ("Credential", id.ToString()));
+        var revoked = await Post(bob, Path + "?revoke=" + id, "revoke", ("Credential", id.ToString()), ("Reason", "routine"));
 
         Assert.DoesNotContain("Synthetic consumer", asked.Html, StringComparison.Ordinal);
         Assert.Empty((await ListedAsync(bob)).EnumerateArray());
-        Assert.Contains("did not work", renewed.Text, StringComparison.Ordinal);
         Assert.NotEqual(HttpStatusCode.Redirect, revoked.Status);
+        Assert.DoesNotContain("class=\"secret\"", replaced.Html, StringComparison.Ordinal);
         Assert.Null((await RowAsync(host, userId, id)).RevokedAt);
         Assert.Single((await ListedAsync(alice)).EnumerateArray());
     }
 
-    private static Task<PageResult> Create(Browser browser, string name, string[] groups, int days) =>
-        browser.SubmitAsync(Path, "create", [("Name", name), ("Days", days.ToString()), .. groups.Select(g => ("Groups", g))]);
+    private static Task<PageResult> Create(Browser browser, string name, string[] groups, int days, params (string, string)[] more) =>
+        Post(browser, Path, "create", [("Name", name), ("Days", days.ToString()), .. groups.Select(g => ("Groups", g)), .. more]);
 
-    private static IEnumerable<KeyValuePair<string, string>> Fields(string html, string handler, params (string Name, string Value)[] fields) =>
-        fields.Select(f => KeyValuePair.Create(f.Name, f.Value))
+    private static async Task<PageResult> Post(Browser browser, string url, string handler, params (string Name, string Value)[] fields)
+    {
+        var page = await browser.OpenAsync(url);
+        using var response = await SendAsync(browser, url, page.Html, handler, fields);
+        var location = response.Headers.Location is { } target ? (target.IsAbsoluteUri ? target.PathAndQuery : target.OriginalString) : null;
+        return new PageResult(response.StatusCode, location, await response.Content.ReadAsStringAsync());
+    }
+
+    // The form as a browser sends it: the page's antiforgery token and one-time number, and the fields typed.
+    private static Task<HttpResponseMessage> SendAsync(Browser browser, string url, string html, string handler, (string Name, string Value)[] fields) =>
+        browser.PostFormAsync(url, fields.Select(f => KeyValuePair.Create(f.Name, f.Value))
             .Append(KeyValuePair.Create("_handler", handler))
-            .Append(KeyValuePair.Create(PageForms.TokenField, PageForms.Token(html)));
+            .Append(KeyValuePair.Create(PageForms.TokenField, PageForms.Token(html)))
+            .Append(KeyValuePair.Create("Nonce", PageForms.Hidden(html, "Nonce"))));
 }
