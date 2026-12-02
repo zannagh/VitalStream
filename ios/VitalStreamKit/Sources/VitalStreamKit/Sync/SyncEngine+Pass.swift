@@ -62,7 +62,8 @@ extension SyncEngine {
             pages[type] = try await recording([type], device: run.record.deviceId) {
                 try await source.changes(
                     of: type, in: run.state.window(recent: recent),
-                    after: run.state.anchor(of: type, recent: recent), limit: Self.pageSize)
+                    after: run.state.anchor(of: type, recent: recent), limit: Self.pageSize,
+                    seriesKey: run.state.sourceSalt)
             }
         }
         return pages

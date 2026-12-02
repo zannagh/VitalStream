@@ -40,9 +40,11 @@ public sealed class OwnerDeletes(BoundContextFactory contexts, TimeProvider time
         RunAsync(userId, async context =>
         {
             var now = time.GetUtcNow();
-            var pending = context.PendingDeletes.Where(p => p.DeviceId == deviceId).Select(p => p.SampleUuid);
-            var deleted = await context.Samples
-                .Where(s => pending.Contains(s.Uuid) && s.UploadedByDevice == deviceId && s.DeletedAt == null)
+            var pending = await context.PendingDeletes.Where(p => p.DeviceId == deviceId).Select(p => p.SampleUuid).ToListAsync(cancellationToken);
+            var mine = context.Samples.Where(s => s.UploadedByDevice == deviceId);
+            var everything = pending.Concat(await SeriesSiblings.OfAsync(mine, pending, cancellationToken)).ToList();
+            var deleted = await mine
+                .Where(s => everything.Contains(s.Uuid) && s.DeletedAt == null)
                 .ExecuteUpdateAsync(u => u.SetProperty(s => s.DeletedAt, now), cancellationToken);
             await context.PendingDeletes.Where(p => p.DeviceId == deviceId).ExecuteDeleteAsync(cancellationToken);
             return deleted;

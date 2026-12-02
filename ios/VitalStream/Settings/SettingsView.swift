@@ -19,6 +19,7 @@ struct SettingsView: View {
                     .joined(separator: " "))
             AppLockSection(lock: AppServices.shared.lock)
             HealthPermissionSection(groups: groups, openSettings: openHealth, openFailed: healthOpenFailed)
+            RoutesSection()
             BackgroundSection(status: background)
             Section {
                 NavigationLink {
@@ -35,7 +36,7 @@ struct SettingsView: View {
         .task {
             background = await BackgroundStatus.current()
             groups = await HealthGroupSummary.make(
-                types: HealthTypeCatalog.readable.keys.sorted(), inventory: AppServices.shared.healthInventory())
+                types: HealthTypeCatalog.names(optedIn: OptInStore.groups), inventory: AppServices.shared.healthInventory())
         }
     }
 

@@ -54,7 +54,7 @@ final class AppServices {
             store: credentials,
             // The one object through which the device credential is used.
             device: pairing.deviceSession,
-            source: HealthKitChangeSource(store: store),
+            source: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }),
             states: states,
             onRotation: { await notifier.keysRotated() },
             bulkAllowed: { await conditions.allowed() },
@@ -80,7 +80,7 @@ final class AppServices {
     /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only.
     func diagnostics() -> SyncDiagnosticsModel {
         SyncDiagnosticsModel(
-            types: HealthTypeCatalog.readable.keys.sorted(), inventory: HealthKitInventory(store: store),
+            types: HealthTypeCatalog.names(optedIn: OptInStore.groups), inventory: HealthKitInventory(store: store),
             state: { [engine] in engine.savedState() }, progress: { [engine] in engine.progress() })
     }
 

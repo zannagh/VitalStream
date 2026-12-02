@@ -7,5 +7,8 @@ public protocol HealthChangeSource: Sendable {
 
     /// At most `limit` additions in `window` (and the deletions) since `anchor`; everything in the window when there is
     /// none. Throws `SyncStop.healthLocked` while the iPhone is locked.
-    func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges
+    /// `seriesKey` is the secret that keys the ids a heartbeat series or route is uploaded under.
+    func changes(
+        of type: String, in window: SampleWindow, after anchor: Data?, limit: Int, seriesKey: Data
+    ) async throws -> HealthChanges
 }
