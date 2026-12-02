@@ -9,6 +9,8 @@
 @inject CredentialIssuer Issuer
 @inject CredentialRevocation Revocation
 @inject KeyVault Vault
+@inject CredentialIntegrity Integrity
+@inject FormNonces Nonces
 @inject IOptions<HostingOptions> Hosting
 @inject PageActions Actions
 @inject NavigationManager Navigation
@@ -50,26 +52,41 @@
     </section>
 }
 
+@if (replacing is not null && replaceGroups is not null)
+{
+    <section aria-labelledby="replace-title">
+        <h2 id="replace-title">Replace <bdi>@replacing.Name</bdi></h2>
+        <p>
+            You get a new secret with fresh keys for the same data groups: <bdi>@string.Join(", ", replaceGroups)</bdi>. The old
+            secret is revoked at once, so scripts that use it stop until you give them the new one. Valid for 90 days.
+        </p>
+        <form method="post" @formname="replace" @onsubmit="ReplaceAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Nonce" value="@Nonce" />
+            <input type="hidden" name="Credential" value="@replacing.Id" />
+            @if (replaceGroups.Contains(Reproductive))
+            {
+                <label class="check"><input type="checkbox" name="ConfirmReproductive" value="yes" /> I confirm that this credential may read my reproductive health data.</label>
+            }
+            <p class="meta">This needs your passphrase typed within the last 10 minutes.</p>
+            <div class="choices">
+                <button type="submit" class="primary">Create the replacement</button>
+                <a class="button" href="/api-access">Cancel</a>
+            </div>
+        </form>
+    </section>
+}
+
 <section aria-labelledby="create-title">
     <h2 id="create-title">New credential</h2>
     <form method="post" @formname="create" @onsubmit="CreateAsync">
         <AntiforgeryToken />
+        <input type="hidden" name="Nonce" value="@Nonce" />
         <label for="credential-name">Name, for example the script that uses it</label>
         <input id="credential-name" name="Name" value="@Name" maxlength="64" autocomplete="off" required />
-        <fieldset>
-            <legend>What it may read</legend>
-            @foreach (var group in Groups)
-            {
-                <label class="check"><input type="checkbox" name="Groups" value="@group" checked="@(chosen.Contains(group))" /> @group</label>
-            }
-        </fieldset>
-        <label for="credential-days">Valid for</label>
-        <select id="credential-days" name="Days">
-            @foreach (var days in Lifetimes)
-            {
-                <option value="@days" selected="@(days == (Days ?? CredentialPolicy.DefaultLifetimeDays))">@days days</option>
-            }
-        </select>
+        <CredentialChoices Groups="Groups" Chosen="chosen" />
+        <label class="check"><input type="checkbox" name="ConfirmReproductive" value="yes" /> I confirm that a credential that reads the reproductive group may read my reproductive health data.</label>
+        <LifetimeChoice Days="@(Days ?? CredentialPolicy.DefaultLifetimeDays)" Options="Lifetimes" />
         <p class="meta">Creating one needs your passphrase typed within the last 10 minutes. It can only read, never write.</p>
         <button type="submit" class="primary">Create the credential</button>
     </form>
@@ -77,14 +94,17 @@
 
 <section aria-labelledby="list-title">
     <h2 id="list-title">Your credentials</h2>
-    <form method="post" @formname="renew" @onsubmit="RenewAsync">
-        <AntiforgeryToken />
-        <CredentialList Credentials="credentials" />
-    </form>
+    <CredentialList Credentials="credentials" />
 </section>
 
 @code {
+    private const string ReproductiveNeeded = "Confirm that the credential may read your reproductive health data.";
+
+    private const string AlreadyUsed = "This form was already used. Nothing was made. Reload the page to start again.";
+
     private static readonly int[] Lifetimes = [7, 30, 90, 180, 365];
+
+    private static readonly string Reproductive = TypeGroupNames.NameOf(TypeGroup.Reproductive);
 
     private static readonly string[] Groups = [.. Enum.GetValues<TypeGroup>().Select(TypeGroupNames.NameOf)];
 
@@ -92,6 +112,9 @@
     private HashSet<string> chosen = [];
     private CreatedCredentialView? created;
     private CredentialView? confirming;
+    private CredentialView? replacing;
+    private IReadOnlyList<string>? replaceGroups;
+    private string? nonce;
     private string? error;
     private bool stepUpNeeded;
 
@@ -110,8 +133,26 @@
     [SupplyParameterFromForm(Name = "Days", FormName = "create")]
     private int? Days { get; set; }
 
-    [SupplyParameterFromForm(Name = "Credential", FormName = "renew")]
-    private Guid RenewId { get; set; }
+    [SupplyParameterFromQuery(Name = "replace")]
+    private Guid? ReplaceId { get; set; }
+
+    [SupplyParameterFromForm(Name = "Credential", FormName = "replace")]
+    private Guid ReplaceTarget { get; set; }
+
+    [SupplyParameterFromForm(Name = "Nonce", FormName = "create")]
+    private string? CreateNonce { get; set; }
+
+    [SupplyParameterFromForm(Name = "Nonce", FormName = "replace")]
+    private string? ReplaceNonce { get; set; }
+
+    [SupplyParameterFromForm(Name = "ConfirmReproductive", FormName = "create")]
+    private string? CreateConfirm { get; set; }
+
+    [SupplyParameterFromForm(Name = "ConfirmReproductive", FormName = "replace")]
+    private string? ReplaceConfirm { get; set; }
+
+    // Drawn with the page, after any handler ran, so a form sent again finds its number spent.
+    private string Nonce => nonce ??= Nonces.Issue(Viewer.SessionId ?? Guid.Empty);
 
     [SupplyParameterFromForm(Name = "Credential", FormName = "revoke")]
     private Guid RevokeTarget { get; set; }
@@ -130,11 +171,22 @@
     {
         await LoadAsync();
         confirming = credentials.FirstOrDefault(c => c.Id == RevokeId && c.RevokedAt is null);
+        await ShowReplacementAsync(ReplaceId);
+    }
+
+    private async Task ShowReplacementAsync(Guid? id)
+    {
+        replacing = credentials.FirstOrDefault(c => c.Id == id && c.RevokedAt is null);
+        replaceGroups = replacing is null ? null : await CredentialReplacement.GroupsAsync(replacing.Id, Contexts, Integrity, Http.RequestAborted);
+        if (replaceGroups is null)
+        {
+            replacing = null;
+        }
     }
 
     private async Task LoadAsync()
     {
-        var listed = await CredentialEndpoints.ListAsync(Viewer, Contexts, Http.RequestAborted);
+        var listed = await CredentialEndpoints.ListAsync(Viewer, Contexts, Integrity, Http.RequestAborted);
         credentials = PageOutcome.From(listed).Value as IReadOnlyList<CredentialView> ?? [];
     }
 
@@ -142,28 +194,51 @@
     {
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
         var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays);
-        await IssueAsync(request, chosen.Count == 0 ? "Choose at least one data group it may read." : null);
+        var invalid = chosen.Count == 0 ? "Choose at least one data group it may read." : null;
+        invalid ??= chosen.Contains(Reproductive) && CreateConfirm != "yes" ? ReproductiveNeeded : null;
+        if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, CreateNonce))
+        {
+            invalid = AlreadyUsed;
+        }
+
+        await IssueAsync(request, invalid);
     }
 
-    private async Task RenewAsync()
+    private async Task ReplaceAsync()
     {
-        var old = credentials.FirstOrDefault(c => c.Id == RenewId);
-        if (old is null || !CredentialList.ReadOnly(old))
+        await ShowReplacementAsync(ReplaceTarget);
+        if (replacing is null || replaceGroups is null)
         {
-            error = CommonMessages.For(StatusCodes.Status404NotFound);
+            error = "That credential cannot be replaced from here. It may be revoked, tampered with or able to write.";
             return;
         }
 
-        var groups = CredentialScopes.ReadGroups(old.Scopes).Select(TypeGroupNames.NameOf).ToArray();
-        await IssueAsync(new CredentialRequest(old.Name, groups, null, false, null, CredentialPolicy.DefaultLifetimeDays), null);
+        var invalid = replaceGroups.Contains(Reproductive) && ReplaceConfirm != "yes" ? ReproductiveNeeded : null;
+        if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, ReplaceNonce))
+        {
+            invalid = AlreadyUsed;
+        }
+
+        var old = replacing;
+        var request = new CredentialRequest(old.Name, [.. replaceGroups], null, false, null, CredentialPolicy.DefaultLifetimeDays);
+        if (!await IssueAsync(request, invalid))
+        {
+            return;
+        }
+
+        replacing = null;
+        var revoked = await Actions.PostAsync(Http, () => CredentialEndpoints.RevokeAsync(
+            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Vault, Revocation, Http.RequestAborted));
+        error = revoked.Succeeded ? null : "The new credential was made, but the old one could not be revoked. Revoke it from the list.";
+        await LoadAsync();
     }
 
-    private async Task IssueAsync(CredentialRequest request, string? invalid)
+    private async Task<bool> IssueAsync(CredentialRequest request, string? invalid)
     {
         if (invalid is not null)
         {
             error = invalid;
-            return;
+            return false;
         }
 
         var outcome = await Actions.StepUpAsync(
@@ -173,7 +248,7 @@
         {
             (created, chosen, Name) = (view, [], null);
             await LoadAsync();
-            return;
+            return true;
         }
 
         Refuse(outcome, outcome.Status switch
@@ -182,6 +257,7 @@
             StatusCodes.Status409Conflict => "Your keys changed meanwhile, or this session is locked. Unlock again and retry.",
             var status => CommonMessages.For(status),
         });
+        return false;
     }
 
     private async Task RevokeAsync()
