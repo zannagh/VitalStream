@@ -41,6 +41,7 @@ public partial class VitalStreamDbContext
         model.Entity<WebhookDelivery>().OwnedBy(
             nameof(WebhookDelivery.UserId),
             e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<WebhookUsage>().OwnedBy(nameof(WebhookUsage.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<AppleAccount>().OwnedBy(
             nameof(AppleAccount.UserId),
             e => CurrentUserId != null && e.UserId == CurrentUserId);

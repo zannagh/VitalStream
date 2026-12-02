@@ -18,6 +18,12 @@ public enum WebhookOutcome
     /// <summary>The account has as many webhooks as it may have.</summary>
     TooMany,
 
+    /// <summary>Too many webhooks or new secrets were made today.</summary>
+    TooOften,
+
+    /// <summary>The operator does not allow the address's port.</summary>
+    PortRefused,
+
     /// <summary>The stored row fails its integrity tag: it can only be deleted.</summary>
     Tampered,
 }

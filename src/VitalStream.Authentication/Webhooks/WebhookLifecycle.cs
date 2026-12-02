@@ -68,16 +68,22 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         return outcome;
     }
 
-    /// <summary>Pauses the hook or lets it deliver again, from where it stopped; false when there is no such hook.</summary>
+    /// <summary>Pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped; false when there is no such hook.</summary>
     public async Task<bool> SetPausedAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
     {
         var state = paused ? WebhookState.Paused : WebhookState.Active;
         await using var context = contexts.For(userId);
-        return await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
+        var found = await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
             u => u.SetProperty(h => h.State, state)
                 .SetProperty(h => h.ConsecutiveFailures, 0)
                 .SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
             cancellationToken) > 0;
+        if (found && paused)
+        {
+            await WebhookResults.CancelAsync(context, webhookId, manualOnly: true, cancellationToken);
+        }
+
+        return found;
     }
 
     private static async Task<List<TypeGroup>> GroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
