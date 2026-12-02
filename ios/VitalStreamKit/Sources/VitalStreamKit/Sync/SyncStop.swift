@@ -21,14 +21,26 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// 429 with a long `Retry-After`, or 413: no upload before `until`. Nothing is lost: the anchors stay.
     case limitReached(until: Date)
     case batchRefused(Int)
-    /// 429, 503 or a failing server: try again later.
+    /// Something unexpected: try again later.
     case tryLater
+    /// 429 or 503: the server asked to come back shortly, and still did after several short waits.
+    case serverBusy
+    /// 5xx: the server failed.
+    case serverError(Int)
     case offline
     /// HealthKit cannot be read while the iPhone is locked.
     case healthLocked
     /// Health gave fewer points of a heartbeat series or a route than it says the series holds; it is read again later.
     case healthIncomplete
     case storageUnavailable
+    /// HealthKit did not answer a read in time; it was stopped and is asked again later.
+    case healthTimedOut
+    /// The server did not answer a request in time.
+    case serverTimedOut
+    /// iOS (a background task out of time) or the owner ended the sync before it was done.
+    case interrupted
+    /// The watchdog ended a sync that got nowhere in this step.
+    case stalled(CrashPhase?)
 
     /// Stops that concern the server's keys: nothing is sealed or uploaded until they are resolved.
     public var concernsKeys: Bool {
@@ -41,8 +53,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Stops that end by themselves: the sync goes on later without the owner doing anything.
     public var isWaiting: Bool {
         switch self {
-        case .offline, .tryLater, .healthLocked, .healthIncomplete, .limitReached, .waitingForWiFiOrPower,
-             .mobileDataOff: true
+        case .offline, .tryLater, .serverBusy, .serverError, .healthLocked, .healthIncomplete, .limitReached,
+             .waitingForWiFiOrPower, .mobileDataOff, .healthTimedOut, .serverTimedOut, .interrupted, .stalled: true
         default: false
         }
     }
@@ -66,12 +78,58 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .limitReached(let until):
             "The server's upload limit is reached. VitalStream continues after \(until.formatted(date: .abbreviated, time: .shortened))."
         case .batchRefused(let status): "The server refused an upload (HTTP \(status))."
-        case .tryLater: "The server is busy or unavailable. VitalStream tries again later."
+        case .tryLater: "Something went wrong. VitalStream tries again by itself."
+        case .serverBusy: "The server is busy. VitalStream tries again by itself shortly."
+        case .serverError(let status): "The server has an error (HTTP \(status)). VitalStream tries again by itself."
         case .offline: "No connection to the server."
         case .healthLocked: "Health data can only be read while the iPhone is unlocked."
         case .healthIncomplete:
             "Health gave fewer points of a heartbeat series or a route than it holds. VitalStream reads it again later."
         case .storageUnavailable: "VitalStream could not read or save its sync state."
+        case .healthTimedOut: "Health did not answer in time. VitalStream asks again at the next sync."
+        case .serverTimedOut: "The server did not answer in time. VitalStream tries again at the next sync."
+        case .interrupted: "The last sync ended before it was done. The next one goes on from there."
+        case .stalled(let phase):
+            "The last sync got stuck and was ended (\(phase?.rawValue ?? "Starting")). The next one starts over."
+        }
+    }
+
+    /// The short word or words on the status chip.
+    public var label: String {
+        switch self {
+        case .waitingForWiFiOrPower: "Waiting for Wi-Fi or power"
+        case .mobileDataOff: "Waiting for Wi-Fi"
+        case .limitReached: "Paused"
+        case .healthLocked: "Waiting for unlock"
+        case .serverBusy: "Server busy"
+        case .serverError: "Server error"
+        case .offline: "No connection"
+        case .healthTimedOut: "Health did not answer"
+        case .serverTimedOut: "Server did not answer"
+        case .interrupted: "Interrupted"
+        case .stalled: "Sync got stuck"
+        default: isWaiting ? "Waiting" : "Sync stopped"
+        }
+    }
+
+    /// How long until the sync goes on by itself while the app is open, after `failures` runs in a row that did not
+    /// complete; nil when the regular triggers are enough.
+    func resumeDelay(failures: Int, now: Date) -> Duration? {
+        switch self {
+        case .limitReached(let until):
+            .seconds(max(1, until.timeIntervalSince(now).rounded(.up) + 1))
+        case .serverBusy, .serverError, .serverTimedOut, .tryLater, .offline:
+            .seconds(min(300, 30 << min(max(failures - 1, 0), 4)))
+        default:
+            nil
+        }
+    }
+
+    /// Whether this is a failure to show as the last error, not just a wait for a condition.
+    public var isFailure: Bool {
+        switch self {
+        case .notPaired, .waitingForWiFiOrPower, .mobileDataOff, .limitReached, .healthLocked, .interrupted: false
+        default: true
         }
     }
 

@@ -8,12 +8,17 @@ public struct SyncEngine: SyncRunning {
     public static let pageSize = 500
     /// How long uploads pause after 413 (the account's storage is full); the server asks for a day too.
     static let storageFullPause: TimeInterval = 24 * 3600
+    /// How long one look at the write queue, and one notification, may take.
+    static let writesLimit: Duration = .seconds(120)
+    static let notifyLimit: Duration = .seconds(10)
 
     private let store: any CredentialStore
     let source: any HealthChangeSource
     private let states: any SyncStateStore
     private let gate: ManifestGate
     let uploader: BatchUploader
+    public let activity = SyncActivity()
+    let lease = RunLease()
     let seen = LastSeenLog()
     let progressLog = TypeProgressLog()
     let now: @Sendable () -> Date
@@ -89,13 +94,16 @@ public struct SyncEngine: SyncRunning {
     }
 
     public func clearPause() {
-        guard let record = try? pairing(), var state = try? states.load(), state.deviceId == record.deviceId,
-              state.pausedUntil != nil
-        else {
-            return
+        // A run may be saving: its anchors must not be replaced by older ones.
+        lease.exclusively {
+            guard let record = try? pairing(), var state = try? states.load(), state.deviceId == record.deviceId,
+                  state.pausedUntil != nil
+            else {
+                return
+            }
+            state.pausedUntil = nil
+            try? persist(state, for: record)
         }
-        state.pausedUntil = nil
-        try? save(state, for: record)
     }
 
     public func confirm(_ change: KeyChange) async throws {
@@ -103,44 +111,68 @@ public struct SyncEngine: SyncRunning {
     }
 
     public func run() async throws -> SyncReport {
+        let token = lease.begin()
+        lease.ifHolding(token) { breadcrumb?.endRuns() }
+        defer {
+            lease.ifHolding(token) { activity.enter(nil) }
+        }
+        let report: @Sendable () -> Void = { [lease, activity] in
+            lease.ifHolding(token) { activity.step() }
+        }
+        return try await SyncProgress.$report.withValue(report) { try await run(token) }
+    }
+
+    private func run(_ token: UUID) async throws -> SyncReport {
         let record = try pairing()
         // On a metered network with mobile data off, nothing goes out, not even the manifest request.
         guard await permission().recent else {
             throw SyncStop.mobileDataOff
         }
         // Before anything is read, sealed or sent.
-        let manifest = try await step(.manifest) { try await verifiedManifest(for: record) }
-        var run = SyncRun(record: record, manifest: manifest, state: try loadState(for: record))
+        let manifest = try await step(.manifest, token) { try await verifiedManifest(for: record) }
+        var run = SyncRun(record: record, manifest: manifest, state: try loadState(for: record, lease: token), lease: token)
         if let until = run.state.pausedUntil, until > now() {
             throw SyncStop.limitReached(until: until)
         }
         run.state.noteTypes(syncableTypes(manifest))
-        try save(run.state, for: record)
+        try save(run)
         do {
-            try await step(.deferredSeries) { try await retryDeferred(&run) }
-            try await step(.recent) { try await pass(recent: true, run: &run) }
-            try await step(.history) { try await pass(recent: false, run: &run) }
+            try await step(.deferredSeries, token) { try await retryDeferred(&run) }
+            try await step(.recent, token) { try await pass(recent: true, run: &run) }
+            try await step(.history, token) { try await pass(recent: false, run: &run) }
         } catch let stop as SyncStop {
             try pause(after: stop, run: &run)
             throw stop
         }
         run.state.pausedUntil = nil
-        run.state.rescanPending = false
-        run.state.lastCompleted = now()
-        try save(run.state, for: record)
+        if run.timedOut.isEmpty {
+            run.state.rescanPending = false
+            run.state.lastCompleted = now()
+        }
+        try save(run)
         // The same serialized run, after the uploads: what this sync just uploaded is what verifies earlier writes.
-        await step(.writes) {
-            await writes?.poll(WriteContext(
-                userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey))
+        try await step(.writes, token) {
+            let context = WriteContext(
+                userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey)
+            await Deadline.atMost(Self.writesLimit) { [writes] in await writes?.poll(context) }
+        }
+        guard run.timedOut.isEmpty else {
+            throw SyncStop.healthTimedOut
         }
         return run.report
     }
 
-    /// Runs `body` with a note on disk that it runs, taken back when it returns or throws.
-    private func step<Value>(_ phase: CrashPhase, _ body: () async throws -> Value) async rethrows -> Value {
-        breadcrumb?.begin(phase)
+    /// Runs `body` with a note on disk that it runs, taken back when it returns or throws. A run that a newer one
+    /// replaced begins no step.
+    private func step<Value>(
+        _ phase: CrashPhase, _ token: UUID, _ body: () async throws -> Value
+    ) async throws -> Value {
+        try lease.holding(token) {
+            breadcrumb?.begin(phase, run: token)
+            activity.enter(phase)
+        }
         defer {
-            breadcrumb?.end(phase)
+            breadcrumb?.end(phase, run: token)
         }
         return try await body()
     }
@@ -148,12 +180,12 @@ public struct SyncEngine: SyncRunning {
     func verifiedManifest(for record: PairingRecord) async throws -> KeyManifest {
         let check = try await gate.verified(for: record)
         if check.outcome == .identityRotated {
-            await onRotation()
+            await Deadline.atMost(Self.notifyLimit) { [onRotation] in await onRotation() }
         }
         return check.manifest
     }
 
-    private func loadState(for record: PairingRecord) throws -> SyncState {
+    private func loadState(for record: PairingRecord, lease token: UUID) throws -> SyncState {
         let saved: SyncState?
         do {
             saved = try states.load()
@@ -163,13 +195,13 @@ public struct SyncEngine: SyncRunning {
         if var state = saved, state.deviceId == record.deviceId {
             if state.needsRescan {
                 state.startScan(now: now())
-                try save(state, for: record)
+                try lease.holding(token) { try persist(state, for: record) }
             }
             return state
         }
         let fresh = SyncState(deviceId: record.deviceId, now: now())
         // Saved at once, so the source salt stays the same if this sync stops early.
-        try save(fresh, for: record)
+        try lease.holding(token) { try persist(fresh, for: record) }
         return fresh
     }
 
@@ -183,13 +215,18 @@ public struct SyncEngine: SyncRunning {
         default:
             return
         }
-        try save(run.state, for: run.record)
+        try save(run)
+    }
+
+    /// Saves unless a newer run began.
+    func save(_ run: SyncRun) throws {
+        try lease.holding(run.lease) { try persist(run.state, for: run.record) }
     }
 
     /// A pairing wiped while the sync ran must not get its state file back. The wipe removes the pairing before the
     /// file, so checking after the write catches every order. Only a pairing that is really gone or replaced removes
     /// the file: a Keychain that cannot be read for a moment stops this sync and keeps the anchors.
-    func save(_ state: SyncState, for record: PairingRecord) throws {
+    private func persist(_ state: SyncState, for record: PairingRecord) throws {
         do {
             try states.save(state)
         } catch {

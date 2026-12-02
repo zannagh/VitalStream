@@ -30,15 +30,18 @@ extension SyncEngine {
         for batch in try sealer.seal(samples) {
             // A sync that was cancelled (a background task out of time) seals and sends nothing more.
             try Task.checkCancellation()
-            try requireSamePairing(run.record)
             try await requirePermission(history: history)
+            // Last before the request: nothing awaits between this and the upload.
+            try requireSamePairing(run)
             try await uploader.upload(batch)
         }
     }
 
-    /// Nothing sealed under one pairing goes to another one made while the sync ran.
-    func requireSamePairing(_ record: PairingRecord) throws {
-        guard try pairing() == record else {
+    /// Nothing sealed under one pairing goes to another one made while the sync ran, and a run that was given up on
+    /// sends nothing once a newer one began.
+    func requireSamePairing(_ run: SyncRun) throws {
+        try lease.holding(run.lease) {}
+        guard try pairing() == run.record else {
             throw SyncStop.notPaired
         }
     }

@@ -11,14 +11,21 @@ public struct HealthChanges: Equatable, Sendable {
     /// nothing.
     public let deferred: [UUID]
 
-    public init(added: [HealthSample], deleted: [UUID], anchor: Data?, deferred: [UUID] = []) {
+    /// Health answered for none of the page's series in time: the page counts, but the type is not read further now.
+    public let timedOut: Bool
+
+    public init(
+        added: [HealthSample], deleted: [UUID], anchor: Data?, deferred: [UUID] = [], timedOut: Bool = false
+    ) {
         self.added = added
         self.deleted = deleted
         self.anchor = anchor
         self.deferred = deferred
+        self.timedOut = timedOut
     }
 
+    /// The end of the window. A page that only names deferred series is not: more may follow it.
     public var isEmpty: Bool {
-        added.isEmpty && deleted.isEmpty
+        added.isEmpty && deleted.isEmpty && deferred.isEmpty && !timedOut
     }
 }
