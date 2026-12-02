@@ -11,6 +11,11 @@ struct PassphraseView: View {
         Form {
             NoticeSection()
             Section {
+                ScreenHeader(
+                    symbol: "lock.shield", title: "Enter your passphrase",
+                    message: "The server uses it once, to unlock your account and offer pairing.")
+            }
+            Section {
                 SecureField("Passphrase", text: $passphrase)
                     .textContentType(.password)
                     .textInputAutocapitalization(.never)

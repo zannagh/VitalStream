@@ -23,7 +23,11 @@ struct SyncSections: View {
         status
         lastSeen
         Section {
-            NavigationLink("Sync diagnostics") { SyncDiagnosticsView() }
+            NavigationLink {
+                SyncDiagnosticsView()
+            } label: {
+                Label("Sync diagnostics", systemImage: "stethoscope")
+            }
         }
     }
 
@@ -31,19 +35,24 @@ struct SyncSections: View {
         let summary = SyncSummary.make(
             isOnline: connectivity.isOnline, isSyncing: coordinator.isSyncing, stop: coordinator.stop,
             hasCompleted: coordinator.lastCompleted != nil)
-        return Section("Sync") {
+        return Section {
             SyncPill(summary: summary)
-            Text(summary.detail).font(.footnote)
+            Text(summary.detail).font(.footnote).foregroundStyle(.secondary)
             if serverAnswers == false {
-                Text("The server does not answer right now.").font(.footnote)
+                Label("The server does not answer right now.", systemImage: "wifi.exclamationmark")
+                    .font(.footnote)
             }
             if let date = coordinator.lastCompleted {
                 LabeledContent("Last complete sync") { Text(date, style: .relative) }
             }
             if let failure {
-                Text(failure).font(.footnote).foregroundStyle(.red)
+                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
             button
+        } header: {
+            Label("Sync", systemImage: "arrow.triangle.2.circlepath")
         }
         .onAppear {
             connectivity.start()
@@ -57,12 +66,12 @@ struct SyncSections: View {
     @ViewBuilder
     private var button: some View {
         if isEnabled {
-            Button("Sync now") {
+            Button("Sync now", systemImage: "arrow.clockwise") {
                 Task { await coordinator.syncNow() }
             }
             .disabled(coordinator.isSyncing)
         } else {
-            Button("Allow access to Health and start syncing") {
+            Button("Allow access to Health and start syncing", systemImage: "heart.text.square") {
                 Task { await start() }
             }
         }
@@ -71,14 +80,33 @@ struct SyncSections: View {
     @ViewBuilder
     private var lastSeen: some View {
         if !coordinator.lastSeen.isEmpty {
-            Section("Last received from Health") {
+            Section {
                 ForEach(coordinator.lastSeen.keys.sorted(), id: \.self) { type in
                     if let date = coordinator.lastSeen[type] {
-                        LabeledContent(shortName(type)) { Text(date, style: .relative) }
+                        lastSeenRow(shortName(type), date)
                     }
                 }
+            } header: {
+                Label("Last received from Health", systemImage: "heart.text.square")
             }
         }
+    }
+
+    private func lastSeenRow(_ name: String, _ date: Date) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(name)
+                Spacer()
+                Text(date, style: .relative).foregroundStyle(.secondary)
+                FreshnessChip(date: date)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(name)
+                Text(date, style: .relative).foregroundStyle(.secondary)
+                FreshnessChip(date: date)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func shortName(_ type: String) -> String {

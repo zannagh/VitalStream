@@ -11,6 +11,11 @@ struct ServerEntryView: View {
         Form {
             NoticeSection()
             Section {
+                ScreenHeader(
+                    symbol: "server.rack", title: "Connect to your server",
+                    message: "VitalStream sends your health data, encrypted, to a server you run.")
+            }
+            Section {
                 Button("Scan pairing QR code", systemImage: "qrcode.viewfinder") {
                     isScanning = true
                 }

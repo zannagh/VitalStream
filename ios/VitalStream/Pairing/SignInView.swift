@@ -11,6 +11,11 @@ struct SignInView: View {
         Form {
             NoticeSection()
             Section {
+                ScreenHeader(
+                    symbol: "person.badge.key", title: "Sign in",
+                    message: "Say which account this phone belongs to.")
+            }
+            Section {
                 Button("Sign in with a passkey", systemImage: "person.badge.key") {
                     Task { await pairing.signInWithPasskey() }
                 }

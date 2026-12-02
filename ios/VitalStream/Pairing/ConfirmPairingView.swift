@@ -10,6 +10,11 @@ struct ConfirmPairingView: View {
     var body: some View {
         Form {
             NoticeSection()
+            Section {
+                ScreenHeader(
+                    symbol: "checkmark.shield", title: "Check before you pair",
+                    message: "Compare the address and the words with your server's web page.")
+            }
             Section("Is this your server?") {
                 ServerIdentityView(host: proposal.host, fullURL: proposal.fullURL)
             }
@@ -24,10 +29,10 @@ struct ConfirmPairingView: View {
                     + "Continue only if the address is your own server and the code came from you.")
             }
             Section {
-                Button("Yes, pair with this server") {
+                Button("Yes, pair with this server", systemImage: "checkmark.circle") {
                     Task { await pairing.confirmPairing() }
                 }
-                Button("No, stop", role: .destructive) {
+                Button("No, stop", systemImage: "xmark.circle", role: .destructive) {
                     Task { await pairing.cancel() }
                 }
             }
