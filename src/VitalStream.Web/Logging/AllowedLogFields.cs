@@ -9,6 +9,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
+using VitalStream.Authentication.Webhooks;
 using VitalStream.Authentication.Writes;
 using VitalStream.Web.Hosting;
 
@@ -39,6 +40,7 @@ public static class AllowedLogFields
         [(DeviceGrantSweep.Category, "ThrownType")] = value => value is string,
         [(WriteGrantSweep.Category, "ThrownType")] = value => value is string,
         [(WriteQueueSweeper.Category, "ThrownType")] = value => value is string,
+        [(WebhookWorker.Category, "ThrownType")] = value => value is string,
         [(PushHintWorker.Category, "ThrownType")] = value => value is string,
 
         // Only the name of a budget setting; never counts, types or identifiers.

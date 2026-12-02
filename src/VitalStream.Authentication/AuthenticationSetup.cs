@@ -95,6 +95,13 @@ public static class AuthenticationSetup
         services.AddSingleton<WebhookGate>();
         services.AddScoped<WebhookIssuer>();
         services.AddScoped<WebhookLifecycle>();
+        services.AddScoped<WebhookManualDeliveries>();
+        services.AddScoped<WebhookResults>();
+        services.AddScoped<WebhookDispatcher>();
+        services.AddSingleton<IWebhookSender, WebhookSender>();
+        services.AddOptions<WebhookOptions>().BindConfiguration(WebhookOptions.SectionName);
+        services.AddSingleton<WebhookWorker>();
+        services.AddHostedService(provider => provider.GetRequiredService<WebhookWorker>());
         services.AddVitalStreamApple();
         services.AddVitalStreamPush();
         services.AddSingleton<ApiCursors>();
