@@ -20,6 +20,8 @@ public sealed class AllowListLoggingTests
     [InlineData("Microsoft.Hosting.Lifetime", "address", "http://host/?q=1", false)]
     [InlineData("Microsoft.Hosting.Lifetime", "address", "http://user@host", false)]
     [InlineData("VitalStream.Other", "HeartRate", 72, false)]
+    [InlineData(VitalStream.Authentication.Uploads.UploadBudget.Category, "Budget", "DeviceDailyBytes", true)]
+    [InlineData(VitalStream.Authentication.Uploads.UploadBudget.Category, "Budget", "HKQuantityTypeIdentifierHeartRate", false)]
     public void Field_IsAllowedOnlyForItsCategoryNameAndShape(string category, string name, object value, bool allowed)
     {
         Assert.Equal(allowed, AllowedLogFields.IsAllowed(category, name, value));

@@ -25,4 +25,7 @@ public enum UploadOutcome
 
     /// <summary>The account stores as much as it may; nothing more is accepted until data is deleted and purged.</summary>
     StorageFull,
+
+    /// <summary>Another upload or delete of the account held its lock too long; the batch may be sent again shortly.</summary>
+    Busy,
 }

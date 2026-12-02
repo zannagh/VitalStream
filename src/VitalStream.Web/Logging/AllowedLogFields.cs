@@ -41,6 +41,9 @@ public static class AllowedLogFields
         [(WriteQueueSweeper.Category, "ThrownType")] = value => value is string,
         [(PushHintWorker.Category, "ThrownType")] = value => value is string,
 
+        // Only the name of a budget setting; never counts, types or identifiers.
+        [(UploadBudget.Category, "Budget")] = value => value is string text && UploadBudget.BudgetNames.Contains(text),
+
         // Only the documented event types or "other"; never the user identifier or an address from the payload.
         [(AppleNotifications.Category, "EventType")] = value => value is string text &&
             (AppleNotifications.KnownTypes.Contains(text) || text == AppleNotifications.OtherType),

@@ -42,6 +42,7 @@ public sealed class UploadBudgetTests
         }
 
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "UploadLimitReached"));
+        Assert.Contains("\"Budget\":\"AccountMaxSamples\"", host.Logs.Text, StringComparison.Ordinal);
         (await phone.SendAsync(HttpMethod.Post, "/sync/v1/deletes", body: new { uuids = first.Samples.Select(s => s.Uuid) })).Dispose();
 
         host.Clock.Advance(DeviceDeletes.UndoWindow + TimeSpan.FromMinutes(1));
@@ -71,11 +72,25 @@ public sealed class UploadBudgetTests
             Assert.Equal(untilMidnight.ToString(System.Globalization.CultureInfo.InvariantCulture), refused.Headers.GetValues("Retry-After").Single());
         }
 
+        Assert.Contains("\"Budget\":\"DeviceDailySamples\"", host.Logs.Text, StringComparison.Ordinal);
+
         // The other device is within its own budget (3), but the account has 4 of 4 already.
         await UploadAsync(other, batches[2]);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await PostAsync(other, batches[3])).StatusCode);
+        Assert.Contains("\"Budget\":\"AccountDailySamples\"", host.Logs.Text, StringComparison.Ordinal);
         host.Clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         Assert.Equal(2, (await UploadAsync(phone, batches[1])).GetProperty("accepted").GetInt32());
+    }
+
+    [Fact]
+    public void Defaults_LetAHeavyWatchHistoryArriveWithinDays()
+    {
+        var limits = new UploadLimits();
+
+        // 50 million samples of 700 bytes: within the account's cap, and at most 10 days of the device's daily budget.
+        Assert.True(limits.AccountMaxSamples >= 50_000_000 && limits.AccountMaxBytes >= 50_000_000L * 700);
+        Assert.True(50_000_000 / limits.DeviceDailySamples <= 10 && 50_000_000L * 700 / limits.DeviceDailyBytes <= 10);
+        Assert.True(limits.AccountDailySamples >= limits.DeviceDailySamples && limits.AccountDailyBytes >= limits.DeviceDailyBytes);
     }
 
     private static async Task<BatchUpload> SealAsync(IdentityHost host, Guid userId, int count)

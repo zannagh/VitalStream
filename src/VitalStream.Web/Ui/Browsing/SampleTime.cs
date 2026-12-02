@@ -15,8 +15,9 @@ public static class SampleTime
     public static DateTimeOffset From(long microseconds) =>
         DateTimeOffset.UnixEpoch.AddTicks(Math.Clamp(microseconds, Earliest, Latest) * TimeSpan.TicksPerMicrosecond);
 
-    public static string Text(long microseconds) =>
-        From(microseconds).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    public static string Text(long microseconds) => Text(From(microseconds));
+
+    public static string Text(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// The query bounds for two date fields (<c>yyyy-MM-dd</c>, UTC, both days included, either may be empty). False when
