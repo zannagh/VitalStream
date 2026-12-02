@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The App Lock switch on the paired screen. (The settings screen is I5; this moves there then.)
+/// The App Lock switch, on the settings screen.
 struct AppLockSection: View {
     let lock: AppLock
 

@@ -5,13 +5,11 @@ import VitalStreamKit
 struct RootView: View {
     @Environment(PairingStore.self) private var pairing
     @Environment(\.scenePhase) private var scenePhase
+    /// The demo is only offered before pairing and never stored.
+    @State private var isDemo = false
 
     var body: some View {
-        NavigationStack {
-            screen
-                .navigationTitle("VitalStream")
-                .navigationBarTitleDisplayMode(.inline)
-        }
+        content
         .task { pairing.load() }
         .onChange(of: AppServices.shared.lock.showsCover, initial: true) {
             AppServices.shared.lockPresenter.refresh()
@@ -33,6 +31,19 @@ struct RootView: View {
     }
 
     @ViewBuilder
+    private var content: some View {
+        if isDemo {
+            DemoRootView { isDemo = false }
+        } else {
+            NavigationStack {
+                screen
+                    .navigationTitle("VitalStream")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
+    @ViewBuilder
     private var screen: some View {
         switch pairing.state {
         case .loading:
@@ -41,7 +52,7 @@ struct RootView: View {
         case .unavailable:
             UnavailableView()
         case .enterServer:
-            ServerEntryView()
+            ServerEntryView { isDemo = true }
         case .confirmServer(let server):
             ConfirmServerView(server: server)
         case .signIn(let server):
