@@ -27,7 +27,7 @@ struct SyncDiagnosticsTests {
         #expect((heart.anchor, heart.lastError) == (.partial, SyncStop.offline.explanation))
         #expect(sleep.anchor == AnchorProgress.none)
         #expect(stepsAfterLaunch.anchor == .saved)
-        #expect(TypeDiagnostics.make(type: "HKCategoryTypeIdentifierHeadache", state: nil, progress: nil).group == nil)
+        #expect(TypeDiagnostics.make(type: "HKCategoryTypeIdentifierSyntheticUnmapped", state: nil, progress: nil).group == nil)
     }
 
     @Test func theModelShowsHealthNextToTheSync() async {
