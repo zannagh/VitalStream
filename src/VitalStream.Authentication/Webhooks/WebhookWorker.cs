@@ -13,7 +13,8 @@ namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
 /// Looks every few seconds for webhooks that may have something to send and gives each one attempt, a few accounts at a
-/// time, so a slow target never holds up more than its own account. Also drops old log rows.
+/// time, so a slow target never holds up more than its own account. Once an hour it also drops old log rows and tells
+/// owners of idle hooks.
 /// </summary>
 public sealed partial class WebhookWorker(IServiceScopeFactory scopes, IOptions<WebhookOptions> options, TimeProvider time, ILogger<WebhookWorker> logger)
     : BackgroundService
@@ -104,7 +105,9 @@ public sealed partial class WebhookWorker(IServiceScopeFactory scopes, IOptions<
         nextPurge = now.AddHours(1);
         var before = now - WebhookPolicy.LogRetention;
         await using var scope = scopes.CreateAsyncScope();
-        await using var context = scope.ServiceProvider.GetRequiredService<BoundContextFactory>().For(null);
+        var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
+        await WebhookIdleNotices.AddAsync(contexts, now, cancellationToken);
+        await using var context = contexts.For(null);
         await context.WebhookDeliveries.IgnoreQueryFilters()
             .Where(d => d.CreatedAt < before && d.Status != WebhookDeliveryStatus.Pending)
             .ExecuteDeleteAsync(cancellationToken);

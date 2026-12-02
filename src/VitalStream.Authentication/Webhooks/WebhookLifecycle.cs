@@ -39,7 +39,9 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
             return (WebhookOutcome.Tampered, null);
         }
 
-        var result = await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups), webhook, cancellationToken);
+        // An expiry starts again with the same length.
+        int? days = credential.ExpiresAt == WebhookPolicy.NoExpiry ? null : (int)Math.Ceiling((credential.ExpiresAt - credential.CreatedAt).TotalDays);
+        var result = await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups, days), webhook, cancellationToken);
         if (result.Outcome == WebhookOutcome.Done)
         {
             await revocation.RevokeAsync(userId, sessionId, credential.Id, asLeaked: false, cancellationToken);

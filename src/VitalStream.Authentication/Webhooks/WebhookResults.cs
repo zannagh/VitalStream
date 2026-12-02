@@ -62,6 +62,7 @@ public sealed class WebhookResults(BoundContextFactory contexts, TimeProvider ti
         {
             webhook.Cursor = Math.Max(webhook.Cursor, row.ThroughSeq);
             webhook.ConsecutiveFailures = 0;
+            webhook.LastSuccessAt = now;
             webhook.NextAttemptAt = null;
             return;
         }

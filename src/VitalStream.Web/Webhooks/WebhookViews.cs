@@ -30,8 +30,12 @@ public static class WebhookViews
             State(r.Webhook, r.Credential, gate, epoch, time.GetUtcNow()),
             r.Webhook.ConsecutiveFailures,
             r.Webhook.CreatedAt,
-            r.Credential.ExpiresAt))];
+            r.Webhook.LastSuccessAt,
+            Expiry(r.Credential.ExpiresAt)))];
     }
+
+    /// <summary>The expiry to show: null for a webhook that does not expire.</summary>
+    public static DateTimeOffset? Expiry(DateTimeOffset stored) => stored == WebhookPolicy.NoExpiry ? null : stored;
 
     private static string State(Webhook webhook, ApiCredential credential, WebhookGate gate, int epoch, DateTimeOffset now)
     {

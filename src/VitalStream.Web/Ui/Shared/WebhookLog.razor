@@ -1,0 +1,66 @@
+@* The newest deliveries of one webhook. *@
+@using VitalStream.Web.Webhooks
+
+@if (Deliveries.Count == 0)
+{
+    <p class="empty">Nothing was sent in the last 7 days.</p>
+}
+else
+{
+    <form method="post" @formname="redeliver" @onsubmit="OnRedeliver">
+        <AntiforgeryToken />
+        <div class="scroll" role="region" aria-label="Deliveries" tabindex="0">
+            <table class="stack">
+                <thead>
+                    <tr>
+                        <th scope="col">Started</th>
+                        <th scope="col">Event</th>
+                        <th scope="col">Result</th>
+                        <th scope="col">Tries</th>
+                        <th scope="col">Time taken</th>
+                        <th scope="col">Again</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in Deliveries)
+                    {
+                        <tr>
+                            <th scope="row"><Moment At="d.CreatedAt" /></th>
+                            <td data-label="Event">@d.Event</td>
+                            <td data-label="Result">@Result(d)</td>
+                            <td data-label="Tries">@d.Attempts</td>
+                            <td data-label="Time taken">@(d.DurationMs is { } ms ? ms + " ms" : "")</td>
+                            <td data-label="Again">
+                                @if (d.Status != "pending")
+                                {
+                                    <button type="submit" name="Delivery" value="@d.Id">Send again</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </form>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WebhookDeliveryView> Deliveries { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public EventCallback OnRedeliver { get; set; }
+
+    private static string Result(WebhookDeliveryView d)
+    {
+        var why = d.HttpStatus is { } status ? $"HTTP {status}" : d.Failure switch
+        {
+            "timeout" => "no answer in time",
+            "address" => "address not allowed or not found",
+            "connection" => "could not connect",
+            _ => string.Empty,
+        };
+        var state = d.Status switch { "delivered" => "Delivered", "failed" => "Failed", _ => "Waiting" };
+        return why.Length == 0 ? state : $"{state} ({why})";
+    }
+}
