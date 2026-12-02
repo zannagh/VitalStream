@@ -924,7 +924,8 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
   messages, scopes and all other values are dropped. Keep templates constant (the build enforces it) and never add a
   field that can hold health data, a secret or client-chosen text.
 * **Request log:** `RequestLogMiddleware` writes one Information line per request: method, route template (never the
-  path), status and duration. Health probes are Debug. Never add the query string, body, headers, user or device
+  path), status and duration. Health probes are Debug: a pod that only receives the kubelet's probes logs nothing at
+  Information. To see them, set `Logging__LogLevel__VitalStream.Web.Logging.RequestLogMiddleware=Debug`. Never add the query string, body, headers, user or device
   identifiers, type names or counts to it; `RequestLogTests` checks a query and a body stay out.
 * **Key ring:** the data protection keys live only in `VitalStream:Keys:DataProtectionDirectory`, encrypted under a
   key derived from the instance pepper (`DataProtectionSetup`); never in the database or the image.
