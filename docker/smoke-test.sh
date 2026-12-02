@@ -6,9 +6,16 @@
 set -euo pipefail
 
 image="$1"
-name="vitalstream-smoke-$$"
+# Runners that are containers may share one docker daemon, so the names must not collide between jobs: CI ids, plus a
+# random suffix (also when the ids are unset).
+unique="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}-${GITHUB_JOB:-job}-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+unique="${unique//[^A-Za-z0-9_.-]/-}"
+name="vitalstream-smoke-$unique"
 context="$(mktemp -d)"
-keyed="vitalstream-smoke-keyed:$$"
+keyed="vitalstream-smoke-keyed:$unique"
+# curl 8.11.1, by the digest of its multi-platform image. The requests below come from a container on the default bridge
+# network: the container's published ports would be on the daemon's host, which a containerised runner cannot reach.
+curl_image="curlimages/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69"
 trap 'docker rm -f "$name" "$name-keyed" >/dev/null 2>&1 || true; docker rmi -f "$keyed" >/dev/null 2>&1 || true; rm -f "$context/run/secrets/vitalstream-keys"; rmdir "$context/run/secrets" "$context/run" "$context" 2>/dev/null || true' EXIT
 
 fail() {
@@ -76,25 +83,31 @@ if migration="$(docker run --rm --read-only --tmpfs /tmp --cap-drop ALL -e "Conn
 fi
 grep -q 'MigrateCommand' <<<"$migration" || fail "migrate did not run: $migration"
 
-# Requests through a published port reach the container from the default bridge network.
+# Requests from another container on the default bridge network, which reach this one by its address.
 bridge="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Subnet}}')"
 docker run -d --name "$name" \
     --read-only --cap-drop ALL --security-opt no-new-privileges --ulimit memlock=-1 \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test \
     -e "ConnectionStrings__VitalStream=$database" \
     -e "VitalStream__Hosting__TrustedProxies__0=$bridge" \
-    -p 127.0.0.1::8080 -p 127.0.0.1::8081 "$keyed" >/dev/null
+    "$keyed" >/dev/null
 
-# 8081 is published here only so that the test can reach it.
-base="http://$(docker port "$name" 8080/tcp | head -n 1)"
-internal="http://$(docker port "$name" 8081/tcp | head -n 1)"
+address="$(docker container inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' "$name")"
+[[ -n "$address" ]] || fail "the container has no address on the default bridge network"
+base="http://$address:8080"
+internal="http://$address:8081"
+
+curl_in_container() {
+    docker run --rm "$curl_image" "$@"
+}
+
 for _ in $(seq 1 30); do
-    curl --silent --fail "$base/alive" >/dev/null && break
+    curl_in_container --silent --fail --max-time 3 "$base/alive" >/dev/null && break
     sleep 1
 done
 
 status() {
-    curl --silent --output /dev/null --write-out '%{http_code}' "$@"
+    curl_in_container --silent --max-time 5 --output /dev/null --write-out '%{http_code}' "$@"
 }
 
 # A request as the public host name, which anything but a health probe needs.
