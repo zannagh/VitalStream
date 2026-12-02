@@ -161,6 +161,10 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     /// its gateway address: stable for a network, but coarse, since many home routers share an address.
     private func currentIdentity(gateway: String?) async -> NetworkIdentity? {
         let name = ContextSettings.showsNetworkName ? await WifiNetwork.currentName() : nil
+        // Recording may have been turned off while the name was read: no secret is made again after it was erased.
+        guard running, ContextSettings.isRecording else {
+            return nil
+        }
         return NetworkIdentity.make(
             name: name, fallback: gateway, nameAllowed: ContextSettings.showsNetworkName, secret: ContextSecret.load())
     }

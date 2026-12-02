@@ -97,9 +97,24 @@ public sealed class KeyManifestUpdates(
     /// </summary>
     public async Task<bool> SetContextDataAsync(Guid userId, Guid sessionId, bool enabled, CancellationToken cancellationToken)
     {
-        var (user, _) = await LoadAsync(userId, cancellationToken);
-        return user?.IdentityPublicKey is not null
-            && await PublishAsync(user, sessionId, null, null, null, cancellationToken, enabled);
+        var (user, rows) = await LoadAsync(userId, cancellationToken);
+        if (user?.IdentityPublicKey is null)
+        {
+            return false;
+        }
+
+        // An account older than context data has no keys for its groups: turning it on creates them, as a rotation adds
+        // a missing group. Each is published on its own first (still unlisted), then the switch lists them.
+        foreach (var group in new[] { TypeGroup.Location, TypeGroup.Device })
+        {
+            if (enabled && !rows.Any(r => r.Group == group) && !await RotateGroupAsync(userId, sessionId, group, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        (user, _) = await LoadAsync(userId, cancellationToken);
+        return user is not null && await PublishAsync(user, sessionId, null, null, null, cancellationToken, enabled);
     }
 
     private static bool Hand(UnlockedKeys keys, TypeGroup group, int epoch, Key key)
@@ -174,7 +189,7 @@ public sealed class KeyManifestUpdates(
                 return true;
             }
 
-            var manifest = ManifestRows.Build(current, counter.Value, instance.QueueSigningPublicKey, rows, stored);
+            var manifest = ManifestRows.Build(current, counter.Value, instance.QueueSigningPublicKey, rows, stored, contextData);
             if (!vault.TryUse(sessionId, user.Id, k => k.AreCurrentFor(current) ? ManifestSigner.Sign(manifest, k.IdentityKey!) : null, out var signed)
                 || signed is null)
             {

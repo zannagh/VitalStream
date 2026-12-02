@@ -33,6 +33,7 @@ final class AppServices {
                 AppServices.shared.writes.reset()
                 AppServices.shared.notices.reset()
                 ContextSettings.isEnabled = false
+                ContextSettings.accountAllows = false
                 AppServices.shared.context.turnOff()
             }
             SyncConsent.forget()

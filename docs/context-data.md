@@ -25,7 +25,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - The phone records only while its toggle is on **and** the last verified manifest lists the two groups; it checks that
   before recording and before sending. When the manifest drops them, recording stops and the unsent log is erased.
 - Events wait in one file on the phone (readable after first unlock, not backed up, 28 days and 5,000 events at most;
-  event numbers are never reused, even after a wipe). They are sealed and sent with the normal sync, dropped from the
+  event numbers are never reused, even after a wipe or an unreadable file; nothing older than 28 days is sent). They are sealed and sent with the normal sync, dropped from the
   file once acknowledged, and follow "Upload over mobile data": they are small, so they go on cellular unless that
   setting is Off.
 - A Wi-Fi join takes one location fix at reduced accuracy (about 100 m), at most once in ten minutes.
@@ -35,14 +35,17 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - The account switch is the **signed key manifest**: the `location` and `device` group keys are listed in it only while
   the owner has context data on. Turning it on or off publishes a new manifest (counter up, signed with the identity key
   in the unlocked session), so a database writer cannot turn it on: the upload check also needs the group in the
-  anchored manifest. `users.context_data_enabled` mirrors it for the pages. A full key rotation starts with it off.
+  anchored manifest. `users.context_data_enabled` mirrors it for the pages. A full key rotation and an account reset start with it off.
+  Every other manifest (a group rotation, a new queue-signing key) carries the context state of the signed manifest it
+  replaces, never the database flag. Turning it on for an account older than this feature first creates the two group
+  keys.
   While off, a batch of either group is refused with **423**; the phone pauses only those groups for six hours and
   everything else syncs.
 - The owner turns it on or off on `/security/context`; every change needs the passphrase typed in the last 10 minutes.
   Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).
-- Existing accounts get the two group keys through key rotation, as for symptoms and routes (D36); phones skip a group
-  without a key. Deploy the server before a phone build that sends these types.
+- Existing accounts get the two group keys when the owner turns context data on (or by key rotation); phones skip a
+  group without a key. Deploy the server before a phone build that sends these types.
 - `/context` lists points and events for one day (UTC) in time order, in an unlocked session only. No map and no
   third-party tiles; the day is sent as a form post so it stays out of addresses and logs.
 

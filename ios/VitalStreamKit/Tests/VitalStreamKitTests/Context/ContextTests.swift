@@ -186,6 +186,41 @@ import Testing
         #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).map(\.sequence) == [4])
     }
 
+    @Test func anUnreadableFileNeverSendsTheNumbersBackToZero() throws {
+        let log = log()
+        log.record(Self.place())
+        log.record(Self.place())
+        try Data("not json".utf8).write(to: directory.appendingPathComponent("events.json"))
+
+        log.record(Self.place())
+
+        #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).map(\.sequence) == [3])
+    }
+
+    @Test func nothingOlderThanTheRetentionIsSent_EvenIfItIsStillInTheFile() {
+        var now = Date()
+        let clock = Locked(now)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let log = FileContextEventLog(url: directory.appendingPathComponent("events.json"), now: { clock.withLock { $0 } })
+        log.record(Self.place(now))
+        now = now.addingTimeInterval(FileContextEventLog.retention + 60)
+        clock.withLock { $0 = now }
+
+        #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).isEmpty)
+    }
+
+    @Test func samplesReadBeforeTheSourceRefusedThemAreDroppedNotSent() async throws {
+        let sample = FakeHealthSource.sample()
+        let base = FakeHealthSource(["HKQuantityTypeIdentifierHeartRate": [([sample], [])]])
+        let refusing = RefusingSource(base: base)
+
+        _ = try await fixture.engine(refusing).run()
+
+        #expect(fixture.server.batches.isEmpty)
+        // The page counted as read: the anchor moved on, so it is not sent later either.
+        #expect(fixture.states.state.withLock { $0?.historyAnchors["HKQuantityTypeIdentifierHeartRate"] } != nil)
+    }
+
     @Test func eventsTheServerAcknowledgedAreDroppedFromTheLog() async throws {
         let log = log()
         log.record(Self.place())
@@ -235,5 +270,24 @@ private struct ContextRefusing: DeviceRequesting {
             throw APIError.status(423)
         }
         return try await server.send(path, method: method, body: body)
+    }
+}
+
+/// A source that reads normally but no longer allows anything to be sent.
+private struct RefusingSource: HealthChangeSource {
+    let base: FakeHealthSource
+
+    var types: [String] { base.types }
+
+    func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges {
+        try await base.changes(of: type, in: window, after: anchor, limit: limit)
+    }
+
+    func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry {
+        .gone
+    }
+
+    func mayUpload(type: String) -> Bool {
+        false
     }
 }
