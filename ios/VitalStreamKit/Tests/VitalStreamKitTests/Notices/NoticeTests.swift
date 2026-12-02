@@ -158,6 +158,86 @@ struct NoticeTests {
         #expect(center.cancelFailed && center.feed == nil)
     }
 
+    private struct FailingDevice: DeviceRequesting {
+        let error: any Error
+        func send(_ path: String, method: String, body: Data?) async throws -> Data { throw error }
+    }
+
+    private struct NotPending: DeviceRequesting {
+        static let body = #"{"notices":[]}"#
+        func send(_ path: String, method: String, body: Data?) async throws -> Data {
+            if method == "DELETE" { throw APIError.status(404) }
+            return Data(Self.body.utf8)
+        }
+    }
+
+    @Test func aCancelOfSomethingNoLongerPendingCountsAsDone() async {
+        let center = NoticeCenter(source: NoticeClient(device: NotPending()), log: SeenNotices())
+        await center.cancel(.reset)
+        #expect(!center.cancelFailed && center.feed != nil)
+    }
+
+    @Test func aServerThatForgotThisPhoneEndsThePairingOnce() async {
+        for error: any Error in [DeviceSessionError.unpaired, APIError.unauthorized] {
+            let calls = Locked(0)
+            let center = NoticeCenter(
+                source: NoticeClient(device: FailingDevice(error: error)), log: SeenNotices(), onUnpaired: { calls.withLock { $0 += 1 } })
+            await center.cancel(.deletion)
+            #expect(calls.withLock { $0 } == 1 && center.feed == nil && !center.cancelFailed)
+        }
+        let other = Locked(0)
+        let center = NoticeCenter(
+            source: NoticeClient(device: FailingDevice(error: APIError.status(409))), log: SeenNotices(),
+            onUnpaired: { other.withLock { $0 += 1 } })
+        await center.cancel(.deletion)
+        #expect(other.withLock { $0 } == 0 && center.cancelFailed)
+    }
+
+    private final class SlowCancel: NoticeSource {
+        let feeds = Locked(0)
+        func feed() async throws -> NoticeFeed {
+            feeds.withLock { $0 += 1 }
+            return NoticeFeed(notices: [])
+        }
+        func cancel(_ pending: PendingRequest) async throws {
+            try await Task.sleep(for: .milliseconds(80))
+        }
+    }
+
+    @Test func aWipeDuringTheCancelStopsBeforeTheReload() async {
+        let source = SlowCancel()
+        let center = NoticeCenter(source: source, log: SeenNotices())
+        let task = Task { await center.cancel(.reset) }
+        try? await Task.sleep(for: .milliseconds(20))
+        center.reset()
+        await task.value
+        #expect(source.feeds.withLock { $0 } == 0 && center.feed == nil)
+    }
+
+    private final class TwoSpeeds: NoticeSource {
+        let calls = Locked(0)
+        let old = NoticeItem(id: UUID(), kind: "GroupRotated", createdAt: Date())
+        let new = NoticeItem(id: UUID(), kind: "DeviceEnrolled", createdAt: Date())
+        func feed() async throws -> NoticeFeed {
+            if calls.withLock({ $0 += 1; return $0 }) == 1 {
+                try await Task.sleep(for: .milliseconds(80))
+                return NoticeFeed(notices: [old])
+            }
+            return NoticeFeed(notices: [new])
+        }
+        func cancel(_ pending: PendingRequest) async throws {}
+    }
+
+    @Test func anOlderLoadNeverOverwritesANewerOne() async {
+        let source = TwoSpeeds()
+        let center = NoticeCenter(source: source, log: SeenNotices())
+        let slow = Task { await center.load() }
+        try? await Task.sleep(for: .milliseconds(20))
+        await center.cancel(.reset)
+        await slow.value
+        #expect(center.feed?.notices.map(\.id) == [source.new.id] && !center.isLoading)
+    }
+
     // MARK: Demo isolation
 
     private final class Counting: URLProtocol {
