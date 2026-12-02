@@ -1,28 +1,51 @@
 import Foundation
 @testable import VitalStreamKit
 
-/// Pages per type; the anchor is the number of the next page.
+/// Pages per type and window; the anchor is the number of the next page. `history` is read before the recent window's
+/// start, `recent` from it on.
 final class FakeHealthSource: HealthChangeSource {
     let types: [String]
-    private let pages: [String: [HealthChanges]]
+    private let history: [String: [HealthChanges]]
+    private let recent: [String: [HealthChanges]]
     private let log = Locked<[String]>([])
+    private let failing = Locked<Set<String>>([])
 
+    /// Each query as `type` (history) or `type@recent`.
     var queries: [String] {
         log.withLock { $0 }
     }
 
-    init(_ pages: [String: [(added: [HealthSample], deleted: [UUID])]]) {
-        types = pages.keys.sorted()
-        self.pages = pages.mapValues { list in
-            list.enumerated().map { HealthChanges(added: $1.added, deleted: $1.deleted, anchor: Data([UInt8($0 + 1)])) }
-        }
+    var historyQueries: [String] {
+        queries.filter { !$0.hasSuffix("@recent") }
     }
 
-    func changes(of type: String, after anchor: Data?, limit: Int) async throws -> HealthChanges {
-        log.withLock { $0.append(type) }
+    init(
+        _ pages: [String: [(added: [HealthSample], deleted: [UUID])]],
+        recent: [String: [(added: [HealthSample], deleted: [UUID])]] = [:]
+    ) {
+        types = Set(pages.keys).union(recent.keys).sorted()
+        history = pages.mapValues(Self.numbered)
+        self.recent = recent.mapValues(Self.numbered)
+    }
+
+    /// Queries of `type` throw from now on.
+    func fail(_ type: String) {
+        _ = failing.withLock { $0.insert(type) }
+    }
+
+    func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges {
+        let isRecent = if case .startingFrom = window { true } else { false }
+        log.withLock { $0.append(isRecent ? type + "@recent" : type) }
+        if failing.withLock({ $0.contains(type) }) {
+            throw SyncStop.healthLocked
+        }
         let index = Int(anchor?.first ?? 0)
-        let list = pages[type] ?? []
-        return index < list.count ? list[index] : HealthChanges(added: [], deleted: [], anchor: anchor)
+        let list = (isRecent ? recent : history)[type] ?? []
+        return index < list.count ? list[index] : HealthChanges(added: [], deleted: [], anchor: anchor ?? Data([0]))
+    }
+
+    private static func numbered(_ list: [(added: [HealthSample], deleted: [UUID])]) -> [HealthChanges] {
+        list.enumerated().map { HealthChanges(added: $1.added, deleted: $1.deleted, anchor: Data([UInt8($0 + 1)])) }
     }
 
     static func sample(_ type: String = "HKQuantityTypeIdentifierHeartRate", padding: Int = 0) -> HealthSample {

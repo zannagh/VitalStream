@@ -84,13 +84,33 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   signed by the pinned queue-signing key and be at most 5 minutes from the phone's clock. A for-cause rotation waits for
   Face ID or the passcode and "This was me". A broken chain or a rollback stops sync and says why; the way on is to
   unpair and pair again. Nothing is read, sealed or sent before the gate passed.
-- **Upload.** Group by group, one anchored query page (500) per type, sealed in batches of one group (at most 500
-  samples and 1 MiB, a fresh data key each). Deletions go to `/sync/v1/deletes`. Anchors are saved only after the
-  server acknowledged. A retry sends the same bytes; after a restart the same samples are sealed again and the server
-  refuses those it holds. On 409 the manifest is fetched again and, if the keys moved on, the page is sealed anew.
-- **State.** `Application Support/VitalStream/sync-state.json` holds anchors, the last complete sync and the random
-  salt of the source ids (so the server cannot guess source apps). No secrets; excluded from backups. When each type
-  last sent something is kept in memory only. Wiping the pairing removes the file and the "syncing is on" setting. The
+- **Upload.** In rounds: each round reads one anchored query page (500) of every type of every group, so no type's
+  long history holds the others back. A round goes group by group, starting with the group whose turn it is (saved in
+  the state after each group), so a run cut short by the system hands the next group its turn rather than starting
+  over with the first. Each type is read in two windows by start date: the last 14 days first (so
+  recent data of every type arrives early), then everything before. A round's pages are sealed per group in batches
+  (at most 500 samples and 1 MiB, a fresh data key each) and that group's anchors are saved only after the server
+  acknowledged them. Deletions go to `/sync/v1/deletes`. A retry sends the same bytes; after a restart the same samples
+  are sealed again and the server refuses those it holds (they cost no upload budget). On 409 the manifest is fetched
+  again and, if the keys moved on, the page is sealed anew. A 429 with a `Retry-After` above 60 seconds, or a 413,
+  pauses uploads until then (at most 36 hours; a day for 413); nothing is read or sent before, and the anchors stay.
+  "Sync now" ends the pause.
+- **Re-scan.** A state saved by the first version is read again once from the start (its salt stays): that version
+  deleted the state, and with it every anchor, whenever the Keychain could not be read for a moment after a round,
+  and could have saved anchors while a read permission was missing. The server keeps what it already holds, but counts
+  the re-sent samples against the daily budget. The recent window goes at once; the history waits for a network that
+  is neither expensive nor in Low Data Mode, or for the iPhone to charge, and resumes where it stopped.
+- **State.** `Application Support/VitalStream/sync-state.json` holds the anchors of both windows, the start of the
+  recent window, the scan number, a pause the server asked for, the last complete sync and the random salt of the
+  source ids (so the server cannot guess source apps). No secrets; excluded from backups. When each type last sent
+  something, how many samples of it the server acknowledged and its last error are kept in memory only. Only a pairing
+  that is really gone or replaced removes the file; a Keychain that cannot be read stops the sync and keeps it.
+- **Diagnostics** (Sync diagnostics, under the sync status): per type the app reads, whether read access was asked
+  for, how many samples Health holds with the first and last start (counted on request), how many the server
+  acknowledged since the app started, the anchor state (none, partial, caught up, or saved but not checked since the
+  app started) and the last error; and, on request, which types the map does not list hold data, among those the app
+  may already read (it asks for no access). Read on the phone only; nothing of it is uploaded, and the screen is
+  covered while the app is not in the foreground, so the app switcher shows none of it. Wiping the pairing removes the file and the "syncing is on" setting. The
   manifest pin is in the Keychain.
 - **Triggers,** all through one serialized `SyncCoordinator`, so runs never overlap: HealthKit observers with
   background delivery (registered at launch, completion always called), `BGAppRefreshTask` (earliest 15 min, scheduled

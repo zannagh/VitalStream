@@ -7,6 +7,8 @@ struct SyncFixture {
     let store = InMemoryCredentialStore()
     let states = MemoryStateStore()
     let record: PairingRecord
+    /// The phone's clock; the server's freshness statement follows it.
+    let clock = Locked(FakeSyncServer.now)
 
     init() throws {
         record = try server.state.withLock { $0.keys }.pairing(deviceId: UUID())
@@ -17,10 +19,24 @@ struct SyncFixture {
         ManifestGate(store: store, device: server, now: { FakeSyncServer.now })
     }
 
-    func engine(_ source: FakeHealthSource, device: (any DeviceRequesting)? = nil) -> SyncEngine {
+    func engine(
+        _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, bulkAllowed: Bool = true
+    ) -> SyncEngine {
+        engine(source, device: device, bulk: { bulkAllowed })
+    }
+
+    func engine(
+        _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, bulk: @escaping @Sendable () async -> Bool
+    ) -> SyncEngine {
         SyncEngine(
             store: store, device: device ?? server, source: source, states: states,
-            now: { FakeSyncServer.now }, wait: { _ in })
+            now: { [clock] in clock.withLock { $0 } }, bulkAllowed: bulk, wait: { _ in })
+    }
+
+    /// Moves the phone's clock, and the server's statement with it.
+    func advance(by interval: TimeInterval) {
+        clock.withLock { $0 = $0.addingTimeInterval(interval) }
+        change { $0.statementAge -= interval }
     }
 
     func change(_ body: (inout FakeSyncServer.State) -> Void) {

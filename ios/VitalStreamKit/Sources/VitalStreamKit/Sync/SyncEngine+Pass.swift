@@ -1,0 +1,100 @@
+import Foundation
+
+extension SyncEngine {
+    /// Reads one window of every type in rounds until every type came back empty. A round gives each group one page
+    /// per open type, starting with the group whose turn it is (`SyncState.nextGroup`), and each group's pages are read
+    /// just before they are sent. Types of a group without a key are skipped; their anchors stay where they are.
+    func pass(recent: Bool, run: inout SyncRun) async throws {
+        let manifest = run.manifest
+        let readable = source.types.sorted().filter { type in
+            VS1TypeGroups.group(of: type).map { manifest.groupKey(for: $0) != nil } ?? false
+        }
+        var open = Dictionary(grouping: readable) { VS1TypeGroups.group(of: $0) ?? "" }
+        let order = open.keys.sorted()
+        while !open.isEmpty {
+            // A re-scan sends the whole history again: each round waits for Wi-Fi or charging. Recent data does not.
+            if !recent, run.state.rescanPending, await !bulkAllowed() {
+                throw SyncStop.waitingForWiFiOrPower
+            }
+            for group in Self.rotated(order, from: run.state.nextGroup) where open[group] != nil {
+                try Task.checkCancellation()
+                let types = open[group] ?? []
+                let pages = try await read(types, recent: recent, run: run)
+                let next = Self.successor(of: group, in: order)
+                try await recording(types, device: run.record.deviceId) {
+                    try await send(pages, group: group, recent: recent, next: next, run: &run)
+                }
+                let left = types.filter { pages[$0]?.isEmpty == false }
+                open[group] = left.isEmpty ? nil : left
+            }
+        }
+    }
+
+    /// `groups` starting at `start`, or at the first one after it when it is gone; sorted, so the turn survives a
+    /// change of the groups.
+    static func rotated(_ groups: [String], from start: String?) -> [String] {
+        guard let start, let index = groups.firstIndex(where: { $0 >= start }) else {
+            return groups
+        }
+        return Array(groups[index...] + groups[..<index])
+    }
+
+    static func successor(of group: String, in groups: [String]) -> String? {
+        guard let index = groups.firstIndex(of: group) else {
+            return nil
+        }
+        return groups[(index + 1) % groups.count]
+    }
+
+    private func read(_ types: [String], recent: Bool, run: SyncRun) async throws -> [String: HealthChanges] {
+        var pages: [String: HealthChanges] = [:]
+        for type in types {
+            pages[type] = try await recording([type], device: run.record.deviceId) {
+                try await source.changes(
+                    of: type, in: run.state.window(recent: recent),
+                    after: run.state.anchor(of: type, recent: recent), limit: Self.pageSize)
+            }
+        }
+        return pages
+    }
+
+    /// Uploads one group's part of a round, then saves its anchors and whose turn is next.
+    private func send(
+        _ pages: [String: HealthChanges], group: String, recent: Bool, next: String?, run: inout SyncRun
+    ) async throws {
+        let types = pages.keys.sorted()
+        let added = types.flatMap { pages[$0]?.added ?? [] }
+        try await upload(added, group: group, run: &run)
+        let deleted = types.flatMap { pages[$0]?.deleted ?? [] }
+        if !deleted.isEmpty {
+            try requireSamePairing(run.record)
+            try await uploader.delete(deleted)
+            run.report.deleted += deleted.count
+        }
+        commit(pages, recent: recent, to: &run)
+        run.state.nextGroup = next
+        try save(run.state, for: run.record)
+    }
+
+    /// Notes a failure against the types it concerns, for the diagnostics screen, and passes it on.
+    private func recording<Value>(
+        _ types: [String], device: UUID, _ body: () async throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await body()
+        } catch {
+            progressLog.failed(types, error: error, for: device)
+            throw error
+        }
+    }
+
+    /// Only called once everything in `pages` is acknowledged.
+    private func commit(_ pages: [String: HealthChanges], recent: Bool, to run: inout SyncRun) {
+        for (type, page) in pages {
+            run.state.setAnchor(page.anchor, of: type, recent: recent)
+        }
+        let received = pages.filter { !$0.value.added.isEmpty }.map(\.key)
+        seen.record(received, at: now(), for: run.record.deviceId)
+        progressLog.acknowledged(pages, recent: recent, for: run.record.deviceId)
+    }
+}

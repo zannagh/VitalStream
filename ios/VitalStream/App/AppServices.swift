@@ -11,6 +11,8 @@ final class AppServices {
     let background: BackgroundSync
     let consent: SyncConsent
     private let health: HealthAccess
+    private let engine: SyncEngine
+    private let store: HKHealthStore
 
     private init() {
         let states = FileSyncStateStore.standard()
@@ -21,6 +23,7 @@ final class AppServices {
         })
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
+        let conditions = BulkUploadConditions()
         let consent = SyncConsent(credentials: credentials)
         pairing = PairingStore.system(credentials: credentials)
         let engine = SyncEngine(
@@ -29,13 +32,23 @@ final class AppServices {
             device: pairing.deviceSession,
             source: HealthKitChangeSource(store: store),
             states: states,
-            onRotation: { await notifier.keysRotated() })
+            onRotation: { await notifier.keysRotated() },
+            bulkAllowed: { await conditions.allowed() })
+        self.engine = engine
+        self.store = store
         coordinator = SyncCoordinator(
             engine: engine, owner: SystemOwnerAuthenticator(), notifier: notifier,
             isEnabled: { consent.isGiven })
         background = BackgroundSync(coordinator: coordinator, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)
         self.consent = consent
+    }
+
+    /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only.
+    func diagnostics() -> SyncDiagnosticsModel {
+        SyncDiagnosticsModel(
+            types: HealthTypeCatalog.readable.keys.sorted(), inventory: HealthKitInventory(store: store),
+            state: { [engine] in engine.savedState() }, progress: { [engine] in engine.progress() })
     }
 
     func launch() {

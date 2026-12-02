@@ -23,7 +23,10 @@ struct SyncLocalDataTests {
         #expect(engine.lastSeen() == [Self.heart: FakeSyncServer.now])
         let saved = try #require(try fixture.states.load())
         let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
-        #expect(Set(json.keys) == ["deviceId", "anchors", "sourceSalt", "lastCompleted"])
+        #expect(Set(json.keys) == [
+            "deviceId", "sourceSalt", "lastCompleted", "scan", "windowStart", "recentAnchors", "historyAnchors",
+            "nextGroup", "rescanPending",
+        ])
         #expect(fixture.engine(source()).lastSeen().isEmpty)
     }
 

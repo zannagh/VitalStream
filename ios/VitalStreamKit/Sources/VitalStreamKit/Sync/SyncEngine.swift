@@ -1,18 +1,24 @@
 import Foundation
 
-/// One sync: verify the manifest, then, group by group, read a page of every type, seal and upload it, and save the
-/// anchors only after the server acknowledged. History comes in such chunks until nothing is left.
+/// One sync: verify the manifest, then read every type in rounds of one page each, the recent window first and the
+/// history after it, seal each group's part and upload it, and save that group's anchors only after the server
+/// acknowledged. Every type of every group gets a page in each round, so a long history of one type does not hold the
+/// others back. A refusal with a long `Retry-After` pauses uploads until then; the anchors stay.
 public struct SyncEngine: SyncRunning {
     public static let pageSize = 500
+    /// How long uploads pause after 413 (the account's storage is full); the server asks for a day too.
+    static let storageFullPause: TimeInterval = 24 * 3600
 
     private let store: any CredentialStore
-    private let source: any HealthChangeSource
+    let source: any HealthChangeSource
     private let states: any SyncStateStore
     private let gate: ManifestGate
     let uploader: BatchUploader
-    private let seen = LastSeenLog()
-    private let now: @Sendable () -> Date
+    let seen = LastSeenLog()
+    let progressLog = TypeProgressLog()
+    let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
+    let bulkAllowed: @Sendable () async -> Bool
 
     public init(
         store: any CredentialStore,
@@ -21,6 +27,7 @@ public struct SyncEngine: SyncRunning {
         states: any SyncStateStore,
         now: @escaping @Sendable () -> Date = { Date() },
         onRotation: @escaping @Sendable () async -> Void = {},
+        bulkAllowed: @escaping @Sendable () async -> Bool = { true },
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.store = store
@@ -28,8 +35,9 @@ public struct SyncEngine: SyncRunning {
         self.states = states
         self.now = now
         self.onRotation = onRotation
+        self.bulkAllowed = bulkAllowed
         gate = ManifestGate(store: store, device: device, now: now)
-        uploader = BatchUploader(device: device, wait: wait)
+        uploader = BatchUploader(device: device, wait: wait, now: now)
     }
 
     /// The stored pairing.
@@ -61,6 +69,24 @@ public struct SyncEngine: SyncRunning {
         return seen.values(for: record.deviceId)
     }
 
+    /// Per type, what this app run sent and saw (memory only), for the diagnostics screen.
+    public func progress() -> [String: TypeProgress] {
+        guard let record = try? pairing() else {
+            return [:]
+        }
+        return progressLog.values(for: record.deviceId)
+    }
+
+    public func clearPause() {
+        guard let record = try? pairing(), var state = try? states.load(), state.deviceId == record.deviceId,
+              state.pausedUntil != nil
+        else {
+            return
+        }
+        state.pausedUntil = nil
+        try? save(state, for: record)
+    }
+
     public func confirm(_ change: KeyChange) async throws {
         try await gate.confirm(change, for: try pairing())
     }
@@ -70,10 +96,18 @@ public struct SyncEngine: SyncRunning {
         // Before anything is read, sealed or sent.
         let manifest = try await verifiedManifest(for: record)
         var run = SyncRun(record: record, manifest: manifest, state: try loadState(for: record))
-        let byGroup = Dictionary(grouping: source.types) { VS1TypeGroups.group(of: $0) ?? "" }
-        for group in byGroup.keys.sorted() where !group.isEmpty {
-            try await sync(group: group, types: (byGroup[group] ?? []).sorted(), run: &run)
+        if let until = run.state.pausedUntil, until > now() {
+            throw SyncStop.limitReached(until: until)
         }
+        do {
+            try await pass(recent: true, run: &run)
+            try await pass(recent: false, run: &run)
+        } catch let stop as SyncStop {
+            try pause(after: stop, run: &run)
+            throw stop
+        }
+        run.state.pausedUntil = nil
+        run.state.rescanPending = false
         run.state.lastCompleted = now()
         try save(run.state, for: record)
         return run.report
@@ -87,61 +121,55 @@ public struct SyncEngine: SyncRunning {
         return check.manifest
     }
 
-    private func sync(group: String, types: [String], run: inout SyncRun) async throws {
-        // Without a key for the group nothing can be sealed; its anchors stay where they are.
-        var open = run.manifest.groupKey(for: group) == nil ? [] : types
-        while !open.isEmpty {
-            try Task.checkCancellation()
-            var pages: [String: HealthChanges] = [:]
-            for type in open {
-                pages[type] = try await source.changes(of: type, after: run.state.anchors[type], limit: Self.pageSize)
-            }
-            let added = open.flatMap { pages[$0]?.added ?? [] }
-            try await upload(added, group: group, run: &run)
-            let deleted = open.flatMap { pages[$0]?.deleted ?? [] }
-            if !deleted.isEmpty {
-                try requireSamePairing(run.record)
-                try await uploader.delete(deleted)
-                run.report.deleted += deleted.count
-            }
-            commit(pages, to: &run)
-            try save(run.state, for: run.record)
-            open = open.filter { pages[$0]?.isEmpty == false }
-        }
-    }
-
-    /// Only called once everything in `pages` is acknowledged.
-    private func commit(_ pages: [String: HealthChanges], to run: inout SyncRun) {
-        for (type, page) in pages {
-            run.state.anchors[type] = page.anchor ?? run.state.anchors[type]
-        }
-        let received = pages.filter { !$0.value.added.isEmpty }.map(\.key)
-        seen.record(received, at: now(), for: run.record.deviceId)
-    }
-
     private func loadState(for record: PairingRecord) throws -> SyncState {
+        let saved: SyncState?
         do {
-            if let state = try states.load(), state.deviceId == record.deviceId {
-                return state
-            }
+            saved = try states.load()
         } catch {
             throw SyncStop.storageUnavailable
         }
-        let fresh = SyncState(deviceId: record.deviceId)
+        if var state = saved, state.deviceId == record.deviceId {
+            if state.needsRescan {
+                state.startScan(now: now())
+                try save(state, for: record)
+            }
+            return state
+        }
+        let fresh = SyncState(deviceId: record.deviceId, now: now())
         // Saved at once, so the source salt stays the same if this sync stops early.
         try save(fresh, for: record)
         return fresh
     }
 
+    /// A refusal that asks to wait is remembered, so later triggers do not ask the server again before then.
+    private func pause(after stop: SyncStop, run: inout SyncRun) throws {
+        switch stop {
+        case .limitReached(let until):
+            run.state.pausedUntil = until
+        case .storageFull:
+            run.state.pausedUntil = now().addingTimeInterval(Self.storageFullPause)
+        default:
+            return
+        }
+        try save(run.state, for: run.record)
+    }
+
     /// A pairing wiped while the sync ran must not get its state file back. The wipe removes the pairing before the
-    /// file, so checking after the write catches every order.
-    private func save(_ state: SyncState, for record: PairingRecord) throws {
+    /// file, so checking after the write catches every order. Only a pairing that is really gone or replaced removes
+    /// the file: a Keychain that cannot be read for a moment stops this sync and keeps the anchors.
+    func save(_ state: SyncState, for record: PairingRecord) throws {
         do {
             try states.save(state)
         } catch {
             throw SyncStop.storageUnavailable
         }
-        if (try? pairing()) != record {
+        let current: PairingRecord?
+        do {
+            current = try pairing()
+        } catch SyncStop.notPaired {
+            current = nil
+        }
+        if current != record {
             try? states.delete()
             throw SyncStop.notPaired
         }
