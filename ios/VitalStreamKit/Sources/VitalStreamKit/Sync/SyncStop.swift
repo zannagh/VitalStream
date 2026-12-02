@@ -18,6 +18,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     case waitingForWiFiOrPower
     /// "Upload over mobile data" is Off and the iPhone is not on Wi-Fi: nothing uploads until it is.
     case mobileDataOff
+    /// 423: the account has location and device data turned off, so the server refuses it. Only that data waits.
+    case contextOff
     /// 429 with a long `Retry-After`, or 413: no upload before `until`. Nothing is lost: the anchors stay.
     case limitReached(until: Date)
     case batchRefused(Int)
@@ -54,7 +56,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     public var isWaiting: Bool {
         switch self {
         case .offline, .tryLater, .serverBusy, .serverError, .healthLocked, .healthIncomplete, .limitReached,
-             .waitingForWiFiOrPower, .mobileDataOff, .healthTimedOut, .serverTimedOut, .interrupted, .stalled: true
+             .waitingForWiFiOrPower, .mobileDataOff, .contextOff, .healthTimedOut, .serverTimedOut, .interrupted,
+             .stalled: true
         default: false
         }
     }
@@ -73,6 +76,8 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .storageFull: "The server's storage limit for this account is reached."
         case .waitingForWiFiOrPower:
             "Recent data is up to date. Your history waits for Wi-Fi or for the iPhone to charge, or for \"Upload over mobile data\" to be set to Everything."
+        case .contextOff:
+            "The account has location and device data turned off on its web page, so none of it is sent. Turn it on there, or off here."
         case .mobileDataOff:
             "Uploads over mobile data are off in Settings. VitalStream continues on Wi-Fi."
         case .limitReached(let until):
@@ -128,7 +133,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Whether this is a failure to show as the last error, not just a wait for a condition.
     public var isFailure: Bool {
         switch self {
-        case .notPaired, .waitingForWiFiOrPower, .mobileDataOff, .limitReached, .healthLocked, .interrupted: false
+        case .notPaired, .waitingForWiFiOrPower, .mobileDataOff, .contextOff, .limitReached, .healthLocked,
+             .interrupted: false
         default: true
         }
     }

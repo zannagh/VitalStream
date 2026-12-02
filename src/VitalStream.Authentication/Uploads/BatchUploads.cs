@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
@@ -79,7 +80,13 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             return UploadResult.NotAllowed;
         }
 
-        var manifest = await context.Users.Select(u => u.Manifest).SingleAsync(cancellationToken);
+        var account = await context.Users.Select(u => new { u.Manifest, u.ContextDataEnabled }).SingleAsync(cancellationToken);
+        if (!account.ContextDataEnabled && ContextData.IsContextGroup(batch.Group))
+        {
+            return new UploadResult(UploadOutcome.ContextOff);
+        }
+
+        var manifest = account.Manifest;
         if ((manifest is null ? null : anchors.Check(userId, manifest)) is not { } anchor)
         {
             return new UploadResult(UploadOutcome.Unanchored);

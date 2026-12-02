@@ -65,6 +65,7 @@ public sealed class RotationWriter(
         user.KeyEpoch = rotation.KeyEpoch;
         user.IdentityPublicKey = rotation.IdentityPublicKey;
         user.WrappedIdentityKey = rotation.WrappedIdentityKey;
+        user.ContextDataEnabled = false;
         user.ManifestCounter = counter.Value;
         user.Manifest = rotation.SignManifest(counter.Value, instance.QueueSigningPublicKey);
         context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));

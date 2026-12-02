@@ -26,7 +26,8 @@ internal sealed class SampleDecryption(Guid userId, UnlockedKeys keys, IReadOnly
             sample.EndUs,
             shortened ? PayloadText.Prefix(payload!, SampleBrowser.MaxPayloadChars) : payload,
             shortened,
-            sample.TooLarge);
+            sample.TooLarge,
+            sample.Uuid);
     }
 
     public void Dispose()

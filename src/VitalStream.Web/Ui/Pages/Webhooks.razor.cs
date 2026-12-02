@@ -90,7 +90,7 @@ public partial class Webhooks
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
         var invalid = chosen.Count == 0 ? "Choose at least one data group it sends." : null;
         invalid ??= RestrictedGroups.Unconfirmed(chosen, Http.Request.Form) is { } noun ? $"Confirm that the webhook may send your {noun}." : null;
-        var request = new WebhookRequest(Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days);
+        var request = new WebhookRequest(Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days, RestrictedGroups.Confirmed(Http.Request.Form));
         if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, Http.RequestAborted)))
         {
             (chosen, Name, Url, PublicKey) = ([], null, null, null);

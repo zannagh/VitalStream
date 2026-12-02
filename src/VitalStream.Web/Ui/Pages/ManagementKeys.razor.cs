@@ -54,7 +54,7 @@ public partial class ManagementKeys
         var form = Http.Request.Form;
         chosen = [.. form["Groups"].OfType<string>()];
         var request = new ManagementKeyRequest(
-            form["Name"], form["Manage"] == "yes", form["Deliveries"] == "yes", [.. chosen], int.TryParse(form["Hours"], out var hours) ? hours : null, form["PublicKey"]);
+            form["Name"], form["Manage"] == "yes", form["Deliveries"] == "yes", [.. chosen], int.TryParse(form["Hours"], out var hours) ? hours : null, form["PublicKey"], RestrictedGroups.Confirmed(form));
         error = RestrictedGroups.Unconfirmed(chosen, form) is { } noun ? $"Confirm that its webhooks may send your {noun}."
             : request.Scopes() is null ? "Choose what it may do and at least one data group."
             : !ClientPublicKey.TryParse(request.PublicKey, out _) ? "The public key is not valid. Paste the line the key pair command printed."

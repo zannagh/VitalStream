@@ -19,7 +19,7 @@ internal static class ManagementFlows
 
     public static async Task<(Guid Id, string Key)> KeyAsync(Browser browser, string[] groups, bool manage = true, bool deliveries = true, int? hours = null)
     {
-        using var response = await browser.PostAsync("/account/management-keys", new { name = "Synthetic agent", manage, readDeliveries = deliveries, groups, expiresInHours = hours, publicKey = ReceiverKey.PublicText });
+        using var response = await browser.PostAsync("/account/management-keys", new { name = "Synthetic agent", manage, readDeliveries = deliveries, groups, confirmedGroups = groups, expiresInHours = hours, publicKey = ReceiverKey.PublicText });
         response.EnsureSuccessStatusCode();
         var created = await response.Content.ReadFromJsonAsync<JsonElement>();
         return (created.GetProperty("id").GetGuid(), created.GetProperty("credential").GetString()!);

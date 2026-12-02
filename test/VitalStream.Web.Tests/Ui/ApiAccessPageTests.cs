@@ -136,6 +136,8 @@ public sealed class ApiAccessPageTests
     [PostgresTheory]
     [InlineData("symptoms", "ConfirmSymptoms", "symptom data")]
     [InlineData("routes", "ConfirmRoutes", "workout routes")]
+    [InlineData("location", "ConfirmLocation", "location points")]
+    [InlineData("device", "ConfirmDevice", "device events")]
     public async Task ReadingTheSymptomsOrRoutesGroup_NeedsItsOwnConfirmation_NotTheReproductiveOne(string group, string field, string noun)
     {
         await using var host = IdentityHost.Start();
