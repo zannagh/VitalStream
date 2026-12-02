@@ -6,8 +6,12 @@ import VitalStreamKit
 struct SyncDiagnosticsView: View {
     @State private var model = AppServices.shared.diagnostics()
 
+    private let breadcrumb = AppServices.shared.breadcrumb
+    private let unsupported = HealthTypeCatalog.unsupported()
+
     var body: some View {
         List {
+            lastRun
             Section {
                 Button("Count samples in Health", systemImage: "number") {
                     Task { await model.countAll() }
@@ -31,6 +35,7 @@ struct SyncDiagnosticsView: View {
                 }
             }
             unmapped
+            notOnThisSystem
             Section {
                 ForEach(model.rows) { row in
                     TypeDiagnosticsRow(row: row)
@@ -41,8 +46,38 @@ struct SyncDiagnosticsView: View {
         }
         .privacyCover()
         .navigationTitle("Sync diagnostics")
-        .task { await model.load() }
+        .task {
+            breadcrumb.begin(.diagnostics)
+            defer { breadcrumb.end(.diagnostics) }
+            await model.load()
+        }
         .refreshable { model.refresh() }
+    }
+
+    @ViewBuilder
+    private var lastRun: some View {
+        if !breadcrumb.unfinished.isEmpty {
+            Section {
+                ForEach(breadcrumb.unfinished, id: \.self) { phase in
+                    Label(phase.rawValue, systemImage: "exclamationmark.triangle")
+                }
+            } header: {
+                Text("Unfinished when the app last ended")
+            } footer: {
+                Text("The app crashed or iOS ended it during this step.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var notOnThisSystem: some View {
+        if !unsupported.isEmpty {
+            Section("Not known to this iOS version, skipped") {
+                ForEach(unsupported, id: \.self) { type in
+                    Text(TypeDiagnosticsRow.shortName(type))
+                }
+            }
+        }
     }
 
     @ViewBuilder

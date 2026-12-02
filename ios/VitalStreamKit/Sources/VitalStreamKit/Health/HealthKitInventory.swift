@@ -5,9 +5,15 @@ public struct HealthKitInventory: HealthInventory {
     static let countPage = 10_000
 
     private let store: HKHealthStore
+    private let authorization: HealthAuthorization
 
     public init(store: HKHealthStore) {
+        self.init(store: store, authorization: HealthAuthorization(store: store))
+    }
+
+    init(store: HKHealthStore, authorization: HealthAuthorization) {
         self.store = store
+        self.authorization = authorization
     }
 
     public func requestStatus(of type: String) async -> HealthRequestStatus {
@@ -19,16 +25,10 @@ public struct HealthKitInventory: HealthInventory {
             }
             return Self.combined(statuses)
         }
-        guard let sampleType = HealthTypeCatalog.sampleType(named: type),
-              let status = try? await store.statusForAuthorizationRequest(toShare: [], read: [sampleType])
-        else {
+        guard let sampleType = HealthTypeCatalog.sampleType(named: type) else {
             return .unknown
         }
-        switch status {
-        case .shouldRequest: return .notAsked
-        case .unnecessary: return .asked
-        default: return .unknown
-        }
+        return await authorization.requestStatus(read: [sampleType])
     }
 
     /// A correlation counts as asked once all its members are; one not asked yet makes it not asked.

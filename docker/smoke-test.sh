@@ -126,5 +126,7 @@ as_host() {
 [[ "$(as_host -H 'X-Forwarded-Proto: https' "$base/page")" == 404 ]] || fail "the trusted proxy was not believed"
 [[ "$(as_host -X POST -H 'X-Forwarded-Proto: https' "$base/page")" == 403 ]] || fail "a POST without Origin passed"
 [[ "$(as_host -X TRACE "$base/page")" == 405 ]] || fail "TRACE was not refused"
+# The application user must be able to read the static web files (a strict umask at build time once broke them).
+[[ "$(as_host -H 'X-Forwarded-Proto: https' "$base/css/base.css")" == 200 ]] || fail "a static web file is not served"
 
 echo "smoke test passed"
