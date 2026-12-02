@@ -41,13 +41,16 @@ public sealed class AppleKeyRing : IDisposable
         }
 
         var key = new AppleKeyRingKey(PepperSubkey.Derive(pepper, AppleKeyRingKey.Label));
+        AppleKeyRingMigration.SealLegacyKeys(directory, key, logger ?? NullLogger<AppleKeyRing>.Instance);
         var services = new ServiceCollection();
         services.AddSingleton(key);
         services.AddDataProtection()
             .SetApplicationName(ApplicationName);
         var repository = new AppleKeyRingRepository(
             new FileSystemXmlRepository(new DirectoryInfo(directory), NullLoggerFactory.Instance),
-            logger ?? NullLogger<AppleKeyRing>.Instance);
+            logger ?? NullLogger<AppleKeyRing>.Instance,
+            key,
+            AppleKeyRingKey.Label);
         services.Configure<KeyManagementOptions>(options =>
         {
             options.XmlRepository = repository;

@@ -15,7 +15,11 @@ namespace VitalStream.Authentication.Apple.KeyRing;
 /// the pepper, could plant a key they know. The check allows exactly the shape this key ring writes; any other key is
 /// left out, and so cannot seal or open anything.
 /// </summary>
-public sealed partial class AppleKeyRingRepository(IXmlRepository inner, ILogger logger) : IXmlRepository
+public sealed partial class AppleKeyRingRepository(
+    IXmlRepository inner,
+    ILogger logger,
+    AppleKeyRingKey key,
+    string label) : IXmlRepository
 {
     private static readonly XNamespace Schema = "http://schemas.asp.net/2015/03/dataProtection";
 
@@ -24,7 +28,7 @@ public sealed partial class AppleKeyRingRepository(IXmlRepository inner, ILogger
         var accepted = new List<XElement>();
         foreach (var element in inner.GetAllElements())
         {
-            if (element.Name != "key" || IsWrapped(element))
+            if (element.Name != "key" || (IsWrapped(element) && IsSealed(element)))
             {
                 accepted.Add(element);
                 continue;
@@ -38,9 +42,18 @@ public sealed partial class AppleKeyRingRepository(IXmlRepository inner, ILogger
         return new ReadOnlyCollection<XElement>(accepted);
     }
 
-    public void StoreElement(XElement element, string friendlyName) => inner.StoreElement(element, friendlyName);
+    public void StoreElement(XElement element, string friendlyName)
+    {
+        if (element.Name == "key")
+        {
+            element = new XElement(element);
+            element.SetAttributeValue(KeyRingSeal.AttributeName, KeyRingSeal.Compute(key, label, element));
+        }
 
-    private static bool IsWrapped(XElement key)
+        inner.StoreElement(element, friendlyName);
+    }
+
+    internal static bool IsWrapped(XElement key)
     {
         if (Only(key.Elements("descriptor")) is not { } outer ||
             !Names(outer.Attribute("deserializerType"), typeof(AuthenticatedEncryptorDescriptorDeserializer)) ||
@@ -57,6 +70,9 @@ public sealed partial class AppleKeyRingRepository(IXmlRepository inner, ILogger
                Only(secret.Elements()) is { } wrapped && wrapped.Name == AppleKeyRingEncryptor.ElementName &&
                !wrapped.HasElements;
     }
+
+    /// <summary>A key must carry a seal that matches its id, dates and descriptor under this ring's key and label.</summary>
+    private bool IsSealed(XElement element) => KeyRingSeal.Verify(key, label, element);
 
     private static XElement? Only(IEnumerable<XElement> elements)
     {
