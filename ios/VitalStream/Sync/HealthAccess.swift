@@ -18,7 +18,7 @@ final class HealthAccess {
         guard HKHealthStore.isHealthDataAvailable() else {
             throw HKError(.errorHealthDataUnavailable)
         }
-        try await store.requestAuthorization(toShare: [], read: Set(HealthTypeCatalog.requestable))
+        try await store.requestAuthorization(toShare: [], read: Set(HealthTypeCatalog.requestable(optedIn: OptInStore.groups)))
     }
 
     /// Replaces the observers; one started before authorization only ever reports an error.

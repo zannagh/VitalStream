@@ -8,7 +8,7 @@ namespace VitalStream.Web.Ui.Browsing;
 
 /// <summary>
 /// What a heartbeat-series or workout-route payload shows in the value column: for the series record its point count
-/// and chunks (and what was left out or could not be read), for a chunk its position and point count. Counts only: no
+/// and chunks (and what was left out), for a chunk its position and point count. Counts only: no
 /// point, no coordinate, no map. The text is whatever the device sealed, so only whole non-negative numbers are taken
 /// from it; anything else has no summary.
 /// </summary>
@@ -51,9 +51,7 @@ public static class SeriesSummary
             return null;
         }
 
-        var text = Plural(count, "point") + (series.TryGetProperty("incomplete", out var incomplete) && incomplete.ValueKind == JsonValueKind.True
-            ? ", not read"
-            : " in " + Plural(chunks, "chunk"));
+        var text = Plural(count, "point") + " in " + Plural(chunks, "chunk");
         return Whole(series, "omitted") is > 0 and var omitted ? text + ", " + omitted.ToString(CultureInfo.InvariantCulture) + " left out" : text;
     }
 

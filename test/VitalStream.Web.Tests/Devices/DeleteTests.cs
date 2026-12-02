@@ -52,6 +52,34 @@ public sealed class DeleteTests
     }
 
     [PostgresFact]
+    public async Task DeletingASeries_DeletesItsChunksToo_CountsOnceAgainstTheCap_AndTheOwnerRestoresAllOfIt()
+    {
+        const string Heartbeat = "HKDataTypeIdentifierHeartbeatSeries";
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var plain = await UploadManyAsync(host, userId, phone, 40);
+        var summary = Guid.NewGuid();
+        var chunks = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
+        var anotherSeries = await UploadSeriesAsync(host, userId, phone, Guid.NewGuid(), [], (9_000_000, 9_000_900));
+        await UploadSeriesAsync(host, userId, phone, summary, chunks, (1_000_000, 1_600_000));
+        var since = host.Clock.GetUtcNow();
+
+        var first = await DeleteAsync(phone, [summary]);
+
+        Assert.Equal((1, 0, 0), first);
+        Assert.Equal(6, await DeletedCountAsync(host, userId));
+
+        // 46 uploads: the cap is the floor of 20. The series cost one of them, so 19 more go and the 20th waits.
+        Assert.Equal((19, 1, 0), await DeleteAsync(phone, [.. plain.Take(19), anotherSeries]));
+        Assert.Equal(6 + 19, await DeletedCountAsync(host, userId));
+
+        var restored = (await browser.PostForJsonAsync($"/account/devices/{phone.DeviceId}/restore", new { since })).GetProperty("restored").GetInt32();
+        Assert.Equal(25, restored);
+        Assert.Equal(0, await DeletedCountAsync(host, userId));
+        Assert.Equal(Heartbeat, await TypeOfAsync(host, userId, summary));
+    }
+
+    [PostgresFact]
     public async Task ManyDeletesInADay_RaiseOneNoticePerDevice()
     {
         await using var host = IdentityHost.Start();
@@ -104,6 +132,22 @@ public sealed class DeleteTests
         {
             Assert.Equal(0, await context.Samples.CountAsync());
         }
+    }
+
+    private static async Task<Guid> UploadSeriesAsync(
+        IdentityHost host, Guid userId, SyntheticPhone phone, Guid summary, IReadOnlyList<Guid> chunks, (long StartUs, long EndUs) span)
+    {
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(
+            host, userId, [summary, .. chunks], group: "vitals", type: "HKDataTypeIdentifierHeartbeatSeries", span: span);
+        using var owned = dataKey;
+        await UploadAsync(phone, batch);
+        return summary;
+    }
+
+    private static async Task<string> TypeOfAsync(IdentityHost host, Guid userId, Guid uuid)
+    {
+        await using var context = host.Contexts.For(userId);
+        return await context.Samples.Where(s => s.Uuid == uuid).Select(s => s.Type).SingleAsync();
     }
 
     private static async Task<Guid[]> UploadManyAsync(IdentityHost host, Guid userId, SyntheticPhone phone, int count)

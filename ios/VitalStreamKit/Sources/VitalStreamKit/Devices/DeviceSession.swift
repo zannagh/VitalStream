@@ -24,13 +24,21 @@ public actor DeviceSession {
     /// Sends one request; requests queue up so rotation steps never interleave.
     @discardableResult
     public func send(_ path: String, method: String, body: Data? = nil) async throws -> Data {
+        try Task.checkCancellation()
         let previous = tail
         let task = Task {
             await previous?.value
+            try Task.checkCancellation()
             return try await self.perform(DeviceRequest(path: path, method: method, body: body))
         }
         tail = Task { _ = await task.result }
-        return try await task.value
+        // The request runs in a task of its own so that requests queue; a cancelled caller cancels it, so a request
+        // that has not started does not start.
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     private func perform(_ request: DeviceRequest) async throws -> Data {

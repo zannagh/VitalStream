@@ -7,13 +7,10 @@ public struct SeriesSummary: Equatable, Sendable, Codable {
     public var chunks: Int
     /// Points cut off because the series is longer than the app sends (`SeriesKind.maxChunks` chunks).
     public var omitted: Int?
-    /// The points could not be read; the record is all that is known of the series.
-    public var incomplete: Bool?
 
-    public init(count: Int, chunks: Int, omitted: Int? = nil, incomplete: Bool? = nil) {
+    public init(count: Int, chunks: Int, omitted: Int? = nil) {
         self.count = count
         self.chunks = chunks
         self.omitted = omitted
-        self.incomplete = incomplete
     }
 }

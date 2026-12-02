@@ -29,7 +29,7 @@
                     else
                     {
                         <td><bdi>@PayloadSummary.Read(sample.Payload)</bdi></td>
-                        <td><code><bdi>@Short(sample)</bdi></code></td>
+                        <td><code><bdi>@(PayloadSummary.HidesContent(sample.Payload) ? "Points are not shown here." : Short(sample))</bdi></code></td>
                     }
                 </tr>
             }

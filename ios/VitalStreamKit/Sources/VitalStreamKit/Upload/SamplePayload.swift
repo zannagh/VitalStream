@@ -24,6 +24,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
     public var series: SeriesSummary?
     /// A slice of a series' points.
     public var chunk: SeriesChunk?
+    /// Filler that brings a series chunk to one fixed size, so its length says nothing about its points.
+    public var pad: String?
 
     public init(
         kind: SampleKind,
@@ -38,7 +40,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         members: [CorrelationMember]? = nil,
         membersOmitted: Int? = nil,
         series: SeriesSummary? = nil,
-        chunk: SeriesChunk? = nil
+        chunk: SeriesChunk? = nil,
+        pad: String? = nil
     ) {
         self.kind = kind
         self.value = value
@@ -53,6 +56,7 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         self.membersOmitted = membersOmitted
         self.series = series
         self.chunk = chunk
+        self.pad = pad
     }
 
     func encoded() throws -> Data {

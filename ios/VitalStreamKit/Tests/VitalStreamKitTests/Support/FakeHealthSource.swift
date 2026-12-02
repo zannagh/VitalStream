@@ -33,7 +33,9 @@ final class FakeHealthSource: HealthChangeSource {
         _ = failing.withLock { $0.insert(type) }
     }
 
-    func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges {
+    func changes(
+        of type: String, in window: SampleWindow, after anchor: Data?, limit: Int, seriesKey: Data
+    ) async throws -> HealthChanges {
         let isRecent = if case .startingFrom = window { true } else { false }
         log.withLock { $0.append(isRecent ? type + "@recent" : type) }
         if failing.withLock({ $0.contains(type) }) {

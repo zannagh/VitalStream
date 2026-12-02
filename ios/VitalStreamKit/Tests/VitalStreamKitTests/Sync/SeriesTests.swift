@@ -3,11 +3,13 @@ import HealthKit
 import Testing
 @testable import VitalStreamKit
 
-/// Heartbeat series and workout routes: one summary record, then the points in bounded chunks. Synthetic points only.
+/// Heartbeat series and workout routes: one summary record, then the points in bounded, equal-sized chunks. Synthetic
+/// points only.
 struct SeriesTests {
     private static let heartbeat = "HKDataTypeIdentifierHeartbeatSeries"
     private static let route = "HKWorkoutRouteTypeIdentifier"
     private static let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let ids = SeriesIDs(key: Data(repeating: 7, count: 32))
 
     private static func info(count: Int, seconds: Double = 600) -> SeriesInfo {
         SeriesInfo(
@@ -23,79 +25,135 @@ struct SeriesTests {
         (0..<count).map { [Double($0), 52.1234567 + Double($0) * 1e-5, 13.7654321, 34.5, 4.2] }
     }
 
+    private static func records(_ series: SeriesInfo, kind: SeriesKind, points: [[Double]]) -> [HealthSample] {
+        SeriesMapper.records(
+            series, as: kind == .heartbeat ? heartbeat : route, kind: kind, points: points, ids: ids)
+    }
+
     @Test func aSeriesIsOneSummaryAndItsPointsInChunks() throws {
         let series = Self.info(count: 2_300)
-        let records = SeriesMapper.records(series, as: Self.heartbeat, kind: .heartbeat, points: Self.beats(2_300))
+        let records = Self.records(series, kind: .heartbeat, points: Self.beats(2_300))
 
         #expect(records.count == 4)
         let summary = records[0]
-        #expect(summary.uuid == series.uuid && summary.type == Self.heartbeat)
-        #expect(summary.payload.kind == .series)
+        #expect(summary.type == Self.heartbeat && summary.payload.kind == .series)
         #expect(summary.payload.series == SeriesSummary(count: 2_300, chunks: 3))
         let chunks = records.dropFirst()
         #expect(chunks.allSatisfy { $0.payload.kind == .seriesChunk && $0.type == Self.heartbeat })
         #expect(chunks.compactMap { $0.payload.chunk?.points.count } == [1_000, 1_000, 300])
         #expect(chunks.compactMap { $0.payload.chunk?.index } == [0, 1, 2])
-        #expect(chunks.allSatisfy { $0.payload.chunk?.series == series.uuid })
+        #expect(chunks.allSatisfy { $0.payload.chunk?.series == summary.uuid })
         #expect(Set(records.map(\.uuid)).count == 4)
     }
 
-    @Test func chunkIdsAreFixedByTheSeriesAndTheIndex() {
+    @Test func idsAreKeyedSoTheServerCannotRelateThemToHealthKitsOrToEachOther() {
         let series = UUID()
-        #expect(SeriesChunkID.make(series: series, index: 3) == SeriesChunkID.make(series: series, index: 3))
-        #expect(SeriesChunkID.make(series: series, index: 3) != SeriesChunkID.make(series: series, index: 4))
-        #expect(SeriesChunkID.make(series: series, index: 0) != SeriesChunkID.make(series: UUID(), index: 0))
-        #expect(SeriesChunkID.all(for: series).count == SeriesKind.maxChunks)
-        #expect(SeriesChunkID.all(for: series).first == SeriesChunkID.make(series: series, index: 0))
+        let other = SeriesIDs(key: Data(repeating: 8, count: 32))
+        #expect(Self.ids.summary(of: series) == Self.ids.summary(of: series))
+        #expect(Self.ids.summary(of: series) != series)
+        #expect(Self.ids.summary(of: series) != other.summary(of: series))
+        #expect(Self.ids.chunk(of: series, index: 0) == Self.ids.chunk(of: series, index: 0))
+        #expect(Self.ids.chunk(of: series, index: 0) != Self.ids.chunk(of: series, index: 1))
+        #expect(Self.ids.chunk(of: series, index: 0) != other.chunk(of: series, index: 0))
+        #expect(Self.ids.chunk(of: series, index: 0) != Self.ids.summary(of: series))
     }
 
-    @Test func aChunkSpansTheTimeOfItsPointsInsideTheSeries() throws {
+    @Test func everyRecordOfASeriesCarriesTheSeriesStartAndEnd() {
         let series = Self.info(count: 1_200)
-        let records = SeriesMapper.records(series, as: Self.heartbeat, kind: .heartbeat, points: Self.beats(1_200))
-        let first = try #require(records.dropFirst().first)
+        let records = Self.records(series, kind: .heartbeat, points: Self.beats(1_200))
 
-        #expect(first.startMicros == HealthSample.micros(Self.start))
-        #expect(first.endMicros == HealthSample.micros(Self.start.addingTimeInterval(999 * 0.8)))
-        #expect(records.allSatisfy { $0.endMicros >= $0.startMicros })
-        #expect(records[0].startMicros == HealthSample.micros(series.start))
-        #expect(records[0].endMicros == HealthSample.micros(series.end))
+        #expect(records.allSatisfy { $0.startMicros == HealthSample.micros(series.start) })
+        #expect(records.allSatisfy { $0.endMicros == HealthSample.micros(series.end) })
     }
 
-    @Test func pointsBeyondTheCapAreCountedNotSent() throws {
-        let cap = SeriesKind.heartbeat.pointsPerChunk * SeriesKind.maxChunks
-        let series = Self.info(count: cap + 40)
-        let records = SeriesMapper.records(series, as: Self.heartbeat, kind: .heartbeat, points: Self.beats(cap + 40))
+    @Test func everyChunkHasTheSamePaddedSize_TheLastOneToo() throws {
+        for kind in [SeriesKind.heartbeat, .route] {
+            let points = kind == .heartbeat ? Self.beats(2_300) : Self.fixes(1_300)
+            let records = Self.records(Self.info(count: points.count), kind: kind, points: points)
+            let sizes = try records.dropFirst().map { try $0.payload.encoded().count }
 
-        #expect(records.count == 1 + SeriesKind.maxChunks)
-        #expect(records[0].payload.series == SeriesSummary(count: cap + 40, chunks: SeriesKind.maxChunks, omitted: 40))
-    }
-
-    @Test func aSeriesWhosePointsCouldNotBeReadIsMarkedIncompleteAndHasNoChunks() {
-        let records = SeriesMapper.records(Self.info(count: 10), as: Self.route, kind: .route, points: nil)
-
-        #expect(records.count == 1)
-        #expect(records[0].payload.series == SeriesSummary(count: 10, chunks: 0, incomplete: true))
-        #expect(SeriesMapper.records(Self.info(count: 0), as: Self.route, kind: .route, points: []).count == 1)
-    }
-
-    @Test func aFullRouteChunkFitsTheServersSampleLimitAndEveryBatchTheBatchLimits() throws {
-        let worst = (0..<SeriesKind.route.pointsPerChunk).map { _ in
-            [12_345.123, -52.12345678901234, 133.12345678901234, 1_234.5, 123.4]
+            #expect(sizes.count == 3 && sizes.allSatisfy { $0 == kind.chunkBytes })
+            let sealed = try records.dropFirst().map { try #require(try PreparedSample.make($0)).ciphertextSize }
+            #expect(Set(sealed).count == 1)
         }
-        let chunk = HealthSample(
-            uuid: UUID(), type: Self.route, startMicros: 1, endMicros: 2,
-            payload: SamplePayload(
-                kind: .seriesChunk, sourceBundleId: "test.source",
-                chunk: SeriesChunk(series: UUID(), index: 0, points: SeriesPoints.rounded(worst, kind: .route))))
-        #expect(try PreparedSample.make(chunk) != nil)
+    }
 
-        let records = SeriesMapper.records(
-            Self.info(count: 30_000), as: Self.route, kind: .route, points: Self.fixes(30_000))
+    @Test func theFullestChunkFitsItsSizeAndTheServersLimits() throws {
+        let worstRoute = (0..<SeriesKind.route.pointsPerChunk).map { _ in
+            [99_999.123, -52.12345678901234, 133.12345678901234, 1_234.5, 123.4]
+        }
+        let worstBeats = (0..<SeriesKind.heartbeat.pointsPerChunk).map { _ in [99_999.123, 1] }
+        for (kind, points) in [(SeriesKind.route, worstRoute), (.heartbeat, worstBeats)] {
+            let records = Self.records(Self.info(count: points.count), kind: kind, points: points)
+            let chunk = try #require(records.last)
+            #expect(try chunk.payload.encoded().count == kind.chunkBytes)
+            #expect(try PreparedSample.make(chunk) != nil)
+        }
+        let records = Self.records(Self.info(count: 30_000), kind: .route, points: Self.fixes(30_000))
         let prepared = try records.compactMap(PreparedSample.make)
         #expect(prepared.count == records.count)
         let batches = BatchSealer.chunks(prepared)
         #expect(batches.allSatisfy { $0.count <= UploadBatch.maxSamples })
         #expect(batches.allSatisfy { $0.map(\.ciphertextSize).reduce(0, +) <= UploadBatch.maxCiphertextBytes })
+    }
+
+    @Test func pointsBeyondTheCapAreCountedFromTheSeriesCountNotSent() {
+        let cap = SeriesKind.cap(.heartbeat)
+        let records = Self.records(Self.info(count: cap + 40), kind: .heartbeat, points: Self.beats(cap))
+
+        #expect(records.count == 1 + SeriesKind.maxChunks)
+        #expect(records[0].payload.series == SeriesSummary(count: cap + 40, chunks: SeriesKind.maxChunks, omitted: 40))
+    }
+
+    @Test func aShortReadIsReadAgainAndNeverUploadedAsTheSeries() async throws {
+        let calls = Locked(0)
+        let points = Self.beats(10)
+
+        let loaded = try await SeriesLoader.load(count: 10, cap: 1_000, pause: .zero) {
+            let call = calls.withLock { value -> Int in
+                value += 1
+                return value
+            }
+            return call < 3 ? SeriesLoader.Read(points: [], delivered: 4) : SeriesLoader.Read(points: points, delivered: 10)
+        }
+        #expect(loaded == points && calls.withLock { $0 } == 3)
+
+        let short = Locked(0)
+        await #expect(throws: SyncStop.healthIncomplete) {
+            _ = try await SeriesLoader.load(count: 10, cap: 1_000, pause: .zero) {
+                short.withLock { $0 += 1 }
+                return SeriesLoader.Read(points: [], delivered: 9)
+            }
+        }
+        #expect(short.withLock { $0 } == SeriesLoader.attempts)
+    }
+
+    @Test func aSeriesLongerThanTheCapNeedsOnlyTheCap() async throws {
+        let loaded = try await SeriesLoader.load(count: 500_000, cap: 64_000, pause: .zero) {
+            SeriesLoader.Read(points: Self.beats(3), delivered: 64_000)
+        }
+        #expect(loaded.count == 3)
+    }
+
+    @Test func aReadErrorOrCancellationEndsTheLoadAtOnce() async {
+        struct Boom: Error {}
+        let calls = Locked(0)
+        await #expect(throws: Boom.self) {
+            _ = try await SeriesLoader.load(count: 5, cap: 100, pause: .zero) {
+                calls.withLock { $0 += 1 }
+                throw Boom()
+            }
+        }
+        #expect(calls.withLock { $0 } == 1)
+
+        let task = Task {
+            try await SeriesLoader.load(count: 5, cap: 100, pause: .zero) {
+                calls.withLock { $0 += 1 }
+                return SeriesLoader.Read(points: [], delivered: 5)
+            }
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await task.value }
     }
 
     @Test func pointsAreRoundedAndLocationsKeepTheirFixedColumns() {
@@ -105,44 +163,59 @@ struct SeriesTests {
     }
 
     @Test func aSeriesPayloadRoundTripsAndOtherPayloadsStayAsTheyWere() throws {
-        let payload = SamplePayload(
-            kind: .series, series: SeriesSummary(count: 3, chunks: 1, omitted: 2, incomplete: true))
+        let payload = SamplePayload(kind: .series, series: SeriesSummary(count: 3, chunks: 1, omitted: 2), pad: "00")
         #expect(try JSONDecoder().decode(SamplePayload.self, from: payload.encoded()) == payload)
         let plain = String(decoding: try SamplePayload(kind: .quantity, value: 1, unit: "count").encoded(), as: UTF8.self)
-        #expect(!plain.contains("series") && !plain.contains("chunk"))
+        #expect(!plain.contains("series") && !plain.contains("chunk") && !plain.contains("pad"))
     }
 
-    @Test func bothSeriesTypesAreReadAndAskedForButNotObserved() {
+    @Test func routesAreOffUntilTheOwnerTurnsThemOnAndTheirTypeIsAskedForThen() {
+        #expect(!HealthTypeCatalog.names().contains(Self.route))
+        #expect(HealthTypeCatalog.names(optedIn: ["routes"]).contains(Self.route))
+        #expect(HealthTypeCatalog.names().contains(Self.heartbeat))
+        #expect(!HealthTypeCatalog.requestable().contains { $0 is HKSeriesType && $0.identifier == Self.route })
+        #expect(HealthTypeCatalog.requestable(optedIn: ["routes"]).contains { $0.identifier == Self.route })
+        #expect(HealthTypeCatalog.requestable().contains { $0.identifier == Self.heartbeat })
+    }
+
+    @Test func bothSeriesTypesAreReadButNotObserved() {
         #expect(HealthTypeCatalog.sampleType(named: Self.heartbeat) is HKSeriesType)
         #expect(HealthTypeCatalog.sampleType(named: Self.route) is HKSeriesType)
         #expect(HealthTypeCatalog.readable[Self.heartbeat] != nil && HealthTypeCatalog.readable[Self.route] != nil)
-        #expect(HealthTypeCatalog.requestable.contains { $0 is HKSeriesType })
         #expect(!HealthTypeCatalog.observable.contains { $0 is HKSeriesType || $0 is HKCorrelationType })
         #expect(HealthTypeCatalog.observable.contains { $0 is HKWorkoutType })
     }
 
-    @Test func deletingASeriesAlsoDeletesItsPossibleChunks() {
+    @Test func aDeletedSeriesIsDeletedUnderItsKeyedSummaryIdOnly() {
         let series = UUID()
-        let expanded = HealthKitChangeSource.deletions([series, UUID()], of: Self.route)
-        #expect(expanded.count == 2 + 2 * SeriesKind.maxChunks)
-        #expect(expanded.contains(SeriesChunkID.make(series: series, index: 7)))
+        let deleted = HealthKitChangeSource.deletions([series], of: Self.route, ids: Self.ids)
+        #expect(deleted == [Self.ids.summary(of: series)])
         let other = UUID()
-        #expect(HealthKitChangeSource.deletions([other], of: "HKQuantityTypeIdentifierHeartRate") == [other])
+        #expect(HealthKitChangeSource.deletions([other], of: "HKQuantityTypeIdentifierHeartRate", ids: Self.ids) == [other])
     }
 
-    @Test func aSeriesUploadsAsManySamplesAsItHasRecordsAndKeepsTheServersLimits() async throws {
+    @Test func aSeriesUploadsAsManySamplesAsItHasRecordsInGroupRoutesAndKeepsTheServersLimits() async throws {
         let fixture = try SyncFixture()
-        fixture.change { $0.keys.groups["workouts"] = .init() }
-        let records = SeriesMapper.records(
-            Self.info(count: 30_000), as: Self.route, kind: .route, points: Self.fixes(30_000))
+        fixture.change { $0.keys.groups["routes"] = .init() }
+        let records = Self.records(Self.info(count: 30_000), kind: .route, points: Self.fixes(30_000))
         let source = FakeHealthSource([Self.route: [(records, [])]])
 
         let report = try await fixture.engine(source).run()
 
         #expect(report.uploaded == records.count)
-        #expect(fixture.server.batches.allSatisfy { $0.group == "workouts" })
+        #expect(fixture.server.batches.allSatisfy { $0.group == "routes" })
         #expect(fixture.server.batches.count > 1)
         #expect(fixture.server.batches.allSatisfy { $0.samples.count <= UploadBatch.maxSamples })
         #expect(fixture.server.batches.flatMap(\.samples).count == records.count)
+    }
+
+    @Test func aPhoneWithoutTheRoutesKeySendsNoRoute() async throws {
+        let fixture = try SyncFixture()
+        let records = Self.records(Self.info(count: 10), kind: .route, points: Self.fixes(10))
+        let source = FakeHealthSource([Self.route: [(records, [])]])
+
+        let report = try await fixture.engine(source).run()
+
+        #expect(report.uploaded == 0 && fixture.server.batches.isEmpty)
     }
 }
