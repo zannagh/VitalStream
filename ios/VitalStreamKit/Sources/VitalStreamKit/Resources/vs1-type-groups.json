@@ -21,7 +21,10 @@
       "HKQuantityTypeIdentifierWalkingDoubleSupportPercentage", "HKQuantityTypeIdentifierStairAscentSpeed",
       "HKQuantityTypeIdentifierStairDescentSpeed", "HKQuantityTypeIdentifierSixMinuteWalkTestDistance",
       "HKQuantityTypeIdentifierAppleWalkingSteadiness", "HKCategoryTypeIdentifierAppleStandHour",
-      "HKCategoryTypeIdentifierAppleWalkingSteadinessEvent"
+      "HKCategoryTypeIdentifierAppleWalkingSteadinessEvent", "HKQuantityTypeIdentifierCrossCountrySkiingSpeed",
+      "HKQuantityTypeIdentifierPaddleSportsSpeed", "HKQuantityTypeIdentifierRowingSpeed",
+      "HKQuantityTypeIdentifierWorkoutEffortScore", "HKQuantityTypeIdentifierEstimatedWorkoutEffortScore",
+      "HKCategoryTypeIdentifierHandwashingEvent", "HKCategoryTypeIdentifierToothbrushingEvent"
     ],
     "body": [
       "HKQuantityTypeIdentifierBodyMass", "HKQuantityTypeIdentifierBodyMassIndex",
@@ -51,7 +54,7 @@
     ],
     "sleep": [
       "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
-      "HKQuantityTypeIdentifierAppleSleepingBreathingDisturbances"
+      "HKQuantityTypeIdentifierAppleSleepingBreathingDisturbances", "HKCategoryTypeIdentifierSleepApneaEvent"
     ],
     "nutrition": [
       "HKQuantityTypeIdentifierDietaryEnergyConsumed", "HKQuantityTypeIdentifierDietaryProtein",
@@ -90,8 +93,28 @@
       "HKCategoryTypeIdentifierBleedingDuringPregnancy", "HKCategoryTypeIdentifierBleedingAfterPregnancy",
       "HKQuantityTypeIdentifierBasalBodyTemperature"
     ],
+    "symptoms": [
+      "HKCategoryTypeIdentifierAbdominalCramps", "HKCategoryTypeIdentifierAcne", "HKCategoryTypeIdentifierAppetiteChanges",
+      "HKCategoryTypeIdentifierBladderIncontinence", "HKCategoryTypeIdentifierBloating", "HKCategoryTypeIdentifierBreastPain",
+      "HKCategoryTypeIdentifierChestTightnessOrPain", "HKCategoryTypeIdentifierChills", "HKCategoryTypeIdentifierConstipation",
+      "HKCategoryTypeIdentifierCoughing", "HKCategoryTypeIdentifierDiarrhea", "HKCategoryTypeIdentifierDizziness",
+      "HKCategoryTypeIdentifierDrySkin", "HKCategoryTypeIdentifierFainting", "HKCategoryTypeIdentifierFatigue",
+      "HKCategoryTypeIdentifierFever", "HKCategoryTypeIdentifierGeneralizedBodyAche", "HKCategoryTypeIdentifierHairLoss",
+      "HKCategoryTypeIdentifierHeadache", "HKCategoryTypeIdentifierHeartburn", "HKCategoryTypeIdentifierHotFlashes",
+      "HKCategoryTypeIdentifierLossOfSmell", "HKCategoryTypeIdentifierLossOfTaste", "HKCategoryTypeIdentifierLowerBackPain",
+      "HKCategoryTypeIdentifierMemoryLapse", "HKCategoryTypeIdentifierMoodChanges", "HKCategoryTypeIdentifierNausea",
+      "HKCategoryTypeIdentifierNightSweats", "HKCategoryTypeIdentifierPelvicPain",
+      "HKCategoryTypeIdentifierRapidPoundingOrFlutteringHeartbeat", "HKCategoryTypeIdentifierRunnyNose",
+      "HKCategoryTypeIdentifierShortnessOfBreath", "HKCategoryTypeIdentifierSinusCongestion",
+      "HKCategoryTypeIdentifierSkippedHeartbeat", "HKCategoryTypeIdentifierSleepChanges",
+      "HKCategoryTypeIdentifierSoreThroat", "HKCategoryTypeIdentifierVaginalDryness", "HKCategoryTypeIdentifierVomiting",
+      "HKCategoryTypeIdentifierWheezing"
+    ],
     "workouts": [
-      "HKWorkoutTypeIdentifier", "HKWorkoutRouteTypeIdentifier"
+      "HKWorkoutTypeIdentifier"
+    ],
+    "routes": [
+      "HKWorkoutRouteTypeIdentifier"
     ],
     "clinical": []
   }

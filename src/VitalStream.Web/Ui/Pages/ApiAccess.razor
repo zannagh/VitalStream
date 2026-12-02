@@ -64,9 +64,9 @@
             <AntiforgeryToken />
             <input type="hidden" name="Nonce" value="@Nonce" />
             <input type="hidden" name="Credential" value="@replacing.Id" />
-            @if (replaceGroups.Contains(Reproductive))
+            @foreach (var restricted in Restricted.Where(r => replaceGroups.Contains(r.Group)))
             {
-                <label class="check"><input type="checkbox" name="ConfirmReproductive" value="yes" /> I confirm that this credential may read my reproductive health data.</label>
+                <label class="check"><input type="checkbox" name="@restricted.Field" value="yes" /> I confirm that this credential may read my @restricted.Noun.</label>
             }
             <p class="meta">This needs your passphrase typed within the last 10 minutes.</p>
             <div class="choices">
@@ -85,7 +85,10 @@
         <label for="credential-name">Name, for example the script that uses it</label>
         <input id="credential-name" name="Name" value="@Name" maxlength="64" autocomplete="off" required />
         <CredentialChoices Groups="Groups" Chosen="chosen" />
-        <label class="check"><input type="checkbox" name="ConfirmReproductive" value="yes" /> I confirm that a credential that reads the reproductive group may read my reproductive health data.</label>
+        @foreach (var restricted in Restricted)
+        {
+            <label class="check"><input type="checkbox" name="@restricted.Field" value="yes" /> I confirm that a credential that reads the @restricted.Group group may read my @restricted.Noun.</label>
+        }
         <LifetimeChoice Days="@(Days ?? CredentialPolicy.DefaultLifetimeDays)" Options="Lifetimes" />
         <p class="meta">Creating one needs your passphrase typed within the last 10 minutes. It can only read, never write.</p>
         <button type="submit" class="primary">Create the credential</button>
@@ -98,13 +101,19 @@
 </section>
 
 @code {
-    private const string ReproductiveNeeded = "Confirm that the credential may read your reproductive health data.";
+    /// <summary>The groups whose reading needs its own tick box: what the owner confirms, and the form field that says so.</summary>
+    private sealed record RestrictedGroup(string Group, string Field, string Noun);
 
     private const string AlreadyUsed = "This form was already used. Nothing was made. Reload the page to start again.";
 
     private static readonly int[] Lifetimes = [7, 30, 90, 180, 365];
 
-    private static readonly string Reproductive = TypeGroupNames.NameOf(TypeGroup.Reproductive);
+    private static readonly RestrictedGroup[] Restricted =
+    [
+        new(TypeGroupNames.NameOf(TypeGroup.Reproductive), "ConfirmReproductive", "reproductive health data"),
+        new(TypeGroupNames.NameOf(TypeGroup.Symptoms), "ConfirmSymptoms", "symptom data"),
+        new(TypeGroupNames.NameOf(TypeGroup.Routes), "ConfirmRoutes", "workout routes, which show where I was"),
+    ];
 
     private static readonly string[] Groups = [.. Enum.GetValues<TypeGroup>().Select(TypeGroupNames.NameOf)];
 
@@ -145,11 +154,12 @@
     [SupplyParameterFromForm(Name = "Nonce", FormName = "replace")]
     private string? ReplaceNonce { get; set; }
 
-    [SupplyParameterFromForm(Name = "ConfirmReproductive", FormName = "create")]
-    private string? CreateConfirm { get; set; }
-
-    [SupplyParameterFromForm(Name = "ConfirmReproductive", FormName = "replace")]
-    private string? ReplaceConfirm { get; set; }
+    /// <summary>The message for the first group in <paramref name="groups"/> whose tick box was not ticked, or null.</summary>
+    private string? Unconfirmed(IEnumerable<string> groups)
+    {
+        var missing = Restricted.FirstOrDefault(r => groups.Contains(r.Group) && Http.Request.Form[r.Field] != "yes");
+        return missing is null ? null : $"Confirm that the credential may read your {missing.Noun}.";
+    }
 
     // Drawn with the page, after any handler ran, so a form sent again finds its number spent.
     private string Nonce => nonce ??= Nonces.Issue(Viewer.SessionId ?? Guid.Empty);
@@ -195,7 +205,7 @@
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
         var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays);
         var invalid = chosen.Count == 0 ? "Choose at least one data group it may read." : null;
-        invalid ??= chosen.Contains(Reproductive) && CreateConfirm != "yes" ? ReproductiveNeeded : null;
+        invalid ??= Unconfirmed(chosen);
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, CreateNonce))
         {
             invalid = AlreadyUsed;
@@ -213,7 +223,7 @@
             return;
         }
 
-        var invalid = replaceGroups.Contains(Reproductive) && ReplaceConfirm != "yes" ? ReproductiveNeeded : null;
+        var invalid = Unconfirmed(replaceGroups);
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, ReplaceNonce))
         {
             invalid = AlreadyUsed;

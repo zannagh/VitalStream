@@ -5,16 +5,19 @@ extension SyncEngine {
     /// per open type, starting with the group whose turn it is (`SyncState.nextGroup`), and each group's pages are read
     /// just before they are sent. Types of a group without a key are skipped; their anchors stay where they are.
     func pass(recent: Bool, run: inout SyncRun) async throws {
-        let manifest = run.manifest
-        let readable = source.types.sorted().filter { type in
-            VS1TypeGroups.group(of: type).map { manifest.groupKey(for: $0) != nil } ?? false
-        }
-        var open = Dictionary(grouping: readable) { VS1TypeGroups.group(of: $0) ?? "" }
+        var open = Dictionary(grouping: syncableTypes(run.manifest)) { VS1TypeGroups.group(of: $0) ?? "" }
         let order = open.keys.sorted()
         while !open.isEmpty {
             // A re-scan sends the whole history again: each round waits for Wi-Fi or charging. Recent data does not.
             if !recent, run.state.rescanPending, await !bulkAllowed() {
                 throw SyncStop.waitingForWiFiOrPower
+            }
+            // A new type's history waits like a re-scan's; what it has left stays in `newTypes` for a later sync.
+            if !recent, !run.state.newTypes.isEmpty, await !bulkAllowed() {
+                open = open.compactMapValues { types in
+                    let rest = types.filter { !run.state.newTypes.contains($0) }
+                    return rest.isEmpty ? nil : rest
+                }
             }
             for group in Self.rotated(order, from: run.state.nextGroup) where open[group] != nil {
                 try Task.checkCancellation()
@@ -27,6 +30,13 @@ extension SyncEngine {
                 let left = types.filter { pages[$0]?.isEmpty == false }
                 open[group] = left.isEmpty ? nil : left
             }
+        }
+    }
+
+    /// The types this phone can send now: those of a group whose key the manifest holds.
+    func syncableTypes(_ manifest: KeyManifest) -> [String] {
+        source.types.sorted().filter { type in
+            VS1TypeGroups.group(of: type).map { manifest.groupKey(for: $0) != nil } ?? false
         }
     }
 
@@ -92,6 +102,9 @@ extension SyncEngine {
     private func commit(_ pages: [String: HealthChanges], recent: Bool, to run: inout SyncRun) {
         for (type, page) in pages {
             run.state.setAnchor(page.anchor, of: type, recent: recent)
+            if !recent, page.isEmpty {
+                run.state.historyRead(of: type)
+            }
         }
         let received = pages.filter { !$0.value.added.isEmpty }.map(\.key)
         seen.record(received, at: now(), for: run.record.deviceId)
