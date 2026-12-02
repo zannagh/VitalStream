@@ -30,6 +30,7 @@ public sealed class CredentialRevocation(
     BoundContextFactory contexts,
     KeyManifestUpdates manifests,
     CredentialIntegrity integrity,
+    ManifestAnchors anchors,
     WriteGrants grants,
     TimeProvider time)
 {
@@ -83,6 +84,10 @@ public sealed class CredentialRevocation(
             }
 
             var groups = await ReadableGroupsAsync(context, credential, cancellationToken);
+
+            // Outside Postgres and before the row changes: if this write fails nothing is revoked and the owner asks
+            // again; if the commit fails after it, the credential stays refused and a repeat finishes the revoke.
+            anchors.RevokeCredential(userId, credentialId, credential.ExpiresAt, time.GetUtcNow());
             await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)
             {

@@ -63,7 +63,7 @@ public sealed class WriteSecurityTests
     }
 
     [PostgresFact]
-    public async Task RevokedCredentialRowPutBackInTheDatabase_MayStillRead_ButNeverWrites()
+    public async Task RevokedCredentialRowPutBackInTheDatabase_NeitherReadsNorWrites()
     {
         await using var host = IdentityHost.Start();
         await using var flows = await StartAsync(host);
@@ -89,8 +89,8 @@ public sealed class WriteSecurityTests
         using var me = await consumer.MeAsync();
         using var write = await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg"));
 
-        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, write.StatusCode);
     }
 
     [PostgresFact]
