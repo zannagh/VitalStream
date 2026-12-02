@@ -158,6 +158,53 @@ public sealed class AppleKeyRingTests : IDisposable
         Assert.NotEmpty(log.Messages);
     }
 
+    [Fact]
+    public void LegacyUnsealedKey_IsSealedOnceAndStillOpensState()
+    {
+        string sealedText;
+        using (var ring = new AppleKeyRing(directory, pepper))
+        {
+            sealedText = Protector(ring).Protect("synthetic state");
+        }
+
+        var file = Assert.Single(Directory.GetFiles(directory, "*.xml"));
+        var legacy = XElement.Load(file);
+        legacy.SetAttributeValue("vsSeal", null);
+        legacy.Save(file);
+        Assert.Null(XElement.Load(file).Attribute("vsSeal"));
+
+        using (var migrated = new AppleKeyRing(directory, pepper))
+        {
+            Assert.Equal("synthetic state", Protector(migrated).Unprotect(sealedText));
+        }
+
+        Assert.NotNull(XElement.Load(file).Attribute("vsSeal"));
+        Assert.Single(Directory.GetFiles(directory));
+        using var again = new AppleKeyRing(directory, pepper);
+        Assert.Equal("synthetic state", Protector(again).Unprotect(sealedText));
+    }
+
+    [Fact]
+    public void LegacyKeyUnderAnotherPepper_StaysUnsealedAndIgnored()
+    {
+        string sealedText;
+        using (var ring = new AppleKeyRing(directory, pepper))
+        {
+            sealedText = Protector(ring).Protect("synthetic state");
+        }
+
+        var file = Assert.Single(Directory.GetFiles(directory, "*.xml"));
+        var legacy = XElement.Load(file);
+        legacy.SetAttributeValue("vsSeal", null);
+        legacy.Save(file);
+
+        using var rotated = Pepper.Create("rotated-pepper");
+        using var next = new AppleKeyRing(directory, rotated);
+
+        Assert.Null(XElement.Load(file).Attribute("vsSeal"));
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Protector(next).Unprotect(sealedText));
+    }
+
     public void Dispose()
     {
         pepper.Dispose();

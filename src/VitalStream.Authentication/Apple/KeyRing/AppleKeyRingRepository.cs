@@ -19,8 +19,7 @@ public sealed partial class AppleKeyRingRepository(
     IXmlRepository inner,
     ILogger logger,
     AppleKeyRingKey key,
-    string label,
-    bool acceptUnsealed = false) : IXmlRepository
+    string label) : IXmlRepository
 {
     private static readonly XNamespace Schema = "http://schemas.asp.net/2015/03/dataProtection";
 
@@ -54,14 +53,7 @@ public sealed partial class AppleKeyRingRepository(
         inner.StoreElement(element, friendlyName);
     }
 
-    /// <summary>
-    /// A key must carry a seal that matches its id, dates and descriptor under this ring's key and label. Only the Apple
-    /// key ring, which wrote keys without a seal before it existed, may still read those (acceptUnsealed).
-    /// </summary>
-    private bool IsSealed(XElement element) =>
-        element.Attribute(KeyRingSeal.AttributeName) is null ? acceptUnsealed : KeyRingSeal.Verify(key, label, element);
-
-    private static bool IsWrapped(XElement key)
+    internal static bool IsWrapped(XElement key)
     {
         if (Only(key.Elements("descriptor")) is not { } outer ||
             !Names(outer.Attribute("deserializerType"), typeof(AuthenticatedEncryptorDescriptorDeserializer)) ||
@@ -78,6 +70,9 @@ public sealed partial class AppleKeyRingRepository(
                Only(secret.Elements()) is { } wrapped && wrapped.Name == AppleKeyRingEncryptor.ElementName &&
                !wrapped.HasElements;
     }
+
+    /// <summary>A key must carry a seal that matches its id, dates and descriptor under this ring's key and label.</summary>
+    private bool IsSealed(XElement element) => KeyRingSeal.Verify(key, label, element);
 
     private static XElement? Only(IEnumerable<XElement> elements)
     {
