@@ -9,22 +9,31 @@
 <PageTitle>Data · VitalStream</PageTitle>
 
 <h1>Your data</h1>
+<p class="lede">What your phones have uploaded, by type. "Up to date" means an upload in the last day, "Behind" within a week.</p>
 <Alert Text="@error" />
 @if (limited)
 {
-    <p>The list of types is not shown right now.</p>
+    <p class="empty">The list of types is not shown right now.</p>
 }
 else if (tooSlow)
 {
-    <p>The list of types took too long and is not shown right now.</p>
+    <p class="empty">The list of types took too long and is not shown right now.</p>
 }
 else if (types is null)
 {
-    <p>Your data is encrypted. <a href="/unlock?next=data">Unlock with your passphrase</a> to read it.</p>
+    <div class="empty">
+        <p><strong>Your data is encrypted.</strong></p>
+        <p>Unlock it with your passphrase to read it.</p>
+        <a class="button primary" href="/unlock?next=data">Unlock with your passphrase</a>
+    </div>
 }
 else if (types.Count == 0)
 {
-    <p class="empty">No samples yet. They appear here after a paired phone uploads them. <a href="/devices">Pair a phone.</a></p>
+    <div class="empty">
+        <p><strong>No samples yet.</strong></p>
+        <p>They appear here after a paired phone uploads them.</p>
+        <a class="button primary" href="/devices">Pair a phone</a>
+    </div>
 }
 else
 {
