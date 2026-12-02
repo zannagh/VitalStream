@@ -49,4 +49,14 @@ public sealed class ContextEventTextTests
     {
         Assert.Equal(ContextEventText.Unreadable, ContextEventText.Read(payload));
     }
+
+    [Fact]
+    public void TheExactTimeComesFromTheSealedRecord()
+    {
+        var exact = ContextEventText.TimeOf("""{"location":{"latitude":1,"longitude":2,"timeMicros":1700000123456000}}""");
+
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_123_456), exact);
+        Assert.Null(ContextEventText.TimeOf("{}"));
+        Assert.Null(ContextEventText.TimeOf(null));
+    }
 }

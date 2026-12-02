@@ -35,11 +35,19 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
         }
     }
 
+    /// Every sealed context event is this many bytes before sealing, so size says nothing about what happened.
+    static let payloadSize = 448
+
+    /// The plaintext times the server sees are rounded down to the minute; the exact time is inside the sealed record.
+    static let envelopeStep: Int64 = 60 * 1_000_000
+
     public var sample: HealthSample {
-        let micros = HealthSample.micros(time)
-        let payload = location != nil
-            ? SamplePayload(kind: .location, location: location)
-            : SamplePayload(kind: .deviceEvent, device: device)
-        return HealthSample(uuid: id, type: type, startMicros: micros, endMicros: micros, payload: payload)
+        let exact = HealthSample.micros(time)
+        var payload = location != nil
+            ? SamplePayload(kind: .location, location: location?.at(exact))
+            : SamplePayload(kind: .deviceEvent, device: device?.at(exact))
+        SeriesPadding.fill(&payload, to: Self.payloadSize)
+        let rounded = exact - (exact % Self.envelopeStep + Self.envelopeStep) % Self.envelopeStep
+        return HealthSample(uuid: id, type: type, startMicros: rounded, endMicros: rounded, payload: payload)
     }
 }

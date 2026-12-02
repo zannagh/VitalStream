@@ -22,14 +22,22 @@ tick box (with a confirmation, like workout routes) to read each of them.
   `com.apple.developer.networking.wifi-info` entitlement, now in the entitlements file, and location access); if it
   cannot be read, the gateway hash is used. A gateway hash is coarse: networks that share a router address share an id.
 - Charging changes are recorded when the app runs or wakes, comparing with the last state it saw.
-- Events wait in one file on the phone (readable after first unlock, not backed up, 30 days and 5,000 events at most),
-  are sealed and sent with the normal sync, and follow "Upload over mobile data": they are small, so they go on
-  cellular unless that setting is Off.
+- The phone records only while its toggle is on **and** the last verified manifest lists the two groups; it checks that
+  before recording and before sending. When the manifest drops them, recording stops and the unsent log is erased.
+- Events wait in one file on the phone (readable after first unlock, not backed up, 28 days and 5,000 events at most;
+  event numbers are never reused, even after a wipe). They are sealed and sent with the normal sync, dropped from the
+  file once acknowledged, and follow "Upload over mobile data": they are small, so they go on cellular unless that
+  setting is Off.
+- A Wi-Fi join takes one location fix at reduced accuracy (about 100 m), at most once in ten minutes.
 
 ## Server
 
-- `users.context_data_enabled` (off). While off, a batch of either group is refused with **423**; the phone pauses only
-  those groups for six hours and everything else syncs.
+- The account switch is the **signed key manifest**: the `location` and `device` group keys are listed in it only while
+  the owner has context data on. Turning it on or off publishes a new manifest (counter up, signed with the identity key
+  in the unlocked session), so a database writer cannot turn it on: the upload check also needs the group in the
+  anchored manifest. `users.context_data_enabled` mirrors it for the pages. A full key rotation starts with it off.
+  While off, a batch of either group is refused with **423**; the phone pauses only those groups for six hours and
+  everything else syncs.
 - The owner turns it on or off on `/security/context`; every change needs the passphrase typed in the last 10 minutes.
   Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).
@@ -41,18 +49,20 @@ tick box (with a confirmation, like workout routes) to read each of them.
 ## SECURITY
 
 **What the server sees.** Group (`location` or `device`), event type (`VitalStreamContextLocation`, `…Wifi`,
-`…Charging`), time, padded size and upload time, like any sample. It does not see coordinates, accuracy, networks,
+`…Charging`), the time rounded down to the minute (the exact time is inside the sealed record), upload time, and one
+fixed size: every context event is padded to the same length before sealing. It does not see coordinates, accuracy, networks,
 names or whether a Wi-Fi event is a connect or disconnect; those are inside the sealed payload. The type tells it that
 a Wi-Fi or charging event happened, and timing leaks routine (when a phone leaves Wi-Fi). While the web session is
 unlocked the server holds the plaintext for the pages and API reads that decrypt, as with health data (design D2).
 
-**Retention.** On the phone: events stay in the log for 30 days or until 5,000 newer ones push them out (sent ones
-too; the sync's anchor decides what is sent); erased at once when the feature is turned off or the phone is unpaired. On the
+**Retention.** On the phone: unsent events stay for 28 days (inside the server's 30-day tombstone window, so nothing
+is resent after its tombstone is gone) or until 5,000 newer ones push them out; sent ones are dropped; erased at once when the feature is turned off or the phone is unpaired. On the
 server: kept until the owner deletes it; deletion drops the ciphertext within an hour and the tombstone after 30 days.
 Backups keep it for up to 30 days like all deleted data.
 
-**Opt-in.** Two switches, both off: the account switch on the web (passphrase step-up) and the phone's toggle. A phone
-that is on while the account is off sends nothing the server stores: the server answers 423 and nothing is retained.
+**Opt-in.** Two switches, both off: the account switch on the web (passphrase step-up, signed into the manifest) and the
+phone's toggle. A phone that is on while the account is off records and sends nothing; if something reaches the server
+anyway it answers 423 and retains nothing.
 **Opt-out.** Phone toggle off: recording stops and the unsent log and the Wi-Fi secret are erased. Account switch off:
 uploads are refused from then on. "Delete the stored data" removes what is already stored.
 

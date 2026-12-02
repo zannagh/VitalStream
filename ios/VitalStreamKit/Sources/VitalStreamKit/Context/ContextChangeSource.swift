@@ -8,6 +8,7 @@ public struct ContextChangeSource: HealthChangeSource {
 
     private let base: any HealthChangeSource
     private let log: any ContextEventLog
+    /// The owner turned it on here, and the account's signed manifest lists the groups (see `SyncEngine`).
     private let isEnabled: @Sendable () -> Bool
 
     public init(base: any HealthChangeSource, log: any ContextEventLog, isEnabled: @escaping @Sendable () -> Bool) {
@@ -27,7 +28,12 @@ public struct ContextChangeSource: HealthChangeSource {
         guard isEnabled(), case .startingFrom = window else {
             return HealthChanges(added: [], deleted: [], anchor: nil)
         }
-        let events = log.events(of: type, after: Self.sequence(of: anchor), limit: min(limit, Self.pageSize))
+        // The anchor is what the server acknowledged: those events are done with.
+        let acknowledged = Self.sequence(of: anchor)
+        if acknowledged > 0 {
+            log.drop(type: type, upTo: acknowledged)
+        }
+        let events = log.events(of: type, after: acknowledged, limit: min(limit, Self.pageSize))
         guard let last = events.last else {
             return HealthChanges(added: [], deleted: [], anchor: nil)
         }

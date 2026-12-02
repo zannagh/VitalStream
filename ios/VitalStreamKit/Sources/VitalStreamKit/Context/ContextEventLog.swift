@@ -7,6 +7,8 @@ public protocol ContextEventLog: Sendable {
     func record(_ event: ContextEvent)
     /// At most `limit` events with a sequence above `anchor`, oldest first.
     func events(of type: String, after anchor: Int64, limit: Int) -> [ContextEvent]
-    /// Forgets everything (the feature was turned off, or the pairing was removed).
+    /// Forgets the events already acknowledged (sequence up to `sequence`) of one type.
+    func drop(type: String, upTo sequence: Int64)
+    /// Forgets every event (the feature was turned off, or the pairing was removed). Numbers are never reused.
     func wipe()
 }

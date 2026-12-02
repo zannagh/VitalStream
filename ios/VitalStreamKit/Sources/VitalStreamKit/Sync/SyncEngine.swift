@@ -18,6 +18,7 @@ public struct SyncEngine: SyncRunning {
     let progressLog = TypeProgressLog()
     let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
+    private let onContextAllowed: @Sendable (Bool) async -> Void
     let permission: @Sendable () async -> UploadPermission
     private let writes: (any WriteQueuePolling)?
     private let breadcrumb: CrashBreadcrumb?
@@ -29,6 +30,7 @@ public struct SyncEngine: SyncRunning {
         states: any SyncStateStore,
         now: @escaping @Sendable () -> Date = { Date() },
         onRotation: @escaping @Sendable () async -> Void = {},
+        onContextAllowed: @escaping @Sendable (Bool) async -> Void = { _ in },
         permission: @escaping @Sendable () async -> UploadPermission = { .everything },
         writes: (any WriteQueuePolling)? = nil,
         breadcrumb: CrashBreadcrumb? = nil,
@@ -39,11 +41,16 @@ public struct SyncEngine: SyncRunning {
         self.states = states
         self.now = now
         self.onRotation = onRotation
+        self.onContextAllowed = onContextAllowed
         self.permission = permission
         self.writes = writes
         self.breadcrumb = breadcrumb
         gate = ManifestGate(store: store, device: device, now: now)
         uploader = BatchUploader(device: device, wait: wait, now: now)
+    }
+
+    static func listsContextGroups(_ manifest: KeyManifest) -> Bool {
+        manifest.groupKey(for: "location") != nil && manifest.groupKey(for: "device") != nil
     }
 
     /// The stored pairing.
@@ -110,6 +117,9 @@ public struct SyncEngine: SyncRunning {
         }
         // Before anything is read, sealed or sent.
         let manifest = try await step(.manifest) { try await verifiedManifest(for: record) }
+        // The signed manifest lists the location and device keys only while the owner has context data on for the
+        // account: the phone records and sends nothing of it otherwise.
+        await onContextAllowed(Self.listsContextGroups(manifest))
         var run = SyncRun(record: record, manifest: manifest, state: try loadState(for: record))
         if let until = run.state.pausedUntil, until > now() {
             throw SyncStop.limitReached(until: until)

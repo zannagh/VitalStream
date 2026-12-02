@@ -25,7 +25,7 @@ else
     <form method="post" @formname="show-context" @onsubmit="ShowAsync">
         <AntiforgeryToken />
         <label for="day">Day (UTC)</label>
-        <input id="day" type="date" name="Day" value="@(Day ?? DateTime.UtcNow.ToString("yyyy-MM-dd"))" />
+        <input id="day" type="date" name="Day" value="@(Day ?? dayText ?? DateTime.UtcNow.ToString("yyyy-MM-dd"))" />
         <button type="submit" class="primary">Show</button>
     </form>
     <p><a href="/security/context">Turn this on or off, or delete it</a></p>
@@ -51,7 +51,7 @@ else
                     @foreach (var item in events)
                     {
                         <tr>
-                            <td>@SampleTime.Text(item.StartUs)</td>
+                            <td>@(ContextEventText.TimeOf(item.Payload) is { } exact ? SampleTime.Text(exact) : SampleTime.Text(item.StartUs))</td>
                             <td><bdi>@(item.Payload is null ? ContextEventText.Unreadable : ContextEventText.Read(item.Payload))</bdi></td>
                         </tr>
                     }
@@ -59,12 +59,24 @@ else
             </table>
         </div>
     }
+    @if (olderBefore is { } before)
+    {
+        <form method="post" @formname="more-context" @onsubmit="ShowAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Day" value="@dayText" />
+            <input type="hidden" name="Before" value="@before" />
+            <p>Only the newest are shown.</p>
+            <button type="submit">Show earlier ones</button>
+        </form>
+    }
 }
 
 @code {
     private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
 
     private IReadOnlyList<DecryptedSample>? events;
+    private long? olderBefore;
+    private string? dayText;
     private string? error;
 
     [CascadingParameter]
@@ -74,6 +86,9 @@ else
     [SupplyParameterFromForm(Name = "Day", FormName = "show-context")]
     private string? Day { get; set; }
 
+    [SupplyParameterFromForm(Name = "Before", FormName = "more-context")]
+    private long? Before { get; set; }
+
     private async Task ShowAsync()
     {
         if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
@@ -81,26 +96,35 @@ else
             return;
         }
 
-        if (!SampleTime.TryRange(Day, Day, out var from, out var before) || from == long.MinValue)
+        dayText = string.IsNullOrEmpty(Day) ? Http.Request.Form["Day"].ToString() : Day;
+        if (!SampleTime.TryRange(dayText, dayText, out var from, out var before) || from == long.MinValue)
         {
             error = "Choose a day.";
             return;
         }
 
+        var upTo = Before is { } cursor && cursor < before ? cursor : before;
         var outcome = await Actions.PostAsync(Http, async () =>
         {
             var all = new List<DecryptedSample>();
+            long? cutoff = null;
             foreach (var type in Types)
             {
-                if (await Browser.ReadAsync(userId, sessionId, new SampleQuery(type, from, before), Http.RequestAborted) is not { } read)
+                if (await Browser.ReadAsync(userId, sessionId, new SampleQuery(type, from, upTo), Http.RequestAborted) is not { } read)
                 {
                     return Results.StatusCode(StatusCodes.Status403Forbidden);
                 }
 
                 all.AddRange(read.Samples);
+                // A type with more than a page: nothing older than its oldest shown row is complete for all types.
+                if (read.MoreExist && read.Samples.Count > 0)
+                {
+                    cutoff = Math.Max(cutoff ?? long.MinValue, read.Samples.Min(x => x.StartUs));
+                }
             }
 
-            return Results.Ok(all.OrderBy(s => s.StartUs).ToList());
+            olderBefore = cutoff;
+            return Results.Ok(all.Where(x => cutoff is null || x.StartUs >= cutoff).OrderBy(x => x.StartUs).ToList());
         });
         events = outcome.Value as IReadOnlyList<DecryptedSample>;
         if (events is null)

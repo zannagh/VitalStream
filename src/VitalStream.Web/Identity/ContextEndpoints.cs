@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Authentication.Context;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 
 namespace VitalStream.Web.Identity;
@@ -20,18 +21,17 @@ public static class ContextEndpoints
         account.MapPost("/context/delete", DeleteAsync).RequireRecentPassphrase();
     }
 
-    internal static async Task<IResult> EnableAsync(RequestUser user, ContextData context, CancellationToken cancellationToken)
-    {
-        await context.SetAsync(user.UserId!.Value, true, cancellationToken);
-        return Results.NoContent();
-    }
+    internal static Task<IResult> EnableAsync(RequestUser user, KeyManifestUpdates manifests, CancellationToken cancellationToken) =>
+        SetAsync(user, manifests, true, cancellationToken);
 
-    internal static async Task<IResult> DisableAsync(RequestUser user, ContextData context, CancellationToken cancellationToken)
-    {
-        await context.SetAsync(user.UserId!.Value, false, cancellationToken);
-        return Results.NoContent();
-    }
+    internal static Task<IResult> DisableAsync(RequestUser user, KeyManifestUpdates manifests, CancellationToken cancellationToken) =>
+        SetAsync(user, manifests, false, cancellationToken);
 
     internal static async Task<IResult> DeleteAsync(RequestUser user, ContextData context, CancellationToken cancellationToken) =>
         Results.Ok(new ContextDeleted(await context.DeleteStoredAsync(user.UserId!.Value, cancellationToken)));
+
+    private static async Task<IResult> SetAsync(RequestUser user, KeyManifestUpdates manifests, bool enabled, CancellationToken cancellationToken) =>
+        await manifests.SetContextDataAsync(user.UserId!.Value, user.SessionId!.Value, enabled, cancellationToken)
+            ? Results.NoContent()
+            : Results.Conflict();
 }

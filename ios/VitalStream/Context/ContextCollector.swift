@@ -11,7 +11,10 @@ import VitalStreamKit
 final class ContextCollector: NSObject, CLLocationManagerDelegate {
     private let log: any ContextEventLog
     private let manager = CLLocationManager()
-    private let monitor = NWPathMonitor()
+    private var monitor: NWPathMonitor?
+    private var lastWifiFix = Date.distantPast
+    /// At most one location fix for Wi-Fi joins in this long, so a flapping network cannot trace a path.
+    private static let wifiFixInterval: TimeInterval = 600
     private var wifiUp: Bool?
     private var wifiFixPending = false
     private var running = false
@@ -28,7 +31,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
 
     /// Starts or stops recording to match the owner's choice.
     func apply() {
-        if ContextSettings.isEnabled {
+        if ContextSettings.isRecording {
             start()
         } else {
             stop()
@@ -49,9 +52,17 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     /// Everything stops and everything recorded here is forgotten.
     func turnOff() {
         stop()
+        ContextSettings.isEnabled = false
         log.wipe()
         ContextSecret.forget()
         ContextSettings.lastCharging = nil
+    }
+
+    /// The account's context switch is off: stop, and forget what was recorded (it is never sent). The owner's own
+    /// choice here stays, so turning the account switch on again resumes recording.
+    func accountTurnedOff() {
+        stop()
+        log.wipe()
     }
 
     private func start() {
@@ -63,6 +74,9 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         UIDevice.current.isBatteryMonitoringEnabled = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(batteryChanged), name: UIDevice.batteryStateDidChangeNotification, object: nil)
+        // A monitor cannot be started twice or after it was cancelled: every start makes its own.
+        let monitor = NWPathMonitor()
+        self.monitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
             let wifi = path.status == .satisfied && path.usesInterfaceType(.wifi)
             let gateway = path.gateways.first.map { "\($0)" }
@@ -78,7 +92,9 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
             return
         }
         running = false
-        monitor.cancel()
+        monitor?.cancel()
+        monitor = nil
+        wifiUp = nil
         NotificationCenter.default.removeObserver(self)
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
@@ -89,6 +105,8 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
             return
         }
         manager.pausesLocationUpdatesAutomatically = true
+        // A hundred metres is enough for a place; a Wi-Fi fix asks for no more.
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         manager.startMonitoringSignificantLocationChanges()
         manager.startMonitoringVisits()
     }
@@ -101,7 +119,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
 
     private func noteCharging() {
         let charging = [.charging, .full].contains(UIDevice.current.batteryState)
-        guard UIDevice.current.batteryState != .unknown, ContextSettings.lastCharging != charging else {
+        guard running, ContextSettings.isRecording, UIDevice.current.batteryState != .unknown, ContextSettings.lastCharging != charging else {
             return
         }
         if ContextSettings.lastCharging != nil {
@@ -122,11 +140,17 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
             return
         }
         let network = wifi ? await currentIdentity(gateway: gateway) : nil
+        // Recording may have been turned off while the name was being read.
+        guard running, ContextSettings.isRecording else {
+            return
+        }
         log.record(ContextEvent(
             time: Date(),
             device: DeviceEventPayload(
                 event: wifi ? .wifiConnected : .wifiDisconnected, network: network?.value, networkIsName: network?.isName)))
-        if wifi, [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus) {
+        if wifi, [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus),
+           Date().timeIntervalSince(lastWifiFix) >= Self.wifiFixInterval {
+            lastWifiFix = Date()
             wifiFixPending = true
             manager.requestLocation()
         }
@@ -169,14 +193,14 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
-            if ContextSettings.isEnabled {
+            if ContextSettings.isRecording {
                 startLocation()
             }
         }
     }
 
     private func record(_ coordinate: CLLocationCoordinate2D, accuracy: Double, at time: Date, source: LocationPayload.Source) {
-        guard CLLocationCoordinate2DIsValid(coordinate), accuracy >= 0 else {
+        guard running, ContextSettings.isRecording, CLLocationCoordinate2DIsValid(coordinate), accuracy >= 0 else {
             return
         }
         log.record(ContextEvent(

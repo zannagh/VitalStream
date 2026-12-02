@@ -49,6 +49,35 @@ public static class ContextEventText
         return Unreadable;
     }
 
+    /// <summary>The exact time sealed inside the record, or null when it has none (the envelope's minute is then all there is).</summary>
+    public static DateTimeOffset? TimeOf(string? payload)
+    {
+        if (payload is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            foreach (var key in new[] { "location", "device" })
+            {
+                if (document.RootElement.ValueKind == JsonValueKind.Object
+                    && document.RootElement.TryGetProperty(key, out var body) && body.ValueKind == JsonValueKind.Object
+                    && body.TryGetProperty("timeMicros", out var micros) && micros.ValueKind == JsonValueKind.Number
+                    && micros.TryGetInt64(out var value))
+                {
+                    return SampleTime.From(value);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
     private static string Location(JsonElement location)
     {
         if (!Number(location, "latitude", out var latitude) || !Number(location, "longitude", out var longitude)

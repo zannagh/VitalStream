@@ -50,7 +50,11 @@ public static class ManifestRows
         KeyManifest? stored)
     {
         var carried = stored is not null && stored.KeyEpoch == user.KeyEpoch ? stored : null;
+
+        // Context groups (location, device) are listed only while the owner has context data on: the signed manifest is
+        // the switch the phone and the server's anchor check, so a database writer cannot turn it on.
         var groups = groupKeys
+            .Where(g => user.ContextDataEnabled || !Context.ContextData.IsContextGroup(TypeGroupNames.NameOf(g.Group)))
             .GroupBy(g => g.Group)
             .Select(g => g.MaxBy(k => k.GroupEpoch)!)
             .Select(g => new ManifestGroupKey(TypeGroupNames.NameOf(g.Group), g.GroupEpoch, g.PublicKey))

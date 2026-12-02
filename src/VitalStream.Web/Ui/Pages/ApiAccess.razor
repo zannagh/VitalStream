@@ -156,6 +156,8 @@
     [SupplyParameterFromForm(Name = "Nonce", FormName = "replace")]
     private string? ReplaceNonce { get; set; }
 
+    private string[] Confirmed() => [.. Restricted.Where(r => Http.Request.Form[r.Field] == "yes").Select(r => r.Group)];
+
     /// <summary>The message for the first group in <paramref name="groups"/> whose tick box was not ticked, or null.</summary>
     private string? Unconfirmed(IEnumerable<string> groups)
     {
@@ -205,7 +207,7 @@
     private async Task CreateAsync()
     {
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
-        var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays);
+        var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays, Confirmed());
         var invalid = chosen.Count == 0 ? "Choose at least one data group it may read." : null;
         invalid ??= Unconfirmed(chosen);
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, CreateNonce))
@@ -232,7 +234,7 @@
         }
 
         var old = replacing;
-        var request = new CredentialRequest(old.Name, [.. replaceGroups], null, false, null, CredentialPolicy.DefaultLifetimeDays);
+        var request = new CredentialRequest(old.Name, [.. replaceGroups], null, false, null, CredentialPolicy.DefaultLifetimeDays, Confirmed());
         if (!await IssueAsync(request, invalid))
         {
             return;

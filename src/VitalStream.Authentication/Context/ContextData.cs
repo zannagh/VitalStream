@@ -29,13 +29,6 @@ public sealed class ContextData(BoundContextFactory contexts, TimeProvider time)
         return new ContextDataState(enabled, stored);
     }
 
-    public Task SetAsync(Guid userId, bool enabled, CancellationToken cancellationToken) =>
-        RunAsync(userId, async context =>
-        {
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, enabled), cancellationToken);
-            return 0;
-        });
-
     /// <summary>Deletes the stored location points and device events. Returns how many there were.</summary>
     public Task<int> DeleteStoredAsync(Guid userId, CancellationToken cancellationToken)
     {
