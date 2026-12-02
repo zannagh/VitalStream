@@ -26,6 +26,11 @@ extension SyncEngine {
         guard let key = run.manifest.groupKey(for: group) else {
             throw SyncStop.conflict
         }
+        // Context data the owner turned off since it was read is dropped, never sent.
+        let samples = samples.filter { source.mayUpload(type: $0.type) }
+        guard !samples.isEmpty else {
+            return
+        }
         let sealer = BatchSealer(manifest: run.manifest, groupKey: key, sourceSalt: run.state.sourceSalt)
         for batch in try sealer.seal(samples) {
             // A sync that was cancelled (a background task out of time) seals and sends nothing more.

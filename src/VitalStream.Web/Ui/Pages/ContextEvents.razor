@@ -64,7 +64,8 @@ else
         <form method="post" @formname="more-context" @onsubmit="ShowAsync">
             <AntiforgeryToken />
             <input type="hidden" name="Day" value="@dayText" />
-            <input type="hidden" name="Before" value="@before" />
+            <input type="hidden" name="Before" value="@before.Us" />
+            <input type="hidden" name="BeforeId" value="@before.Uuid" />
             <p>Only the newest are shown.</p>
             <button type="submit">Show earlier ones</button>
         </form>
@@ -75,7 +76,7 @@ else
     private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
 
     private IReadOnlyList<DecryptedSample>? events;
-    private long? olderBefore;
+    private (long Us, Guid Uuid)? olderBefore;
     private string? dayText;
     private string? error;
 
@@ -88,6 +89,15 @@ else
 
     [SupplyParameterFromForm(Name = "Before", FormName = "more-context")]
     private long? Before { get; set; }
+
+    [SupplyParameterFromForm(Name = "BeforeId", FormName = "more-context")]
+    private Guid? BeforeId { get; set; }
+
+    // The order of a page: newest first, then by uuid as the database sorts it (bytes, big-endian).
+    private static int Position((long Us, Guid Uuid) a, (long Us, Guid Uuid) b) =>
+        a.Us != b.Us
+            ? b.Us.CompareTo(a.Us)
+            : a.Uuid.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(b.Uuid.ToByteArray(bigEndian: true));
 
     private async Task ShowAsync()
     {
@@ -103,28 +113,32 @@ else
             return;
         }
 
-        var upTo = Before is { } cursor && cursor < before ? cursor : before;
+        var (afterUs, afterUuid) = Before is { } us && BeforeId is { } uuid ? (us, (Guid?)uuid) : (0L, null);
         var outcome = await Actions.PostAsync(Http, async () =>
         {
             var all = new List<DecryptedSample>();
-            long? cutoff = null;
+            (long Us, Guid Uuid)? cutoff = null;
             foreach (var type in Types)
             {
-                if (await Browser.ReadAsync(userId, sessionId, new SampleQuery(type, from, upTo), Http.RequestAborted) is not { } read)
+                if (await Browser.ReadAsync(userId, sessionId, new SampleQuery(type, from, before, afterUs, afterUuid), Http.RequestAborted) is not { } read)
                 {
                     return Results.StatusCode(StatusCodes.Status403Forbidden);
                 }
 
                 all.AddRange(read.Samples);
-                // A type with more than a page: nothing older than its oldest shown row is complete for all types.
+                // A type with more than a page: rows after its last shown one may be missing for it, so a page ends
+                // at the earliest such place in the order, and the next one starts right after it.
                 if (read.MoreExist && read.Samples.Count > 0)
                 {
-                    cutoff = Math.Max(cutoff ?? long.MinValue, read.Samples.Min(x => x.StartUs));
+                    var oldest = read.Samples.Select(x => (x.StartUs, x.Uuid)).OrderBy(x => x, Comparer<(long, Guid)>.Create((x, y) => Position(x, y))).Last();
+                    cutoff = cutoff is { } c && Position(c, oldest) <= 0 ? c : oldest;
                 }
             }
 
             olderBefore = cutoff;
-            return Results.Ok(all.Where(x => cutoff is null || x.StartUs >= cutoff).OrderBy(x => x.StartUs).ToList());
+            var shown = all.Where(x => cutoff is not { } c || Position((x.StartUs, x.Uuid), c) <= 0)
+                .OrderBy(x => ContextEventText.TimeOf(x.Payload)?.ToUnixTimeMilliseconds() * 1000 ?? x.StartUs).ToList();
+            return Results.Ok(shown);
         });
         events = outcome.Value as IReadOnlyList<DecryptedSample>;
         if (events is null)

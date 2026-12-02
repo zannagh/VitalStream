@@ -4,10 +4,12 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
@@ -114,6 +116,85 @@ public sealed class ContextDataTests
         Assert.Contains("device", await ListedAsync());
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/disable")).StatusCode);
         Assert.DoesNotContain("location", await ListedAsync());
+    }
+
+    [PostgresFact]
+    public async Task ADatabaseFlag_IsNeverSignedInByLaterKeyChanges()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await PairedAsync(host);
+        await using (var writer = host.Contexts.For(userId))
+        {
+            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
+        }
+
+        // The owner's next single-group rotation publishes a manifest: it still lacks the context groups.
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+
+        await using var read = host.Contexts.For(userId);
+        var user = await read.Users.AsNoTracking().SingleAsync();
+        var groups = ManifestRows.Stored(user)!.Groups.Select(g => g.Group).ToList();
+        Assert.DoesNotContain("location", groups);
+        Assert.DoesNotContain("device", groups);
+        var keys = await read.GroupKeys.AsNoTracking().ToListAsync();
+
+        // The same holds for any other path through the builder (the queue-key refresh uses it).
+        var built = ManifestRows.Build(user, user.ManifestCounter + 1, new byte[32], keys, ManifestRows.Stored(user));
+        Assert.DoesNotContain(built.Groups, g => g.Group is "location" or "device");
+    }
+
+    [PostgresFact]
+    public async Task APageBoundaryInsideOneTime_NeverSkipsOrRepeatsARow()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, phone) = await PairedAsync(host);
+        var uuids = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
+
+        // Five samples at the same time: only the uuid tells them apart.
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, uuids, span: (60_000_000, 60_000_000));
+        using var owned = dataKey;
+        await UploadAsync(phone, batch);
+        await using var context = host.Contexts.For(userId);
+        var all = await SampleBrowser.Rows(context, userId, new SampleQuery(SyntheticBatch.StepType)).ToListAsync();
+        var seen = new List<Guid>();
+
+        var cursor = (Us: 0L, Uuid: (Guid?)null);
+        while (true)
+        {
+            var page = (await SampleBrowser.Rows(context, userId, new SampleQuery(SyntheticBatch.StepType, AfterUs: cursor.Us, AfterUuid: cursor.Uuid)).ToListAsync()).Take(2).ToList();
+            if (page.Count == 0)
+            {
+                break;
+            }
+
+            seen.AddRange(page.Select(r => r.Uuid));
+            cursor = (page[^1].StartUs, page[^1].Uuid);
+        }
+
+        Assert.Equal(all.Select(r => r.Uuid), seen);
+        Assert.Equal(5, seen.Distinct().Count());
+    }
+
+    [PostgresFact]
+    public async Task AnAccountWithoutTheContextKeys_GetsThemWhenTheOwnerTurnsItOn()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, passphrase, _) = await PairedWithPassphraseAsync(host);
+        await using (var old = host.Contexts.For(userId))
+        {
+            // As an account made before context data: no keys for the two groups.
+            await old.GroupKeys.Where(g => g.Group == Core.Entities.TypeGroup.Location || g.Group == Core.Entities.TypeGroup.Device).ExecuteDeleteAsync();
+        }
+
+        // Unlocked afresh: such an account's session never held keys for the two groups.
+        (await UnlockTests.UnlockAsync(browser, passphrase)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
+
+        await using var read = host.Contexts.For(userId);
+        var groups = ManifestRows.Stored(await read.Users.AsNoTracking().SingleAsync())!.Groups.Select(g => g.Group).ToList();
+        Assert.Contains("location", groups);
+        Assert.Contains("device", groups);
+        Assert.Equal(2, await read.GroupKeys.CountAsync(g => g.Group == Core.Entities.TypeGroup.Location || g.Group == Core.Entities.TypeGroup.Device));
     }
 
     [PostgresFact]

@@ -44,6 +44,10 @@ public struct ContextChangeSource: HealthChangeSource {
         try await base.retrySeries(of: type, uuid: uuid)
     }
 
+    public func mayUpload(type: String) -> Bool {
+        !ContextEvent.isContextType(type) || isEnabled()
+    }
+
     static func anchor(_ sequence: Int64) -> Data {
         withUnsafeBytes(of: sequence.bigEndian) { Data($0) }
     }

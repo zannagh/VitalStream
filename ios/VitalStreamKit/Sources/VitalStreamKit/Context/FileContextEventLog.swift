@@ -24,7 +24,7 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
         lock.withLock {
             var stored = load()
             var next = event
-            stored.last += 1
+            stored.last = max(stored.last, highWater()) + 1
             next.sequence = stored.last
             stored.events.append(next)
             let oldest = now().addingTimeInterval(-Self.retention)
@@ -34,7 +34,12 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
     }
 
     public func events(of type: String, after anchor: Int64, limit: Int) -> [ContextEvent] {
-        lock.withLock { Array(load().events.filter { $0.type == type && $0.sequence > anchor }.prefix(limit)) }
+        // Nothing older than the retention is sent, whatever is still in the file: the server forgets a tombstone after
+        // 30 days, and an older event sent again would come back as new.
+        let oldest = now().addingTimeInterval(-Self.retention)
+        return lock.withLock {
+            Array(load().events.filter { $0.type == type && $0.sequence > anchor && $0.time >= oldest }.prefix(limit))
+        }
     }
 
     public func drop(type: String, upTo sequence: Int64) {
@@ -63,13 +68,25 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
     }
 
     private func load() -> Stored {
-        guard let data = try? Data(contentsOf: url) else {
-            return Stored()
+        var stored = Stored()
+        if let data = try? Data(contentsOf: url), let decoded = try? JSONDecoder().decode(Stored.self, from: data) {
+            stored = decoded
         }
-        return (try? JSONDecoder().decode(Stored.self, from: data)) ?? Stored()
+        // An unreadable or lost file does not send the numbers back to zero: the highest one lives in a file of its own.
+        stored.last = max(stored.last, highWater())
+        return stored
+    }
+
+    private var highWaterURL: URL {
+        url.deletingPathExtension().appendingPathExtension("seq")
+    }
+
+    private func highWater() -> Int64 {
+        (try? String(contentsOf: highWaterURL, encoding: .utf8)).flatMap { Int64($0) } ?? 0
     }
 
     private func save(_ stored: Stored) {
+        try? Data(String(stored.last).utf8).write(to: highWaterURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         guard let data = try? JSONEncoder().encode(stored) else {
             return
         }
