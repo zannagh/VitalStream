@@ -15,6 +15,7 @@ namespace VitalStream.Authentication.Credentials;
 /// consumer of its writes), under a key derived from the instance pepper
 /// (<see cref="CredentialRowMac"/>). Someone who can write the database but not read the key file cannot make a
 /// credential, revive a revoked one, extend its expiry or widen its scopes: the row fails the check and is refused.
+/// The receiver's public key is covered where there is one, so group keys are never sealed to another.
 /// Use time, networks and the leaked mark are bookkeeping and stay outside the tag. Replacing the pepper invalidates
 /// every credential (they must be made again).
 /// </summary>
@@ -43,10 +44,10 @@ public sealed class CredentialIntegrity(InstanceKeys instance)
             writer.Add(scope);
         }
 
-        return writer
+        writer
             .Add(credential.ExpiresAt.ToUnixTimeMilliseconds())
             .Add(credential.RevokedAt is null ? 0 : 1)
-            .Add(credential.KeyEpoch)
-            .ToArray();
+            .Add(credential.KeyEpoch);
+        return (credential.PublicKey is { } publicKey ? writer.Add(publicKey) : writer).ToArray();
     }
 }

@@ -126,6 +126,6 @@ public sealed class CredentialRevocation(
             .Select(w => w.Group!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
-        return [.. wrapped.Union(CredentialScopes.ReadGroups(credential.Scopes)).Union(CredentialScopes.HookGroups(credential.Scopes)).Order()];
+        return [.. wrapped.Union(CredentialScopes.AllGroups(credential.Scopes)).Order()];
     }
 }
