@@ -70,7 +70,7 @@ public sealed class InstanceKeysTests
         var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         using var factory = TestHost.Create("Production", ("VitalStream:Keys:File", missing));
 
-        var refused = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        var refused = TestHost.RefusedStart<OptionsValidationException>(factory);
 
         Assert.Contains("VitalStream:Keys:File", refused.Message, StringComparison.Ordinal);
     }
