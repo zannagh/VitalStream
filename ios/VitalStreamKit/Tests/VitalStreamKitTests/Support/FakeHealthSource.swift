@@ -8,7 +8,9 @@ final class FakeHealthSource: HealthChangeSource {
     private let history: [String: [HealthChanges]]
     private let recent: [String: [HealthChanges]]
     private let log = Locked<[String]>([])
-    private let failing = Locked<Set<String>>([])
+    /// Types whose first history page gets no answer for any of its series.
+    let silent = Locked<Set<String>>([])
+    private let failing = Locked<[String: SyncStop]>([:])
 
     /// Each query as `type` (history) or `type@recent`.
     var queries: [String] {
@@ -29,8 +31,8 @@ final class FakeHealthSource: HealthChangeSource {
     }
 
     /// Queries of `type` throw from now on.
-    func fail(_ type: String) {
-        _ = failing.withLock { $0.insert(type) }
+    func fail(_ type: String, with stop: SyncStop = .healthLocked) {
+        failing.withLock { $0[type] = stop }
     }
 
     /// Series (by type) that the first history page names as deferred.
@@ -54,8 +56,8 @@ final class FakeHealthSource: HealthChangeSource {
     func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges {
         let isRecent = if case .startingFrom = window { true } else { false }
         log.withLock { $0.append(isRecent ? type + "@recent" : type) }
-        if failing.withLock({ $0.contains(type) }) {
-            throw SyncStop.healthLocked
+        if let stop = failing.withLock({ $0[type] }) {
+            throw stop
         }
         let index = Int(anchor?.first ?? 0)
         let list = (isRecent ? recent : history)[type] ?? []
@@ -64,7 +66,9 @@ final class FakeHealthSource: HealthChangeSource {
         }
         let page = list[index]
         let deferred = index == 0 && !isRecent ? deferring.withLock { $0[type] ?? [] } : []
-        return HealthChanges(added: page.added, deleted: page.deleted, anchor: page.anchor, deferred: deferred)
+        return HealthChanges(
+            added: page.added, deleted: page.deleted, anchor: page.anchor, deferred: deferred,
+            timedOut: index == 0 && !isRecent && silent.withLock { $0.contains(type) })
     }
 
     private static func numbered(_ list: [(added: [HealthSample], deleted: [UUID])]) -> [HealthChanges] {

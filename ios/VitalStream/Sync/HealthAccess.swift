@@ -54,7 +54,11 @@ final class HealthAccess {
             let failed = error != nil
             Task { @MainActor in
                 if !failed {
-                    await coordinator.sync()
+                    // iOS gives about 30 seconds. The sync itself goes on after this limit; only the answer to HealthKit
+                    // does not wait for it.
+                    await Deadline.atMost(.seconds(25)) {
+                        await coordinator.sync()
+                    }
                 }
                 done.call()
             }
