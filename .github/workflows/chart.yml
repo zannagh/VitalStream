@@ -33,6 +33,8 @@ env:
   HELM_VERSION: v4.3.0
   KUBECONFORM_VERSION: v0.8.0
   KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  YQ_VERSION: v4.54.3
+  YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
 
 jobs:
   chart:
@@ -50,7 +52,16 @@ jobs:
         with:
           version: ${{ env.HELM_VERSION }}
 
-      # yq (mikefarah v4) comes with the runner image.
+      # yq (mikefarah v4) is not on every runner image, the self-hosted one included.
+      - name: Install yq
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          echo "$YQ_SHA256  yq" | sha256sum -c -
+          mkdir -p yq-bin
+          install -m 0755 yq yq-bin/yq
+          echo "$RUNNER_TEMP/yq-bin" >> "$GITHUB_PATH"
+
       - name: Install kubeconform
         run: |
           cd "$RUNNER_TEMP"
@@ -131,6 +142,16 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
+
+      # yq (mikefarah v4) is not on every runner image, the self-hosted one included.
+      - name: Install yq
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfLo yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          echo "$YQ_SHA256  yq" | sha256sum -c -
+          mkdir -p yq-bin
+          install -m 0755 yq yq-bin/yq
+          echo "$RUNNER_TEMP/yq-bin" >> "$GITHUB_PATH"
 
       - name: Pin the image digest, package and push the chart
         env:
