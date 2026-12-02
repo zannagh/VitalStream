@@ -15,7 +15,7 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
     /// <summary>
     /// Gives the hook a new secret with fresh keys, also after a full key change stopped it. Its groups are never taken
     /// from the scopes text alone: the rows must pass their tags, and while the keys are current the groups must be ones
-    /// its wraps cover. The former secret is revoked afterwards; if that fails the hook already uses the new one.
+    /// its wraps cover.
     /// </summary>
     public async Task<(WebhookOutcome Outcome, IssuedWebhook? Issued)> RotateAsync(Guid userId, Guid sessionId, Guid webhookId, CancellationToken cancellationToken)
     {
@@ -41,13 +41,7 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
 
         // An expiry starts again with the same length.
         int? days = credential.ExpiresAt == WebhookPolicy.NoExpiry ? null : (int)Math.Ceiling((credential.ExpiresAt - credential.CreatedAt).TotalDays);
-        var result = await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups, days), webhook, cancellationToken);
-        if (result.Outcome == WebhookOutcome.Done)
-        {
-            await revocation.RevokeAsync(userId, sessionId, credential.Id, asLeaked: false, cancellationToken);
-        }
-
-        return result;
+        return await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups, days), webhook, cancellationToken);
     }
 
     /// <summary>Revokes the key material (anchored outside Postgres first), then removes the hook and its log. Repeat-safe.</summary>
@@ -74,16 +68,22 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         return outcome;
     }
 
-    /// <summary>Pauses the hook or lets it deliver again, from where it stopped; false when there is no such hook.</summary>
+    /// <summary>Pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped; false when there is no such hook.</summary>
     public async Task<bool> SetPausedAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
     {
         var state = paused ? WebhookState.Paused : WebhookState.Active;
         await using var context = contexts.For(userId);
-        return await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
+        var found = await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
             u => u.SetProperty(h => h.State, state)
                 .SetProperty(h => h.ConsecutiveFailures, 0)
                 .SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
             cancellationToken) > 0;
+        if (found && paused)
+        {
+            await WebhookResults.CancelAsync(context, webhookId, manualOnly: true, cancellationToken);
+        }
+
+        return found;
     }
 
     private static async Task<List<TypeGroup>> GroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)

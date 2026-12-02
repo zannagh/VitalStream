@@ -26,13 +26,21 @@ public sealed class WebhookManualDeliveries(BoundContextFactory contexts, TimePr
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
             var earlier = again is null ? null : await context.WebhookDeliveries.AsNoTracking()
-                .SingleOrDefaultAsync(d => d.Id == again && d.WebhookId == webhookId && d.Status != WebhookDeliveryStatus.Pending, cancellationToken);
-            if ((again is not null && earlier is null) || !await context.Webhooks.AnyAsync(h => h.Id == webhookId, cancellationToken))
+                .SingleOrDefaultAsync(
+                    d => d.Id == again && d.WebhookId == webhookId && d.Status != WebhookDeliveryStatus.Pending && d.Event != WebhookEvent.Resync, cancellationToken);
+            var state = await context.Webhooks.Where(h => h.Id == webhookId).Select(h => (WebhookState?)h.State).SingleOrDefaultAsync(cancellationToken);
+            if (state is null || (again is not null && earlier is null))
             {
                 return ManualOutcome.NotFound;
             }
 
-            if (!await WebhookBudget.MayAskAsync(context, time.GetUtcNow(), cancellationToken))
+            // A ping carries no records, so a paused hook may be tested.
+            if (state == WebhookState.Stopped || (state != WebhookState.Active && again is not null && earlier!.Event != WebhookEvent.Ping))
+            {
+                return ManualOutcome.NotActive;
+            }
+
+            if (!await WebhookBudget.TryAskAsync(context, userId, time.GetUtcNow(), cancellationToken))
             {
                 return ManualOutcome.TooMany;
             }

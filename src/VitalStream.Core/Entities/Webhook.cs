@@ -24,6 +24,15 @@ public sealed class Webhook
     /// <summary>Gets or sets the change number up to which everything was delivered.</summary>
     public long Cursor { get; set; }
 
+    /// <summary>Gets or sets the change number the hook started at; a resync goes back to it.</summary>
+    public long StartSeq { get; set; }
+
+    /// <summary>Gets or sets when the hook last had nothing left to deliver.</summary>
+    public DateTimeOffset CaughtUpAt { get; set; }
+
+    /// <summary>Gets or sets when a worker last turned to the hook; the longest waiting one is next.</summary>
+    public DateTimeOffset? LastTurnAt { get; set; }
+
     public WebhookState State { get; set; }
 
     public int ConsecutiveFailures { get; set; }

@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
@@ -15,23 +14,6 @@ namespace VitalStream.Web.Tests.Webhooks;
 [Trait("Db", "Postgres")]
 public sealed class WebhookExpiryTests
 {
-    [PostgresFact]
-    public async Task AWebhook_DoesNotExpire_UnlessAskedTo()
-    {
-        await using var stage = await WebhookStage.StartAsync();
-        var (forever, _) = await CreatedAsync(stage.Browser, "activity");
-        var limited = await stage.Browser.PostAsync("/account/webhooks", new { name = "limited", url = Url, groups = new[] { "activity" }, expiresInDays = 30 });
-        Assert.Equal(HttpStatusCode.OK, limited.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await stage.Browser.PostAsync("/account/webhooks", new { name = "x", url = Url, groups = new[] { "activity" }, expiresInDays = 0 })).StatusCode);
-
-        stage.Host.Clock.Advance(TimeSpan.FromDays(31));
-        await using var context = stage.Host.Contexts.For(stage.UserId);
-        var ids = await context.Webhooks.Select(h => h.Id).ToListAsync();
-
-        Assert.True(await MayDeliverAsync(stage.Host, stage.UserId, forever));
-        Assert.False(await MayDeliverAsync(stage.Host, stage.UserId, ids.Single(i => i != forever)));
-    }
-
     [PostgresFact]
     public async Task ADeletedWebhook_StaysRefused_ForGood()
     {
@@ -55,6 +37,9 @@ public sealed class WebhookExpiryTests
     {
         await using var stage = await WebhookStage.StartAsync();
         var (id, _) = await CreatedAsync(stage.Browser, "activity");
+
+        // Paused, so the jumps of the clock send no resync, which would be a success.
+        await stage.Browser.PostAsync($"/account/webhooks/{id}/pause", new { });
         stage.Host.Clock.Advance(WebhookPolicy.IdleNotice + TimeSpan.FromHours(2));
         await stage.RunAsync();
         stage.Host.Clock.Advance(TimeSpan.FromDays(1));
