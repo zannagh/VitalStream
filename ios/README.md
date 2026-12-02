@@ -137,9 +137,12 @@ opened with the device key and matched to the signed write id, operation, type a
 allow-list (`Resources/vs1-writable-types.json`, a copy of the server's file that a test keeps byte-equal) and tier
 table (`WriteTier`; blocked types are never written, a signed tier weaker than the local one is refused, restricted
 types need `every`); then value, unit, span and start time. `WriteLedger` remembers outcomes (replay), confirmed
-(credential, type) pairs (first use) and applied write ids (delete targets). Restricted types, `every` items and a first
-use wait in `WriteQueue.pending`; restricted and `every` need Face ID or the passcode, and a local notification says only
+(credential, type) pairs (first use) and applied write ids (delete targets). Every confirmation (restricted, `every`, first use of a credential, type and operation, or an item over 200 unasked
+writes per credential per day) waits in `WriteQueue.pending` and needs Face ID or the passcode; and a local notification says only
 that something waits. HealthKit write permission is requested per type, right after a confirmation. The outcome is
+`WriteLedger` fails closed: if it is lost, unreadable or cannot be saved the queue stops until the phone is paired
+again, and a reinstall (Keychain marker without this install's flag) drops the old pairing. Menstrual flow is refused
+until the payload carries `HKMetadataKeyMenstrualCycleStart`. The outcome is
 reported with `POST sync/v1/writes/{id}/ack` and repeated by the next sync if that failed.
 
 ## TestFlight

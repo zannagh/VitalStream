@@ -9,6 +9,11 @@ public struct WriteVerifier: Sendable {
     /// How far back and ahead a sample may start: 30 days back, one day ahead.
     static let startsAtEarliest: TimeInterval = 30 * 86400
     static let startsAtLatest: TimeInterval = 86400
+    /// 14 days and five minutes of clock skew, in milliseconds.
+    static let longestLife: Int64 = 14 * 86_400_000 + 300_000
+    /// Types the phone cannot write correctly yet. Menstrual flow needs `HKMetadataKeyMenstrualCycleStart`, which the
+    /// payload does not carry; a wrong cycle start would corrupt the owner's cycle data, so it is refused.
+    static let unsupported: Set<String> = ["HKCategoryTypeIdentifierMenstrualFlow"]
 
     private let deviceKey: @Sendable () -> Curve25519.KeyAgreement.PrivateKey?
     private let now: @Sendable () -> Date
@@ -24,13 +29,17 @@ public struct WriteVerifier: Sendable {
 
     /// Whether the item's expiry has passed by this phone's clock.
     public func isExpired(_ item: QueuedWrite) -> Bool {
-        item.expiresAtMs <= Int64(now().timeIntervalSince1970 * 1000)
+        item.expiresAtMs <= nowMs()
+    }
+
+    private func nowMs() -> Int64 {
+        Int64(now().timeIntervalSince1970 * 1000)
     }
 
     /// The checked item, or why it is refused. `isConfirmed` says whether the app itself recorded a confirmed write of
-    /// this credential and type (the signed `auto` and `first_use` are hints; this decides).
+    /// this credential, type and operation (the signed `auto` and `first_use` are hints; this decides).
     public func verify(
-        _ item: QueuedWrite, context: WriteContext, isConfirmed: (UUID, String) -> Bool
+        _ item: QueuedWrite, context: WriteContext, isConfirmed: (UUID, String, String) -> Bool
     ) throws(WriteRejection) -> VerifiedWrite {
         let payload = try open(item, context: context)
         let tier = try localTier(of: item)
@@ -41,11 +50,10 @@ public struct WriteVerifier: Sendable {
         }
         let action = try action(of: payload, for: item)
         let every = item.confirmation == "every"
-        let known = isConfirmed(item.credentialId, item.type)
+        let known = isConfirmed(item.credentialId, item.type, item.operation)
         return VerifiedWrite(
             id: item.id, credentialId: item.credentialId, consumer: payload.consumer, type: item.type, tier: tier,
-            expiresAtMs: item.expiresAtMs, needsConfirmation: tier == .restricted || every || !known,
-            confirmationEveryTime: every, action: action)
+            expiresAtMs: item.expiresAtMs, needsConfirmation: tier == .restricted || every || !known, action: action)
     }
 
     /// Signature, expiry, and the payload opened and matched to the signed fields.
@@ -58,11 +66,12 @@ public struct WriteVerifier: Sendable {
         guard WriteItemSignature.isValid(item.signature, for: signed, queueSigningKey: context.queueSigningKey) else {
             throw .badSignature
         }
-        guard !isExpired(item) else {
+        // No real item lives longer than 14 days; a far expiry would keep a replayed row alive.
+        guard !isExpired(item), item.expiresAtMs <= nowMs() + Self.longestLife else {
             throw .notAllowed
         }
         guard let deviceKey = deviceKey() else {
-            throw .failed
+            throw .unavailable
         }
         let payload: WritePayload
         do {
@@ -85,7 +94,7 @@ public struct WriteVerifier: Sendable {
     /// tier than the phone's table.
     private func localTier(of item: QueuedWrite) throws(WriteRejection) -> WriteTier {
         let local = WriteTier.of(item.type)
-        guard local != .blocked, WritableTypes.entry(for: item.type) != nil,
+        guard local != .blocked, !Self.unsupported.contains(item.type), WritableTypes.entry(for: item.type) != nil,
               let signed = WriteTier(wire: item.tier), signed >= local
         else {
             throw .notAllowed

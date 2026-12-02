@@ -21,16 +21,29 @@ public struct VerifiedWrite: Equatable, Identifiable, Sendable {
     public let needsConfirmation: Bool
     public let action: Action
 
-    /// Whether the owner must pass Face ID or the passcode, not just tap: restricted types and `every`.
+    /// Every confirmation is Face ID or the passcode, not a tap: a first use is the one that can be abused.
     public var needsOwnerAuthentication: Bool {
-        needsConfirmation && (tier == .restricted || confirmationEveryTime)
+        needsConfirmation
     }
 
-    let confirmationEveryTime: Bool
+    /// `create` or `delete`.
+    public var operation: String {
+        if case .delete = action {
+            return "delete"
+        }
+        return "create"
+    }
+
+    /// The same item, held for the owner (for example above the daily cap of unasked writes).
+    func requiringConfirmation() -> VerifiedWrite {
+        VerifiedWrite(
+            id: id, credentialId: credentialId, consumer: consumer, type: type, tier: tier, expiresAtMs: expiresAtMs,
+            needsConfirmation: true, action: action)
+    }
 
     init(
         id: UUID, credentialId: UUID, consumer: String, type: String, tier: WriteTier, expiresAtMs: Int64,
-        needsConfirmation: Bool, confirmationEveryTime: Bool, action: Action
+        needsConfirmation: Bool, action: Action
     ) {
         self.id = id
         self.credentialId = credentialId
@@ -39,7 +52,6 @@ public struct VerifiedWrite: Equatable, Identifiable, Sendable {
         self.tier = tier
         self.expiresAtMs = expiresAtMs
         self.needsConfirmation = needsConfirmation
-        self.confirmationEveryTime = confirmationEveryTime
         self.action = action
     }
 }

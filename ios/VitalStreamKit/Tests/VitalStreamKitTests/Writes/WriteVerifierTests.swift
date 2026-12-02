@@ -7,7 +7,7 @@ struct WriteVerifierTests {
     let fixture = WriteFixture()
 
     private func verify(_ item: QueuedWrite, confirmed: Bool = false) throws(WriteRejection) -> VerifiedWrite {
-        try fixture.verifier.verify(item, context: fixture.context) { _, _ in confirmed }
+        try fixture.verifier.verify(item, context: fixture.context) { _, _, _ in confirmed }
     }
 
     private func rejection(_ spec: WriteFixture.Spec, confirmed: Bool = false) throws -> WriteRejection? {
@@ -21,7 +21,7 @@ struct WriteVerifierTests {
 
     @Test func aGoodStandardItemNeedsConfirmationOnFirstUseOnly() throws {
         let first = try verify(try fixture.item())
-        #expect(first.needsConfirmation && !first.needsOwnerAuthentication && first.tier == .standard)
+        #expect(first.needsConfirmation && first.needsOwnerAuthentication && first.tier == .standard)
         #expect(first.consumer == "Test consumer")
         #expect(try verify(try fixture.item(), confirmed: true).needsConfirmation == false)
     }
@@ -161,5 +161,42 @@ struct WriteVerifierTests {
         spec = WriteFixture.Spec()
         spec.startOffset = 1e12
         #expect(try rejection(spec) == .notAllowed)
+    }
+
+    @Test func anExpiryBeyondFourteenDaysIsRefused() throws {
+        var spec = WriteFixture.Spec()
+        let nowMs = Int64(WriteFixture.now.timeIntervalSince1970 * 1000)
+        spec.expiresAtMs = nowMs + 14 * 86_400_000 + 300_000
+        #expect(try rejection(spec) == nil)
+        spec.expiresAtMs += 1
+        #expect(try rejection(spec) == .notAllowed)
+    }
+
+    @Test func menstrualFlowIsRefusedUntilThePayloadCarriesTheCycleStart() throws {
+        var spec = WriteFixture.Spec()
+        spec.type = "HKCategoryTypeIdentifierMenstrualFlow"
+        spec.tier = "restricted"
+        spec.confirmation = "every"
+        spec.value = 2
+        spec.unit = nil
+        #expect(try rejection(spec) == .notAllowed)
+    }
+
+    @Test func aMissingDeviceKeyIsNotADecision() throws {
+        let verifier = WriteVerifier(deviceKey: { nil }, now: { WriteFixture.now })
+        #expect(throws: WriteRejection.unavailable) {
+            try verifier.verify(try fixture.item(), context: fixture.context) { _, _, _ in false }
+        }
+    }
+
+    @Test func aConfirmedCreateDoesNotExcuseADeleteOfTheSameType() throws {
+        let ledger = WriteLedger(url: nil)
+        try ledger.markConfirmed(credential: WriteFixture.credential, type: "HKQuantityTypeIdentifierBodyMass", operation: "create")
+        var spec = WriteFixture.Spec()
+        spec.op = "delete"
+        let write = try fixture.verifier.verify(try fixture.item(spec), context: fixture.context) {
+            ledger.hasConfirmed(credential: $0, type: $1, operation: $2)
+        }
+        #expect(write.needsConfirmation)
     }
 }

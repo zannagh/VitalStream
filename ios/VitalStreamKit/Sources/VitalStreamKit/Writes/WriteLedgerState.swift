@@ -15,12 +15,18 @@ struct WriteLedgerState: Codable, Equatable {
     static let maxApplied = 20000
 
     var entries: [UUID: Entry] = [:]
-    /// `"<credential id>/<type>"` of every confirmed write.
+    /// `"<credential id>/<type>/<operation>"` of every confirmed write.
     var confirmed: Set<String> = []
     var applied: [UUID] = []
+    /// Per credential, when items were applied without asking (milliseconds), for the daily cap.
+    var autoApplied: [UUID: [Int64]] = [:]
 
-    static func key(credential: UUID, type: String) -> String {
-        "\(credential.uuidString)/\(type)"
+    static func key(credential: UUID, type: String, operation: String) -> String {
+        "\(credential.uuidString)/\(type)/\(operation)"
+    }
+
+    func autoCount(of credential: UUID, sinceMs: Int64) -> Int {
+        (autoApplied[credential] ?? []).filter { $0 >= sinceMs }.count
     }
 
     mutating func record(_ outcome: WriteOutcome, of id: UUID, expiresAtMs: Int64) {
@@ -36,5 +42,10 @@ struct WriteLedgerState: Codable, Equatable {
     /// Forgets rejected and old items once they have expired and the server knows.
     mutating func prune(nowMs: Int64) {
         entries = entries.filter { !($0.value.expiresAtMs <= nowMs && $0.value.reported) }
+        let dayAgo = nowMs - 86_400_000
+        autoApplied = autoApplied.compactMapValues { times in
+            let recent = times.filter { $0 >= dayAgo }
+            return recent.isEmpty ? nil : recent
+        }
     }
 }

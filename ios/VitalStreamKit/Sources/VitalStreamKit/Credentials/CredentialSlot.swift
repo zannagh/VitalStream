@@ -14,4 +14,6 @@ public enum CredentialSlot: String, CaseIterable, Sendable {
     case manifestPin = "manifest-pin"
     /// The pairing code of an enrollment whose answer has not arrived, so a retry reuses the same key and secret.
     case enrollment
+    /// Present once an install has run; never wiped, so a reinstall can be told from a start (`InstallMarker`).
+    case installMarker = "install-marker"
 }

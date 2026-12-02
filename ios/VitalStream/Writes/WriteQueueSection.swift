@@ -5,9 +5,16 @@ import VitalStreamKit
 struct WriteQueueSection: View {
     let queue: WriteQueue
 
+    @Environment(PairingStore.self) private var pairing
+
     var body: some View {
         Section {
-            if queue.pending.isEmpty {
+            if let reason = queue.blocked {
+                Text("Writes are stopped. \(reason) Pair this iPhone again to continue.").foregroundStyle(.red)
+                Button("Pair again", role: .destructive) {
+                    Task { await pairing.changeServer() }
+                }
+            } else if queue.pending.isEmpty {
                 Text("Nothing waits for you.").foregroundStyle(.secondary)
             }
             ForEach(queue.pending) { write in

@@ -10,8 +10,11 @@ struct HealthKitWriter: WriteApplying {
     let store: HKHealthStore
 
     func apply(_ write: VerifiedWrite, wasApplied: @Sendable (UUID) -> Bool) async throws -> UUID {
-        guard HKHealthStore.isHealthDataAvailable(), let type = HealthTypeCatalog.sampleType(named: write.type) else {
+        guard let type = HealthTypeCatalog.sampleType(named: write.type) else {
             throw WriteRejection.failed
+        }
+        guard HKHealthStore.isHealthDataAvailable() else {
+            throw WriteRejection.unavailable
         }
         try await requireShareAccess(to: type)
         switch write.action {
@@ -20,12 +23,18 @@ struct HealthKitWriter: WriteApplying {
             do {
                 try await store.save(sample)
             } catch {
-                throw WriteRejection.failed
+                throw Self.rejection(for: error)
             }
             return sample.uuid
         case .delete(let target):
             return try await delete(target, of: type, for: write, wasApplied: wasApplied)
         }
+    }
+
+    /// Health locked or not reachable now is worth another try; anything else is a failed write.
+    private static func rejection(for error: any Error) -> WriteRejection {
+        let code = (error as? HKError)?.code
+        return code == .errorDatabaseInaccessible || code == .errorHealthDataUnavailable ? .unavailable : .failed
     }
 
     /// Asks only if the owner was never asked for this type; a refusal in Settings shows as not authorized.
@@ -72,7 +81,7 @@ struct HealthKitWriter: WriteApplying {
         do {
             try await store.delete(sample)
         } catch {
-            throw WriteRejection.failed
+            throw Self.rejection(for: error)
         }
         return target
     }
@@ -86,7 +95,8 @@ private extension HKHealthStore {
         do {
             return try await descriptor.result(for: self)
         } catch {
-            throw WriteRejection.failed
+            let code = (error as? HKError)?.code
+            throw code == .errorDatabaseInaccessible ? WriteRejection.unavailable : WriteRejection.failed
         }
     }
 }
