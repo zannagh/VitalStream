@@ -8,17 +8,21 @@ public struct APIClient: Sendable {
     public var authorizer: any RequestAuthorizing
     public var session: URLSession
     public var onUnauthorized: @Sendable () async -> Void
+    /// Asked for every request: whether it may use mobile data, a hotspot or Low Data Mode.
+    public var allowsMobileData: @Sendable () -> Bool
 
     public init(
         baseURL: URL,
         authorizer: any RequestAuthorizing = AnonymousAuthorizer(),
         session: URLSession = APISession.make(),
-        onUnauthorized: @escaping @Sendable () async -> Void = {}
+        onUnauthorized: @escaping @Sendable () async -> Void = {},
+        allowsMobileData: @escaping @Sendable () -> Bool = { true }
     ) {
         self.baseURL = baseURL
         self.authorizer = authorizer
         self.session = session
         self.onUnauthorized = onUnauthorized
+        self.allowsMobileData = allowsMobileData
     }
 
     public func get<Response: Decodable>(_ path: String, as type: Response.Type = Response.self) async throws -> Response {
@@ -55,6 +59,9 @@ public struct APIClient: Sendable {
     ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: Self.url(for: path, on: baseURL))
         request.httpMethod = method
+        let mobile = allowsMobileData()
+        request.allowsExpensiveNetworkAccess = mobile
+        request.allowsConstrainedNetworkAccess = mobile
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.httpBody = body
@@ -64,10 +71,26 @@ public struct APIClient: Sendable {
             request.setValue(value, forHTTPHeaderField: name)
         }
         // The per-task delegate decides every redirect of this request (see `SameOriginRedirects`).
-        let (data, response) = try await session.data(
-            for: authorizer.authorize(request),
-            delegate: SameOriginRedirects(base: baseURL)
-        )
+        let authorized = try await authorizer.authorize(request)
+        let progress = SyncProgress.report
+        progress()
+        try Task.checkCancellation()
+        let end = TransportEnd()
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Deadline.run(
+                within: APISession.limit(forBody: body?.count ?? 0), error: URLError(.timedOut)
+            ) { [session, baseURL] in
+                defer { end.reached() }
+                return try await session.data(
+                    for: authorized, delegate: SameOriginRedirects(base: baseURL, onSent: progress))
+            }
+        } catch {
+            // Given up on, or cancelled: the next request waits until this one is off the line.
+            await end.wait()
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else {
             throw APIError.notHTTP
         }
