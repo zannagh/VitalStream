@@ -13,7 +13,8 @@ namespace VitalStream.Authentication.Uploads;
 /// <summary>
 /// Checks a batch against the <see cref="UploadLimits"/>, inside the upload's transaction and under the account lock:
 /// the account's stored totals against the hard cap, and what the device and the account uploaded on the current UTC day
-/// against the daily budgets. Both come from rows the database trigger on samples keeps, so no samples are counted here. A refused batch is not recorded, so the phone sends it again
+/// against the daily budgets, which also count samples the account already held (<see cref="ChargeHeldAsync"/>). Both
+/// come from rows the database trigger on samples keeps, so no samples are counted here. A refused batch is not recorded, so the phone sends it again
 /// later; the owner gets one unread notice per device about it, and the log one event naming the budget (never counts,
 /// types or identifiers).
 /// </summary>
@@ -35,16 +36,20 @@ public sealed partial class UploadBudget(IOptions<UploadLimits> options, TimePro
     /// <summary>How long until the daily budgets start again, at the next UTC midnight.</summary>
     public static TimeSpan UntilTomorrow(DateTimeOffset now) => Today(now).AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - now.UtcDateTime;
 
-    /// <summary>Null when <paramref name="fresh"/> fits; otherwise the refusal, with its notice added to the context.</summary>
+    /// <summary>
+    /// Null when the batch fits: <paramref name="fresh"/> (the samples it would store) within the account's cap, and all
+    /// of <paramref name="sent"/> (also those the account already holds) within the daily budgets. Otherwise the
+    /// refusal, with its notice added to the context.
+    /// </summary>
     internal async Task<UploadResult?> CheckAsync(
         VitalStreamDbContext context,
         Guid userId,
         Guid deviceId,
+        IReadOnlyList<SampleUpload> sent,
         IReadOnlyList<SampleUpload> fresh,
         CancellationToken cancellationToken)
     {
-        var (samples, bytes) = (fresh.Count, fresh.Sum(s => (long)s.Ciphertext.Length));
-        var budget = await ExceededAsync(context, deviceId, samples, bytes, cancellationToken);
+        var budget = await ExceededAsync(context, deviceId, Size(sent), Size(fresh), cancellationToken);
         if (budget is null)
         {
             return null;
@@ -56,9 +61,36 @@ public sealed partial class UploadBudget(IOptions<UploadLimits> options, TimePro
         return new UploadResult(refusal);
     }
 
-    // The name of the first budget the batch would exceed, or null when it fits.
-    private async Task<string?> ExceededAsync(VitalStreamDbContext context, Guid deviceId, long samples, long bytes, CancellationToken cancellationToken)
+    /// <summary>
+    /// Counts samples the account already held against today's budgets. The trigger counts only what is stored, and a
+    /// phone sending held samples over and over still costs the server work and a batch row.
+    /// </summary>
+    internal async Task ChargeHeldAsync(
+        VitalStreamDbContext context, Guid userId, Guid deviceId, IReadOnlyList<SampleUpload> held, CancellationToken cancellationToken)
     {
+        if (held.Count == 0)
+        {
+            return;
+        }
+
+        var (samples, bytes) = Size(held);
+        var day = Today(time.GetUtcNow());
+        await context.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO upload_days AS t (user_id, device_id, day, samples, bytes) VALUES ({userId}, {deviceId}, {day}, {samples}, {bytes})
+            ON CONFLICT (user_id, device_id, day) DO UPDATE SET samples = t.samples + EXCLUDED.samples, bytes = t.bytes + EXCLUDED.bytes
+            """,
+            cancellationToken);
+    }
+
+    private static (long Samples, long Bytes) Size(IReadOnlyList<SampleUpload> samples) =>
+        (samples.Count, samples.Sum(s => (long)s.Ciphertext.Length));
+
+    // The name of the first budget the batch would exceed, or null when it fits.
+    private async Task<string?> ExceededAsync(
+        VitalStreamDbContext context, Guid deviceId, (long Samples, long Bytes) sent, (long Samples, long Bytes) fresh, CancellationToken cancellationToken)
+    {
+        var (samples, bytes) = sent;
         var limits = options.Value;
         var stored = await context.Users.Select(u => new { u.StoredSamples, u.StoredBytes }).SingleAsync(cancellationToken);
         var today = context.UploadDays.Where(d => d.Day == Today(time.GetUtcNow()));
@@ -66,8 +98,8 @@ public sealed partial class UploadBudget(IOptions<UploadLimits> options, TimePro
         var (accountSamples, accountBytes) = await UsageAsync(today, cancellationToken);
         (string Name, bool Over)[] checks =
         [
-            (nameof(UploadLimits.AccountMaxSamples), stored.StoredSamples + samples > limits.AccountMaxSamples),
-            (nameof(UploadLimits.AccountMaxBytes), stored.StoredBytes + bytes > limits.AccountMaxBytes),
+            (nameof(UploadLimits.AccountMaxSamples), fresh.Samples > 0 && stored.StoredSamples + fresh.Samples > limits.AccountMaxSamples),
+            (nameof(UploadLimits.AccountMaxBytes), fresh.Samples > 0 && stored.StoredBytes + fresh.Bytes > limits.AccountMaxBytes),
             (nameof(UploadLimits.DeviceDailySamples), deviceSamples + samples > limits.DeviceDailySamples),
             (nameof(UploadLimits.DeviceDailyBytes), deviceBytes + bytes > limits.DeviceDailyBytes),
             (nameof(UploadLimits.AccountDailySamples), accountSamples + samples > limits.AccountDailySamples),

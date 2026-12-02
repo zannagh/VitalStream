@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -25,9 +26,12 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
     /// </summary>
     public const int MaxCiphertextBytes = (8 * 1024) + SamplePayloadCipher.TagSize;
 
+    public static readonly TimeSpan TypesTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// The types the account holds live samples of, or null when the session is locked. It groups all of them, so the
-    /// caller charges each call to a rate limit.
+    /// caller charges each call to a rate limit, and it may take at most <see cref="TypesTimeout"/>
+    /// (<see cref="TimeoutException"/> after that).
     /// </summary>
     public async Task<IReadOnlyList<SampleTypeSummary>?> TypesAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken)
     {
@@ -36,13 +40,27 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             return null;
         }
 
-        await using var context = contexts.For(userId);
-        var types = await Live(context, userId)
-            .GroupBy(s => s.Type)
-            .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(s => s.StartUs), Last = g.Max(s => s.StartUs), Uploaded = g.Max(s => s.UploadedAt) })
-            .OrderBy(t => t.Type)
-            .ToListAsync(cancellationToken);
-        return [.. types.Select(t => new SampleTypeSummary(t.Type, t.Count, t.First, t.Last, t.Uploaded))];
+        await using var outer = contexts.For(userId);
+        try
+        {
+            return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var context = contexts.For(userId);
+                await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+                await context.Database.ExecuteSqlAsync(
+                    $"SELECT set_config('statement_timeout', {(long)TypesTimeout.TotalMilliseconds + "ms"}, true)", cancellationToken);
+                var types = await Live(context, userId)
+                    .GroupBy(s => s.Type)
+                    .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(s => s.StartUs), Last = g.Max(s => s.StartUs), Uploaded = g.Max(s => s.UploadedAt) })
+                    .OrderBy(t => t.Type)
+                    .ToListAsync(cancellationToken);
+                return (IReadOnlyList<SampleTypeSummary>)[.. types.Select(t => new SampleTypeSummary(t.Type, t.Count, t.First, t.Last, t.Uploaded))];
+            });
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && PostgresErrors.Is(exception, PostgresErrors.QueryCanceled))
+        {
+            throw new TimeoutException("The list of sample types took too long.", exception);
+        }
     }
 
     /// <summary>The newest <see cref="MaxRows"/> matching samples, or null when the session is locked.</summary>

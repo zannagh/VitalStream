@@ -17,6 +17,7 @@ public sealed class UploadBatch
     /// <summary>Counts only, as a JSON object. Never reasons that echo uploaded values.</summary>
     public required string ResultCounts { get; set; }
 
+    /// <summary>No longer written (always empty): a retry works the list out again, so no row grows with a batch.</summary>
     public Guid[] RejectedUuids { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }

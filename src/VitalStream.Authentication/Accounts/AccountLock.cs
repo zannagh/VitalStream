@@ -20,4 +20,15 @@ internal static class AccountLock
             .ToListAsync(cancellationToken);
         return epochs.Count == 1 ? epochs[0] : null;
     }
+
+    /// <summary>
+    /// <see cref="TakeAsync"/>, waiting at most <paramref name="wait"/> for the lock (Postgres error 55P03 after that,
+    /// see <see cref="PostgresErrors.LockNotAvailable"/>). For requests a client sends again, so they do not queue up.
+    /// </summary>
+    public static async Task<int?> TakeWithinAsync(VitalStreamDbContext context, Guid userId, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        var milliseconds = (long)wait.TotalMilliseconds;
+        await context.Database.ExecuteSqlAsync($"SELECT set_config('lock_timeout', {milliseconds + "ms"}, true)", cancellationToken);
+        return await TakeAsync(context, userId, cancellationToken);
+    }
 }
