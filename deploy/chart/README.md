@@ -5,10 +5,10 @@ version, with the release's image pinned by digest in `image.digest`. Do not ove
 
 ## Publishing
 
-Only publishing a GitHub release that is **not** a prerelease runs the publish job. A push to `main`, a pushed tag
-without a release, a manual run and a pull request publish nothing. The release's tag must be `vX.Y.Z` (or `X.Y.Z`), and
-`X.Y.Z` becomes the chart version, the `appVersion` and the image tag. A release first published as a prerelease and
-promoted later does not run it either: create the release as a full one.
+Only pushing a tag `vX.Y.Z` runs the publish job; `X.Y.Z` becomes the chart version, the `appVersion` and the image tag.
+A tag with a suffix (`v1.2.0-rc1`), a push to `main`, a manual run and a pull request publish nothing. The job follows
+the tag push, not the GitHub release, because release-triggered runs never get the self-hosted runners: creating the
+release in the GitHub UI or with `gh release create` pushes the tag and publishes.
 
 ## What you provide
 
