@@ -9,8 +9,8 @@ namespace VitalStream.Authentication.ApiReads;
 
 /// <summary>
 /// Sample reads for the API. Every read runs in one read-only snapshot bound to the credential's account, under a
-/// statement timeout (<see cref="ApiReadScope"/>), and is filtered to the groups its secret opens; payloads are
-/// decrypted with the credential's own keys (<see cref="SampleOpener"/>). A page holds at most
+/// statement timeout (<see cref="ApiReadScope"/>), and is filtered to the groups wrapped for it; records leave
+/// sealed, as stored (<see cref="SealedEnvelope"/>). A page holds at most
 /// <see cref="ApiReadLimits.MaxPageSize"/> rows and no more ciphertext than its charge pays for
 /// (<see cref="SampleQueries.Fit"/>); oversized ciphertexts are left in the database. Pages go by an opaque cursor
 /// (<see cref="ApiCursors"/>).
@@ -30,25 +30,25 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
 
         if (!access.CanRead(group))
         {
-            return new ApiSamplePage([], null);
+            throw new InvalidOperationException("The caller checks that the group is readable.");
         }
 
         return await ApiReadScope.RunAsync(contexts, access.Credential.UserId, async (context, token) =>
         {
             var rows = await SampleQueries.RangeAsync(context, group, range, (afterStart, afterSeq), limit + 1, token);
             var page = await SampleQueries.WithPayloadsAsync(context, SampleQueries.Fit(rows, limit), token);
-            using var opener = await SampleOpener.LoadAsync(context, access, page, token);
+            var envelope = await SealedEnvelope.LoadAsync(context, access.Credential, page, token);
             var next = page.Count < rows.Count ? cursors.SealSamples(access.Credential.Id, range, page[^1].StartUs, page[^1].ChangeSeq) : null;
-            return new ApiSamplePage([.. page.Select(opener.Read)], next);
+            return new ApiSamplePage(envelope.Keys, envelope.Records, next);
         }, cancellationToken);
     }
 
     /// <summary>One live sample of a readable group; null when there is none (also when it exists in another group or account).</summary>
-    public async Task<ApiSample?> FindAsync(ApiReadAccess access, Guid uuid, CancellationToken cancellationToken)
+    public async Task<ApiSealedSample?> FindAsync(ApiReadAccess access, Guid uuid, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(access);
         var groups = access.Groups.ToList();
-        return await ApiReadScope.RunAsync<ApiSample?>(contexts, access.Credential.UserId, async (context, token) =>
+        return await ApiReadScope.RunAsync<ApiSealedSample?>(contexts, access.Credential.UserId, async (context, token) =>
         {
             if (await SampleQueries.FindAsync(context, groups, uuid, token) is not { } row)
             {
@@ -56,8 +56,8 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
             }
 
             var page = await SampleQueries.WithPayloadsAsync(context, [row], token);
-            using var opener = await SampleOpener.LoadAsync(context, access, page, token);
-            return opener.Read(page[0]);
+            var envelope = await SealedEnvelope.LoadAsync(context, access.Credential, page, token);
+            return new ApiSealedSample(envelope.Keys, envelope.Records);
         }, cancellationToken);
     }
 
@@ -88,13 +88,12 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
             var newest = await SampleQueries.NewestChangeAsync(context, token);
             var rows = await SampleQueries.ChangesAsync(context, groups, after, newest, limit + 1, token);
             var page = await SampleQueries.WithPayloadsAsync(context, SampleQueries.Fit(rows, limit), token);
-            using var opener = await SampleOpener.LoadAsync(context, access, page, token);
-            ApiChange[] changes = [.. page.Select(r => new ApiChange(r.Uuid, r.Type, TypeGroupNames.NameOf(r.Group), r.Deleted, r.Deleted ? null : opener.Read(r)))];
+            var envelope = await SealedEnvelope.LoadAsync(context, access.Credential, page, token);
             var hasMore = page.Count < rows.Count;
             var next = hasMore
                 ? cursors.SealChanges(access.Credential.Id, page[^1].ChangeSeq, caughtUpAt)
                 : cursors.SealChanges(access.Credential.Id, Math.Max(after, newest), now);
-            return new ApiChangeRead(new ApiChangePage(changes, next, hasMore), false);
+            return new ApiChangeRead(new ApiChangePage(envelope.Keys, envelope.Records, next, hasMore), false);
         }, cancellationToken);
     }
 

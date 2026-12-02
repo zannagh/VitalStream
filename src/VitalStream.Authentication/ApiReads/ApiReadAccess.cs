@@ -10,7 +10,7 @@ namespace VitalStream.Authentication.ApiReads;
 /// the groups whose newest key that secret was found to open. Reads filter by <see cref="Groups"/> and decrypt with
 /// keys the secret opens; the credential's scopes text is never consulted.
 /// </summary>
-public sealed record ApiReadAccess(ApiCredential Credential, byte[] Secret, IReadOnlyList<TypeGroup> Groups)
+public sealed record ApiReadAccess(ApiCredential Credential, IReadOnlyList<TypeGroup> Groups)
 {
     public bool CanRead(TypeGroup group) => Groups.Contains(group);
 

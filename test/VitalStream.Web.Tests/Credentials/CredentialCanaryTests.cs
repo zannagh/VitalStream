@@ -6,7 +6,6 @@ using System.Security.Cryptography;
 using System.Text;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Tests;
-using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
@@ -57,12 +56,11 @@ public sealed class CredentialCanaryTests
         Assert.Contains("/account/credentials", host.Spans.Text, StringComparison.Ordinal);
     }
 
-    // The secret, its verifier and the access key it opens.
+    // The secret and its verifier.
     private static async Task<List<byte[]>> MarkersAsync(IdentityHost host, Guid userId, Guid id, string credential)
     {
         var secret = Secret(credential);
         var row = await RowAsync(host, userId, id);
-        using var access = CredentialAccessKey.OpenWithSecret(new WrapHeader(userId, id, row.KeyEpoch), secret, new WrappedKey(null, row.AccessWrapNonce!, row.AccessWrapCiphertext!));
-        return [secret, row.Verifier, access.Bytes.ToArray()];
+        return [secret, row.Verifier];
     }
 }

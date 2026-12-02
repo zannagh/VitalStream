@@ -8,13 +8,14 @@ using VitalStream.Authentication.ApiReads;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Api.ApiReadFlows;
 
 namespace VitalStream.Web.Tests.Api;
 
 /// <summary>
-/// Payloads open with the credential's own keys, also of group epochs before a rotation; an oversized ciphertext is
-/// not loaded, one that does not open says so without failing the page, and decrypted payloads reach no log or span.
+/// Answers hold only sealed records. The client's private key opens them, also of group epochs before a rotation; an
+/// oversized or damaged one comes without its ciphertext, and nothing readable reaches an answer, log or span.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class ApiReadPayloadTests
@@ -39,11 +40,13 @@ public sealed class ApiReadPayloadTests
 
         var (_, consumer) = await ConsumerAsync(host, browser, "activity");
         using var c = consumer;
-        var samples = (await OkAsync(consumer, SamplesPath())).GetProperty("samples").EnumerateArray().ToList();
+        var page = await OkAsync(consumer, SamplesPath());
 
-        Assert.Equal(["TooLarge", "Unreadable", "Ok"], samples.Select(s => s.GetProperty("payloadStatus").GetString()));
-        Assert.Equal([null, null, "synthetic2"], samples.Select(s => s.GetProperty("payload").GetString()));
-        Assert.Equal("TooLarge", (await OkAsync(consumer, "/api/v1/samples/" + uuids[0])).GetProperty("payloadStatus").GetString());
+        // Too large: not sent. Changed: sent as it is, and the client finds out.
+        Assert.Equal([false, true, true], page.GetProperty("records").EnumerateArray().Select(HasCiphertext));
+        Assert.Throws<System.Security.Cryptography.CryptographicException>(() => WebhookDeliveryTests.Open(page));
+        Assert.Equal(["synthetic2"], WebhookDeliveryTests.Open(await OkAsync(consumer, "/api/v1/samples/" + uuids[2])));
+        Assert.False(HasCiphertext((await OkAsync(consumer, "/api/v1/samples/" + uuids[0])).GetProperty("records")[0]));
     }
 
     [PostgresFact]
@@ -63,18 +66,18 @@ public sealed class ApiReadPayloadTests
         using var c = consumer;
         var first = await OkAsync(consumer, SamplesPath(limit: 3));
         var second = await OkAsync(consumer, SamplesPath(limit: 3, cursor: first.GetProperty("nextCursor").GetString()));
-        var pages = new[] { first, second }.Select(p => p.GetProperty("samples").EnumerateArray().ToList()).ToList();
+        var pages = new[] { first, second }.Select(p => p.GetProperty("records").EnumerateArray().ToList()).ToList();
 
         // The first sample costs all eight units of the smallest charge, the others three each.
         Assert.Equal([1, 2], pages.Select(p => p.Count));
-        Assert.All(pages.SelectMany(p => p), s => Assert.Equal("Ok", s.GetProperty("payloadStatus").GetString()));
+        Assert.All(pages.SelectMany(p => p), r => Assert.True(HasCiphertext(r)));
         Assert.Equal(uuids, pages.SelectMany(p => p).Select(s => s.GetProperty("uuid").GetGuid()));
         Assert.Null(second.GetProperty("nextCursor").GetString());
-        Assert.Equal("Ok", (await OkAsync(consumer, "/api/v1/samples/" + uuids[0])).GetProperty("payloadStatus").GetString());
+        Assert.Single(WebhookDeliveryTests.Open(await OkAsync(consumer, "/api/v1/samples/" + uuids[0])));
     }
 
     [PostgresFact]
-    public async Task MisSizedNonceOrDataKey_ReadsAsUnreadable()
+    public async Task MisSizedNonceOrDataKey_ComesWithoutCiphertext()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await AccountAsync(host);
@@ -90,12 +93,11 @@ public sealed class ApiReadPayloadTests
 
         var (_, consumer) = await ConsumerAsync(host, browser, "activity");
         using var c = consumer;
-        var samples = (await OkAsync(consumer, SamplesPath())).GetProperty("samples").EnumerateArray()
-            .ToDictionary(s => s.GetProperty("uuid").GetGuid(), s => s.GetProperty("payloadStatus").GetString());
+        var page = await OkAsync(consumer, SamplesPath());
+        var sent = page.GetProperty("records").EnumerateArray().ToDictionary(r => r.GetProperty("uuid").GetGuid(), HasCiphertext);
 
-        Assert.Equal("Unreadable", samples[uuids[0]]);
-        Assert.Equal("Ok", samples[uuids[1]]);
-        Assert.Equal("Unreadable", samples[other[0]]);
+        Assert.Equal((false, true, false), (sent[uuids[0]], sent[uuids[1]], sent[other[0]]));
+        Assert.Equal(["synthetic1"], WebhookDeliveryTests.Open(page));
     }
 
     [PostgresFact]
@@ -110,14 +112,14 @@ public sealed class ApiReadPayloadTests
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
         var after = await UploadAsync(host, userId, phone, 1, marker: "after");
 
-        var samples = (await OkAsync(consumer, SamplesPath())).GetProperty("samples").EnumerateArray().ToList();
+        var page = await OkAsync(consumer, SamplesPath());
 
-        Assert.Equal(before.Concat(after).Order(), samples.Select(s => s.GetProperty("uuid").GetGuid()).Order());
-        Assert.Equal(["after0", "before0"], samples.Select(s => s.GetProperty("payload").GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(before.Concat(after).Order(), Uuids(page.GetProperty("records")).Order());
+        Assert.Equal(["after0", "before0"], WebhookDeliveryTests.Open(page).Order(StringComparer.Ordinal));
     }
 
     [PostgresFact]
-    public async Task DecryptedPayloadsAndCursors_ReachNoLogOrSpan()
+    public async Task NoAnswerLogOrSpan_HoldsPlaintext_AndNoLogACursor()
     {
         await using var host = IdentityHost.Start(("Logging:LogLevel:Default", "Trace"), ("Logging:LogLevel:Microsoft.AspNetCore", "Trace"));
         var (userId, browser, phone) = await AccountAsync(host);
@@ -136,7 +138,8 @@ public sealed class ApiReadPayloadTests
         responses.Append(await OkAsync(consumer, "/api/v1/types")).Append(await OkAsync(consumer, "/api/v1/sync-status"));
         await host.Factory.DisposeAsync();
 
-        Assert.Contains(Marker, responses.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(Marker, responses.ToString(), StringComparison.Ordinal);
+        Assert.Contains(WebhookDeliveryTests.Open(page), p => p.Contains(Marker, StringComparison.Ordinal));
         foreach (var text in new[] { Marker, page.GetProperty("nextCursor").GetString()!, changes.GetProperty("nextCursor").GetString()! })
         {
             Assert.DoesNotContain(text, host.Logs.Text, StringComparison.Ordinal);
@@ -146,4 +149,6 @@ public sealed class ApiReadPayloadTests
         Assert.Contains("/api/v1/samples", host.Logs.Text, StringComparison.Ordinal);
         Assert.Contains("/api/v1/changes", host.Spans.Text, StringComparison.Ordinal);
     }
+
+    private static bool HasCiphertext(System.Text.Json.JsonElement record) => record.TryGetProperty("ciphertext", out _);
 }

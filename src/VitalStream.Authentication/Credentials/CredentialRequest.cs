@@ -10,13 +10,15 @@ namespace VitalStream.Authentication.Credentials;
 /// <param name="ReadsOwnWrites">Whether it may read the status of its own queued writes.</param>
 /// <param name="ConsentedRestrictedTypes">The restricted types the owner consented to; must name exactly those in <paramref name="Writes"/>.</param>
 /// <param name="ExpiresInDays">Days until it expires; 90 when not given, at most 365.</param>
+/// <param name="PublicKey">The client's X25519 public key (base64); needed exactly when it reads.</param>
 public sealed record CredentialRequest(
     string? Name,
     IReadOnlyList<string>? ReadGroups,
     IReadOnlyList<string>? Writes,
     bool ReadsOwnWrites,
     IReadOnlyList<string>? ConsentedRestrictedTypes,
-    int? ExpiresInDays)
+    int? ExpiresInDays,
+    string? PublicKey = null)
 {
     public override string ToString() => nameof(CredentialRequest);
 }

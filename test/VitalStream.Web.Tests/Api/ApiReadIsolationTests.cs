@@ -32,9 +32,9 @@ public sealed class ApiReadIsolationTests
         using var consumers = me;
         using var others = them;
 
-        Assert.Equal(myUuids, Uuids((await OkAsync(me, SamplesPath())).GetProperty("samples")));
-        Assert.Equal(myUuids.Order(), Uuids((await OkAsync(me, ChangesPath())).GetProperty("changes")).Order());
-        Assert.Equal(theirUuids, Uuids((await OkAsync(them, SamplesPath())).GetProperty("samples")));
+        Assert.Equal(myUuids, Uuids((await OkAsync(me, SamplesPath())).GetProperty("records")));
+        Assert.Equal(myUuids.Order(), Uuids((await OkAsync(me, ChangesPath())).GetProperty("records")).Order());
+        Assert.Equal(theirUuids, Uuids((await OkAsync(them, SamplesPath())).GetProperty("records")));
         foreach (var uuid in theirUuids)
         {
             Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(me, "/api/v1/samples/" + uuid));
@@ -67,13 +67,13 @@ public sealed class ApiReadIsolationTests
 
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(consumer, SamplesPath(HeartType)));
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(consumer, "/api/v1/samples/" + hearts[0]));
-        Assert.Equal(steps.Order(), Uuids((await OkAsync(consumer, ChangesPath())).GetProperty("changes")).Order());
+        Assert.Equal(steps.Order(), Uuids((await OkAsync(consumer, ChangesPath())).GetProperty("records")).Order());
         Assert.Equal([StepType], (await OkAsync(consumer, "/api/v1/types")).GetProperty("types").EnumerateArray().Select(t => t.GetProperty("type").GetString()));
         Assert.Equal(["activity"], (await OkAsync(consumer, "/api/v1/sync-status")).GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("group").GetString()));
 
-        Assert.Equal(hearts, Uuids((await OkAsync(both, SamplesPath(HeartType))).GetProperty("samples")));
-        Assert.Equal(steps.Concat(hearts).Order(), Uuids((await OkAsync(both, ChangesPath())).GetProperty("changes")).Order());
-        Assert.Equal("vitals", (await OkAsync(both, "/api/v1/samples/" + hearts[1])).GetProperty("group").GetString());
+        Assert.Equal(hearts, Uuids((await OkAsync(both, SamplesPath(HeartType))).GetProperty("records")));
+        Assert.Equal(steps.Concat(hearts).Order(), Uuids((await OkAsync(both, ChangesPath())).GetProperty("records")).Order());
+        Assert.Equal("vitals", (await OkAsync(both, "/api/v1/samples/" + hearts[1])).GetProperty("records")[0].GetProperty("group").GetString());
     }
 
     [PostgresFact]
@@ -113,7 +113,7 @@ public sealed class ApiReadIsolationTests
 
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(consumer, SamplesPath(HeartType)));
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(consumer, "/api/v1/samples/" + hearts[0]));
-        Assert.Equal(steps, Uuids((await OkAsync(consumer, ChangesPath())).GetProperty("changes")));
+        Assert.Equal(steps, Uuids((await OkAsync(consumer, ChangesPath())).GetProperty("records")));
         Assert.Equal(["activity"], (await OkAsync(consumer, "/api/v1/sync-status")).GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("group").GetString()));
     }
 

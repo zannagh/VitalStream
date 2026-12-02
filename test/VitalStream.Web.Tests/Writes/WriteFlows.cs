@@ -71,6 +71,7 @@ internal sealed class WriteFlows : IAsyncDisposable
             readsOwnWrites,
             consentedRestrictedTypes = consent,
             expiresInDays = (int?)null,
+            publicKey = read is { Length: > 0 } ? Webhooks.ReceiverKey.PublicText : null,
         };
         var (id, credential) = await CredentialFlows.CreatedAsync(Browser, body);
         return (id, new SyntheticConsumer(Host, credential));

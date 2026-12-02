@@ -10,8 +10,8 @@ using VitalStream.Web.Limits;
 namespace VitalStream.Web.Api;
 
 /// <summary>
-/// The data reads of <c>/api/v1</c>. Each one goes by the groups the presented secret actually opens (see
-/// <see cref="ApiCaller.Access"/>) and decrypts with the credential's own keys. Before reading, a request is charged
+/// The data reads of <c>/api/v1</c>. Each one goes by the groups wrapped for the credential (see
+/// <see cref="ApiCaller.Access"/>) and returns records sealed, as stored, with the wrapped keys: the server opens none. Before reading, a request is charged
 /// against the credential's row budget: a page its requested size (at least what the largest row costs), a single
 /// sample what the largest row costs, the type list and sync status a fixed amount. A page then holds only as much
 /// ciphertext as that charge pays for (<see cref="ApiReadLimits.RowUnits"/>).
@@ -30,7 +30,7 @@ public static class ApiReadEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status429TooManyRequests);
         api.MapGet("/samples/{uuid:guid}", SampleAsync)
-            .Produces<ApiSample>()
+            .Produces<ApiSealedSample>()
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status429TooManyRequests);
         api.MapGet("/changes", ChangesAsync)
