@@ -27,6 +27,14 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Health gave fewer points of a heartbeat series or a route than it says the series holds; it is read again later.
     case healthIncomplete
     case storageUnavailable
+    /// HealthKit did not answer a read in time; it was stopped and is asked again later.
+    case healthTimedOut
+    /// The server did not answer a request in time.
+    case serverTimedOut
+    /// iOS (a background task out of time) or the owner ended the sync before it was done.
+    case interrupted
+    /// The watchdog ended a sync that got nowhere in this step.
+    case stalled(CrashPhase?)
 
     /// Stops that concern the server's keys: nothing is sealed or uploaded until they are resolved.
     public var concernsKeys: Bool {
@@ -39,7 +47,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Stops that end by themselves: the sync goes on later without the owner doing anything.
     public var isWaiting: Bool {
         switch self {
-        case .offline, .tryLater, .healthLocked, .healthIncomplete, .limitReached, .waitingForWiFiOrPower: true
+        case .offline, .tryLater, .healthLocked, .healthIncomplete, .limitReached, .waitingForWiFiOrPower,
+             .healthTimedOut, .serverTimedOut, .interrupted, .stalled: true
         default: false
         }
     }
@@ -67,6 +76,33 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .healthIncomplete:
             "Health gave fewer points of a heartbeat series or a route than it holds. VitalStream reads it again later."
         case .storageUnavailable: "VitalStream could not read or save its sync state."
+        case .healthTimedOut: "Health did not answer in time. VitalStream asks again at the next sync."
+        case .serverTimedOut: "The server did not answer in time. VitalStream tries again at the next sync."
+        case .interrupted: "The last sync ended before it was done. The next one goes on from there."
+        case .stalled(let phase):
+            "The last sync got stuck and was ended (\(phase?.rawValue ?? "Starting")). The next one starts over."
+        }
+    }
+
+    /// The short word or words on the status chip.
+    public var label: String {
+        switch self {
+        case .waitingForWiFiOrPower: "Waiting for Wi-Fi or power"
+        case .limitReached: "Paused"
+        case .healthLocked: "Waiting for unlock"
+        case .healthTimedOut: "Health did not answer"
+        case .serverTimedOut: "Server did not answer"
+        case .interrupted: "Interrupted"
+        case .stalled: "Sync got stuck"
+        default: isWaiting ? "Waiting" : "Sync stopped"
+        }
+    }
+
+    /// Whether this is a failure to show as the last error, not just a wait for a condition.
+    public var isFailure: Bool {
+        switch self {
+        case .notPaired, .waitingForWiFiOrPower, .limitReached, .healthLocked, .interrupted: false
+        default: true
         }
     }
 

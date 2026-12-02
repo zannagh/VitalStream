@@ -22,7 +22,7 @@ extension SyncEngine {
             for group in Self.rotated(order, from: run.state.nextGroup) where open[group] != nil {
                 try Task.checkCancellation()
                 let types = open[group] ?? []
-                let pages = try await read(types, recent: recent, run: run)
+                let pages = try await read(types, recent: recent, run: &run)
                 let next = Self.successor(of: group, in: order)
                 try await recording(types, device: run.record.deviceId) {
                     try await send(pages, group: group, recent: recent, next: next, run: &run)
@@ -56,13 +56,23 @@ extension SyncEngine {
         return groups[(index + 1) % groups.count]
     }
 
-    private func read(_ types: [String], recent: Bool, run: SyncRun) async throws -> [String: HealthChanges] {
+    private func read(_ types: [String], recent: Bool, run: inout SyncRun) async throws -> [String: HealthChanges] {
         var pages: [String: HealthChanges] = [:]
-        for type in types {
-            pages[type] = try await recording([type], device: run.record.deviceId) {
-                try await source.changes(
-                    of: type, in: run.state.window(recent: recent),
-                    after: run.state.anchor(of: type, recent: recent), limit: Self.pageSize)
+        let state = run.state
+        for type in types where !run.timedOut.contains(type) {
+            activity.step()
+            do {
+                pages[type] = try await recording([type], device: run.record.deviceId) {
+                    try await source.changes(
+                        of: type, in: state.window(recent: recent),
+                        after: state.anchor(of: type, recent: recent), limit: Self.pageSize)
+                }
+            } catch SyncStop.healthTimedOut {
+                // Its anchor stays where it is. The other types go on, unless Health answers for none of them.
+                run.timedOut.insert(type)
+                if run.timedOut.count >= HealthLimits.timeoutsPerSync {
+                    throw SyncStop.healthTimedOut
+                }
             }
         }
         return pages
@@ -77,13 +87,13 @@ extension SyncEngine {
         try await upload(added, group: group, run: &run)
         let deleted = types.flatMap { pages[$0]?.deleted ?? [] }
         if !deleted.isEmpty {
-            try requireSamePairing(run.record)
+            try requireSamePairing(run)
             try await uploader.delete(deleted)
             run.report.deleted += deleted.count
         }
         commit(pages, recent: recent, to: &run)
         run.state.nextGroup = next
-        try save(run.state, for: run.record)
+        try save(run)
     }
 
     /// Notes a failure against the types it concerns, for the diagnostics screen, and passes it on.

@@ -13,6 +13,7 @@ struct BatchUploader: Sendable {
     let device: any DeviceRequesting
     let wait: @Sendable (Duration) async throws -> Void
     let now: @Sendable () -> Date
+    let activity: SyncActivity
 
     func upload(_ batch: UploadBatch) async throws {
         try await post("sync/v1/batches", body: try JSONEncoder().encode(batch))
@@ -29,6 +30,7 @@ struct BatchUploader: Sendable {
     private func post(_ path: String, body: Data) async throws {
         var attempt = 1
         while true {
+            activity.step()
             do {
                 _ = try await device.send(path, method: "POST", body: body)
                 return
@@ -37,6 +39,7 @@ struct BatchUploader: Sendable {
                     throw stop(for: error)
                 }
                 attempt += 1
+                activity.step()
                 try await wait(.seconds(delay))
             }
         }
@@ -55,6 +58,8 @@ struct BatchUploader: Sendable {
     /// Seconds before the next try, or nil when this error is not worth one.
     static func delay(after error: any Error, attempt: Int) -> Int? {
         switch error {
+        case URLError.cancelled:
+            nil
         case is URLError, APIError.status(500), APIError.status(502), APIError.status(504):
             attempt * 2
         case APIError.retryLater(let after):

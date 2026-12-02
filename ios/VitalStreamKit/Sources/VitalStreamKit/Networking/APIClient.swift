@@ -64,10 +64,12 @@ public struct APIClient: Sendable {
             request.setValue(value, forHTTPHeaderField: name)
         }
         // The per-task delegate decides every redirect of this request (see `SameOriginRedirects`).
-        let (data, response) = try await session.data(
-            for: authorizer.authorize(request),
-            delegate: SameOriginRedirects(base: baseURL)
-        )
+        let authorized = try await authorizer.authorize(request)
+        let (data, response) = try await Deadline.run(
+            within: APISession.requestLimit, error: URLError(.timedOut)
+        ) { [session, baseURL] in
+            try await session.data(for: authorized, delegate: SameOriginRedirects(base: baseURL))
+        }
         guard let http = response as? HTTPURLResponse else {
             throw APIError.notHTTP
         }

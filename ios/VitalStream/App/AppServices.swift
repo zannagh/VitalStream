@@ -32,6 +32,7 @@ final class AppServices {
                 AppServices.shared.notices.reset()
             }
             SyncConsent.forget()
+            LastSyncError.forget(.standard)
             SeenNotices(defaults: .standard).forget()
             Task { @MainActor in await AppServices.shared.stopSyncing() }
         })
@@ -65,7 +66,7 @@ final class AppServices {
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(
-            engine: engine, owner: owner, notifier: notifier,
+            engine: engine, owner: owner, notifier: notifier, defaults: .standard,
             isEnabled: { consent.isGiven })
         background = BackgroundSync(coordinator: coordinator, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)
