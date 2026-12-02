@@ -15,7 +15,7 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
     /// <summary>
     /// Gives the hook a new secret with fresh keys, also after a full key change stopped it. Its groups are never taken
     /// from the scopes text alone: the rows must pass their tags, and while the keys are current the groups must be ones
-    /// its wraps cover. The former secret is revoked afterwards; if that fails the hook already uses the new one.
+    /// its wraps cover.
     /// </summary>
     public async Task<(WebhookOutcome Outcome, IssuedWebhook? Issued)> RotateAsync(Guid userId, Guid sessionId, Guid webhookId, CancellationToken cancellationToken)
     {
@@ -39,13 +39,9 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
             return (WebhookOutcome.Tampered, null);
         }
 
-        var result = await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups), webhook, cancellationToken);
-        if (result.Outcome == WebhookOutcome.Done)
-        {
-            await revocation.RevokeAsync(userId, sessionId, credential.Id, asLeaked: false, cancellationToken);
-        }
-
-        return result;
+        // An expiry starts again with the same length.
+        int? days = credential.ExpiresAt == WebhookPolicy.NoExpiry ? null : (int)Math.Ceiling((credential.ExpiresAt - credential.CreatedAt).TotalDays);
+        return await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups, days), webhook, cancellationToken);
     }
 
     /// <summary>Revokes the key material (anchored outside Postgres first), then removes the hook and its log. Repeat-safe.</summary>
