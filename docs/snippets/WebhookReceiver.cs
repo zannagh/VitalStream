@@ -14,8 +14,10 @@ public sealed class WebhookReceiver
 
     private readonly Guid credential;
     private readonly byte[] secret;
+    private readonly byte[] privateKey;
 
-    public WebhookReceiver(string secretText)
+    // The secret checks who sent a message; the private key opens it.
+    public WebhookReceiver(string secretText, string privateKeyText)
     {
         if (!secretText.StartsWith("vsw_", StringComparison.Ordinal) || secretText.Length != 80)
         {
@@ -24,6 +26,14 @@ public sealed class WebhookReceiver
 
         credential = Guid.ParseExact(secretText.AsSpan(4, 32), "N");
         secret = Base64Url.DecodeFromChars(secretText.AsSpan(37));
+        privateKey = Convert.FromBase64String(privateKeyText.Trim());
+    }
+
+    // A new private key to keep, and the public key to paste into VitalStream.
+    public static (string PrivateKey, string PublicKey) NewKeyPair()
+    {
+        using var key = Key.Create(KeyAgreementAlgorithm.X25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+        return (Convert.ToBase64String(key.Export(KeyBlobFormat.RawPrivateKey)), Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey)));
     }
 
     // Throws unless the signature is right and the message is fresh. Check it before parsing the body.
@@ -43,16 +53,11 @@ public sealed class WebhookReceiver
         }
     }
 
-    // The payload of a deleted record is null.
+    // The payload is null for a deleted or damaged record.
     public List<(JsonElement Record, byte[]? Payload)> Open(JsonElement message)
     {
         var keys = message.GetProperty("keys");
         var user = keys.GetProperty("userId").GetGuid();
-        if (keys.GetProperty("credentialId").GetGuid() != credential)
-        {
-            throw new CryptographicException("Made for another secret.");
-        }
-
         var groups = OpenGroups(keys, user);
         var dataKeys = keys.GetProperty("dataKeys").EnumerateArray()
             .ToDictionary(k => k.GetProperty("id").GetGuid(), k => OpenDataKey(k, user, groups));
@@ -151,16 +156,13 @@ public sealed class WebhookReceiver
 
     private Dictionary<(string Group, long Epoch), byte[]> OpenGroups(JsonElement keys, Guid user)
     {
-        var epoch = Number(keys, "keyEpoch");
-        byte[] Aad(Guid wrapId, string target, long groupEpoch) =>
-            Canon("VS1", "wrap", user, wrapId, "credential", epoch, target, groupEpoch, Canon("hkdf-sha256"), string.Empty);
-
-        byte[] Unwrap(byte[] key, JsonElement from, string nonce, string ciphertext, byte[] aad) =>
-            Decrypt(AeadAlgorithm.XChaCha20Poly1305, Hkdf(key, Canon("VS1", "kek", credential)), Bytes(from, nonce), Bytes(from, ciphertext), aad);
-
-        var access = Unwrap(secret, keys, "accessNonce", "accessCiphertext", Aad(credential, "access", 0));
+        var (receiver, epoch) = (keys.GetProperty("credentialId").GetGuid(), Number(keys, "keyEpoch"));
         return keys.GetProperty("groups").EnumerateArray().ToDictionary(
             g => (Text(g, "group"), Number(g, "groupEpoch")),
-            g => Unwrap(access, g, "nonce", "ciphertext", Aad(g.GetProperty("wrapId").GetGuid(), Text(g, "group"), Number(g, "groupEpoch"))));
+            g => HpkeOpen(
+                privateKey,
+                Bytes(g, "enc"),
+                Canon("VS1", "receiver-wrap", user, g.GetProperty("wrapId").GetGuid(), receiver, epoch, Text(g, "group"), Number(g, "groupEpoch")),
+                Bytes(g, "ciphertext")));
     }
 }

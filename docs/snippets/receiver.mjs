@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 
 const MAX_AGE_SECONDS = 300;
 const b64 = (text) => Buffer.from(text, "base64");
@@ -48,29 +50,6 @@ function chachaOpen(key, nonce, sealed, aad) {
   return Buffer.concat([decipher.update(body), decipher.final()]);
 }
 
-function hchacha20(key, nonce16) {
-  const input = Buffer.concat([Buffer.from("expand 32-byte k"), key, nonce16]);
-  const s = Uint32Array.from({ length: 16 }, (_, i) => input.readUInt32LE(i * 4));
-  const quarter = (a, b, c, d) => {
-    for (const [x, y, z, r] of [[a, b, d, 16], [c, d, b, 12], [a, b, d, 8], [c, d, b, 7]]) {
-      s[x] += s[y];
-      const v = s[z] ^ s[x];
-      s[z] = (v << r) | (v >>> (32 - r));
-    }
-  };
-  for (let i = 0; i < 10; i++) {
-    quarter(0, 4, 8, 12); quarter(1, 5, 9, 13); quarter(2, 6, 10, 14); quarter(3, 7, 11, 15);
-    quarter(0, 5, 10, 15); quarter(1, 6, 11, 12); quarter(2, 7, 8, 13); quarter(3, 4, 9, 14);
-  }
-  const out = Buffer.alloc(32);
-  [0, 1, 2, 3, 12, 13, 14, 15].forEach((word, i) => out.writeUInt32LE(s[word], i * 4));
-  return out;
-}
-
-// XChaCha20-Poly1305.
-const unwrap = (key, nonce, sealed, aad) =>
-  chachaOpen(hchacha20(key, nonce.subarray(0, 16)), Buffer.concat([Buffer.alloc(4), nonce.subarray(16)]), sealed, aad);
-
 const extract = (suite, label, ikm, salt = Buffer.alloc(32)) =>
   hmac(salt, Buffer.concat([Buffer.from("HPKE-v1"), suite, Buffer.from(label), ikm]));
 
@@ -101,20 +80,16 @@ function hpkeOpen(privateKey, enc, info, sealed) {
   return chachaOpen(expand(suite, secret, "key", context, 32), expand(suite, secret, "base_nonce", context, 12), sealed, none);
 }
 
-// Returns [{ record, payload }]; the payload of a deleted record is null.
-export function openRecords(secretText, message) {
-  const { credential, secret } = parseSecret(secretText);
+// Returns [{ record, payload }]; the payload is null for a deleted or damaged record.
+export function openRecords(privateKeyText, message) {
+  const privateKey = b64(privateKeyText.trim());
   const keys = message.keys;
   const user = uuid(keys.userId);
-  if (!uuid(keys.credentialId).equals(credential)) throw new Error("made for another secret");
-  const aad = (wrapId, target, groupEpoch) =>
-    canon("VS1", "wrap", user, wrapId, "credential", keys.keyEpoch, target, groupEpoch, canon("hkdf-sha256"), "");
-  const kekInfo = canon("VS1", "kek", credential);
-  const access = unwrap(hkdf(secret, kekInfo), b64(keys.accessNonce), b64(keys.accessCiphertext), aad(credential, "access", 0));
-  const groups = new Map(keys.groups.map((g) => [
-    `${g.group}/${g.groupEpoch}`,
-    unwrap(hkdf(access, kekInfo), b64(g.nonce), b64(g.ciphertext), aad(uuid(g.wrapId), g.group, g.groupEpoch)),
-  ]));
+  const groups = new Map(keys.groups.map((g) => {
+    const info = canon(
+      "VS1", "receiver-wrap", user, uuid(g.wrapId), uuid(keys.credentialId), keys.keyEpoch, g.group, g.groupEpoch);
+    return [`${g.group}/${g.groupEpoch}`, hpkeOpen(privateKey, b64(g.enc), info, b64(g.ciphertext))];
+  }));
 
   const commit = canon("VS1", "commit");
   const dataKeys = new Map(keys.dataKeys.map((k) => {
@@ -133,4 +108,16 @@ export function openRecords(secretText, message) {
     const padded = chachaOpen(key, b64(r.nonce), b64(r.ciphertext), recordAad);
     return { record: r, payload: padded.subarray(0, padded.lastIndexOf(0x80)) };
   });
+}
+
+// Writes a new private key to a file only you can read, and returns the public key to paste into VitalStream.
+export function keygen(path) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("x25519");
+  const raw = (key, type) => key.export({ format: "der", type }).subarray(-32).toString("base64");
+  fs.writeFileSync(path, raw(privateKey, "pkcs8") + "\n", { mode: 0o600, flag: "wx" });
+  return raw(publicKey, "spki");
+}
+
+if (process.argv[2] === "keygen" && process.argv[3] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  console.log(keygen(process.argv[3]));
 }
