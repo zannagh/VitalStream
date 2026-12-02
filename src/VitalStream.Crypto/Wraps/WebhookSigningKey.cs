@@ -9,8 +9,8 @@ namespace VitalStream.Crypto.Wraps;
 /// <summary>
 /// A webhook's signing key, <c>HKDF-SHA256(secret, info = canon("VS1", "webhook-sign", credential_id))</c>. The server
 /// needs it for every delivery, also while the account is locked, so it is stored sealed (XChaCha20-Poly1305) under a
-/// key derived from the instance pepper: a copy of the database alone signs nothing. The label differs from the key
-/// wrap's and the verifier's, so the signing key opens no data.
+/// key derived from the instance pepper: a copy of the database alone signs nothing. The secret only proves who
+/// sent a delivery: data is sealed to the receiver's public key, so whoever knows the secret opens nothing.
 /// </summary>
 public static class WebhookSigningKey
 {
