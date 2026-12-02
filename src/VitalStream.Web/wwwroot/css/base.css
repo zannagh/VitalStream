@@ -12,6 +12,29 @@
   --danger: #9b2c24;
   --warn-bg: #fff0c9;
   --warn-ink: #4f3a00;
+  --ok-bg: #dcf1e3;
+  --ok-ink: #14532d;
+  --bad-bg: #fde4e1;
+  --bad-ink: #7f1d17;
+  --idle-bg: #e6edee;
+  --idle-ink: #33474d;
+  --grid: #dbe5e6;
+  --shadow: 0 1px 2px rgb(20 37 41 / 8%);
+
+  /* Type scale (1.2) and spacing steps; every page uses these and nothing else. */
+  --fs-sm: 0.875rem;
+  --fs-base: 1rem;
+  --fs-lg: 1.2rem;
+  --fs-xl: 1.5rem;
+  --fs-2xl: 1.95rem;
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s5: 1.5rem;
+  --s6: 2.25rem;
+  --radius: 0.75rem;
+  --radius-sm: 0.4rem;
   color-scheme: light dark;
 }
 
@@ -29,6 +52,14 @@
     --danger: #ffa49a;
     --warn-bg: #3b2f0d;
     --warn-ink: #ffe29a;
+    --ok-bg: #153d27;
+    --ok-ink: #a6e9bf;
+    --bad-bg: #4a1f1b;
+    --bad-ink: #ffc4bd;
+    --idle-bg: #22353a;
+    --idle-ink: #c3d3d6;
+    --grid: #263a40;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%);
   }
 }
 
@@ -38,12 +69,12 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 1rem/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: var(--fs-base)/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   overflow-wrap: anywhere;
 }
 
 .wrap {
-  max-width: 44rem;
+  max-width: 58rem;
   margin: 0 auto;
   padding: 0 1rem;
 }
@@ -65,6 +96,7 @@ body {
 .top {
   background: var(--surface);
   border-bottom: 0.25rem solid var(--line);
+  box-shadow: var(--shadow);
 }
 
 .top.is-unlocked {
@@ -124,23 +156,38 @@ main { padding-bottom: 4rem; }
 main:focus { outline: none; }
 
 h1 {
-  font-size: 1.75rem;
+  font-size: var(--fs-2xl);
   line-height: 1.2;
-  letter-spacing: -0.015em;
-  margin: 2rem 0 1rem;
+  letter-spacing: -0.02em;
+  margin: var(--s6) 0 var(--s3);
 }
 
 h2 {
-  font-size: 1.2rem;
+  font-size: var(--fs-lg);
   line-height: 1.3;
-  margin: 2.25rem 0 0.5rem;
+  margin: var(--s6) 0 var(--s2);
 }
 
-a { color: var(--accent); }
+a { color: var(--accent); text-underline-offset: 0.15em; }
 
 .meta, .hint, .empty { color: var(--muted); }
 
-.meta, .hint { font-size: 0.9rem; }
+.meta, .hint { font-size: var(--fs-sm); }
+
+/* An introduction under a page title, kept to a readable line. */
+.lede { max-width: 38rem; color: var(--muted); margin: 0 0 var(--s4); }
+
+/* An empty page says what is missing and what to do next. */
+.empty {
+  margin: var(--s4) 0;
+  padding: var(--s5) var(--s4);
+  text-align: center;
+  background: var(--surface);
+  border: 1px dashed var(--field-line);
+  border-radius: var(--radius);
+}
+
+.empty a, .empty .button { margin-top: var(--s2); }
 
 .rows {
   list-style: none;
@@ -151,13 +198,54 @@ a { color: var(--accent); }
 .rows li {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  padding: 0.75rem 1rem;
-  margin-bottom: 0.5rem;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: var(--s3) var(--s4);
+  margin-bottom: var(--s2);
 }
 
 .rows li.unread { border-left: 0.3rem solid var(--accent); }
 
+.rows li.read { background: transparent; box-shadow: none; }
+
 .rows p { margin: 0.15rem 0; }
 
-.rows button { margin-top: 0.5rem; }
+.rows button { margin-top: var(--s2); }
+
+/* Status chips: always a word as well as a colour. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.1rem 0.65rem;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.5;
+  border-radius: 1rem;
+  background: var(--idle-bg);
+  color: var(--idle-ink);
+  white-space: nowrap;
+}
+
+.chip::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.chip.ok { background: var(--ok-bg); color: var(--ok-ink); }
+
+.chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
+
+.chip.bad { background: var(--bad-bg); color: var(--bad-ink); }
+
+/* Squares and rings tell the states apart without colour. */
+.chip.warn::before { border-radius: 0.1rem; }
+
+.chip.bad::before { background: none; border: 0.18rem solid currentColor; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .top { transition: background-color 0.2s; }
+}
