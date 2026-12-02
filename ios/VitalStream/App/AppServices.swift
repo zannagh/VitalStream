@@ -28,6 +28,10 @@ final class AppServices {
             Task { @MainActor in AppServices.shared.writes.reset() }
             SyncConsent.forget()
         })
+        // A reinstall keeps the Keychain but loses the ledger: the old pairing must not carry on without it.
+        if InstallMarker.isReinstall(store: credentials, defaults: .standard) {
+            try? credentials.wipe()
+        }
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
         let conditions = BulkUploadConditions()

@@ -10,4 +10,7 @@ public enum WriteRejection: String, Error, Equatable, Sendable {
     case targetMismatch = "target-mismatch"
     /// HealthKit refused or failed.
     case failed
+    /// Not a refusal: the phone cannot decide right now (no device key yet, Health locked). Never recorded or sent;
+    /// the item is looked at again by the next sync.
+    case unavailable
 }

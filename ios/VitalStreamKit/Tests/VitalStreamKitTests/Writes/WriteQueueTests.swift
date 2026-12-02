@@ -44,7 +44,7 @@ struct WriteQueueTests {
         await queue.confirm(id)
         #expect(queue.pending.isEmpty && applier.applied.withLock { $0.count } == 1)
         #expect(acks.count == 1 && acks[0].body["outcome"] as? String == "applied")
-        #expect(ledger.hasConfirmed(credential: WriteFixture.credential, type: "HKQuantityTypeIdentifierBodyMass"))
+        #expect(ledger.hasConfirmed(credential: WriteFixture.credential, type: "HKQuantityTypeIdentifierBodyMass", operation: "create"))
     }
 
     @Test func laterStandardItemsOfTheSamePairApplyWithoutAsking() async throws {
@@ -125,7 +125,7 @@ struct WriteQueueTests {
         let id = try await offer()
         await queue.confirm(id)
         #expect(acks[0].body["reason"] as? String == "target-mismatch")
-        #expect(!ledger.hasConfirmed(credential: WriteFixture.credential, type: "HKQuantityTypeIdentifierBodyMass"))
+        #expect(!ledger.hasConfirmed(credential: WriteFixture.credential, type: "HKQuantityTypeIdentifierBodyMass", operation: "create"))
     }
 
     @Test func anItemThatExpiresWhileWaitingIsDroppedAtConfirmation() async throws {
