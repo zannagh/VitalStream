@@ -120,6 +120,13 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   app coming to the foreground, every 5 minutes while it stays open, and "Sync now". iOS decides when background work
   really runs. HealthKit cannot be read while the iPhone is locked, some types are delivered hourly at most, and after
   a force quit nothing runs until the app is opened. A refused read permission is invisible to the app.
+- **Nothing waits forever.** Every HealthKit read and every request has a limit (`Deadline`, `HealthLimits`,
+  `APISession`); at the limit it is stopped and a late answer is ignored. A type whose read times out is left out of
+  that sync (three of them end it) and its anchor stays; a series that times out is deferred. A watchdog
+  (`SyncWatchdog`) ends a sync without any progress for 10 minutes and shows in which step. "Sync now" starts over when
+  the running sync made no progress for 30 seconds. A run that was given up on can no longer save or send (`RunLease`).
+  HealthKit's observer gets its answer after 25 seconds at most. The main screen shows the step, what the sync waits
+  for, the last complete sync and the last error (kept in the app's settings until a sync completes).
 - **Not read yet:** blood pressure and food correlations (their parts are read as quantity types), heartbeat series and
   workout routes. `HealthTests` fails when the type-group map and the SDK drift further apart.
 
