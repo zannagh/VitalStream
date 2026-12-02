@@ -16,6 +16,8 @@ public enum TypeGroup
     Nutrition,
     Mindfulness,
     Reproductive,
+    Symptoms,
     Workouts,
+    Routes,
     Clinical,
 }

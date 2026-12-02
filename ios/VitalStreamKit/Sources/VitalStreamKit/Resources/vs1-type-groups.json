@@ -91,7 +91,9 @@
       "HKCategoryTypeIdentifierInfrequentMenstrualCycles", "HKCategoryTypeIdentifierIrregularMenstrualCycles",
       "HKCategoryTypeIdentifierPersistentIntermenstrualBleeding", "HKCategoryTypeIdentifierProlongedMenstrualPeriods",
       "HKCategoryTypeIdentifierBleedingDuringPregnancy", "HKCategoryTypeIdentifierBleedingAfterPregnancy",
-      "HKQuantityTypeIdentifierBasalBodyTemperature",
+      "HKQuantityTypeIdentifierBasalBodyTemperature"
+    ],
+    "symptoms": [
       "HKCategoryTypeIdentifierAbdominalCramps", "HKCategoryTypeIdentifierAcne", "HKCategoryTypeIdentifierAppetiteChanges",
       "HKCategoryTypeIdentifierBladderIncontinence", "HKCategoryTypeIdentifierBloating", "HKCategoryTypeIdentifierBreastPain",
       "HKCategoryTypeIdentifierChestTightnessOrPain", "HKCategoryTypeIdentifierChills", "HKCategoryTypeIdentifierConstipation",
@@ -109,7 +111,10 @@
       "HKCategoryTypeIdentifierWheezing"
     ],
     "workouts": [
-      "HKWorkoutTypeIdentifier", "HKWorkoutRouteTypeIdentifier"
+      "HKWorkoutTypeIdentifier"
+    ],
+    "routes": [
+      "HKWorkoutRouteTypeIdentifier"
     ],
     "clinical": []
   }

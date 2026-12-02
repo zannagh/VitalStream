@@ -105,6 +105,15 @@ final class AppServices {
         }
     }
 
+    /// Asks again for read access, for types that came with an update and were never asked for (the system sheet lists
+    /// only those), then observes them too and syncs. Types already answered are not asked again.
+    func allowNewTypes() async throws {
+        try await health.requestReadAccess()
+        health.observe(coordinator)
+        await health.enableBackgroundDelivery()
+        await coordinator.sync()
+    }
+
     /// Asks for read access, then turns syncing on for the current pairing.
     func startSyncing() async throws {
         try await health.requestReadAccess()

@@ -36,8 +36,8 @@ public sealed class KeyRotationTests
         Assert.Equal(2, after.KeyEpoch);
         Assert.NotEqual(before.IdentityPublicKey, after.IdentityPublicKey);
         Assert.Equal(ManifestOutcome.NeedsConfirmation, Check(before, after, host).Outcome);
-        Assert.Equal(18, await GroupKeyCountAsync(host, userId));
-        Assert.Equal(18, HeldGroupKeys(host, userId));
+        Assert.Equal(2 * Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length, await GroupKeyCountAsync(host, userId));
+        Assert.Equal(2 * Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length, HeldGroupKeys(host, userId));
         Assert.Equal(HttpStatusCode.Forbidden, (await UnlockTests.UnlockAsync(other, passphrase)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(other, NewPassphrase)).StatusCode);
         Assert.Contains("KeysRotated", await NoticeKindsAsync(browser));
@@ -57,7 +57,7 @@ public sealed class KeyRotationTests
 
         var after = await UserAsync(host, userId);
         Assert.Equal(ManifestOutcome.IdentityRotated, Check(before, after, host).Outcome);
-        Assert.Equal(18, HeldGroupKeys(host, userId));
+        Assert.Equal(2 * Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length, HeldGroupKeys(host, userId));
         Assert.Contains("RecoveryUsed", await NoticeKindsAsync(fresh));
         using var later = await IdentityFlows.SignedInAsync(host, userId);
         Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(later, NewPassphrase)).StatusCode);

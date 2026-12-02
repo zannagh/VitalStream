@@ -43,7 +43,17 @@ public sealed class WriteRulesTests
     {
         Assert.True(WriteTiers.IsRestricted(type));
         Assert.False(WriteTiers.IsStandard(type));
+        Assert.False(WriteTiers.IsBlocked(type));
         Assert.DoesNotContain(type, WritableTypes.All);
+    }
+
+    [Fact]
+    public void RouteTypes_AreBlocked_SoNoCredentialCanBeGrantedThem()
+    {
+        Assert.True(WriteTiers.IsBlocked("HKWorkoutRouteTypeIdentifier"));
+        Assert.False(WriteTiers.IsStandard("HKWorkoutRouteTypeIdentifier"));
+        Assert.Empty(WriteTiers.StandardTypes("routes"));
+        Assert.Empty(WriteTiers.StandardTypes("symptoms"));
     }
 
     [Theory]

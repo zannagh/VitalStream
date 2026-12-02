@@ -71,7 +71,7 @@ public sealed class KeyRotationCanaryTests
             keys.RootKey.Export(root);
             return (List<byte[]>)[root, keys.IdentityKey!.Export(KeyBlobFormat.RawPrivateKey), .. keys.AllGroupKeys.Values.Select(k => k.Export(KeyBlobFormat.RawPrivateKey))];
         }, out var bytes));
-        Assert.Equal(29, bytes!.Count); // root, identity, and three epochs of the nine groups
+        Assert.Equal(2 + (3 * Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length), bytes!.Count); // root, identity, and three epochs of every group
         return bytes;
     }
 }

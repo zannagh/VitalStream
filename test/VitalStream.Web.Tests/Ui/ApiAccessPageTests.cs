@@ -119,6 +119,25 @@ public sealed class ApiAccessPageTests
         Assert.Single((await ListedAsync(browser)).EnumerateArray());
     }
 
+    [PostgresTheory]
+    [InlineData("symptoms", "ConfirmSymptoms", "symptom data")]
+    [InlineData("routes", "ConfirmRoutes", "workout routes")]
+    public async Task ReadingTheSymptomsOrRoutesGroup_NeedsItsOwnConfirmation_NotTheReproductiveOne(string group, string field, string noun)
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, _) = await UnlockedAccountAsync(host);
+
+        var refused = await Create(browser, "Report", [group], 30);
+        var wrongTick = await Create(browser, "Report", [group], 30, ("ConfirmReproductive", "yes"));
+        Assert.Empty((await ListedAsync(browser)).EnumerateArray());
+        var made = await Create(browser, "Report", [group], 30, (field, "yes"));
+
+        Assert.Contains(noun, refused.Text, StringComparison.Ordinal);
+        Assert.Contains(noun, wrongTick.Text, StringComparison.Ordinal);
+        Assert.Contains("class=\"secret\"", made.Html, StringComparison.Ordinal);
+        Assert.Single((await ListedAsync(browser)).EnumerateArray());
+    }
+
     [PostgresFact]
     public async Task Revoke_AsksFirst_ThenStopsTheCredential_AndLeakedNeedsThePassphrase()
     {

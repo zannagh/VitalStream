@@ -8,9 +8,9 @@ namespace VitalStream.Crypto.Tests;
 public sealed class Vs1TypeGroupsTests
 {
     [Fact]
-    public void Groups_AreTheNineDesignGroups()
+    public void Groups_AreTheNineDesignGroupsAndTheSymptomsAndRoutesGroups()
     {
-        string[] expected = ["activity", "body", "vitals", "sleep", "nutrition", "mindfulness", "reproductive", "workouts", "clinical"];
+        string[] expected = ["activity", "body", "vitals", "sleep", "nutrition", "mindfulness", "reproductive", "symptoms", "workouts", "routes", "clinical"];
 
         Assert.True(Vs1TypeGroups.Groups.SetEquals(expected));
     }
@@ -28,7 +28,7 @@ public sealed class Vs1TypeGroupsTests
     [InlineData("HKCategoryTypeIdentifierSleepAnalysis", "sleep")]
     [InlineData("HKCategoryTypeIdentifierMenstrualFlow", "reproductive")]
     [InlineData("HKWorkoutTypeIdentifier", "workouts")]
-    [InlineData("HKWorkoutRouteTypeIdentifier", "workouts")]
+    [InlineData("HKWorkoutRouteTypeIdentifier", "routes")]
     [InlineData("HKCategoryTypeIdentifierAudioExposureEvent", "vitals")]
     public void KnownTypes_MapToTheirGroup(string type, string group)
     {
@@ -62,13 +62,13 @@ public sealed class Vs1TypeGroupsTests
     }
 
     [Fact]
-    public void SymptomTypes_AreInTheReproductiveGroup_WhichIsTheRestrictedOne()
+    public void SymptomTypes_AreInTheirOwnGroup()
     {
         Assert.Equal(39, Symptoms.Length);
         Assert.All(Symptoms, name =>
         {
             Assert.True(Vs1TypeGroups.TryGetGroup("HKCategoryTypeIdentifier" + name, out var group), name);
-            Assert.Equal("reproductive", group);
+            Assert.Equal("symptoms", group);
         });
     }
 
