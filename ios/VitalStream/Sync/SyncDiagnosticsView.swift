@@ -11,18 +11,25 @@ struct SyncDiagnosticsView: View {
 
     var body: some View {
         List {
+            UploadStatusSection()
             lastRun
             Section {
                 Button("Count samples in Health", systemImage: "number") {
                     Task { await model.countAll() }
                 }
+                .disabled(model.isCounting)
+                if model.isCounting {
+                    ProgressView(value: Double(model.countedTypes), total: Double(max(model.rows.count, 1))) {
+                        Text("Counted \(model.countedTypes) of \(model.rows.count) types")
+                    }
+                }
                 Button("Check other Health types for data", systemImage: "magnifyingglass") {
                     Task { await model.checkUnmapped() }
                 }
-                if model.isWorking {
-                    ProgressView()
+                .disabled(model.isChecking)
+                if model.isLoading || model.isChecking {
+                    ProgressView(model.isChecking ? "Checking other types" : "Reading access and dates")
                         .frame(maxWidth: .infinity)
-                        .accessibilityLabel("Working")
                 }
             } footer: {
                 Text("Read on this iPhone only; nothing on this screen is uploaded. Uploaded counts are since the app started.")

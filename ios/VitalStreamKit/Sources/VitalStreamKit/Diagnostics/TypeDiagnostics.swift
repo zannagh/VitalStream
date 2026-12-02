@@ -7,8 +7,11 @@ public struct TypeDiagnostics: Identifiable, Equatable, Sendable {
     /// The VS1 key group; nil when the map does not list the type.
     public let group: String?
     public var request: HealthRequestStatus = .unknown
-    /// Samples in Health, once counted.
+    /// Samples in Health, once counted; while `isCounting` or with a `countError`, as many as were seen.
     public var healthCount: Int?
+    public var isCounting = false
+    /// Why counting ended early.
+    public var countError: String?
     /// Start of the oldest and newest sample in Health.
     public var range: ClosedRange<Date>?
     /// Samples the server acknowledged since the app started.
