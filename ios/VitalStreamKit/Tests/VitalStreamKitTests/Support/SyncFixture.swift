@@ -22,15 +22,15 @@ struct SyncFixture {
     func engine(
         _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, bulkAllowed: Bool = true
     ) -> SyncEngine {
-        engine(source, device: device, bulk: { bulkAllowed })
+        engine(source, device: device, permission: { UploadPermission(recent: true, history: bulkAllowed) })
     }
 
     func engine(
-        _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, bulk: @escaping @Sendable () async -> Bool
+        _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, permission: @escaping @Sendable () async -> UploadPermission
     ) -> SyncEngine {
         SyncEngine(
             store: store, device: device ?? server, source: source, states: states,
-            now: { [clock] in clock.withLock { $0 } }, bulkAllowed: bulk, wait: { _ in })
+            now: { [clock] in clock.withLock { $0 } }, permission: permission, wait: { _ in })
     }
 
     /// Moves the phone's clock, and the server's statement with it.

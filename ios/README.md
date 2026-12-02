@@ -184,3 +184,26 @@ queues became batches), the server reachability check (against `/health`) and th
 - **I4 write queue:** expiry, replay, payload-field and tier checks on top of `WriteItemSignature`, on-device
   confirmation, local notifications, polling.
 - **I5 settings:** settings screen, notices, cancel of a pending reset or deletion, demo mode with synthetic data. Requesting a deletion stays web-only (there is no in-app deletion request).
+
+## Upload over mobile data
+
+Settings has "Upload over mobile data": Off, Recent only (default) or Everything. It is stored on this iPhone only and
+never uploaded. It applies when the network is mobile data, a hotspot (expensive) or in Low Data Mode (constrained), or
+when the system has not yet said which network it is (treated as metered).
+
+| Setting | On Wi-Fi | On a metered network |
+| --- | --- | --- |
+| Off | everything | nothing, not even the manifest request; charging does not change that |
+| Recent only | everything | the recent window (14 days at the start of a scan, then what is new); history waits for Wi-Fi or charging |
+| Everything | everything | everything |
+
+History is a re-scan, a new type's past, or anything older than the recent window. Sync diagnostics show the setting,
+the network now and why uploads wait. A sync that waited goes on when Wi-Fi returns or charging starts.
+
+### SECURITY
+
+- The server learns nothing new: the setting never leaves the phone. It sees only that uploads arrive later.
+- Retention: nothing is stored beyond one `UserDefaults` value. Nothing waits on disk in plain text; the anchors stay
+  where they were, so a held history is read again later from HealthKit.
+- Opt-in and opt-out: the default (Recent only) sends less over mobile data than before; Off sends nothing.
+- The check runs before the manifest request, so with Off no request leaves the phone on mobile data.
