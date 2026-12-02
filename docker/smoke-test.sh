@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # Runs a built image with a hardened runtime and checks its defaults. Usage: docker/smoke-test.sh <image>
+# Uses no bind mounts, so it also works where the docker daemon cannot see the files of this process (a runner that is
+# itself a container): the key file is streamed into a created container (docker cp), which is committed as a throwaway
+# image. That needs no builder, so it also sees an image that was only loaded into the local daemon.
 set -euo pipefail
 
 image="$1"
 name="vitalstream-smoke-$$"
-keys="$(mktemp)"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -f "$keys"' EXIT
+context="$(mktemp -d)"
+keyed="vitalstream-smoke-keyed:$$"
+trap 'docker rm -f "$name" "$name-keyed" >/dev/null 2>&1 || true; docker rmi -f "$keyed" >/dev/null 2>&1 || true; rm -f "$context/run/secrets/vitalstream-keys"; rmdir "$context/run/secrets" "$context/run" "$context" 2>/dev/null || true' EXIT
 
 fail() {
     echo "smoke test failed: $1" >&2
@@ -23,21 +27,28 @@ declared="$(docker image inspect --format '{{range $port, $_ := .Config.ExposedP
 # The host needs a connection string to start. Nothing below reaches the database, so it points nowhere.
 database="Host=127.0.0.1;Port=1;Username=vitalstream"
 
-# A synthetic instance key file (pepper and queue-signing seed), mounted read-only where the image expects it. The
-# container's user must be able to read it.
-printf 'pepper-id=smoke\npepper=%s\nqsk=%s\n' "$(head -c 32 /dev/urandom | base64)" "$(head -c 32 /dev/urandom | base64)" >"$keys"
-chmod 644 "$keys"
-mount_keys=(-v "$keys:/run/secrets/vitalstream-keys:ro")
+# A synthetic instance key file (pepper and queue-signing seed), put where the image expects it (world-readable, so the
+# container's user can read it). The image itself stays as built.
+mkdir -p "$context/run/secrets"
+chmod 755 "$context/run" "$context/run/secrets"
+printf 'pepper-id=smoke\npepper=%s\nqsk=%s\n' "$(head -c 32 /dev/urandom | base64)" "$(head -c 32 /dev/urandom | base64)" \
+    >"$context/run/secrets/vitalstream-keys"
+chmod 644 "$context/run/secrets/vitalstream-keys"
+# A read-only container refuses docker cp, and the read-only flag is part of the run, not of the image.
+docker create --name "$name-keyed" "$image" >/dev/null
+tar -C "$context" -cf - run | docker cp - "$name-keyed:/"
+docker commit "$name-keyed" "$keyed" >/dev/null
+docker rm -f "$name-keyed" >/dev/null
 
 state() {
     docker container inspect --format "{{.State.$1}}" "$name"
 }
 
-# Runs the image with the given options and expects it to refuse to start, naming the setting in its last words.
+# Runs the given image with the options and expects it to refuse to start, naming the setting in its last words.
 expect_refusal() {
-    local reason="$1" setting="$2"
-    shift 2
-    docker run -d --name "$name" -e "ConnectionStrings__VitalStream=$database" "$@" "$image" >/dev/null
+    local reason="$1" setting="$2" with_image="$3"
+    shift 3
+    docker run -d --name "$name" -e "ConnectionStrings__VitalStream=$database" "$@" "$with_image" >/dev/null
     for _ in $(seq 1 30); do
         [[ "$(state Running)" == true ]] || break
         sleep 1
@@ -52,10 +63,10 @@ expect_refusal() {
     docker rm -f "$name" >/dev/null
 }
 
-expect_refusal "without a public origin" "PublicOrigin" "${mount_keys[@]}" --ulimit memlock=-1
-expect_refusal "without the instance key file" "VitalStream:Keys:File" \
+expect_refusal "without a public origin" "PublicOrigin" "$keyed" --ulimit memlock=-1
+expect_refusal "without the instance key file" "VitalStream:Keys:File" "$image" \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test --ulimit memlock=-1
-expect_refusal "without lockable memory" "memlock" "${mount_keys[@]}" \
+expect_refusal "without lockable memory" "memlock" "$keyed" \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test --ulimit memlock=0
 
 # The migrate command exits by itself, with an error when there is no database. It needs no other setting.
@@ -68,11 +79,11 @@ grep -q 'MigrateCommand' <<<"$migration" || fail "migrate did not run: $migratio
 # Requests through a published port reach the container from the default bridge network.
 bridge="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Subnet}}')"
 docker run -d --name "$name" \
-    --read-only --cap-drop ALL --security-opt no-new-privileges --ulimit memlock=-1 "${mount_keys[@]}" \
+    --read-only --cap-drop ALL --security-opt no-new-privileges --ulimit memlock=-1 \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test \
     -e "ConnectionStrings__VitalStream=$database" \
     -e "VitalStream__Hosting__TrustedProxies__0=$bridge" \
-    -p 127.0.0.1::8080 -p 127.0.0.1::8081 "$image" >/dev/null
+    -p 127.0.0.1::8080 -p 127.0.0.1::8081 "$keyed" >/dev/null
 
 # 8081 is published here only so that the test can reach it.
 base="http://$(docker port "$name" 8080/tcp | head -n 1)"
