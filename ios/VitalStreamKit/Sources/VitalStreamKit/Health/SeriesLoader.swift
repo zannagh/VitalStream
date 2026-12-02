@@ -20,13 +20,8 @@ enum SeriesLoader {
         let wanted = min(count, cap)
         for attempt in 1...attempts {
             try Task.checkCancellation()
-            let result: Read
-            do {
-                result = try await read()
-            } catch SyncStop.healthTimedOut {
-                // Another try would most likely wait as long again: the series is deferred like a short one.
-                throw SyncStop.healthIncomplete
-            }
+            // A timeout is passed on at once: another try would most likely wait as long again.
+            let result = try await read()
             if result.delivered >= wanted {
                 return result.points
             }

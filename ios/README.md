@@ -121,10 +121,17 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   really runs. HealthKit cannot be read while the iPhone is locked, some types are delivered hourly at most, and after
   a force quit nothing runs until the app is opened. A refused read permission is invisible to the app.
 - **Nothing waits forever.** Every HealthKit read and every request has a limit (`Deadline`, `HealthLimits`,
-  `APISession`); at the limit it is stopped and a late answer is ignored. A type whose read times out is left out of
-  that sync (three of them end it) and its anchor stays; a series that times out is deferred. A watchdog
+  `APISession`; an upload's limit grows with its size); at the limit it is stopped and a late answer is ignored. The
+  limits count the time the app runs, not the time iOS suspends it. A type whose read times out is left out of that
+  sync and its anchor stays; the third one ends the sync, after what was read is sent and the turn went to the next
+  group. A series that times out is deferred; when all of a page do, the type is left out of the rest of that sync and
+  its history does not count as read. A watchdog
   (`SyncWatchdog`) ends a sync without any progress for 10 minutes and shows in which step. "Sync now" starts over when
-  the running sync made no progress for 30 seconds. A run that was given up on can no longer save or send (`RunLease`).
+  the running sync made no progress for 150 seconds. A run that was given up on can no longer save, send or change what is shown
+  (`RunLease`).
+  One device request runs at a time, and one that was given up on is off the line before the next starts. A 429 or 503
+  with a short `Retry-After` is waited out (about two minutes in all) and never pauses uploads. While the app is open, a
+  sync stopped by a pause, a busy or failing server or a missing connection goes on by itself (`resumeDelay`).
   HealthKit's observer gets its answer after 25 seconds at most. The main screen shows the step, what the sync waits
   for, the last complete sync and the last error (kept in the app's settings until a sync completes).
 - **Not read yet:** blood pressure and food correlations (their parts are read as quantity types), heartbeat series and

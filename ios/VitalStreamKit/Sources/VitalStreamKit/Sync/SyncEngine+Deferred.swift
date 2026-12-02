@@ -15,7 +15,7 @@ extension SyncEngine {
             else {
                 continue
             }
-            activity.step()
+            SyncProgress.report()
             switch try await retry(entry) {
             case .gone:
                 run.state.deferredSeries.removeAll { $0.uuid == entry.uuid }
