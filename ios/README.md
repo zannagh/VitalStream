@@ -191,10 +191,38 @@ credential store protocol and its in-memory test double, the device description,
 (from its sign-in state machine, with device linking replaced by pairing), and the Sign in with Apple error handling.
 In the app: the system Apple authorizer, the Apple button and the server address entry. For sync: the app delegate
 (there for background relaunches), the connectivity monitor, the status model with its summary and pill (its upload
-queues became batches), the server reachability check (against `/health`) and the two TestFlight scripts.
+queues became batches), the server reachability check (against `/alive`) and the two TestFlight scripts.
 
 ## What later steps add
 
 - **I4 write queue:** expiry, replay, payload-field and tier checks on top of `WriteItemSignature`, on-device
   confirmation, local notifications, polling.
 - **I5 settings:** settings screen, notices, cancel of a pending reset or deletion, demo mode with synthetic data. Requesting a deletion stays web-only (there is no in-app deletion request).
+
+## Upload over mobile data
+
+Settings has "Upload over mobile data": Off, Recent only (default) or Everything. It is stored on this iPhone only and
+never uploaded. It applies when the network is mobile data, a hotspot (expensive) or in Low Data Mode (constrained), or
+when the system has not yet said which network it is (treated as metered).
+
+| Setting | On Wi-Fi | On a metered network |
+| --- | --- | --- |
+| Off | everything | nothing; charging does not change that |
+| Recent only | everything | the recent window (14 days at the start of a scan, then what is new); history waits for Wi-Fi or charging |
+| Everything | everything | everything |
+
+History is a re-scan, a new type's past, or anything older than the recent window. Sync diagnostics show the setting,
+the network now and why uploads wait. A sync that waited goes on when Wi-Fi returns or charging starts.
+
+### SECURITY
+
+- The server learns nothing new: the setting never leaves the phone. It sees only that uploads arrive later.
+- Retention: nothing is stored beyond one `UserDefaults` value. Nothing waits on disk in plain text; the anchors stay
+  where they were, so a held history is read again later from HealthKit.
+- Opt-in and opt-out: the default (Recent only) sends less over mobile data than before; Off sends nothing.
+- The setting is checked before the manifest request and again before every batch and delete, and the path is treated
+  as metered until the system reports it. Requests made with the device credential (sync, notices, write queue) are
+  also sent with the system's "no expensive, no constrained network" flags while Off, so the system itself refuses them
+  on mobile data, a hotspot or Low Data Mode. What still uses mobile data under Off: pairing, sign-in and the server
+  health check, which the owner starts by hand, the status screen's look at the public `/alive` after a sync that got
+  no answer (no credential, no data), and iOS's own HealthKit and push traffic, which VitalStream does not control.

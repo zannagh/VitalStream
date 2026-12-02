@@ -8,12 +8,13 @@ extension SyncEngine {
         var open = Dictionary(grouping: syncableTypes(run.manifest)) { VS1TypeGroups.group(of: $0) ?? "" }
         let order = open.keys.sorted()
         while !open.isEmpty {
-            // A re-scan sends the whole history again: each round waits for Wi-Fi or charging. Recent data does not.
-            if !recent, run.state.rescanPending, await !bulkAllowed() {
+            // A re-scan sends the whole history again: each round waits for Wi-Fi or charging, unless the owner allowed
+            // everything over mobile data. Recent data does not wait.
+            if !recent, run.state.rescanPending, await !permission().history {
                 throw SyncStop.waitingForWiFiOrPower
             }
             // A new type's history waits like a re-scan's; what it has left stays in `newTypes` for a later sync.
-            if !recent, !run.state.newTypes.isEmpty, await !bulkAllowed() {
+            if !recent, !run.state.newTypes.isEmpty, await !permission().history {
                 open = open.compactMapValues { types in
                     let rest = types.filter { !run.state.newTypes.contains($0) }
                     return rest.isEmpty ? nil : rest
@@ -23,6 +24,10 @@ extension SyncEngine {
                 try Task.checkCancellation()
                 let types = open[group] ?? []
                 let pages = try await read(types, recent: recent, run: &run)
+                // History found where none was expected (a first sync, a type's past) waits like a re-scan's.
+                if !recent, pages.values.contains(where: { !$0.isEmpty }), await !permission().history {
+                    throw SyncStop.waitingForWiFiOrPower
+                }
                 let next = Self.successor(of: group, in: order)
                 try await recording(types, device: run.record.deviceId, lease: run.lease) {
                     try await send(pages, group: group, recent: recent, next: next, run: &run)
@@ -93,9 +98,10 @@ extension SyncEngine {
     ) async throws {
         let types = pages.keys.sorted()
         let added = types.flatMap { pages[$0]?.added ?? [] }
-        try await upload(added, group: group, run: &run)
+        try await upload(added, group: group, history: !recent, run: &run)
         let deleted = types.flatMap { pages[$0]?.deleted ?? [] }
         if !deleted.isEmpty {
+            try await requirePermission(history: !recent)
             try requireSamePairing(run)
             try await uploader.delete(deleted)
             run.report.deleted += deleted.count

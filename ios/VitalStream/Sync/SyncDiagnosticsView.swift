@@ -11,6 +11,7 @@ struct SyncDiagnosticsView: View {
 
     var body: some View {
         List {
+            UploadStatusSection()
             lastRun
             Section {
                 Button("Count samples in Health", systemImage: "number") {
