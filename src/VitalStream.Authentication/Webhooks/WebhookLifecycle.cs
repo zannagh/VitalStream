@@ -13,11 +13,12 @@ namespace VitalStream.Authentication.Webhooks;
 public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer issuer, WebhookGate gate, CredentialRevocation revocation)
 {
     /// <summary>
-    /// Gives the hook a new secret with fresh keys, also after a full key change stopped it. Its groups are never taken
+    /// Gives the hook a new secret, and <paramref name="publicKey"/> as its receiver key if there is one, also after a full key change stopped it. Its groups are never taken
     /// from the scopes text alone: the rows must pass their tags, and while the keys are current the groups must be ones
     /// its wraps cover.
     /// </summary>
-    public async Task<(WebhookOutcome Outcome, IssuedWebhook? Issued)> RotateAsync(Guid userId, Guid sessionId, Guid webhookId, CancellationToken cancellationToken)
+    public async Task<(WebhookOutcome Outcome, IssuedWebhook? Issued)> RotateAsync(
+        Guid userId, Guid sessionId, Guid webhookId, byte[]? publicKey, CancellationToken cancellationToken)
     {
         Webhook? webhook;
         ApiCredential credential;
@@ -34,14 +35,14 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
             groups = await GroupsAsync(context, credential, cancellationToken);
         }
 
-        if (!gate.IsAuthentic(webhook, credential) || credential.RevokedAt is not null || groups.Count == 0)
+        if (!gate.IsAuthentic(webhook, credential) || credential.RevokedAt is not null || credential.PublicKey is null || groups.Count == 0)
         {
             return (WebhookOutcome.Tampered, null);
         }
 
         // An expiry starts again with the same length.
         int? days = credential.ExpiresAt == WebhookPolicy.NoExpiry ? null : (int)Math.Ceiling((credential.ExpiresAt - credential.CreatedAt).TotalDays);
-        return await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, groups, days), webhook, cancellationToken);
+        return await issuer.IssueAsync(userId, sessionId, new WebhookSpec(credential.Name, webhook.Url, publicKey ?? credential.PublicKey!, groups, days), webhook, cancellationToken);
     }
 
     /// <summary>Revokes the key material (anchored outside Postgres first), then removes the hook and its log. Repeat-safe.</summary>

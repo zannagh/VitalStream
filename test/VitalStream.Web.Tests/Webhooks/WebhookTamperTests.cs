@@ -26,6 +26,7 @@ public sealed class WebhookTamperTests
             c => c.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(h => h.Url, "https://evil.example.test/")),
             c => c.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(h => h.SealedSigningKey, new byte[72])),
             c => c.ApiCredentials.ExecuteUpdateAsync(u => u.SetProperty(x => x.Scopes, new[] { "hook:sleep", "hook:vitals" })),
+            c => c.ApiCredentials.ExecuteUpdateAsync(u => u.SetProperty(x => x.PublicKey, Convert.FromBase64String(new ReceiverKey().Text))),
             c => c.ApiCredentials.ExecuteUpdateAsync(u => u.SetProperty(x => x.ExpiresAt, DateTimeOffset.UtcNow.AddYears(9))),
         ];
         foreach (var change in changes)
@@ -56,9 +57,6 @@ public sealed class WebhookTamperTests
         {
             await context.ApiCredentials.Where(c => c.Id == credential.Id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, (DateTimeOffset?)null)
-                .SetProperty(c => c.AccessWrapNonce, credential.AccessWrapNonce)
-                .SetProperty(c => c.AccessWrapCiphertext, credential.AccessWrapCiphertext)
-                .SetProperty(c => c.SealedAccessKey, credential.SealedAccessKey)
                 .SetProperty(c => c.RowMac, credential.RowMac));
             context.Webhooks.Add(webhook);
             await context.SaveChangesAsync();
