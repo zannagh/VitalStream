@@ -16,7 +16,7 @@ else
                     <p><strong><bdi>@hook.Name</bdi></strong> <span class="tag">@Label(hook.State)</span></p>
                     <p class="meta">
                         Sends <bdi>@string.Join(", ", hook.Groups)</bdi> to <bdi>@hook.Url</bdi>.
-                        Created <Moment At="hook.CreatedAt" />.
+                        Created <Moment At="hook.CreatedAt" /> @(hook.CreatedByKey is null ? "by you" : "by the management key") <bdi>@hook.CreatedByKey</bdi>.
                         @if (hook.ExpiresAt is { } expires)
                         {
                             <span>Expires <Moment At="expires" />.</span>

@@ -42,6 +42,9 @@ public sealed class Webhook
     /// <summary>Gets or sets until when a worker holds the hook, so it has one delivery at a time.</summary>
     public DateTimeOffset? LeasedUntil { get; set; }
 
+    /// <summary>Gets or sets the management key that made the hook; null when the owner did.</summary>
+    public Guid? CreatedBy { get; set; }
+
     public DateTimeOffset? LastSuccessAt { get; set; }
 
     /// <summary>Gets or sets when the owner was last told that nothing was delivered for long.</summary>

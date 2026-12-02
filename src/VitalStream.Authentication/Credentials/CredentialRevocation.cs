@@ -52,6 +52,7 @@ public sealed class CredentialRevocation(
             return RevokeOutcome.Revoked;
         }
 
+        groups = [.. groups.Union(await RevokeIssuedAsync(userId, credentialId, cancellationToken)).Order()];
         foreach (var group in groups)
         {
             if (!await manifests.RotateGroupAsync(userId, sessionId, group, cancellationToken))
@@ -64,6 +65,30 @@ public sealed class CredentialRevocation(
         await context.ApiCredentials.Where(c => c.Id == credentialId)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedForCause, true), cancellationToken);
         return RevokeOutcome.Revoked;
+    }
+
+    // The webhooks a leaked management key made, or gave their secret: revoked before the groups rotate, so none of them
+    // gets a new key. The key itself is revoked already, and making a hook checks that under the account lock, so none
+    // can be added in between. Returns the groups they had.
+    private async Task<IReadOnlyList<TypeGroup>> RevokeIssuedAsync(Guid userId, Guid managementKeyId, CancellationToken cancellationToken)
+    {
+        List<Guid> issued;
+        await using (var context = contexts.For(userId))
+        {
+            var made = context.Webhooks.Where(h => h.CreatedBy == managementKeyId).Select(h => h.CredentialId);
+            issued = await context.ApiCredentials
+                .Where(c => c.IssuedBy == managementKeyId || made.Contains(c.Id))
+                .Select(c => c.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        var groups = new HashSet<TypeGroup>();
+        foreach (var id in issued)
+        {
+            groups.UnionWith((await RevokeRowAsync(userId, id, cancellationToken)).Groups);
+        }
+
+        return [.. groups];
     }
 
     // The credential as it is after revocation and the groups it could read; null when the account has no such
@@ -106,12 +131,17 @@ public sealed class CredentialRevocation(
             credential.AccessWrapCiphertext = null;
             credential.SealedAccessKey = null;
             credential.RowMac = authentic ? integrity.Tag(credential) : null;
-            context.Notices.Add(NoticeRows.New(userId, CredentialScopes.IsHook(credential.Scopes) ? NoticeKind.WebhookRevoked : NoticeKind.CredentialRevoked, now, credentialId: credentialId));
+            context.Notices.Add(NoticeRows.New(userId, RevokedNotice(credential.Scopes), now, credentialId: credentialId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return (credential, groups);
         });
     }
+
+    private static NoticeKind RevokedNotice(string[] scopes) =>
+        CredentialScopes.IsHook(scopes) ? NoticeKind.WebhookRevoked
+        : CredentialScopes.IsManagement(scopes) ? NoticeKind.ManagementKeyEnded
+        : NoticeKind.CredentialRevoked;
 
     // The groups of its wraps, plus its read scopes if the row is authentic; every group that has a key otherwise.
     private async Task<IReadOnlyList<TypeGroup>> ReadableGroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
@@ -126,6 +156,6 @@ public sealed class CredentialRevocation(
             .Select(w => w.Group!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
-        return [.. wrapped.Union(CredentialScopes.ReadGroups(credential.Scopes)).Union(CredentialScopes.HookGroups(credential.Scopes)).Order()];
+        return [.. wrapped.Union(CredentialScopes.AllGroups(credential.Scopes)).Order()];
     }
 }

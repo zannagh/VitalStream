@@ -42,9 +42,9 @@ public static class CredentialWraps
     public static WrappedKey WrapGroupKey(Key groupKey, WrapHeader header, ReadOnlySpan<byte> secret, Guid credentialId, string group, long groupEpoch) =>
         WrapGroupKey(groupKey, header, secret, credentialId, group, groupEpoch, nonce: null);
 
-    /// <summary>Unwraps a group key for one request. The result cannot be exported; dispose it at request end.</summary>
+    /// <summary>Unwraps a group key for one request. The result cannot be exported unless asked for; dispose it at request end.</summary>
     /// <exception cref="CryptographicException">The wrap does not open under this secret, row, group and epoch.</exception>
-    public static Key UnwrapGroupKey(WrapHeader header, ReadOnlySpan<byte> secret, Guid credentialId, string group, long groupEpoch, WrappedKey wrapped)
+    public static Key UnwrapGroupKey(WrapHeader header, ReadOnlySpan<byte> secret, Guid credentialId, string group, long groupEpoch, WrappedKey wrapped, bool exportable = false)
     {
         Span<byte> kek = stackalloc byte[WrapAead.KeySize];
         Span<byte> raw = stackalloc byte[WrapAead.KeySize];
@@ -52,7 +52,8 @@ public static class CredentialWraps
         {
             KekDerivation.FromCredential(secret, credentialId, kek, Vs1Suite.CredentialKeyLabel);
             WrapAead.OpenWithKek(kek, Aad(header, group, groupEpoch), wrapped, raw);
-            return Key.Import(KeyAgreementAlgorithm.X25519, raw, KeyBlobFormat.RawPrivateKey);
+            var parameters = new KeyCreationParameters { ExportPolicy = exportable ? KeyExportPolicies.AllowPlaintextExport : KeyExportPolicies.None };
+            return Key.Import(KeyAgreementAlgorithm.X25519, raw, KeyBlobFormat.RawPrivateKey, in parameters);
         }
         finally
         {

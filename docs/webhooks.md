@@ -142,6 +142,72 @@ Everything needed is in the message and the secret. `canon(…)` joins fields, e
 - Limits per account: 10 webhooks, 60 tries a minute, 1 GiB a day, 10 pings or resends a minute, 50 new webhooks or
   secrets a day (10 per webhook).
 
+## Automate it
+
+A script or an agent can set up webhooks with a **management key**. Make one under **Webhooks > Let a script or agent set
+them up**. It looks like `vsm_…`, is shown once, and lasts 24 hours unless you choose otherwise (at most 7 days).
+
+You choose what it may do (make and change webhooks, read delivery logs) and which groups its webhooks may send. It
+**cannot** read data, make keys, change your account or delete data. It sees only webhooks whose groups are all on its
+list. The exact request and answer formats are in [`openapi/v1.json`](openapi/v1.json).
+
+| Request | Does |
+| --- | --- |
+| `GET /api/v1/webhooks` | List |
+| `POST /api/v1/webhooks` | Create. **The answer holds the secret, once.** |
+| `GET /api/v1/webhooks/{id}` | Show one |
+| `PUT /api/v1/webhooks/{id}/groups` | Change its groups. **Makes a new secret.** |
+| `POST /api/v1/webhooks/{id}/rotate` | New secret |
+| `POST /api/v1/webhooks/{id}/pause` and `/resume` | Pause and resume |
+| `POST /api/v1/webhooks/{id}/ping` | Test ping |
+| `DELETE /api/v1/webhooks/{id}` | Delete |
+| `GET /api/v1/webhooks/{id}/deliveries` | Delivery log of the last 7 days |
+| `POST /api/v1/webhooks/{id}/deliveries/{deliveryId}/redeliver` | Send again |
+
+Create one, with the key in an environment variable. The answer goes to a file only you can read, not to the screen:
+
+```sh
+umask 077
+curl -sS --fail -X POST "https://your-server/api/v1/webhooks" \
+  -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"Home server","url":"https://hooks.example.com/vitalstream","groups":["activity","sleep"]}' \
+  -o webhook.json
+```
+
+Test it, then look at the log:
+
+```sh
+ID=$(jq -r .id webhook.json)
+curl -sS --fail -X POST -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" "https://your-server/api/v1/webhooks/$ID/ping"
+curl -sS --fail -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" "https://your-server/api/v1/webhooks/$ID/deliveries"
+```
+
+Answers: 400 wrong input, 401 wrong or ended key, 403 not allowed for this key, 404 no such webhook (or not yours to see),
+409 not possible right now, 422 too many webhooks, 429 too many requests.
+
+### Recipe for an agent
+
+Copy this into the agent's instructions:
+
+```text
+Set up a VitalStream webhook. The management key is in the environment variable VITALSTREAM_MANAGEMENT_KEY.
+Never print the key or the webhook secret, and never put them in code, logs, commits or chat.
+1. GET /api/v1/webhooks. If one with the same address exists, ask before you make another.
+2. POST /api/v1/webhooks with name, url (https only) and groups. Use only the groups I named.
+3. Move "secret" from the answer straight into the receiver's secret store as VITALSTREAM_WEBHOOK_SECRET.
+4. Install docs/snippets/receiver.py, receiver.mjs or WebhookReceiver.cs. Check the signature before reading the body.
+5. POST /api/v1/webhooks/{id}/ping, wait 10 seconds, GET /api/v1/webhooks/{id}/deliveries.
+   Done when the ping is "delivered". Otherwise report "failure" and "httpStatus", and change nothing else.
+On 401 stop: the key ended. On 403 stop and tell me which group or right is missing. On 429 wait a minute.
+Do not delete, pause or rotate webhooks you did not make.
+```
+
+### When a management key ends
+
+- **Expired or revoked:** its webhooks keep sending.
+- **Revoked as leaked:** every webhook it made, or gave a new secret, is stopped for good. Their groups get new keys.
+- **Full key replacement or account recovery:** it stops, like every other key.
+
 ## Settings for the operator
 
 | Setting | Default | Meaning |

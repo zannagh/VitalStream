@@ -19,7 +19,12 @@ public static class WebhookViews
         ArgumentNullException.ThrowIfNull(time);
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
         var rows = await context.Webhooks.AsNoTracking()
-            .Join(context.ApiCredentials.AsNoTracking(), h => h.CredentialId, c => c.Id, (h, c) => new { Webhook = h, Credential = c })
+            .Join(context.ApiCredentials.AsNoTracking(), h => h.CredentialId, c => c.Id, (h, c) => new
+            {
+                Webhook = h,
+                Credential = c,
+                Creator = context.ApiCredentials.Where(k => k.Id == h.CreatedBy).Select(k => k.Name).FirstOrDefault(),
+            })
             .OrderBy(r => r.Webhook.CreatedAt)
             .ToListAsync(cancellationToken);
         return [.. rows.Select(r => new WebhookView(
@@ -27,6 +32,7 @@ public static class WebhookViews
             r.Credential.Name,
             r.Webhook.Url,
             [.. CredentialScopes.HookGroups(r.Credential.Scopes).Order().Select(TypeGroupNames.NameOf)],
+            r.Creator,
             State(r.Webhook, r.Credential, gate, epoch, time.GetUtcNow()),
             r.Webhook.ConsecutiveFailures,
             r.Webhook.CreatedAt,

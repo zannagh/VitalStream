@@ -41,9 +41,13 @@ public sealed class OpenApiDocumentTests
         Assert.Contains("\"/api/v1/changes\"", generated, StringComparison.Ordinal);
         Assert.Contains("\"/api/v1/writes\"", generated, StringComparison.Ordinal);
         Assert.Contains("\"bearer\"", generated, StringComparison.Ordinal);
-        Assert.Equal(1, Count(generated, "\"post\""));
-        Assert.Equal(1, Count(generated, "\"delete\""));
-        foreach (var verb in new[] { "\"put\"", "\"patch\"" })
+
+        // One write and one delete of data; the others are the webhook management API.
+        Assert.Equal(1 + 6, Count(generated, "\"post\""));
+        Assert.Equal(1 + 1, Count(generated, "\"delete\""));
+        Assert.Equal(1, Count(generated, "\"put\""));
+        Assert.Contains("\"/api/v1/webhooks/{id}/groups\"", generated, StringComparison.Ordinal);
+        foreach (var verb in new[] { "\"patch\"" })
         {
             Assert.DoesNotContain(verb, generated, StringComparison.Ordinal);
         }

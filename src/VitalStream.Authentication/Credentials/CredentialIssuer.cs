@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Webhooks;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -24,55 +25,14 @@ namespace VitalStream.Authentication.Credentials;
 /// </summary>
 public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, CredentialIntegrity integrity, WriteGrants grants, TimeProvider time)
 {
-    public async Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
-        Guid userId,
-        Guid sessionId,
-        string name,
-        string[] scopes,
-        int lifetimeDays,
-        CancellationToken cancellationToken)
-    {
-        User user;
-        await using (var context = contexts.For(userId))
-        {
-            user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
-        }
+    public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
+        Guid userId, Guid sessionId, string name, string[] scopes, int lifetimeDays, CancellationToken cancellationToken) =>
+        IssueAsync(userId, sessionId, name, scopes, TimeSpan.FromDays(lifetimeDays), cancellationToken);
 
-        var now = time.GetUtcNow();
-        var credential = new ApiCredential
-        {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            Name = name,
-            Scopes = scopes,
-            KeyEpoch = user.KeyEpoch,
-            CreatedAt = now,
-            ExpiresAt = now.AddDays(lifetimeDays),
-            Verifier = [],
-        };
-        var secret = RandomNumberGenerator.GetBytes(ApiCredentialToken.SecretBytes);
-        try
-        {
-            var groups = CredentialScopes.ReadGroups(scopes);
-            if (!vault.TryUse(sessionId, userId, keys => keys.AreCurrentFor(user) ? Prepare(credential, secret, keys, groups) : null, out var wraps)
-                || wraps is null)
-            {
-                return (CreateOutcome.NoKeys, null);
-            }
-
-            credential.RowMac = integrity.Tag(credential);
-            if (!await SaveAsync(credential, wraps, groups, cancellationToken))
-            {
-                return (CreateOutcome.KeysChanged, null);
-            }
-
-            return (CreateOutcome.Created, new IssuedCredential(credential.Id, ApiCredentialToken.Format(credential.Id, secret), credential.ExpiresAt));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(secret);
-        }
-    }
+    /// <summary>Makes a management key; its scopes come from <see cref="ManagementKeyRequest.Scopes"/>.</summary>
+    public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateManagementAsync(
+        Guid userId, Guid sessionId, string name, string[] scopes, TimeSpan lifetime, CancellationToken cancellationToken) =>
+        IssueAsync(userId, sessionId, name, scopes, lifetime, cancellationToken);
 
     /// <summary>Whether the stored epochs of <paramref name="groups"/> are exactly the wrapped ones; call with the account locked.</summary>
     internal static async Task<bool> CoversAsync(VitalStreamDbContext context, List<KeyWrap> wraps, IReadOnlyList<TypeGroup> groups, CancellationToken cancellationToken)
@@ -91,6 +51,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
         AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
         CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac,
+        EscrowPublicKey = c.EscrowPublicKey, SealedKeyHash = c.SealedKeyHash, IssuedBy = c.IssuedBy,
     };
 
     internal static KeyWrap Copy(KeyWrap w) => new()
@@ -98,6 +59,60 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         Id = w.Id, UserId = w.UserId, Kind = w.Kind, Group = w.Group, GroupEpoch = w.GroupEpoch, CredentialId = w.CredentialId,
         KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
     };
+
+    private async Task<(CreateOutcome Outcome, IssuedCredential? Issued)> IssueAsync(
+        Guid userId,
+        Guid sessionId,
+        string name,
+        string[] scopes,
+        TimeSpan lifetime,
+        CancellationToken cancellationToken)
+    {
+        User user;
+        await using (var context = contexts.For(userId))
+        {
+            user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+        }
+
+        var now = time.GetUtcNow();
+        var credential = new ApiCredential
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Name = name,
+            Scopes = scopes,
+            KeyEpoch = user.KeyEpoch,
+            CreatedAt = now,
+            ExpiresAt = now + lifetime,
+            Verifier = [],
+        };
+        var secret = RandomNumberGenerator.GetBytes(ApiCredentialToken.SecretBytes);
+        try
+        {
+            var management = CredentialScopes.IsManagement(scopes);
+            var groups = CredentialScopes.AllGroups(scopes);
+            if (!vault.TryUse(sessionId, userId, keys => keys.AreCurrentFor(user) ? Prepare(credential, secret, keys, groups) : null, out var wraps)
+                || wraps is null)
+            {
+                return (CreateOutcome.NoKeys, null);
+            }
+
+            credential.RowMac = integrity.Tag(credential);
+            if (!await SaveAsync(credential, wraps, groups, cancellationToken))
+            {
+                return (CreateOutcome.KeysChanged, null);
+            }
+
+            return (CreateOutcome.Created, new IssuedCredential(
+                credential.Id,
+                management ? ManagementToken.Format(credential.Id, secret) : ApiCredentialToken.Format(credential.Id, secret),
+                credential.ExpiresAt));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret);
+        }
+    }
 
     // Fills the credential's key material and returns its group wraps. Runs under the vault entry's lock.
     private static List<KeyWrap> Prepare(ApiCredential credential, byte[] secret, UnlockedKeys keys, IReadOnlyList<TypeGroup> groups)
@@ -108,6 +123,11 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         credential.AccessWrapNonce = accessWrap.Nonce;
         credential.AccessWrapCiphertext = accessWrap.Ciphertext;
         credential.SealedAccessKey = access.SealWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential));
+        if (CredentialScopes.IsManagement(credential.Scopes))
+        {
+            credential.EscrowPublicKey = AccessKeyEscrow.PublicKey(keys.RootKey, credential.UserId, credential.KeyEpoch);
+        }
+
         return [.. keys.AllGroupKeys
             .Where(entry => groups.Contains(entry.Key.Group))
             .Select(entry => CredentialKeyRows.GroupWrap(access, credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
@@ -145,7 +165,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
 
             context.ApiCredentials.Add(Copy(credential));
             context.KeyWraps.AddRange(wraps.Select(Copy));
-            context.Notices.Add(NoticeRows.New(credential.UserId, NoticeKind.CredentialCreated, time.GetUtcNow(), credentialId: credential.Id));
+            context.Notices.Add(NoticeRows.New(credential.UserId, CredentialScopes.IsManagement(credential.Scopes) ? NoticeKind.ManagementKeyCreated : NoticeKind.CredentialCreated, time.GetUtcNow(), credentialId: credential.Id));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return true;

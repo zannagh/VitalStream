@@ -88,14 +88,14 @@ public partial class Webhooks
         var invalid = chosen.Count == 0 ? "Choose at least one data group it sends." : null;
         invalid ??= RestrictedGroups.Unconfirmed(chosen, Http.Request.Form) is { } noun ? $"Confirm that the webhook may send your {noun}." : null;
         var request = new WebhookRequest(Name, Url, [.. chosen], Days is null or 0 ? null : Days);
-        if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted)))
+        if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, Http.RequestAborted)))
         {
             (chosen, Name, Url) = ([], null, null);
         }
     }
 
     private Task<bool> RotateAsync() =>
-        IssueAsync(null, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), Viewer, Lifecycle, Http.RequestAborted));
+        IssueAsync(null, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), Viewer, Vault, Lifecycle, Http.RequestAborted));
 
     private async Task<bool> IssueAsync(string? invalid, Func<Task<IResult>> handler)
     {

@@ -1,0 +1,109 @@
+@page "/webhooks/keys"
+@using VitalStream.Authentication.Credentials
+@using VitalStream.Authentication.Webhooks
+@using VitalStream.Core.Entities
+@using VitalStream.Web.Credentials
+@using VitalStream.Web.Webhooks
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject CredentialIssuer Issuer
+@inject CredentialRevocation Revocation
+@inject CredentialIntegrity Integrity
+@inject KeyVault Vault
+@inject TimeProvider Time
+@inject FormNonces Nonces
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Management keys · VitalStream</PageTitle>
+
+<h1>Management keys</h1>
+<p>
+    A management key lets a script or an agent set up webhooks for you, for a short time. It cannot read your data, make
+    other keys, or change your account. A webhook it makes can send only the groups you choose here. <a href="/webhooks">Back to webhooks</a>
+</p>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" Next="webhook-keys" />
+<Alert Text="@DoneText" Success="true" />
+
+@if (created is not null)
+{
+    <section aria-labelledby="secret-title">
+        <h2 id="secret-title">Copy the management key now</h2>
+        <p>It is shown only now. Valid until <Moment At="created.ExpiresAt" />.</p>
+        <p class="secret" id="management-key" translate="no">@created.Credential</p>
+    </section>
+}
+
+@if (keys.FirstOrDefault(k => k.Id == RevokeId && k.State is not "revoked") is { } revoking)
+{
+    <section aria-labelledby="revoke-title">
+        <h2 id="revoke-title">Revoke <bdi>@revoking.Name</bdi>?</h2>
+        <p>It stops working at once. Webhooks it made keep sending unless you choose that it leaked.</p>
+        <form method="post" @formname="revoke" @onsubmit="RevokeAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Key" value="@revoking.Id" />
+            <div class="choices">
+                <button type="submit" name="Reason" value="@RevokeRequest.Routine" class="danger">Revoke it</button>
+                <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Revoke it, it leaked</button>
+                <a class="button" href="/webhooks/keys">Keep it</a>
+            </div>
+        </form>
+        <p class="meta">
+            If it leaked, every webhook it made is stopped for good, and its data groups get new keys. That needs your
+            passphrase typed within the last 10 minutes.
+        </p>
+    </section>
+}
+
+<section aria-labelledby="create-title">
+    <h2 id="create-title">New management key</h2>
+    <form method="post" @formname="create" @onsubmit="CreateAsync">
+        <AntiforgeryToken />
+        <input type="hidden" name="Nonce" value="@Nonce" />
+        <label for="key-name">Name, for example the agent that uses it</label>
+        <input id="key-name" name="Name" maxlength="64" autocomplete="off" required />
+        <fieldset>
+            <legend>What it may do</legend>
+            <label class="check"><input type="checkbox" name="Manage" value="yes" /> Make and change webhooks</label>
+            <label class="check"><input type="checkbox" name="Deliveries" value="yes" /> Read delivery logs</label>
+        </fieldset>
+        <CredentialChoices Groups="Groups" Chosen="chosen" Legend="Groups its webhooks may send" />
+        @foreach (var (group, noun) in RestrictedGroups.All)
+        {
+            <label class="check"><input type="checkbox" name="@RestrictedGroups.Field(group)" value="yes" /> I confirm that its webhooks with the @group group may send my @noun.</label>
+        }
+        <label for="key-hours">Valid for</label>
+        <select id="key-hours" name="Hours">
+            <option value="1">1 hour</option>
+            <option value="24" selected>24 hours</option>
+            <option value="72">3 days</option>
+            <option value="168">7 days</option>
+        </select>
+        <p class="meta">Making one needs your passphrase typed within the last 10 minutes.</p>
+        <button type="submit" class="primary">Create the management key</button>
+    </form>
+</section>
+
+<section aria-labelledby="list-title">
+    <h2 id="list-title">Your management keys</h2>
+    @if (keys.Count == 0)
+    {
+        <p class="empty">No management key yet.</p>
+    }
+    <ul class="rows">
+        @foreach (var key in keys)
+        {
+            <li>
+                <p><strong><bdi>@key.Name</bdi></strong> <span class="tag">@key.State</span></p>
+                <p class="meta">
+                    <bdi>@string.Join(", ", key.Scopes)</bdi>. Created <Moment At="key.CreatedAt" />, expires <Moment At="key.ExpiresAt" />.
+                </p>
+                @if (key.State is not "revoked")
+                {
+                    <a class="button danger" href="/webhooks/keys?revoke=@key.Id">Revoke</a>
+                }
+            </li>
+        }
+    </ul>
+</section>
