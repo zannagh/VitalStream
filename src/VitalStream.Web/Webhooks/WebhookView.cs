@@ -12,7 +12,7 @@ public sealed record WebhookView(
     string State,
     int ConsecutiveFailures,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ExpiresAt)
+    DateTimeOffset? ExpiresAt)
 {
     public override string ToString() => nameof(WebhookView);
 }

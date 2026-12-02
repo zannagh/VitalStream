@@ -99,7 +99,7 @@ public static class WebhookEndpoints
     private static WebhookSpec? Spec(WebhookRequest? body)
     {
         if (body?.Groups is not { Count: > 0 and <= 64 } names || !AccountNames.TryNormalize(body.Name, out var name)
-            || !WebhookUrl.TryNormalize(body.Url, out var url))
+            || body.ExpiresInDays is < 1 or > WebhookPolicy.MaxLifetimeDays || !WebhookUrl.TryNormalize(body.Url, out var url))
         {
             return null;
         }
@@ -115,7 +115,7 @@ public static class WebhookEndpoints
             groups.Add(group);
         }
 
-        return new WebhookSpec(name, url, [.. groups]);
+        return new WebhookSpec(name, url, [.. groups], body.ExpiresInDays);
     }
 
     private static async Task<IResult> SetPausedAsync(Guid id, bool paused, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
@@ -130,7 +130,7 @@ public static class WebhookEndpoints
 
     private static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued) => outcome switch
     {
-        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, issued.ExpiresAt)),
+        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt))),
         WebhookOutcome.NotFound => Results.NotFound(),
         WebhookOutcome.TooMany => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
         _ => Results.Conflict(),
