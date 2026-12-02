@@ -27,7 +27,7 @@ public sealed class StartupValidationTests
     {
         await using var factory = TestHost.Create("Production", (key, value));
 
-        Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        TestHost.RefusedStart<OptionsValidationException>(factory);
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class StartupValidationTests
             "Development",
             ("VitalStream:Hosting:PublicOrigin", TestHost.PublicOrigin));
 
-        var failure = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        var failure = TestHost.RefusedStart<OptionsValidationException>(factory);
 
         Assert.Contains("Development", failure.Message, StringComparison.Ordinal);
     }
@@ -85,7 +85,7 @@ public sealed class StartupValidationTests
         await using var factory = TestHost.Create("Production", TestHost.AnyPort);
         factory.UseKestrel();
 
-        var failure = Assert.Throws<OptionsValidationException>(factory.StartServer);
+        var failure = TestHost.RefusedStart<OptionsValidationException>(factory);
 
         Assert.Contains("without TLS", failure.Message, StringComparison.Ordinal);
     }

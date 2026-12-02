@@ -93,7 +93,7 @@ public sealed class TelemetryTests
     {
         await using var factory = TestHost.Create(settings: ("VitalStream:Telemetry:TraceSampleRatio", ratio));
 
-        var failure = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        var failure = TestHost.RefusedStart<OptionsValidationException>(factory);
 
         Assert.Contains("TraceSampleRatio", failure.Message, StringComparison.Ordinal);
     }
