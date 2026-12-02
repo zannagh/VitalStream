@@ -94,6 +94,7 @@ public sealed class PreparedSetup : IPendingKeys
     public byte[] SignManifest(long counter)
     {
         var listed = groups
+            .Where(g => !Context.ContextData.IsContextGroup(TypeGroupNames.NameOf(g.Group)))
             .Select(g => new ManifestGroupKey(TypeGroupNames.NameOf(g.Group), 1, g.PublicKey))
             .OrderBy(g => g.Group, StringComparer.Ordinal)
             .ToList();
