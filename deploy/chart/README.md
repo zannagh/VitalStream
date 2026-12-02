@@ -69,9 +69,14 @@ adds no NetworkPolicy: restrict access to both ports in the cluster if other wor
 
 **Key file.** The secret is mounted read-only with `defaultMode: 0440` at
 `/run/vitalstream/keys/vitalstream-keys` (`VitalStream__Keys__File`). The file belongs to root and to the pod's
-`fsGroup` (1654, the app's group), and the app, running as user 1654, reads it through that group. **Expected:** the app
-logs a warning that the key file can be read by its group or others. Under Kubernetes `fsGroup` this is normal: only
-this pod's processes are given that group. Keep `fsGroup` equal to the app's group if you change `podSecurityContext`.
+`fsGroup` (1654, the app's group), and the app, running as user 1654, reads it through that group. The app does not warn
+about this: group read is accepted when the file's group is one of the process's own groups and the file is neither
+readable nor writable by others and not writable by the group. It warns otherwise (a different group, world access,
+group write). Keep `fsGroup` equal to the app's group if you change `podSecurityContext`.
+
+**Data protection keys.** The host keeps its data protection keys (antiforgery tokens) in memory, on purpose: nothing
+protected by them has to survive a restart, so there is no key volume. ASP.NET Core's warning about unpersisted keys is
+expected; a form left open across a restart has to be loaded again.
 
 **Node.** The app locks key memory (at least 4 MiB, plus about 44 to 176 KiB per unlocked session) and refuses to start
 otherwise. Kubernetes cannot set `ulimit memlock` per pod, so the node's container runtime must allow it. Setting

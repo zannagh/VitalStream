@@ -64,6 +64,22 @@ public sealed class InstanceKeysTests
         Assert.Empty(WarningsFor(TestKeyFile.Path, Path.Combine(dataVolume, "setup-token")));
     }
 
+    [Theory]
+    [InlineData(0x100 | 0x80 | 0x20, 5u, false)] // 0640, the group is the process's own
+    [InlineData(0x100 | 0x80 | 0x20, 7u, true)] // the group is foreign
+    [InlineData(0x100 | 0x20, 5u, false)] // 0440 with the pod's fsGroup
+    [InlineData(0x100 | 0x20, null, true)] // the group cannot be read: stay careful
+    [InlineData(0x100 | 0x20 | 0x10, 5u, true)] // group write
+    [InlineData(0x100 | 0x20 | 0x4, 5u, true)] // world-readable
+    [InlineData(0x100 | 0x80 | 0x2, 5u, true)] // world-writable
+    [InlineData(0x100 | 0x80, 7u, false)] // owner only
+    public void SharedKeyFile_IsJudgedByModeAndGroup(int mode, uint? group, bool shared)
+    {
+        var result = KeyFileAccess.IsShared((UnixFileMode)mode, () => group, () => new HashSet<uint> { 5, 6 });
+
+        Assert.Equal(shared, result);
+    }
+
     [Fact]
     public void Host_DoesNotStart_WithoutTheKeyFile()
     {
