@@ -56,10 +56,16 @@ public static class WebhookEndpoints
     }
 
     internal static async Task<IResult> RotateAsync(
-        HttpContext http, Guid id, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        HttpContext http, Guid id, WebhookRotation? body, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var (outcome, issued) = await webhooks.RotateAsync(user.UserId!.Value, user.SessionId!.Value, id, cancellationToken);
+        byte[]? publicKey = null;
+        if (!string.IsNullOrEmpty(body?.PublicKey) && !ClientPublicKey.TryParse(body.PublicKey, out publicKey))
+        {
+            return Results.BadRequest();
+        }
+
+        var (outcome, issued) = await webhooks.RotateAsync(user.UserId!.Value, user.SessionId!.Value, id, publicKey, cancellationToken);
         return Answer(outcome, issued);
     }
 
@@ -99,7 +105,8 @@ public static class WebhookEndpoints
     private static WebhookSpec? Spec(WebhookRequest? body)
     {
         if (body?.Groups is not { Count: > 0 and <= 64 } names || !AccountNames.TryNormalize(body.Name, out var name)
-            || body.ExpiresInDays is < 1 or > WebhookPolicy.MaxLifetimeDays || !WebhookUrl.TryNormalize(body.Url, out var url))
+            || body.ExpiresInDays is < 1 or > WebhookPolicy.MaxLifetimeDays || !WebhookUrl.TryNormalize(body.Url, out var url)
+            || !ClientPublicKey.TryParse(body.PublicKey, out var publicKey))
         {
             return null;
         }
@@ -115,7 +122,7 @@ public static class WebhookEndpoints
             groups.Add(group);
         }
 
-        return new WebhookSpec(name, url, [.. groups], body.ExpiresInDays);
+        return new WebhookSpec(name, url, publicKey, [.. groups], body.ExpiresInDays);
     }
 
     private static async Task<IResult> SetPausedAsync(Guid id, bool paused, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)

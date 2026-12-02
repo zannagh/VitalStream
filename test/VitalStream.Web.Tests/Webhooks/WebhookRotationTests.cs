@@ -47,7 +47,7 @@ public sealed class WebhookRotationTests
         var (webhook, credential) = await RowsAsync(host, userId, id);
         Assert.Equal(CredentialId(old), webhook.CredentialId);
         Assert.Null(credential.RevokedAt);
-        Assert.NotNull(credential.SealedAccessKey);
+        Assert.Single(await OpenedAsync(host, userId, id));
     }
 
     [PostgresFact]
@@ -71,8 +71,8 @@ public sealed class WebhookRotationTests
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
         var (forever, _) = await CreatedAsync(browser, "sleep");
-        Assert.Equal(HttpStatusCode.OK, (await browser.PostAsync("/account/webhooks", new { name = "limited", url = Url, groups = new[] { "sleep" }, expiresInDays = 30 })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/webhooks", new { name = "x", url = Url, groups = new[] { "sleep" }, expiresInDays = 0 })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.PostAsync("/account/webhooks", new { name = "limited", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "sleep" }, expiresInDays = 30 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/webhooks", new { name = "x", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "sleep" }, expiresInDays = 0 })).StatusCode);
         await using var context = host.Contexts.For(userId);
         var limited = await context.Webhooks.Where(h => h.Id != forever).Select(h => h.Id).SingleAsync();
 

@@ -7,20 +7,27 @@ struct StatusChip: View {
     let symbol: String
     let tint: Color
 
+    @ScaledMetric(relativeTo: .subheadline) private var verticalPadding = 4
+    @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding = 10
+
+    // An HStack of an Image and a Text rather than a Label: inside a List or Form row a Label takes the row's own
+    // label style and gives its icon a row-sized slot, which drew the capsule much taller than its text. The text
+    // wraps at the largest sizes; the height is the content's height and the width gives way to the row, so nothing clips.
     var body: some View {
-        Label {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
             Text(text)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
-        } icon: {
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .imageScale(.small)
+                .multilineTextAlignment(.leading)
         }
-        .padding(.vertical, 5)
-        .padding(.horizontal, 12)
+        .padding(.vertical, verticalPadding)
+        .padding(.horizontal, horizontalPadding)
         .background(tint.opacity(0.16), in: .capsule)
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 }

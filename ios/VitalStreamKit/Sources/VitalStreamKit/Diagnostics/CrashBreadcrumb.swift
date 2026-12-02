@@ -8,7 +8,7 @@ public final class CrashBreadcrumb: @unchecked Sendable {
 
     private let url: URL?
     private let lock = NSLock()
-    private var active: [CrashPhase] = []
+    private var active: [(phase: CrashPhase, run: UUID?)] = []
 
     /// Without a URL nothing is kept (tests).
     public init(url: URL?) {
@@ -24,24 +24,36 @@ public final class CrashBreadcrumb: @unchecked Sendable {
         CrashBreadcrumb(url: URL.applicationSupportDirectory.appending(path: "VitalStream/breadcrumb.json"))
     }
 
-    public func begin(_ phase: CrashPhase) {
+    /// `run` names the sync run the step belongs to; runs of which one was given up on end only their own steps.
+    public func begin(_ phase: CrashPhase, run: UUID? = nil) {
         lock.withLock {
-            active.append(phase)
+            active.append((phase, run))
             write()
         }
     }
 
-    public func end(_ phase: CrashPhase) {
+    public func end(_ phase: CrashPhase, run: UUID? = nil) {
         lock.withLock {
-            if let index = active.lastIndex(of: phase) {
+            if let index = active.lastIndex(where: { $0.phase == phase && $0.run == run }) {
                 active.remove(at: index)
                 write()
             }
         }
     }
 
+    /// Takes back the steps of every sync run: an earlier one that was given up on is not a crash.
+    func endRuns() {
+        lock.withLock {
+            guard active.contains(where: { $0.run != nil }) else {
+                return
+            }
+            active.removeAll { $0.run != nil }
+            write()
+        }
+    }
+
     private func write() {
-        guard let url, let data = try? JSONEncoder().encode(active.map(\.rawValue)) else {
+        guard let url, let data = try? JSONEncoder().encode(active.map(\.phase.rawValue)) else {
             return
         }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
