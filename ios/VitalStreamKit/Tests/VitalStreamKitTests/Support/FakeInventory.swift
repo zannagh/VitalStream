@@ -19,6 +19,8 @@ final class FakeInventory: HealthInventory {
 
     /// Types whose count times out.
     let failing = Locked<Set<String>>([])
+    /// Types whose count reports what it saw and then does not answer.
+    let hanging = Locked<Set<String>>([])
     /// While set, reading dates does not answer.
     let holdsDates = Locked(false)
 
@@ -37,6 +39,10 @@ final class FakeInventory: HealthInventory {
     func count(of type: String, soFar: @escaping @Sendable (Int) -> Void) async throws -> Int {
         if failing.withLock({ $0.contains(type) }) {
             throw SyncStop.healthTimedOut
+        }
+        if hanging.withLock({ $0.contains(type) }) {
+            soFar(counts[type] ?? 0)
+            try await Task.sleep(for: .seconds(600))
         }
         return counts[type] ?? 0
     }

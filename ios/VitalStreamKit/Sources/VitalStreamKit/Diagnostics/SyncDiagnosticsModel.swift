@@ -24,6 +24,7 @@ public final class SyncDiagnosticsModel {
     private static let parallelCounts = 3
 
     @ObservationIgnored private let types: [String]
+    @ObservationIgnored private let countLimit: Duration
     @ObservationIgnored private let inventory: any HealthInventory
     @ObservationIgnored private let state: @MainActor () -> SyncState?
     @ObservationIgnored private let progress: @MainActor () -> [String: TypeProgress]
@@ -32,17 +33,28 @@ public final class SyncDiagnosticsModel {
         types: [String],
         inventory: any HealthInventory,
         state: @escaping @MainActor () -> SyncState?,
-        progress: @escaping @MainActor () -> [String: TypeProgress]
+        progress: @escaping @MainActor () -> [String: TypeProgress],
+        countLimit: Duration? = nil
     ) {
+        self.countLimit = countLimit ?? HealthLimits.count
         self.types = types.sorted()
         self.inventory = inventory
         self.state = state
         self.progress = progress
     }
 
+    /// Whether this model's rows are those of `types`.
+    public func reads(_ types: [String]) -> Bool {
+        self.types == types.sorted()
+    }
+
     /// The sync's view of every type, then what Health says about each: request status and date range.
     public func load() async {
         refresh()
+        // A screen that was left cancels its load; the one opened right after waits for that one to end.
+        while isLoading, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         await working(\.isLoading) {
             var timeouts = 0
             for type in types where !Task.isCancelled {
@@ -117,7 +129,7 @@ public final class SyncDiagnosticsModel {
         }
         do {
             let total = try await Deadline.run(
-                within: HealthLimits.count, error: SyncStop.healthTimedOut
+                within: countLimit, error: SyncStop.healthTimedOut
             ) { [inventory] in
                 try await inventory.count(of: type) { seen in
                     Task { @MainActor in self.saw(seen, of: type) }

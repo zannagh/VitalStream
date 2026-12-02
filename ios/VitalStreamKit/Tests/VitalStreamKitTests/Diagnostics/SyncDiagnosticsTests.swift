@@ -87,8 +87,21 @@ struct SyncDiagnosticsTests {
         await model.countAll()
         let rows = Dictionary(uniqueKeysWithValues: model.rows.map { ($0.type, $0) })
         #expect(rows[Self.steps]?.healthCount == 3 && rows[Self.steps]?.countError == nil)
-        #expect(rows[Self.heart]?.countError == SyncStop.healthTimedOut.explanation)
+        #expect(rows[Self.heart]?.countError == HealthReadError.tookTooLong)
         #expect(rows[Self.sleep]?.countError == HealthReadError.notAsked)
         #expect(model.countedTypes == 3 && !model.isCounting && model.rows.allSatisfy { !$0.isCounting })
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aCountThatRunsIntoItsLimitKeepsWhatItSaw() async {
+        let inventory = FakeInventory(counts: [Self.steps: 3], asked: [Self.steps])
+        inventory.hanging.withLock { $0 = [Self.steps] }
+        let model = SyncDiagnosticsModel(
+            types: [Self.steps], inventory: inventory, state: { nil }, progress: { [:] },
+            countLimit: .milliseconds(500))
+        model.refresh()
+        await model.countAll()
+        #expect(model.rows[0].countError == HealthReadError.tookTooLong)
+        #expect(model.rows[0].healthCount == 3)
+        #expect(!model.rows[0].isCounting && !model.isCounting && model.countedTypes == 1)
     }
 }
