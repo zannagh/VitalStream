@@ -7,8 +7,8 @@ namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
 /// The safety tier of each type a credential may be granted to write. Blocked types (insulin delivery, medication and
-/// dose events) can never be granted. Restricted types (glucose, blood pressure, carbohydrates, alcohol, and every
-/// reproductive and cycle type, sexual activity included) are granted only one by one, each named in the owner's
+/// dose events, and every workout route) can never be granted. Restricted types (glucose, blood pressure, carbohydrates,
+/// alcohol, every reproductive and cycle type, sexual activity included, and every symptom) are granted only one by one, each named in the owner's
 /// consent. All other listed types are standard: granted one by one as <c>write:&lt;type&gt;</c>, or together as
 /// <c>write:&lt;group&gt;</c>, which means exactly the group's standard types (<see cref="StandardTypes"/>) and never a
 /// blocked or restricted one. The phone keeps its own table and is the authority when the write queue applies a write;
@@ -34,11 +34,14 @@ public static class WriteTiers
         "HKQuantityTypeIdentifierNumberOfAlcoholicBeverages",
     };
 
-    public static bool IsBlocked(string type) => Blocked.Contains(type);
+    /// <summary>Whether a type can never be written: listed above, or in the routes group (read-only data).</summary>
+    public static bool IsBlocked(string type) =>
+        Blocked.Contains(type) || (Vs1TypeGroups.TryGetGroup(type, out var group) && group == "routes");
 
-    /// <summary>Whether a known type is restricted: listed above, or in the reproductive group.</summary>
+    /// <summary>Whether a known type is restricted: listed above, or in the reproductive or symptoms group.</summary>
     public static bool IsRestricted(string type) =>
-        Restricted.Contains(type) || (Vs1TypeGroups.TryGetGroup(type, out var group) && group == "reproductive");
+        Restricted.Contains(type)
+        || (Vs1TypeGroups.TryGetGroup(type, out var group) && group is "reproductive" or "symptoms");
 
     /// <summary>Whether a type is listed and neither blocked nor restricted.</summary>
     public static bool IsStandard(string type) => Vs1TypeGroups.TryGetGroup(type, out _) && !IsBlocked(type) && !IsRestricted(type);

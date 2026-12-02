@@ -21,11 +21,18 @@ struct TypeGroupsTests {
 
     @Test func symptomsAreRestrictedReadOnlyAndKnownToHealthKit() {
         for name in Self.symptoms.map({ "HKCategoryTypeIdentifier" + $0 }) {
-            #expect(VS1TypeGroups.group(of: name) == "reproductive", Comment(rawValue: name))
+            #expect(VS1TypeGroups.group(of: name) == "symptoms", Comment(rawValue: name))
             #expect(WriteTier.of(name) == .restricted, Comment(rawValue: name))
             #expect(WritableTypes.entry(for: name) == nil, Comment(rawValue: name))
             #expect(HealthTypeCatalog.sampleType(named: name) != nil, Comment(rawValue: name))
         }
+    }
+
+    @Test func routesAreTheirOwnBlockedGroup() {
+        #expect(VS1TypeGroups.group(of: "HKWorkoutRouteTypeIdentifier") == "routes")
+        #expect(VS1TypeGroups.group(of: "HKWorkoutTypeIdentifier") == "workouts")
+        #expect(WriteTier.of("HKWorkoutRouteTypeIdentifier") == .blocked)
+        #expect(VS1TypeGroups.groups.isSuperset(of: ["symptoms", "routes"]))
     }
 
     @Test func newQuantityAndEventTypesAreMappedReadOnlyAndKnownToHealthKit() {
