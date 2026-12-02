@@ -18,7 +18,7 @@ public struct SyncEngine: SyncRunning {
     let progressLog = TypeProgressLog()
     let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
-    let bulkAllowed: @Sendable () async -> Bool
+    let permission: @Sendable () async -> UploadPermission
     private let writes: (any WriteQueuePolling)?
     private let breadcrumb: CrashBreadcrumb?
 
@@ -29,7 +29,7 @@ public struct SyncEngine: SyncRunning {
         states: any SyncStateStore,
         now: @escaping @Sendable () -> Date = { Date() },
         onRotation: @escaping @Sendable () async -> Void = {},
-        bulkAllowed: @escaping @Sendable () async -> Bool = { true },
+        permission: @escaping @Sendable () async -> UploadPermission = { .everything },
         writes: (any WriteQueuePolling)? = nil,
         breadcrumb: CrashBreadcrumb? = nil,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -39,7 +39,7 @@ public struct SyncEngine: SyncRunning {
         self.states = states
         self.now = now
         self.onRotation = onRotation
-        self.bulkAllowed = bulkAllowed
+        self.permission = permission
         self.writes = writes
         self.breadcrumb = breadcrumb
         gate = ManifestGate(store: store, device: device, now: now)
@@ -104,6 +104,10 @@ public struct SyncEngine: SyncRunning {
 
     public func run() async throws -> SyncReport {
         let record = try pairing()
+        // On a metered network with mobile data off, nothing goes out, not even the manifest request.
+        guard await permission().recent else {
+            throw SyncStop.mobileDataOff
+        }
         // Before anything is read, sealed or sent.
         let manifest = try await step(.manifest) { try await verifiedManifest(for: record) }
         var run = SyncRun(record: record, manifest: manifest, state: try loadState(for: record))

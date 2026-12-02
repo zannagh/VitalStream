@@ -51,6 +51,12 @@ public final class SyncCoordinator {
             return true
         }
         if let current {
+            // A sync that was cancelled (a background task out of time) will not run again: a trigger that arrives
+            // meanwhile waits for it to end and then starts its own, instead of being lost with it.
+            if current.isCancelled {
+                _ = await current.value
+                return await sync()
+            }
             again = true
             return await current.value
         }
@@ -125,7 +131,7 @@ public final class SyncCoordinator {
         repeat {
             again = false
             completed = await runOnce()
-        } while again && completed && !Task.isCancelled
+        } while again && !Task.isCancelled
         return completed
     }
 

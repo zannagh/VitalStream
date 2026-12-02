@@ -19,6 +19,7 @@ struct SettingsView: View {
                     .joined(separator: " "))
             AppLockSection(lock: AppServices.shared.lock)
             HealthPermissionSection(groups: groups, openSettings: openHealth, openFailed: healthOpenFailed)
+            MobileDataSection()
             RoutesSection()
             BackgroundSection(status: background)
             Section {
