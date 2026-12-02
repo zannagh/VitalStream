@@ -1,0 +1,51 @@
+import Foundation
+
+/// Health's changes plus, while the owner has context data turned on, the events recorded on this iPhone. Context types
+/// are only read in the recent window: they are small, new, and never history, so a re-scan does not resend them. The
+/// anchor of a context type is the sequence number of the last event the server acknowledged.
+public struct ContextChangeSource: HealthChangeSource {
+    public static let pageSize = 500
+
+    private let base: any HealthChangeSource
+    private let log: any ContextEventLog
+    private let isEnabled: @Sendable () -> Bool
+
+    public init(base: any HealthChangeSource, log: any ContextEventLog, isEnabled: @escaping @Sendable () -> Bool) {
+        self.base = base
+        self.log = log
+        self.isEnabled = isEnabled
+    }
+
+    public var types: [String] {
+        base.types + (isEnabled() ? ContextEvent.types : [])
+    }
+
+    public func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges {
+        guard ContextEvent.isContextType(type) else {
+            return try await base.changes(of: type, in: window, after: anchor, limit: limit)
+        }
+        guard isEnabled(), case .startingFrom = window else {
+            return HealthChanges(added: [], deleted: [], anchor: nil)
+        }
+        let events = log.events(of: type, after: Self.sequence(of: anchor), limit: min(limit, Self.pageSize))
+        guard let last = events.last else {
+            return HealthChanges(added: [], deleted: [], anchor: nil)
+        }
+        return HealthChanges(added: events.map(\.sample), deleted: [], anchor: Self.anchor(last.sequence))
+    }
+
+    public func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry {
+        try await base.retrySeries(of: type, uuid: uuid)
+    }
+
+    static func anchor(_ sequence: Int64) -> Data {
+        withUnsafeBytes(of: sequence.bigEndian) { Data($0) }
+    }
+
+    static func sequence(of anchor: Data?) -> Int64 {
+        guard let anchor, anchor.count == 8 else {
+            return 0
+        }
+        return anchor.reduce(Int64(0)) { ($0 << 8) | Int64($1) }
+    }
+}

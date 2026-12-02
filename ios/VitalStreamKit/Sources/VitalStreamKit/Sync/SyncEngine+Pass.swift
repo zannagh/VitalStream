@@ -5,7 +5,9 @@ extension SyncEngine {
     /// per open type, starting with the group whose turn it is (`SyncState.nextGroup`), and each group's pages are read
     /// just before they are sent. Types of a group without a key are skipped; their anchors stay where they are.
     func pass(recent: Bool, run: inout SyncRun) async throws {
-        var open = Dictionary(grouping: syncableTypes(run.manifest)) { VS1TypeGroups.group(of: $0) ?? "" }
+        let contextPaused = run.state.contextPausedUntil.map { $0 > now() } ?? false
+        let types = syncableTypes(run.manifest).filter { !(contextPaused && ContextEvent.isContextType($0)) }
+        var open = Dictionary(grouping: types) { VS1TypeGroups.group(of: $0) ?? "" }
         let order = open.keys.sorted()
         while !open.isEmpty {
             // A re-scan sends the whole history again: each round waits for Wi-Fi or charging, unless the owner allowed
@@ -29,8 +31,16 @@ extension SyncEngine {
                     throw SyncStop.waitingForWiFiOrPower
                 }
                 let next = Self.successor(of: group, in: order)
-                try await recording(types, device: run.record.deviceId) {
-                    try await send(pages, group: group, recent: recent, next: next, run: &run)
+                do {
+                    try await recording(types, device: run.record.deviceId) {
+                        try await send(pages, group: group, recent: recent, next: next, run: &run)
+                    }
+                } catch SyncStop.contextOff {
+                    // The owner has context data off on the server: only that group waits, nothing else does.
+                    run.state.contextPausedUntil = now().addingTimeInterval(SyncState.contextPause)
+                    try save(run.state, for: run.record)
+                    open[group] = nil
+                    continue
                 }
                 let left = types.filter { pages[$0]?.isEmpty == false }
                 open[group] = left.isEmpty ? nil : left

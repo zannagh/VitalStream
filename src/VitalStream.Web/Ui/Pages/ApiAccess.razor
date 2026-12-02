@@ -113,6 +113,8 @@
         new(TypeGroupNames.NameOf(TypeGroup.Reproductive), "ConfirmReproductive", "reproductive health data"),
         new(TypeGroupNames.NameOf(TypeGroup.Symptoms), "ConfirmSymptoms", "symptom data"),
         new(TypeGroupNames.NameOf(TypeGroup.Routes), "ConfirmRoutes", "workout routes, which show where I was"),
+        new(TypeGroupNames.NameOf(TypeGroup.Location), "ConfirmLocation", "location points, which show where I was"),
+        new(TypeGroupNames.NameOf(TypeGroup.Device), "ConfirmDevice", "device events (Wi-Fi networks and charging), which show when and where I was"),
     ];
 
     private static readonly string[] Groups = [.. Enum.GetValues<TypeGroup>().Select(TypeGroupNames.NameOf)];
