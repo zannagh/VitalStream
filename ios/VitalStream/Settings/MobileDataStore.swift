@@ -11,6 +11,12 @@ enum MobileDataStore {
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: key)
+            apply()
         }
+    }
+
+    /// Tells the network layer: with Off, device requests never use mobile data, a hotspot or Low Data Mode.
+    static func apply() {
+        DeviceNetworkAccess.allowsMobileData = setting != .off
     }
 }

@@ -193,7 +193,7 @@ when the system has not yet said which network it is (treated as metered).
 
 | Setting | On Wi-Fi | On a metered network |
 | --- | --- | --- |
-| Off | everything | nothing, not even the manifest request; charging does not change that |
+| Off | everything | nothing; charging does not change that |
 | Recent only | everything | the recent window (14 days at the start of a scan, then what is new); history waits for Wi-Fi or charging |
 | Everything | everything | everything |
 
@@ -206,4 +206,9 @@ the network now and why uploads wait. A sync that waited goes on when Wi-Fi retu
 - Retention: nothing is stored beyond one `UserDefaults` value. Nothing waits on disk in plain text; the anchors stay
   where they were, so a held history is read again later from HealthKit.
 - Opt-in and opt-out: the default (Recent only) sends less over mobile data than before; Off sends nothing.
-- The check runs before the manifest request, so with Off no request leaves the phone on mobile data.
+- The setting is checked before the manifest request and again before every batch and delete, and the path is treated
+  as metered until the system reports it. Requests made with the device credential (sync, notices, write queue) are
+  also sent with the system's "no expensive, no constrained network" flags while Off, so the system itself refuses them
+  on mobile data, a hotspot or Low Data Mode. What still uses mobile data under Off: pairing, sign-in and the server
+  health check, which the owner starts by hand, and iOS's own HealthKit and push traffic, which VitalStream does not
+  control.

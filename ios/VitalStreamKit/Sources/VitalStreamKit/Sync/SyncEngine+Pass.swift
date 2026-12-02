@@ -79,10 +79,11 @@ extension SyncEngine {
     ) async throws {
         let types = pages.keys.sorted()
         let added = types.flatMap { pages[$0]?.added ?? [] }
-        try await upload(added, group: group, run: &run)
+        try await upload(added, group: group, history: !recent, run: &run)
         let deleted = types.flatMap { pages[$0]?.deleted ?? [] }
         if !deleted.isEmpty {
             try requireSamePairing(run.record)
+            try await requirePermission(history: !recent)
             try await uploader.delete(deleted)
             run.report.deleted += deleted.count
         }

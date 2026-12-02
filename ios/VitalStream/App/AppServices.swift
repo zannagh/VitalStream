@@ -42,6 +42,7 @@ final class AppServices {
         }
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
+        MobileDataStore.apply()
         let conditions = NetworkConditions()
         self.conditions = conditions
         let consent = SyncConsent(credentials: credentials)

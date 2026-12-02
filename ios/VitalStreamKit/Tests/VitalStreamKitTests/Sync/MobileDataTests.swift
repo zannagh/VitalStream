@@ -89,3 +89,43 @@ import Testing
         #expect(report.uploaded == 1)
     }
 }
+
+extension MobileDataTests {
+    @Test func theSettingIsCheckedBeforeEveryBatch() async throws {
+        let samples = (0..<3).map { _ in [FakeHealthSource.sample()] }
+        let source = FakeHealthSource([:], recent: [Self.heart: samples.map { ($0, []) }])
+        let server = fixture.server
+        // Allowed for the first batch only; the network changes after it.
+        let permission: @Sendable () async -> UploadPermission = {
+            UploadPermission(recent: server.batches.isEmpty, history: false)
+        }
+        var stop: SyncStop?
+        do {
+            _ = try await fixture.engine(source, permission: permission).run()
+        } catch {
+            stop = error as? SyncStop
+        }
+        #expect(stop == .mobileDataOff)
+        #expect(fixture.server.batches.count == 1)
+    }
+
+    @Test func aDeferredSeriesFromBeforeTheRecentWindowWaitsForHistoryPermission() async throws {
+        let old = HealthSample(
+            uuid: UUID(), type: Self.heart, startMicros: 1_000_001, endMicros: 2_000_002, payload: SamplePayload(kind: .quantity, value: 1))
+        let seriesId = old.uuid
+        var state = SyncState(deviceId: fixture.record.deviceId, now: FakeSyncServer.now)
+        state.deferredSeries = [DeferredSeries(type: Self.heart, uuid: seriesId, failures: 0, retryAt: .distantPast)]
+        state.knownTypes = [Self.heart]
+        try fixture.states.save(state)
+        let source = FakeHealthSource([Self.heart: []])
+        source.retryAnswers.withLock { $0[seriesId] = [.records([old]), .records([old])] }
+        let recentOnly: @Sendable () async -> UploadPermission = { UploadPermission(recent: true, history: false) }
+
+        _ = try await fixture.engine(source, permission: recentOnly).run()
+        #expect(fixture.server.batches.isEmpty)
+        #expect(fixture.states.state.withLock { $0?.deferredSeries.count } == 1)
+
+        _ = try await fixture.engine(source).run()
+        #expect(fixture.server.batches.count == 1)
+    }
+}
