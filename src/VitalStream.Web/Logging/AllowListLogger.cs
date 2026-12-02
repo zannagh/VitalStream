@@ -3,7 +3,10 @@
 
 namespace VitalStream.Web.Logging;
 
-/// <summary>Logger for one category; see <see cref="LogLineFormatter"/> for what a line may contain.</summary>
+/// <summary>
+/// Logger for one category; see <see cref="LogLineFormatter"/> for what a line may contain. Data-layer errors that only
+/// report a cancellation are left out (<see cref="CancellationLog"/>).
+/// </summary>
 public sealed class AllowListLogger(string category, Action<string> writeLine) : ILogger
 {
     // Scopes are discarded: the framework's own scopes hold the raw request path.
@@ -22,7 +25,7 @@ public sealed class AllowListLogger(string category, Action<string> writeLine) :
         Exception? exception,
         Func<TState, Exception?, string> formatter)
     {
-        if (IsEnabled(logLevel))
+        if (IsEnabled(logLevel) && !CancellationLog.IsDroppedDataError(category, logLevel, exception))
         {
             writeLine(LogLineFormatter.Format(logLevel, category, eventId, state, exception));
         }
