@@ -1,0 +1,63 @@
+import CoreLocation
+import SwiftUI
+import VitalStreamKit
+
+/// Opt-in location points and device events. Off until turned on here, and the server's account switch must be on too.
+struct ContextDataSection: View {
+    @State private var isOn = ContextSettings.isEnabled
+    @State private var showsName = ContextSettings.showsNetworkName
+    @State private var authorization = AppServices.shared.context.authorization
+
+    var body: some View {
+        Section {
+            Toggle("Record location and device events", isOn: $isOn)
+                .onChange(of: isOn) { _, on in
+                    ContextSettings.isEnabled = on
+                    if on {
+                        AppServices.shared.context.requestWhenInUse()
+                        AppServices.shared.context.apply()
+                    } else {
+                        AppServices.shared.context.turnOff()
+                    }
+                    Task { await AppServices.shared.coordinator.sync() }
+                }
+            Text("""
+                Records where this iPhone is after a significant move or a visit (no continuous tracking), when it joins \
+                or leaves a Wi-Fi network, and when it starts or stops charging. It is sealed on this iPhone like your \
+                health data and sent with the normal sync. It also needs to be turned on for your account on the \
+                server's web page. Turning this off stops recording and erases what has not been sent; what is on the \
+                server stays until you delete it there.
+                """)
+                .font(.footnote).foregroundStyle(.secondary)
+            if isOn {
+                Toggle("Record Wi-Fi network names", isOn: $showsName)
+                    .onChange(of: showsName) { _, on in ContextSettings.showsNetworkName = on }
+                Text("Off: a network is recorded as an id only this iPhone can make. On: its name is sealed with the event.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                backgroundRow
+            }
+        } header: {
+            Label("Location and device", systemImage: "location")
+        }
+    }
+
+    @ViewBuilder
+    private var backgroundRow: some View {
+        switch authorization {
+        case .authorizedAlways:
+            Label("Allowed in the background", systemImage: "checkmark.circle").font(.footnote)
+        case .denied, .restricted:
+            Label("Location is off for VitalStream in Settings, so only Wi-Fi and charging are recorded.", systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+        default:
+            Button("Allow in the background") {
+                AppServices.shared.context.requestAlways()
+            }
+            Text("""
+                Lets iOS start VitalStream for a significant move or a visit while it is closed. Without it, points are \
+                recorded only while the app is open.
+                """)
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}

@@ -1,0 +1,148 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Globalization;
+using System.Text.Json;
+
+namespace VitalStream.Web.Ui.Browsing;
+
+/// <summary>
+/// One line for a location point or a device event, from its decrypted payload. The payload comes from a phone, so every
+/// field is read defensively and text is cut short; pages show the result encoded, never as markup.
+/// </summary>
+public static class ContextEventText
+{
+    public const string Unreadable = "Not readable";
+
+    private const int MaxName = 64;
+
+    public static string Read(string? payload)
+    {
+        if (payload is null)
+        {
+            return Unreadable;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return Unreadable;
+            }
+
+            if (root.TryGetProperty("location", out var location) && location.ValueKind == JsonValueKind.Object)
+            {
+                return Location(location);
+            }
+
+            if (root.TryGetProperty("device", out var device) && device.ValueKind == JsonValueKind.Object)
+            {
+                return Device(device);
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return Unreadable;
+    }
+
+    /// <summary>The exact time sealed inside the record, or null when it has none (the envelope's minute is then all there is).</summary>
+    public static DateTimeOffset? TimeOf(string? payload)
+    {
+        if (payload is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(payload);
+            foreach (var key in new[] { "location", "device" })
+            {
+                if (document.RootElement.ValueKind == JsonValueKind.Object
+                    && document.RootElement.TryGetProperty(key, out var body) && body.ValueKind == JsonValueKind.Object
+                    && body.TryGetProperty("timeMicros", out var micros) && micros.ValueKind == JsonValueKind.Number
+                    && micros.TryGetInt64(out var value))
+                {
+                    return SampleTime.From(value);
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    private static string Location(JsonElement location)
+    {
+        if (!Number(location, "latitude", out var latitude) || !Number(location, "longitude", out var longitude)
+            || Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180)
+        {
+            return Unreadable;
+        }
+
+        var accuracy = Number(location, "accuracyMeters", out var meters) && meters >= 0 && meters < 1_000_000
+            ? string.Create(CultureInfo.InvariantCulture, $", within {Math.Round(meters)} m")
+            : string.Empty;
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"Location {latitude:0.00000}, {longitude:0.00000}{accuracy} ({Source(Text(location, "source"))})");
+    }
+
+    private static string Device(JsonElement device)
+    {
+        var name = Text(device, "event") switch
+        {
+            "wifiConnected" => "Wi-Fi connected",
+            "wifiDisconnected" => "Wi-Fi disconnected",
+            "chargingStarted" => "Charging started",
+            "chargingStopped" => "Charging stopped",
+            _ => null,
+        };
+        if (name is null)
+        {
+            return Unreadable;
+        }
+
+        var network = Text(device, "network");
+        if (network is null)
+        {
+            return name;
+        }
+
+        var isName = device.TryGetProperty("networkIsName", out var flag) && flag.ValueKind == JsonValueKind.True;
+        return $"{name}, {(isName ? "network" : "network id")} {network}";
+    }
+
+    private static string Source(string? source) => source switch
+    {
+        "significantChange" => "significant change",
+        "visitArrival" => "arrived",
+        "visitDeparture" => "left",
+        "wifiChange" => "Wi-Fi changed",
+        _ => "other",
+    };
+
+    private static bool Number(JsonElement element, string name, out double value)
+    {
+        value = 0;
+        return element.TryGetProperty(name, out var found) && found.ValueKind == JsonValueKind.Number
+            && found.TryGetDouble(out value) && double.IsFinite(value);
+    }
+
+    private static string? Text(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var found) || found.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        var text = found.GetString() ?? string.Empty;
+        return text.Length <= MaxName ? text : text[..MaxName] + "…";
+    }
+}

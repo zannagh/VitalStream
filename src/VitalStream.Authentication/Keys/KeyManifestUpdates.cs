@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
 using VitalStream.Authentication.Credentials;
@@ -90,6 +91,62 @@ public sealed class KeyManifestUpdates(
         await PublishAsync(user, sessionId, null, NoticeRows.New(userId, NoticeKind.QueueSigningKeyChanged, time.GetUtcNow()), null, cancellationToken);
     }
 
+    /// <summary>
+    /// Turns context data on or off by publishing a manifest that lists the location and device group keys, or leaves
+    /// them out. The signed manifest is the switch phones and the upload check read, so it needs the unlocked session;
+    /// a database writer cannot turn it on. False when the session is not unlocked or the keys changed meanwhile.
+    /// </summary>
+    public async Task<bool> SetContextDataAsync(Guid userId, Guid sessionId, bool enabled, CancellationToken cancellationToken)
+    {
+        var (user, rows) = await LoadAsync(userId, cancellationToken);
+        if (user?.IdentityPublicKey is null)
+        {
+            return false;
+        }
+
+        // An account older than context data has no keys for its groups: turning it on creates them, as a rotation adds
+        // a missing group. Each is published on its own first (still unlisted), then the switch lists them.
+        foreach (var group in new[] { TypeGroup.Location, TypeGroup.Device })
+        {
+            if (enabled && !rows.Any(r => r.Group == group) && !await RotateGroupAsync(userId, sessionId, group, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        (user, _) = await LoadAsync(userId, cancellationToken);
+        return user is not null && await PublishAsync(user, sessionId, null, null, null, cancellationToken, enabled);
+    }
+
+    /// <summary>
+    /// Whether the account's stored manifest is the anchored one (<see cref="ManifestAnchors.Check"/>) and signed by the
+    /// identity key this session unlocked. True when there is none.
+    /// </summary>
+    private bool StoredIsGenuine(Guid sessionId, User user)
+    {
+        if (user.Manifest is not { } signed)
+        {
+            return true;
+        }
+
+        try
+        {
+            if (anchors.Check(user.Id, signed) is null
+                || !vault.TryUse(sessionId, user.Id, k => k.IdentityKey!.PublicKey.Export(KeyBlobFormat.RawPublicKey), out var identity))
+            {
+                return false;
+            }
+
+            var claimed = ManifestSigner.Decode(signed);
+            ManifestVerifier.Verify(signed, new ManifestPin(user.Id, identity!, claimed.KeyEpoch, claimed.Counter, SHA256.HashData(signed)), time.GetUtcNow());
+            return true;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+    }
+
     private static bool Hand(UnlockedKeys keys, TypeGroup group, int epoch, Key key)
     {
         keys.Add(group, epoch, key);
@@ -118,9 +175,10 @@ public sealed class KeyManifestUpdates(
         User user,
         Guid sessionId,
         GroupKey? added,
-        Notice notice,
+        Notice? notice,
         Func<VitalStreamDbContext, Task<bool>>? alongside,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool? contextData = null)
     {
         await using var outer = contexts.For(user.Id);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -131,6 +189,11 @@ public sealed class KeyManifestUpdates(
             if (counter is null)
             {
                 return false;
+            }
+
+            if (contextData is { } switched)
+            {
+                await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, switched), cancellationToken);
             }
 
             var rows = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
@@ -150,13 +213,21 @@ public sealed class KeyManifestUpdates(
             }
 
             var current = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+
+            // The next manifest takes over the stored one's context switch and cross-signature, so the stored one must be
+            // genuine: anything a database writer put there (an older manifest, or a made-up one) stops every publish.
+            if (!StoredIsGenuine(sessionId, current))
+            {
+                return false;
+            }
+
             var stored = ManifestRows.Stored(current);
-            if (added is null && stored is not null && stored.QueueSigningPublicKey.AsSpan().SequenceEqual(instance.QueueSigningPublicKey))
+            if (added is null && contextData is null && stored is not null && stored.QueueSigningPublicKey.AsSpan().SequenceEqual(instance.QueueSigningPublicKey))
             {
                 return true;
             }
 
-            var manifest = ManifestRows.Build(current, counter.Value, instance.QueueSigningPublicKey, rows, stored);
+            var manifest = ManifestRows.Build(current, counter.Value, instance.QueueSigningPublicKey, rows, stored, contextData);
             if (!vault.TryUse(sessionId, user.Id, k => k.AreCurrentFor(current) ? ManifestSigner.Sign(manifest, k.IdentityKey!) : null, out var signed)
                 || signed is null)
             {
@@ -164,7 +235,11 @@ public sealed class KeyManifestUpdates(
             }
 
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, signed), cancellationToken);
-            context.Notices.Add(new Notice { Id = notice.Id, UserId = notice.UserId, Kind = notice.Kind, Group = notice.Group, CreatedAt = notice.CreatedAt });
+            if (notice is not null)
+            {
+                context.Notices.Add(new Notice { Id = notice.Id, UserId = notice.UserId, Kind = notice.Kind, Group = notice.Group, CreatedAt = notice.CreatedAt });
+            }
+
             await context.SaveChangesAsync(cancellationToken);
             anchors.Propose(user.Id, signed);
             await transaction.CommitAsync(cancellationToken);

@@ -96,7 +96,8 @@ public sealed partial class ResetWorker(
                     u => u.SetProperty(x => x.ResetDueAt, (DateTimeOffset?)null)
                         .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
                         .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
-                        .SetProperty(x => x.Manifest, (byte[]?)null),
+                        .SetProperty(x => x.Manifest, (byte[]?)null)
+                        .SetProperty(x => x.ContextDataEnabled, false),
                     cancellationToken);
             if (claimed == 0)
             {
