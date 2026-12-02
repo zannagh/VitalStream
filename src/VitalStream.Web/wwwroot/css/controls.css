@@ -270,8 +270,6 @@ td code {
 
 .chart-dot:hover { fill: var(--accent); }
 
-.chart-hit { fill: transparent; }
-
 .chart figcaption { margin-top: var(--s2); }
 
 /* An API credential: long, so it wraps anywhere and stays selectable in one go. */
