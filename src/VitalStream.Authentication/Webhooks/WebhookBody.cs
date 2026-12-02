@@ -30,8 +30,6 @@ internal static class WebhookBody
             json.WriteString("userId", credential.UserId);
             json.WriteString("credentialId", credential.Id);
             json.WriteNumber("keyEpoch", credential.KeyEpoch);
-            json.WriteBase64String("accessNonce", credential.AccessWrapNonce);
-            json.WriteBase64String("accessCiphertext", credential.AccessWrapCiphertext);
             Array(json, "groups", wraps, Wrap);
             Array(json, "dataKeys", dataKeys, Key);
             json.WriteEndObject();
@@ -77,7 +75,7 @@ internal static class WebhookBody
         json.WriteString("wrapId", wrap.Id);
         json.WriteString("group", TypeGroupNames.NameOf(wrap.Group!.Value));
         json.WriteNumber("groupEpoch", wrap.GroupEpoch!.Value);
-        json.WriteBase64String("nonce", wrap.Nonce);
+        json.WriteBase64String("enc", wrap.Nonce);
         json.WriteBase64String("ciphertext", wrap.Ciphertext);
     }
 
