@@ -20,6 +20,7 @@ public struct SyncEngine: SyncRunning {
     private let onRotation: @Sendable () async -> Void
     let bulkAllowed: @Sendable () async -> Bool
     private let writes: (any WriteQueuePolling)?
+    private let breadcrumb: CrashBreadcrumb?
 
     public init(
         store: any CredentialStore,
@@ -30,6 +31,7 @@ public struct SyncEngine: SyncRunning {
         onRotation: @escaping @Sendable () async -> Void = {},
         bulkAllowed: @escaping @Sendable () async -> Bool = { true },
         writes: (any WriteQueuePolling)? = nil,
+        breadcrumb: CrashBreadcrumb? = nil,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.store = store
@@ -39,6 +41,7 @@ public struct SyncEngine: SyncRunning {
         self.onRotation = onRotation
         self.bulkAllowed = bulkAllowed
         self.writes = writes
+        self.breadcrumb = breadcrumb
         gate = ManifestGate(store: store, device: device, now: now)
         uploader = BatchUploader(device: device, wait: wait, now: now)
     }
@@ -102,7 +105,7 @@ public struct SyncEngine: SyncRunning {
     public func run() async throws -> SyncReport {
         let record = try pairing()
         // Before anything is read, sealed or sent.
-        let manifest = try await verifiedManifest(for: record)
+        let manifest = try await step(.manifest) { try await verifiedManifest(for: record) }
         var run = SyncRun(record: record, manifest: manifest, state: try loadState(for: record))
         if let until = run.state.pausedUntil, until > now() {
             throw SyncStop.limitReached(until: until)
@@ -110,9 +113,9 @@ public struct SyncEngine: SyncRunning {
         run.state.noteTypes(syncableTypes(manifest))
         try save(run.state, for: record)
         do {
-            try await retryDeferred(&run)
-            try await pass(recent: true, run: &run)
-            try await pass(recent: false, run: &run)
+            try await step(.deferredSeries) { try await retryDeferred(&run) }
+            try await step(.recent) { try await pass(recent: true, run: &run) }
+            try await step(.history) { try await pass(recent: false, run: &run) }
         } catch let stop as SyncStop {
             try pause(after: stop, run: &run)
             throw stop
@@ -122,9 +125,20 @@ public struct SyncEngine: SyncRunning {
         run.state.lastCompleted = now()
         try save(run.state, for: record)
         // The same serialized run, after the uploads: what this sync just uploaded is what verifies earlier writes.
-        await writes?.poll(WriteContext(
-            userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey))
+        await step(.writes) {
+            await writes?.poll(WriteContext(
+                userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey))
+        }
         return run.report
+    }
+
+    /// Runs `body` with a note on disk that it runs, taken back when it returns or throws.
+    private func step<Value>(_ phase: CrashPhase, _ body: () async throws -> Value) async rethrows -> Value {
+        breadcrumb?.begin(phase)
+        defer {
+            breadcrumb?.end(phase)
+        }
+        return try await body()
     }
 
     func verifiedManifest(for record: PairingRecord) async throws -> KeyManifest {

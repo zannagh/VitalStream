@@ -35,6 +35,9 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .task {
             background = await BackgroundStatus.current()
+            let breadcrumb = AppServices.shared.breadcrumb
+            breadcrumb.begin(.settings)
+            defer { breadcrumb.end(.settings) }
             groups = await HealthGroupSummary.make(
                 types: HealthTypeCatalog.names(optedIn: OptInStore.groups), inventory: AppServices.shared.healthInventory())
         }
