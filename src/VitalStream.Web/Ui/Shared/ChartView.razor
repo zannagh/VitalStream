@@ -14,7 +14,7 @@
             <path class="chart-line" d="@Chart.Line" />
             @foreach (var dot in Chart.Dots)
             {
-                <circle class="chart-dot" cx="@dot.X" cy="@dot.Y" r="3.5">
+                <circle class="chart-dot" cx="@dot.XText" cy="@dot.YText" r="3.5">
                     <title>@SampleValue.Format(dot.Number) @Chart.Unit, @SampleTime.Text(dot.AtUs) UTC</title>
                 </circle>
             }
