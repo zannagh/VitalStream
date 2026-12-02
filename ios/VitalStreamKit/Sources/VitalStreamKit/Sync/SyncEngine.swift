@@ -80,6 +80,11 @@ public struct SyncEngine: SyncRunning {
         return progressLog.values(for: record.deviceId)
     }
 
+    /// How many series wait for Health to give all their points, for the diagnostics screen.
+    public func deferredCount() -> Int {
+        savedState()?.deferredSeries.count ?? 0
+    }
+
     public func clearPause() {
         guard let record = try? pairing(), var state = try? states.load(), state.deviceId == record.deviceId,
               state.pausedUntil != nil
@@ -105,6 +110,7 @@ public struct SyncEngine: SyncRunning {
         run.state.noteTypes(syncableTypes(manifest))
         try save(run.state, for: record)
         do {
+            try await retryDeferred(&run)
             try await pass(recent: true, run: &run)
             try await pass(recent: false, run: &run)
         } catch let stop as SyncStop {

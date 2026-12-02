@@ -8,4 +8,18 @@ public protocol HealthChangeSource: Sendable {
     /// At most `limit` additions in `window` (and the deletions) since `anchor`; everything in the window when there is
     /// none. Throws `SyncStop.healthLocked` while the iPhone is locked.
     func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges
+
+    /// Reads a series that an earlier page left out because Health had not yet given all its points (see
+    /// `HealthChanges.deferred`).
+    func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry
+}
+
+/// What a second try at a deferred series came to.
+public enum SeriesRetry: Equatable, Sendable {
+    /// All its points were read: the samples to upload.
+    case records([HealthSample])
+    /// Health still gives fewer points than the series holds.
+    case incomplete
+    /// The series is no longer in Health (or its type is off): nothing to wait for.
+    case gone
 }

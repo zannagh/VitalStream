@@ -12,6 +12,8 @@ public final class SyncDiagnosticsModel {
     /// Types the map does not list that could not be checked: the app never asked to read them, and does not.
     public private(set) var unmappedNotChecked: [String] = []
     public private(set) var isWorking = false
+    /// Series Health has not yet given whole; the sync reads each again later.
+    public private(set) var waitingSeries = 0
 
     @ObservationIgnored private let types: [String]
     @ObservationIgnored private let inventory: any HealthInventory
@@ -45,6 +47,7 @@ public final class SyncDiagnosticsModel {
     /// Re-reads the sync's side only, keeping what Health said.
     public func refresh() {
         let saved = state()
+        waitingSeries = saved?.deferredSeries.count ?? 0
         let seen = progress()
         let old = Dictionary(uniqueKeysWithValues: rows.map { ($0.type, $0) })
         rows = types.map { type in

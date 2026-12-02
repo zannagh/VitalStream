@@ -82,7 +82,8 @@ public sealed class DeviceDeletes(BoundContextFactory contexts, TimeProvider tim
         var now = time.GetUtcNow();
         var deleting = fresh.Take(allowed).ToList();
         var waiting = fresh.Skip(allowed).ToList();
-        await mine.Where(s => deleting.Contains(s.Uuid)).ExecuteUpdateAsync(
+        var everything = deleting.Concat(await SeriesSiblings.OfAsync(mine, deleting, cancellationToken)).ToList();
+        await mine.Where(s => everything.Contains(s.Uuid)).ExecuteUpdateAsync(
             u => u.SetProperty(s => s.DeletedAt, now).SetProperty(s => s.DeleteRequestedAt, now),
             cancellationToken);
         await DigestAsync(context, userId, deviceId, today, deleting.Count, cancellationToken);
@@ -114,7 +115,13 @@ public sealed class DeviceDeletes(BoundContextFactory contexts, TimeProvider tim
     {
         var since = time.GetUtcNow() - TimeSpan.FromDays(1);
         var uploads = await mine.CountAsync(cancellationToken);
-        var today = await mine.CountAsync(s => s.DeleteRequestedAt >= since, cancellationToken);
+
+        // A series counts once, however many chunks went with it.
+        var recent = mine.Where(s => s.DeleteRequestedAt >= since);
+        var plain = await recent.CountAsync(s => !SeriesSiblings.Types.Contains(s.Type), cancellationToken);
+        var series = await recent.Where(s => SeriesSiblings.Types.Contains(s.Type))
+            .Select(s => new { s.Type, s.StartUs, s.EndUs }).Distinct().CountAsync(cancellationToken);
+        var today = plain + series;
         var cap = Math.Min(DailyCap, Math.Max(MinDailyCap, uploads * ShareCapPercent / 100));
         return (Math.Max(0, cap - today), today);
     }

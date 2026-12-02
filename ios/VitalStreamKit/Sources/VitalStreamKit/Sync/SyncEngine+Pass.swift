@@ -105,6 +105,7 @@ extension SyncEngine {
             if !recent, page.isEmpty {
                 run.state.historyRead(of: type)
             }
+            run.state.deferSeries(page.deferred, of: type, now: now())
         }
         let received = pages.filter { !$0.value.added.isEmpty }.map(\.key)
         seen.record(received, at: now(), for: run.record.deviceId)

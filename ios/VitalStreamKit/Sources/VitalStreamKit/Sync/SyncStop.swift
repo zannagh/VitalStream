@@ -24,6 +24,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     case offline
     /// HealthKit cannot be read while the iPhone is locked.
     case healthLocked
+    /// Health gave fewer points of a heartbeat series or a route than it says the series holds; it is read again later.
+    case healthIncomplete
     case storageUnavailable
 
     /// Stops that concern the server's keys: nothing is sealed or uploaded until they are resolved.
@@ -37,7 +39,7 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Stops that end by themselves: the sync goes on later without the owner doing anything.
     public var isWaiting: Bool {
         switch self {
-        case .offline, .tryLater, .healthLocked, .limitReached, .waitingForWiFiOrPower: true
+        case .offline, .tryLater, .healthLocked, .healthIncomplete, .limitReached, .waitingForWiFiOrPower: true
         default: false
         }
     }
@@ -62,6 +64,8 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .tryLater: "The server is busy or unavailable. VitalStream tries again later."
         case .offline: "No connection to the server."
         case .healthLocked: "Health data can only be read while the iPhone is unlocked."
+        case .healthIncomplete:
+            "Health gave fewer points of a heartbeat series or a route than it holds. VitalStream reads it again later."
         case .storageUnavailable: "VitalStream could not read or save its sync state."
         }
     }
