@@ -1,0 +1,88 @@
+@page "/security/context"
+@inject RequestUser Viewer
+@inject ContextData ContextSettings
+@inject KeyManifestUpdates Manifests
+@inject PageActions Actions
+@inject NavigationManager Navigation
+
+<PageTitle>Location and device data · VitalStream</PageTitle>
+
+<h1>Location and device data</h1>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" Next="security-context" />
+<Alert Text="@(Done switch { "on" => "Location and device data is on.", "off" => "Location and device data is off. This server refuses new uploads of it.", "deleted" => "The stored location points and device events were deleted.", _ => null })" Success="true" />
+
+<p>
+    Phones that you turn this on for can upload where they were (from significant location changes and visits, not
+    continuous tracking) and when they joined or left a Wi-Fi network or charged. It is sealed on the phone like your
+    health data: this server stores only the kind, the time and the size. It is off until you turn it on here <em>and</em>
+    on the phone.
+</p>
+
+@if (state is { Enabled: true })
+{
+    <p>It is <strong>on</strong>. This account stores @state.Stored location points and device events.</p>
+    <form method="post" @formname="disable" @onsubmit="DisableAsync">
+        <AntiforgeryToken />
+        <button type="submit">Turn it off</button>
+    </form>
+}
+else
+{
+    <p>It is <strong>off</strong>.@(state is { Stored: > 0 } ? $" {state.Stored} stored points and events remain until you delete them." : string.Empty)</p>
+    <form method="post" @formname="enable" @onsubmit="EnableAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="primary">Turn it on</button>
+    </form>
+}
+
+@if (state is { Stored: > 0 })
+{
+    <h2>Delete the stored data</h2>
+    <p>Removes every location point and device event from the account. The ciphertext is dropped within an hour. This cannot be undone.</p>
+    <form method="post" @formname="delete-context" @onsubmit="DeleteAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="danger">Delete @state.Stored stored points and events</button>
+    </form>
+}
+
+<p><a href="/context">See the points and events by day</a></p>
+
+@code {
+    private ContextDataState? state;
+    private string? error;
+    private bool stepUpNeeded;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Viewer.UserId is { } userId)
+        {
+            state = await ContextSettings.StateAsync(userId, Http.RequestAborted);
+        }
+    }
+
+    private Task EnableAsync() => RunAsync(() => ContextEndpoints.EnableAsync(Viewer, Manifests, Http.RequestAborted), "on");
+
+    private Task DisableAsync() => RunAsync(() => ContextEndpoints.DisableAsync(Viewer, Manifests, Http.RequestAborted), "off");
+
+    private Task DeleteAsync() => RunAsync(() => ContextEndpoints.DeleteAsync(Viewer, ContextSettings, Http.RequestAborted), "deleted");
+
+    private async Task RunAsync(Func<Task<IResult>> handler, string done)
+    {
+        var outcome = await Actions.StepUpAsync(Http, handler);
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo($"/security/context?done={done}");
+            return;
+        }
+
+        stepUpNeeded = outcome.StepUpRequired;
+        error = outcome.StepUpRequired ? null : CommonMessages.For(outcome.Status);
+    }
+}
