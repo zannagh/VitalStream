@@ -2,8 +2,10 @@ import HealthKit
 
 /// A HealthKit sample as the app uploads it, under the map's name for the type that was queried.
 enum HealthSampleMapper {
-    static func map(_ sample: HKSample, as type: String) -> HealthSample? {
-        guard let payload = payload(of: sample) else {
+    static func map(
+        _ sample: HKSample, as type: String, memberLimit: Int = CorrelationMapper.memberLimit
+    ) -> HealthSample? {
+        guard let payload = payload(of: sample, memberLimit: memberLimit) else {
             return nil
         }
         return HealthSample(
@@ -14,7 +16,7 @@ enum HealthSampleMapper {
             payload: payload)
     }
 
-    private static func payload(of sample: HKSample) -> SamplePayload? {
+    private static func payload(of sample: HKSample, memberLimit: Int) -> SamplePayload? {
         var payload: SamplePayload
         switch sample {
         case let quantity as HKQuantitySample:
@@ -31,6 +33,11 @@ enum HealthSampleMapper {
                 kind: .workout,
                 workoutActivityType: workout.workoutActivityType.rawValue,
                 durationSeconds: workout.duration)
+        case let correlation as HKCorrelation:
+            payload = SamplePayload(kind: .correlation)
+            let (members, omitted) = CorrelationMapper.members(of: correlation, limit: memberLimit)
+            payload.members = members
+            payload.membersOmitted = omitted == 0 ? nil : omitted
         default:
             return nil
         }
