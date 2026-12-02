@@ -1,6 +1,6 @@
 /// How much care a type needs before the phone writes it. The phone's own table, not the server's, decides.
 public enum WriteTier: Int, Comparable, Sendable {
-    /// Never written: insulin delivery, medication and dose events, and workout routes.
+    /// Never written: insulin delivery, medication and dose events, workout routes, and context data (location and device).
     case blocked = 0
     case standard = 1
     /// Glucose, blood pressure, carbohydrates, alcohol, and the reproductive and symptoms groups: every write is confirmed.
@@ -30,7 +30,7 @@ public enum WriteTier: Int, Comparable, Sendable {
     /// whether it may be written at all).
     public static func of(_ type: String) -> WriteTier {
         let group = VS1TypeGroups.group(of: type)
-        if blockedTypes.contains(type) || group == "routes" {
+        if blockedTypes.contains(type) || group == "routes" || group == "location" || group == "device" {
             return .blocked
         }
         if restrictedTypes.contains(type) || group == "reproductive" || group == "symptoms" {

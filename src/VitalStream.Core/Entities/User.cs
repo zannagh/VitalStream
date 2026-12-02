@@ -42,4 +42,10 @@ public sealed class User
     public DateTimeOffset? ResetDueAt { get; set; }
 
     public DateTimeOffset? DeleteDueAt { get; set; }
+
+    /// <summary>
+    /// Whether the owner turned on context data (location points and device events). Off by default; while off, uploads
+    /// of the location and device groups are refused.
+    /// </summary>
+    public bool ContextDataEnabled { get; set; }
 }
