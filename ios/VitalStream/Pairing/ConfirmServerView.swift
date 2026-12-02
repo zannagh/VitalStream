@@ -9,7 +9,12 @@ struct ConfirmServerView: View {
 
     var body: some View {
         Form {
-            Section("Connect to this server?") {
+            Section {
+                ScreenHeader(
+                    symbol: "server.rack", title: "Connect to this server?",
+                    message: "Only continue if this is the address of your own server.")
+            }
+            Section("Address") {
                 ServerIdentityView(host: server.host, fullURL: server.url.absoluteString)
             }
             Section {
