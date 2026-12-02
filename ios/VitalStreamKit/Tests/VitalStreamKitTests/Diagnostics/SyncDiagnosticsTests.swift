@@ -60,4 +60,35 @@ struct SyncDiagnosticsTests {
         #expect(inventory.probes == [headache])
         #expect(HealthTypeCandidates.names.allSatisfy { VS1TypeGroups.group(of: $0) == nil })
     }
+
+    /// Opening the screen reads every type's dates; a tap on "Count" meanwhile used to do nothing.
+    @Test(.timeLimit(.minutes(1))) func countingDoesNotWaitForTheDates() async {
+        let inventory = FakeInventory(counts: [Self.steps: 3], asked: [Self.steps])
+        inventory.holdsDates.withLock { $0 = true }
+        let model = SyncDiagnosticsModel(
+            types: [Self.steps], inventory: inventory, state: { nil }, progress: { [:] })
+        let load = Task { await model.load() }
+        while inventory.probes.isEmpty {
+            await Task.yield()
+        }
+        await model.countAll()
+        #expect(model.isLoading && model.rows[0].healthCount == 3)
+        inventory.holdsDates.withLock { $0 = false }
+        await load.value
+        #expect(model.rows[0].healthCount == 3 && model.rows[0].range != nil)
+    }
+
+    @Test func everyTypeEndsWithACountOrAReason() async {
+        let inventory = FakeInventory(counts: [Self.steps: 3, Self.sleep: 1], asked: [Self.steps, Self.heart])
+        inventory.failing.withLock { $0 = [Self.heart] }
+        let model = SyncDiagnosticsModel(
+            types: [Self.steps, Self.heart, Self.sleep], inventory: inventory, state: { nil }, progress: { [:] })
+        model.refresh()
+        await model.countAll()
+        let rows = Dictionary(uniqueKeysWithValues: model.rows.map { ($0.type, $0) })
+        #expect(rows[Self.steps]?.healthCount == 3 && rows[Self.steps]?.countError == nil)
+        #expect(rows[Self.heart]?.countError == SyncStop.healthTimedOut.explanation)
+        #expect(rows[Self.sleep]?.countError == HealthReadError.notAsked)
+        #expect(model.countedTypes == 3 && !model.isCounting && model.rows.allSatisfy { !$0.isCounting })
+    }
 }
