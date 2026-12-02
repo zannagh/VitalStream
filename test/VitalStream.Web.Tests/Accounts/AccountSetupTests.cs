@@ -219,7 +219,9 @@ public sealed class AccountSetupTests
             SigningKeys.Fingerprint(SigningKeys.QueueSigningRole, instance.QueueSigningPublicKey),
             host.Clock.GetUtcNow());
         Assert.Equal(user.ManifestCounter, check.Manifest.Counter);
-        Assert.Equal(Enum.GetValues<TypeGroup>().Length, check.Manifest.Groups.Count);
+
+        // Every group but the two context groups, which the manifest lists only once the owner turns them on.
+        Assert.Equal(Enum.GetValues<TypeGroup>().Length - 2, check.Manifest.Groups.Count);
     }
 
     private static WrappedKey ToWrapped(KeyWrap wrap) => new(wrap.Salt, wrap.Nonce, wrap.Ciphertext);

@@ -20,13 +20,13 @@ struct SyncFixture {
     }
 
     func engine(
-        _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, bulkAllowed: Bool = true
+        _ source: any HealthChangeSource, device: (any DeviceRequesting)? = nil, bulkAllowed: Bool = true
     ) -> SyncEngine {
         engine(source, device: device, permission: { UploadPermission(recent: true, history: bulkAllowed) })
     }
 
     func engine(
-        _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, permission: @escaping @Sendable () async -> UploadPermission
+        _ source: any HealthChangeSource, device: (any DeviceRequesting)? = nil, permission: @escaping @Sendable () async -> UploadPermission
     ) -> SyncEngine {
         SyncEngine(
             store: store, device: device ?? server, source: source, states: states,
