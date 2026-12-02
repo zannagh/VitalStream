@@ -54,6 +54,20 @@ struct CorrelationTests {
         #expect(sample.payload.membersOmitted == nil)
     }
 
+    @Test func onlyMembersOfTheCorrelationsOwnGroupAreKept() {
+        // HealthKit itself refuses a mixed correlation; the filter is the second line should that ever change.
+        let mixed = [
+            CorrelationMember(uuid: UUID(), type: "HKQuantityTypeIdentifierBloodPressureSystolic", value: 120, unit: "mmHg"),
+            CorrelationMember(uuid: UUID(), type: "HKCategoryTypeIdentifierHeadache", value: 0),
+            CorrelationMember(uuid: UUID(), type: "HKQuantityTypeIdentifierDietaryEnergyConsumed", value: 1, unit: "kcal"),
+            CorrelationMember(uuid: UUID(), type: "HKQuantityTypeIdentifierUnmapped", value: 1, unit: "count"),
+        ]
+
+        #expect(CorrelationMapper.keep(mixed, in: "vitals").map(\.type) == ["HKQuantityTypeIdentifierBloodPressureSystolic"])
+        #expect(CorrelationMapper.keep(mixed, in: "nutrition").map(\.type) == ["HKQuantityTypeIdentifierDietaryEnergyConsumed"])
+        #expect(CorrelationMapper.keep(mixed, in: nil).isEmpty)
+    }
+
     @Test func membersComeInAFixedOrderSoTheSealedBytesDoNotDependOnSetOrder() throws {
         let sample = try #require(HealthSampleMapper.map(Self.bloodPressure(118, 76), as: Self.pressure))
         let types = try #require(sample.payload.members).map(\.type)
