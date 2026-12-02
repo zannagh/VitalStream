@@ -1,0 +1,111 @@
+@page "/context"
+@using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Ui.Browsing
+@inject RequestUser Viewer
+@inject SampleBrowser Browser
+@inject KeyVault Vault
+@inject PageActions Actions
+
+<PageTitle>Location and device · VitalStream</PageTitle>
+
+<h1>Location and device events</h1>
+<p class="lede">Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only; no map is drawn and nothing is sent to a third party.</p>
+<Alert Text="@error" />
+
+@if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
+{
+    <div class="empty">
+        <p><strong>Your data is encrypted.</strong></p>
+        <p>Unlock it with your passphrase to read it.</p>
+        <a class="button primary" href="/unlock?next=context">Unlock with your passphrase</a>
+    </div>
+}
+else
+{
+    <form method="post" @formname="show-context" @onsubmit="ShowAsync">
+        <AntiforgeryToken />
+        <label for="day">Day (UTC)</label>
+        <input id="day" type="date" name="Day" value="@(Day ?? DateTime.UtcNow.ToString("yyyy-MM-dd"))" />
+        <button type="submit" class="primary">Show</button>
+    </form>
+    <p><a href="/security/context">Turn this on or off, or delete it</a></p>
+}
+
+@if (events is not null)
+{
+    @if (events.Count == 0)
+    {
+        <p class="empty">Nothing was recorded on this day.</p>
+    }
+    else
+    {
+        <div class="scroll" role="region" aria-label="Events" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Time (UTC)</th>
+                        <th scope="col">What</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in events)
+                    {
+                        <tr>
+                            <td>@SampleTime.Text(item.StartUs)</td>
+                            <td><bdi>@(item.Payload is null ? ContextEventText.Unreadable : ContextEventText.Read(item.Payload))</bdi></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
+
+    private IReadOnlyList<DecryptedSample>? events;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    // A POST, so the day, which is health information, stays out of addresses and their logs.
+    [SupplyParameterFromForm(Name = "Day", FormName = "show-context")]
+    private string? Day { get; set; }
+
+    private async Task ShowAsync()
+    {
+        if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
+        {
+            return;
+        }
+
+        if (!SampleTime.TryRange(Day, Day, out var from, out var before) || from == long.MinValue)
+        {
+            error = "Choose a day.";
+            return;
+        }
+
+        var outcome = await Actions.PostAsync(Http, async () =>
+        {
+            var all = new List<DecryptedSample>();
+            foreach (var type in Types)
+            {
+                if (await Browser.ReadAsync(userId, sessionId, new SampleQuery(type, from, before), Http.RequestAborted) is not { } read)
+                {
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
+
+                all.AddRange(read.Samples);
+            }
+
+            return Results.Ok(all.OrderBy(s => s.StartUs).ToList());
+        });
+        events = outcome.Value as IReadOnlyList<DecryptedSample>;
+        if (events is null)
+        {
+            error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
+        }
+    }
+}

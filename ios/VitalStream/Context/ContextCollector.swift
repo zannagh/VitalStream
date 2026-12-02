@@ -1,0 +1,187 @@
+import CoreLocation
+import Foundation
+import Network
+import UIKit
+import VitalStreamKit
+
+/// Records location points and device events on this iPhone while the owner has them on. Location comes from
+/// significant location changes and visit monitoring, never continuous GPS, plus one fix when the Wi-Fi network changes.
+/// Charging changes are recorded when the app runs or wakes. Events wait in `ContextEventLog` for the normal sync.
+@MainActor
+final class ContextCollector: NSObject, CLLocationManagerDelegate {
+    private let log: any ContextEventLog
+    private let manager = CLLocationManager()
+    private let monitor = NWPathMonitor()
+    private var wifiUp: Bool?
+    private var wifiFixPending = false
+    private var running = false
+
+    init(log: any ContextEventLog) {
+        self.log = log
+        super.init()
+        manager.delegate = self
+    }
+
+    var authorization: CLAuthorizationStatus {
+        manager.authorizationStatus
+    }
+
+    /// Starts or stops recording to match the owner's choice.
+    func apply() {
+        if ContextSettings.isEnabled {
+            start()
+        } else {
+            stop()
+        }
+    }
+
+    /// When In Use first, when the owner turns the feature on.
+    func requestWhenInUse() {
+        manager.requestWhenInUseAuthorization()
+    }
+
+    /// Always, only when the owner asks for it after turning the feature on: it lets the system start the app for a
+    /// location change or a visit.
+    func requestAlways() {
+        manager.requestAlwaysAuthorization()
+    }
+
+    /// Everything stops and everything recorded here is forgotten.
+    func turnOff() {
+        stop()
+        log.wipe()
+        ContextSecret.forget()
+        ContextSettings.lastCharging = nil
+    }
+
+    private func start() {
+        guard !running else {
+            noteCharging()
+            return
+        }
+        running = true
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(batteryChanged), name: UIDevice.batteryStateDidChangeNotification, object: nil)
+        monitor.pathUpdateHandler = { [weak self] path in
+            let wifi = path.status == .satisfied && path.usesInterfaceType(.wifi)
+            let gateway = path.gateways.first.map { "\($0)" }
+            Task { @MainActor in await self?.wifiChanged(to: wifi, gateway: gateway) }
+        }
+        monitor.start(queue: DispatchQueue(label: "me.zannagh.vitalstream.context"))
+        startLocation()
+        noteCharging()
+    }
+
+    private func stop() {
+        guard running else {
+            return
+        }
+        running = false
+        monitor.cancel()
+        NotificationCenter.default.removeObserver(self)
+        manager.stopMonitoringSignificantLocationChanges()
+        manager.stopMonitoringVisits()
+    }
+
+    private func startLocation() {
+        guard [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus) else {
+            return
+        }
+        manager.pausesLocationUpdatesAutomatically = true
+        manager.startMonitoringSignificantLocationChanges()
+        manager.startMonitoringVisits()
+    }
+
+    // MARK: device events
+
+    @objc private func batteryChanged() {
+        noteCharging()
+    }
+
+    private func noteCharging() {
+        let charging = [.charging, .full].contains(UIDevice.current.batteryState)
+        guard UIDevice.current.batteryState != .unknown, ContextSettings.lastCharging != charging else {
+            return
+        }
+        if ContextSettings.lastCharging != nil {
+            log.record(ContextEvent(
+                time: Date(), device: DeviceEventPayload(event: charging ? .chargingStarted : .chargingStopped)))
+        }
+        ContextSettings.lastCharging = charging
+    }
+
+    private func wifiChanged(to wifi: Bool, gateway: String?) async {
+        guard wifiUp != wifi else {
+            return
+        }
+        let first = wifiUp == nil
+        wifiUp = wifi
+        // The state at start is only a baseline; a change from it is an event.
+        guard !first else {
+            return
+        }
+        let network = wifi ? await currentIdentity(gateway: gateway) : nil
+        log.record(ContextEvent(
+            time: Date(),
+            device: DeviceEventPayload(
+                event: wifi ? .wifiConnected : .wifiDisconnected, network: network?.value, networkIsName: network?.isName)))
+        if wifi, [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus) {
+            wifiFixPending = true
+            manager.requestLocation()
+        }
+    }
+
+    /// The name is read only when the owner turned on recording network names (it needs the Access Wi-Fi Information
+    /// entitlement and location access). Otherwise, and when the name cannot be read, the network is the keyed hash of
+    /// its gateway address: stable for a network, but coarse, since many home routers share an address.
+    private func currentIdentity(gateway: String?) async -> NetworkIdentity? {
+        let name = ContextSettings.showsNetworkName ? await WifiNetwork.currentName() : nil
+        return NetworkIdentity.make(
+            name: name, fallback: gateway, nameAllowed: ContextSettings.showsNetworkName, secret: ContextSecret.load())
+    }
+
+    // MARK: location
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else {
+            return
+        }
+        let (coordinate, accuracy, time) = (location.coordinate, location.horizontalAccuracy, location.timestamp)
+        Task { @MainActor in
+            let source: LocationPayload.Source = wifiFixPending ? .wifiChange : .significantChange
+            wifiFixPending = false
+            record(coordinate, accuracy: accuracy, at: time, source: source)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+        let arrived = visit.departureDate == .distantFuture
+        let coordinate = visit.coordinate
+        let accuracy = visit.horizontalAccuracy
+        let time = arrived ? visit.arrivalDate : visit.departureDate
+        Task { @MainActor in
+            record(coordinate, accuracy: accuracy, at: time, source: arrived ? .visitArrival : .visitDeparture)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {}
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor in
+            if ContextSettings.isEnabled {
+                startLocation()
+            }
+        }
+    }
+
+    private func record(_ coordinate: CLLocationCoordinate2D, accuracy: Double, at time: Date, source: LocationPayload.Source) {
+        guard CLLocationCoordinate2DIsValid(coordinate), accuracy >= 0 else {
+            return
+        }
+        log.record(ContextEvent(
+            time: time,
+            location: LocationPayload(
+                latitude: coordinate.latitude, longitude: coordinate.longitude, accuracyMeters: accuracy, source: source)))
+    }
+}

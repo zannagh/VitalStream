@@ -79,6 +79,7 @@ public static class IdentitySetup
         account.MapAccountSetup();
         account.MapUnlock();
         account.MapKeyLifecycle();
+        account.MapContextData();
         account.MapKeyRotation();
         account.MapReset();
         account.MapDeletion();

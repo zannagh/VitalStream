@@ -16,6 +16,7 @@ enum SyncErrors {
         case DeviceSessionError.unpaired, APIError.unauthorized: SyncStop.unpaired
         case DeviceSessionError.conflict, APIError.status(409): SyncStop.conflict
         case APIError.status(403): SyncStop.notAllowed
+        case APIError.status(423): SyncStop.contextOff
         case APIError.status(413): SyncStop.storageFull
         case APIError.status(let status) where status >= 500: SyncStop.tryLater
         case APIError.status(let status): SyncStop.batchRefused(status)

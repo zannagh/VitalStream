@@ -207,3 +207,7 @@ the network now and why uploads wait. A sync that waited goes on when Wi-Fi retu
   where they were, so a held history is read again later from HealthKit.
 - Opt-in and opt-out: the default (Recent only) sends less over mobile data than before; Off sends nothing.
 - The check runs before the manifest request, so with Off no request leaves the phone on mobile data.
+
+## Location and device events
+
+Opt-in context data (significant location changes and visits, Wi-Fi connected or disconnected, charging) is described, with its SECURITY section, in `docs/context-data.md`. The entitlements file now holds `com.apple.developer.networking.wifi-info` (enabled on the App ID); the network name is read only when its per-phone toggle is on.
