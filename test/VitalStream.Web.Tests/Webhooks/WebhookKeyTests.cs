@@ -196,6 +196,22 @@ public sealed class WebhookKeyTests
         await Assert.ThrowsAnyAsync<System.Security.Cryptography.CryptographicException>(() => OpenedAsync(host, userId, id));
     }
 
+    [PostgresFact]
+    public async Task LocationAndDeviceData_NeedTheOwnersConfirmation()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        foreach (var group in new[] { "location", "device" })
+        {
+            object Asking(string[]? confirmedGroups) =>
+                new { name = "x", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "sleep", group }, confirmedGroups };
+
+            Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/webhooks", Asking(null))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/webhooks", Asking(["sleep"]))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await browser.PostAsync("/account/webhooks", Asking([group]))).StatusCode);
+        }
+    }
+
     private static T Service<T>(IdentityHost host)
         where T : notnull => (T)host.Factory.Services.GetService(typeof(T))!;
 
