@@ -55,7 +55,10 @@ public static class KeyFileAccess
         try
         {
             var buffer = new byte[256];
-            return Statx(AtFdCwd, file, 0, StatxGid, buffer) == 0 ? BitConverter.ToUInt32(buffer, StatxGidOffset) : null;
+
+            // stx_mask (offset 0) says which fields the kernel filled in; the group counts only when its bit is there.
+            var filled = Statx(AtFdCwd, file, 0, StatxGid, buffer) == 0 && (BitConverter.ToUInt32(buffer, 0) & StatxGid) != 0;
+            return filled ? BitConverter.ToUInt32(buffer, StatxGidOffset) : null;
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
         {
