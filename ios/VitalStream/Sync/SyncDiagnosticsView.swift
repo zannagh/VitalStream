@@ -1,0 +1,61 @@
+import SwiftUI
+import VitalStreamKit
+
+/// Per type the app reads: what Health holds next to how far the sync got, and which other types hold data. Everything
+/// here is read on this iPhone and never uploaded.
+struct SyncDiagnosticsView: View {
+    @State private var model = AppServices.shared.diagnostics()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        List {
+            Section {
+                Button("Count samples in Health") {
+                    Task { await model.countAll() }
+                }
+                Button("Check other Health types for data") {
+                    Task { await model.checkUnmapped() }
+                }
+                if model.isWorking {
+                    ProgressView()
+                }
+            } footer: {
+                Text("Read on this iPhone only; nothing on this screen is uploaded. Uploaded counts are since the app started.")
+            }
+            unmapped
+            Section("Types VitalStream reads") {
+                ForEach(model.rows) { row in
+                    TypeDiagnosticsRow(row: row)
+                }
+            }
+        }
+        .redacted(reason: scenePhase == .active ? [] : .privacy)
+        .overlay {
+            // The app switcher's snapshot is taken when the app leaves the foreground: it shows none of this.
+            if scenePhase != .active {
+                Rectangle().fill(.background).ignoresSafeArea()
+            }
+        }
+        .navigationTitle("Sync diagnostics")
+        .task { await model.load() }
+        .refreshable { model.refresh() }
+    }
+
+    @ViewBuilder
+    private var unmapped: some View {
+        if let types = model.unmappedWithData {
+            Section("With data, not read by VitalStream") {
+                if types.isEmpty {
+                    Text("None found.")
+                }
+                ForEach(types, id: \.self) { type in
+                    Text(TypeDiagnosticsRow.shortName(type))
+                }
+                if !model.unmappedNotChecked.isEmpty {
+                    Text("\(model.unmappedNotChecked.count) more not checked: VitalStream has no read access to them.")
+                        .font(.footnote)
+                }
+            }
+        }
+    }
+}

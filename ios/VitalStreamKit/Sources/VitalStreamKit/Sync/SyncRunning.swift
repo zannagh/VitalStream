@@ -4,6 +4,8 @@ import Foundation
 public protocol SyncRunning: Sendable {
     func run() async throws -> SyncReport
     func confirm(_ change: KeyChange) async throws
+    /// Ends a pause the server asked for, so the next run tries again ("Sync now").
+    func clearPause()
     func savedState() -> SyncState?
     /// When each type last sent something, since the app started.
     func lastSeen() -> [String: Date]

@@ -59,6 +59,13 @@ public final class SyncCoordinator {
         return await task.value
     }
 
+    /// "Sync now": ends a pause the server asked for, then syncs.
+    @discardableResult
+    public func syncNow() async -> Bool {
+        engine.clearPause()
+        return await sync()
+    }
+
     /// Ends the running sync at its next step, for a background task that ran out of time. Anchors already
     /// acknowledged stay saved.
     public func cancel() {

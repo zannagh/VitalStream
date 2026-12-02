@@ -11,6 +11,7 @@ final class StubSync: SyncRunning {
         var failure: SyncStop?
         var confirmed: [KeyChange] = []
         var saved: SyncState?
+        var pauseCleared = 0
     }
 
     private let state = Locked(State())
@@ -18,13 +19,14 @@ final class StubSync: SyncRunning {
     var runs: Int { state.withLock { $0.runs } }
     var maxConcurrent: Int { state.withLock { $0.maxConcurrent } }
     var confirmed: [KeyChange] { state.withLock { $0.confirmed } }
+    var pauseCleared: Int { state.withLock { $0.pauseCleared } }
 
     func hold() { state.withLock { $0.held = true } }
     func release() { state.withLock { $0.held = false } }
     func fail(with stop: SyncStop?) { state.withLock { $0.failure = stop } }
 
     func completed(at date: Date) {
-        var saved = SyncState(deviceId: UUID())
+        var saved = SyncState(deviceId: UUID(), now: date)
         saved.lastCompleted = date
         let value = saved
         state.withLock { $0.saved = value }
@@ -57,6 +59,10 @@ final class StubSync: SyncRunning {
 
     func confirm(_ change: KeyChange) async throws {
         state.withLock { $0.confirmed.append(change) }
+    }
+
+    func clearPause() {
+        state.withLock { $0.pauseCleared += 1 }
     }
 
     func lastSeen() -> [String: Date] {

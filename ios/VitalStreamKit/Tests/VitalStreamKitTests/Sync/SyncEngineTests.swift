@@ -13,7 +13,7 @@ struct SyncEngineTests {
     }
 
     private var anchors: [String: Data] {
-        fixture.states.state.withLock { $0?.anchors ?? [:] }
+        fixture.states.state.withLock { $0?.historyAnchors ?? [:] }
     }
 
     private func oneSample() -> FakeHealthSource {
@@ -78,7 +78,7 @@ struct SyncEngineTests {
         #expect(report == SyncReport(uploaded: 2, deleted: 501))
         #expect(fixture.server.posts.filter { $0.path.hasSuffix("deletes") }.count == 2)
         #expect(anchors[Self.heart] == Data([2]))
-        #expect(source.queries.count == 3)
+        #expect(source.historyQueries.count == 3)
     }
 
     @Test func aRetrySendsTheSameBytes() async throws {
@@ -92,10 +92,17 @@ struct SyncEngineTests {
     @Test func theAnchorStaysUntilTheServerAcknowledged() async throws {
         let source = oneSample()
         fixture.change { $0.postFailures = [APIError.retryLater(after: 3600)] }
-        #expect(await run(source) == .tryLater)
+        let until = FakeSyncServer.now.addingTimeInterval(3600)
+        #expect(await run(source) == .limitReached(until: until))
         #expect(anchors.isEmpty)
         let salt = fixture.states.state.withLock { $0?.sourceSalt }
+        // Until then nothing is read or sent, however often a trigger fires.
+        let posts = fixture.server.posts.count
+        #expect(await run(source) == .limitReached(until: until))
+        #expect(fixture.server.posts.count == posts)
+        fixture.advance(by: 3601)
         #expect(await run(source) == nil)
+        #expect(fixture.states.state.withLock { $0?.pausedUntil } == nil)
         #expect(anchors[Self.heart] == Data([1]))
         let sent = fixture.server.batches.map { $0.samples.map(\.uuid) }
         #expect(sent.count == 2 && sent.first == sent.last)
@@ -116,9 +123,16 @@ struct SyncEngineTests {
         #expect(anchors.isEmpty)
     }
 
+    @Test func aFullStorageAlsoPausesForADay() async {
+        fixture.change { $0.postFailures = [APIError.status(413)] }
+        #expect(await run(oneSample()) == .storageFull)
+        #expect(fixture.states.state.withLock { $0?.pausedUntil } == FakeSyncServer.now.addingTimeInterval(86400))
+        #expect(anchors.isEmpty)
+    }
+
     @Test func anotherPairingsStateStartsOver() async throws {
-        var old = SyncState(deviceId: UUID())
-        old.anchors[Self.heart] = Data([9])
+        var old = SyncState(deviceId: UUID(), now: FakeSyncServer.now)
+        old.historyAnchors[Self.heart] = Data([9])
         try fixture.states.save(old)
         #expect(try await fixture.engine(oneSample()).run().uploaded == 1)
     }

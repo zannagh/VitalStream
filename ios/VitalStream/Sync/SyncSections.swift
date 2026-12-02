@@ -22,6 +22,9 @@ struct SyncSections: View {
         }
         status
         lastSeen
+        Section {
+            NavigationLink("Sync diagnostics") { SyncDiagnosticsView() }
+        }
     }
 
     private var status: some View {
@@ -55,7 +58,7 @@ struct SyncSections: View {
     private var button: some View {
         if isEnabled {
             Button("Sync now") {
-                Task { await coordinator.sync() }
+                Task { await coordinator.syncNow() }
             }
             .disabled(coordinator.isSyncing)
         } else {
@@ -79,8 +82,7 @@ struct SyncSections: View {
     }
 
     private func shortName(_ type: String) -> String {
-        type.replacingOccurrences(
-            of: "^HK(Quantity|Category)TypeIdentifier|^HK|TypeIdentifier$", with: "", options: .regularExpression)
+        TypeDiagnosticsRow.shortName(type)
     }
 
     private func start() async {

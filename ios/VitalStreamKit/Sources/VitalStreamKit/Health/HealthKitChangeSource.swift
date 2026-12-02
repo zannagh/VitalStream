@@ -12,12 +12,14 @@ public struct HealthKitChangeSource: HealthChangeSource {
         HealthTypeCatalog.readable.keys.sorted()
     }
 
-    public func changes(of type: String, after anchor: Data?, limit: Int) async throws -> HealthChanges {
+    public func changes(
+        of type: String, in window: SampleWindow, after anchor: Data?, limit: Int
+    ) async throws -> HealthChanges {
         guard let sampleType = HealthTypeCatalog.readable[type] else {
             return HealthChanges(added: [], deleted: [], anchor: anchor)
         }
         let descriptor = HKAnchoredObjectQueryDescriptor(
-            predicates: [.sample(type: sampleType)],
+            predicates: [.sample(type: sampleType, predicate: Self.predicate(for: window))],
             anchor: anchor.flatMap(AnchorArchive.decode),
             limit: limit)
         do {
@@ -31,6 +33,16 @@ public struct HealthKitChangeSource: HealthChangeSource {
         } catch let error as HKError where error.code == .errorAuthorizationNotDetermined {
             // Not asked for yet: nothing to send, and the anchor stays.
             return HealthChanges(added: [], deleted: [], anchor: anchor)
+        }
+    }
+
+    /// By start date, so the two windows split the samples without overlap.
+    static func predicate(for window: SampleWindow) -> NSPredicate {
+        switch window {
+        case .startingFrom(let date):
+            NSPredicate(format: "%K >= %@", HKPredicateKeyPathStartDate, date as NSDate)
+        case .startingBefore(let date):
+            NSPredicate(format: "%K < %@", HKPredicateKeyPathStartDate, date as NSDate)
         }
     }
 }

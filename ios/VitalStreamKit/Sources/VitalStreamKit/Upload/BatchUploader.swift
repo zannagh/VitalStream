@@ -5,11 +5,14 @@ import Foundation
 struct BatchUploader: Sendable {
     static let attempts = 3
     static let maxDeletes = 500
-    /// A longer `Retry-After` ends the sync; a later one picks it up.
+    /// A longer `Retry-After` pauses uploads until then (`SyncStop.limitReached`); the anchors stay.
     static let longestWait = 60
+    /// However long the server asks for, uploads pause at most this long (a day and a half).
+    static let longestPause = 36 * 3600
 
     let device: any DeviceRequesting
     let wait: @Sendable (Duration) async throws -> Void
+    let now: @Sendable () -> Date
 
     func upload(_ batch: UploadBatch) async throws {
         try await post("sync/v1/batches", body: try JSONEncoder().encode(batch))
@@ -31,11 +34,21 @@ struct BatchUploader: Sendable {
                 return
             } catch {
                 guard attempt < Self.attempts, let delay = Self.delay(after: error, attempt: attempt) else {
-                    throw SyncErrors.stop(for: error)
+                    throw stop(for: error)
                 }
                 attempt += 1
                 try await wait(.seconds(delay))
             }
+        }
+    }
+
+    /// A refusal that asks for a long pause becomes `limitReached`, so the sync waits instead of asking again at once.
+    private func stop(for error: any Error) -> any Error {
+        switch error {
+        case APIError.retryLater(let after?) where after > Self.longestWait:
+            SyncStop.limitReached(until: now().addingTimeInterval(TimeInterval(min(after, Self.longestPause))))
+        default:
+            SyncErrors.stop(for: error)
         }
     }
 
