@@ -12,6 +12,10 @@ extension SyncEngine {
         var open = Dictionary(grouping: readable) { VS1TypeGroups.group(of: $0) ?? "" }
         let order = open.keys.sorted()
         while !open.isEmpty {
+            // A re-scan sends the whole history again: each round waits for Wi-Fi or charging. Recent data does not.
+            if !recent, run.state.rescanPending, await !bulkAllowed() {
+                throw SyncStop.waitingForWiFiOrPower
+            }
             for group in Self.rotated(order, from: run.state.nextGroup) where open[group] != nil {
                 try Task.checkCancellation()
                 let types = open[group] ?? []
