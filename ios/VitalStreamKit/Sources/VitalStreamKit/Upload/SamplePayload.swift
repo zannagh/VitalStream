@@ -20,6 +20,10 @@ public struct SamplePayload: Equatable, Sendable, Codable {
     public var members: [CorrelationMember]?
     /// How many members the record leaves out because there were more than the app keeps.
     public var membersOmitted: Int?
+    /// What a series record says about its points.
+    public var series: SeriesSummary?
+    /// A slice of a series' points.
+    public var chunk: SeriesChunk?
 
     public init(
         kind: SampleKind,
@@ -32,7 +36,9 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         sourceBundleId: String? = nil,
         metadata: [String: String]? = nil,
         members: [CorrelationMember]? = nil,
-        membersOmitted: Int? = nil
+        membersOmitted: Int? = nil,
+        series: SeriesSummary? = nil,
+        chunk: SeriesChunk? = nil
     ) {
         self.kind = kind
         self.value = value
@@ -45,6 +51,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         self.metadata = metadata
         self.members = members
         self.membersOmitted = membersOmitted
+        self.series = series
+        self.chunk = chunk
     }
 
     func encoded() throws -> Data {

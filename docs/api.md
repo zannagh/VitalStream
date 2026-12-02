@@ -68,6 +68,15 @@ each, with `"kind":"correlation"` and a `members` array of `{uuid, type, value, 
 `membersOmitted` says how many more there were. The member samples are also stored as samples of their own types, with
 their own uuids.
 
+A heartbeat series (`HKDataTypeIdentifierHeartbeatSeries`) and a workout route (`HKWorkoutRouteTypeIdentifier`) are
+several samples of that type: one summary (`"kind":"series"`, `series: {count, chunks, omitted?, incomplete?}`, with the
+series' own start and end) and up to 64 chunks (`"kind":"seriesChunk"`, `chunk: {series, index, points}`; `series` is the
+summary's uuid), each spanning the time of its points. A heartbeat point is `[seconds since the series start, 1 if a gap
+precedes it else 0]`, at most 1000 per chunk. A route point is `[seconds since the start, latitude, longitude, altitude
+in metres, horizontal accuracy in metres]`, at most 500 per chunk. Points past the 64th chunk are counted in `omitted`;
+`incomplete` means the phone could not read the points. Chunk uuids are derived from the series uuid and the index, so
+deleting a series deletes its chunks.
+
 ## Paging
 
 Lists come in pages of 1 to 500 rows (default 100; a `limit` outside that answers 400). A page that has more behind it
