@@ -18,6 +18,7 @@ public struct SyncEngine: SyncRunning {
     let progressLog = TypeProgressLog()
     let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
+    private let bulkAllowed: @Sendable () async -> Bool
 
     public init(
         store: any CredentialStore,
@@ -26,6 +27,7 @@ public struct SyncEngine: SyncRunning {
         states: any SyncStateStore,
         now: @escaping @Sendable () -> Date = { Date() },
         onRotation: @escaping @Sendable () async -> Void = {},
+        bulkAllowed: @escaping @Sendable () async -> Bool = { true },
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.store = store
@@ -33,6 +35,7 @@ public struct SyncEngine: SyncRunning {
         self.states = states
         self.now = now
         self.onRotation = onRotation
+        self.bulkAllowed = bulkAllowed
         gate = ManifestGate(store: store, device: device, now: now)
         uploader = BatchUploader(device: device, wait: wait, now: now)
     }
@@ -74,6 +77,16 @@ public struct SyncEngine: SyncRunning {
         return progressLog.values(for: record.deviceId)
     }
 
+    public func clearPause() {
+        guard let record = try? pairing(), var state = try? states.load(), state.deviceId == record.deviceId,
+              state.pausedUntil != nil
+        else {
+            return
+        }
+        state.pausedUntil = nil
+        try? save(state, for: record)
+    }
+
     public func confirm(_ change: KeyChange) async throws {
         try await gate.confirm(change, for: try pairing())
     }
@@ -88,12 +101,17 @@ public struct SyncEngine: SyncRunning {
         }
         do {
             try await pass(recent: true, run: &run)
+            // A re-scan sends the whole history again; that waits for Wi-Fi or charging. Recent data does not.
+            if run.state.rescanPending, await !bulkAllowed() {
+                throw SyncStop.waitingForWiFiOrPower
+            }
             try await pass(recent: false, run: &run)
         } catch let stop as SyncStop {
             try pause(after: stop, run: &run)
             throw stop
         }
         run.state.pausedUntil = nil
+        run.state.rescanPending = false
         run.state.lastCompleted = now()
         try save(run.state, for: record)
         return run.report

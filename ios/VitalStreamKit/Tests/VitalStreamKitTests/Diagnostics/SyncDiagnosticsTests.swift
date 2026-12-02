@@ -47,16 +47,17 @@ struct SyncDiagnosticsTests {
         #expect(model.rows[0].request == .notAsked)
     }
 
-    @Test func unmappedTypesWithDataAreListed() async {
+    @Test func onlyUnmappedTypesTheAppMayReadAreChecked() async {
         let headache = "HKCategoryTypeIdentifierHeadache"
         let fatigue = "HKCategoryTypeIdentifierFatigue"
-        let inventory = FakeInventory(counts: [headache: 1])
+        let inventory = FakeInventory(counts: [headache: 1, fatigue: 1], asked: [headache])
         let model = SyncDiagnosticsModel(types: [], inventory: inventory, state: { nil }, progress: { [:] })
 
         await model.checkUnmapped([fatigue, headache])
 
         #expect(model.unmappedWithData == [headache])
-        #expect(inventory.accessRequests == [[fatigue, headache]])
+        #expect(model.unmappedNotChecked == [fatigue])
+        #expect(inventory.probes == [headache])
         #expect(HealthTypeCandidates.names.allSatisfy { VS1TypeGroups.group(of: $0) == nil })
     }
 }

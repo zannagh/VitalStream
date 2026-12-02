@@ -58,7 +58,7 @@ struct SyncSections: View {
     private var button: some View {
         if isEnabled {
             Button("Sync now") {
-                Task { await coordinator.sync() }
+                Task { await coordinator.syncNow() }
             }
             .disabled(coordinator.isSyncing)
         } else {

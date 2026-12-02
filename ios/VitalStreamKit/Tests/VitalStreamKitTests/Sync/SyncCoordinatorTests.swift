@@ -31,6 +31,14 @@ struct SyncCoordinatorTests {
         #expect(!coordinator.isSyncing)
     }
 
+    @Test func syncNowEndsAPauseFirst() async {
+        #expect(await coordinator.syncNow())
+        #expect(engine.pauseCleared == 1)
+        #expect(engine.runs == 1)
+        #expect(await coordinator.sync())
+        #expect(engine.pauseCleared == 1)
+    }
+
     @Test func nothingSyncsBeforeTheOwnerTurnedItOn() async {
         let disabled = SyncCoordinator(engine: engine, owner: owner, isEnabled: { false })
         #expect(await disabled.sync())

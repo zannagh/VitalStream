@@ -19,10 +19,12 @@ struct SyncFixture {
         ManifestGate(store: store, device: server, now: { FakeSyncServer.now })
     }
 
-    func engine(_ source: FakeHealthSource, device: (any DeviceRequesting)? = nil) -> SyncEngine {
+    func engine(
+        _ source: FakeHealthSource, device: (any DeviceRequesting)? = nil, bulkAllowed: Bool = true
+    ) -> SyncEngine {
         SyncEngine(
             store: store, device: device ?? server, source: source, states: states,
-            now: { [clock] in clock.withLock { $0 } }, wait: { _ in })
+            now: { [clock] in clock.withLock { $0 } }, bulkAllowed: { bulkAllowed }, wait: { _ in })
     }
 
     /// Moves the phone's clock, and the server's statement with it.

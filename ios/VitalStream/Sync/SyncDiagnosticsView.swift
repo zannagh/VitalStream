@@ -5,6 +5,7 @@ import VitalStreamKit
 /// here is read on this iPhone and never uploaded.
 struct SyncDiagnosticsView: View {
     @State private var model = AppServices.shared.diagnostics()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         List {
@@ -12,7 +13,7 @@ struct SyncDiagnosticsView: View {
                 Button("Count samples in Health") {
                     Task { await model.countAll() }
                 }
-                Button("Check Health types VitalStream does not read") {
+                Button("Check other Health types for data") {
                     Task { await model.checkUnmapped() }
                 }
                 if model.isWorking {
@@ -26,6 +27,13 @@ struct SyncDiagnosticsView: View {
                 ForEach(model.rows) { row in
                     TypeDiagnosticsRow(row: row)
                 }
+            }
+        }
+        .redacted(reason: scenePhase == .active ? [] : .privacy)
+        .overlay {
+            // The app switcher's snapshot is taken when the app leaves the foreground: it shows none of this.
+            if scenePhase != .active {
+                Rectangle().fill(.background).ignoresSafeArea()
             }
         }
         .navigationTitle("Sync diagnostics")
@@ -42,6 +50,10 @@ struct SyncDiagnosticsView: View {
                 }
                 ForEach(types, id: \.self) { type in
                     Text(TypeDiagnosticsRow.shortName(type))
+                }
+                if !model.unmappedNotChecked.isEmpty {
+                    Text("\(model.unmappedNotChecked.count) more not checked: VitalStream has no read access to them.")
+                        .font(.footnote)
                 }
             }
         }

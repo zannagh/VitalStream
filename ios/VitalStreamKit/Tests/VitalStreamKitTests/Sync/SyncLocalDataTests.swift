@@ -25,6 +25,7 @@ struct SyncLocalDataTests {
         let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
         #expect(Set(json.keys) == [
             "deviceId", "sourceSalt", "lastCompleted", "scan", "windowStart", "recentAnchors", "historyAnchors",
+            "nextGroup", "rescanPending",
         ])
         #expect(fixture.engine(source()).lastSeen().isEmpty)
     }

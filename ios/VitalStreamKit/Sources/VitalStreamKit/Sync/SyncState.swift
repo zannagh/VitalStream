@@ -21,6 +21,11 @@ public struct SyncState: Equatable, Sendable, Codable {
     public var historyAnchors: [String: Data]
     /// No upload before this time: the server refused one with a long `Retry-After` (429) or said storage is full (413).
     public var pausedUntil: Date?
+    /// The group the next round starts with, so a run cut short (a background task running out of time) does not hand
+    /// the first groups their turn again while the later ones wait.
+    public var nextGroup: String?
+    /// A re-scan's history is still being read; it waits for an inexpensive network or charging.
+    public var rescanPending: Bool
 
     public init(deviceId: UUID, now: Date) {
         self.deviceId = deviceId
@@ -30,6 +35,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         windowStart = now.addingTimeInterval(-Self.recentWindow)
         recentAnchors = [:]
         historyAnchors = [:]
+        rescanPending = false
     }
 
     /// A state written before scans were counted is scan 1; its `anchors` are not read.
@@ -43,6 +49,8 @@ public struct SyncState: Equatable, Sendable, Codable {
         recentAnchors = try container.decodeIfPresent([String: Data].self, forKey: .recentAnchors) ?? [:]
         historyAnchors = try container.decodeIfPresent([String: Data].self, forKey: .historyAnchors) ?? [:]
         pausedUntil = try container.decodeIfPresent(Date.self, forKey: .pausedUntil)
+        nextGroup = try container.decodeIfPresent(String.self, forKey: .nextGroup)
+        rescanPending = try container.decodeIfPresent(Bool.self, forKey: .rescanPending) ?? false
     }
 
     /// Whether the anchors belong to an older scan and everything has to be read again.
@@ -57,6 +65,8 @@ public struct SyncState: Equatable, Sendable, Codable {
         recentAnchors = [:]
         historyAnchors = [:]
         lastCompleted = nil
+        nextGroup = nil
+        rescanPending = true
     }
 
     public func window(recent: Bool) -> SampleWindow {
@@ -79,6 +89,7 @@ public struct SyncState: Equatable, Sendable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil
+        case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil, nextGroup
+        case rescanPending
     }
 }

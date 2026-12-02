@@ -9,6 +9,8 @@ public final class SyncDiagnosticsModel {
     public private(set) var rows: [TypeDiagnostics] = []
     /// Types the map does not list that hold data; nil until checked.
     public private(set) var unmappedWithData: [String]?
+    /// Types the map does not list that could not be checked: the app never asked to read them, and does not.
+    public private(set) var unmappedNotChecked: [String] = []
     public private(set) var isWorking = false
 
     @ObservationIgnored private let types: [String]
@@ -63,17 +65,23 @@ public final class SyncDiagnosticsModel {
         }
     }
 
-    /// Asks for read access to the types the map does not list (iOS shows its sheet once), then lists those with data.
+    /// Lists the types the map does not list that hold data, among those the app may already read. It asks for no
+    /// access: the others are listed as not checked.
     public func checkUnmapped(_ candidates: [String] = HealthTypeCandidates.unmapped) async {
         await working {
-            try? await inventory.requestReadAccess(to: candidates)
             var found: [String] = []
+            var notChecked: [String] = []
             for type in candidates {
-                if let range = try? await inventory.dateRange(of: type), range.lowerBound <= range.upperBound {
+                guard await inventory.requestStatus(of: type) == .asked else {
+                    notChecked.append(type)
+                    continue
+                }
+                if (try? await inventory.dateRange(of: type)) != nil {
                     found.append(type)
                 }
             }
             unmappedWithData = found
+            unmappedNotChecked = notChecked
         }
     }
 
