@@ -9,4 +9,8 @@ public enum SampleKind: String, Sendable, Codable {
     case series
     /// A bounded slice of one series' points; a sample of its own, of the series' type.
     case seriesChunk
+    /// An opt-in location point (see `ContextEvent`); never read from Health.
+    case location
+    /// An opt-in device event: Wi-Fi connected or disconnected, charging started or stopped.
+    case deviceEvent
 }

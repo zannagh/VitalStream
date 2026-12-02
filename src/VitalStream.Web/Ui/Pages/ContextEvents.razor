@@ -1,0 +1,149 @@
+@page "/context"
+@using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Ui.Browsing
+@inject RequestUser Viewer
+@inject SampleBrowser Browser
+@inject KeyVault Vault
+@inject PageActions Actions
+
+<PageTitle>Location and device · VitalStream</PageTitle>
+
+<h1>Location and device events</h1>
+<p class="lede">Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only; no map is drawn and nothing is sent to a third party.</p>
+<Alert Text="@error" />
+
+@if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
+{
+    <div class="empty">
+        <p><strong>Your data is encrypted.</strong></p>
+        <p>Unlock it with your passphrase to read it.</p>
+        <a class="button primary" href="/unlock?next=context">Unlock with your passphrase</a>
+    </div>
+}
+else
+{
+    <form method="post" @formname="show-context" @onsubmit="ShowAsync">
+        <AntiforgeryToken />
+        <label for="day">Day (UTC)</label>
+        <input id="day" type="date" name="Day" value="@(Day ?? dayText ?? DateTime.UtcNow.ToString("yyyy-MM-dd"))" />
+        <button type="submit" class="primary">Show</button>
+    </form>
+    <p><a href="/security/context">Turn this on or off, or delete it</a></p>
+}
+
+@if (events is not null)
+{
+    @if (events.Count == 0)
+    {
+        <p class="empty">Nothing was recorded on this day.</p>
+    }
+    else
+    {
+        <div class="scroll" role="region" aria-label="Events" tabindex="0">
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col">Time (UTC)</th>
+                        <th scope="col">What</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in events)
+                    {
+                        <tr>
+                            <td>@(ContextEventText.TimeOf(item.Payload) is { } exact ? SampleTime.Text(exact) : SampleTime.Text(item.StartUs))</td>
+                            <td><bdi>@(item.Payload is null ? ContextEventText.Unreadable : ContextEventText.Read(item.Payload))</bdi></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    @if (olderBefore is { } before)
+    {
+        <form method="post" @formname="more-context" @onsubmit="ShowAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Day" value="@dayText" />
+            <input type="hidden" name="Before" value="@before.Us" />
+            <input type="hidden" name="BeforeId" value="@before.Uuid" />
+            <p>Only the newest are shown.</p>
+            <button type="submit">Show earlier ones</button>
+        </form>
+    }
+}
+
+@code {
+    private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
+
+    private IReadOnlyList<DecryptedSample>? events;
+    private (long Us, Guid Uuid)? olderBefore;
+    private string? dayText;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    // A POST, so the day, which is health information, stays out of addresses and their logs.
+    [SupplyParameterFromForm(Name = "Day", FormName = "show-context")]
+    private string? Day { get; set; }
+
+    [SupplyParameterFromForm(Name = "Before", FormName = "more-context")]
+    private long? Before { get; set; }
+
+    [SupplyParameterFromForm(Name = "BeforeId", FormName = "more-context")]
+    private Guid? BeforeId { get; set; }
+
+    // The order of a page: newest first, then by uuid as the database sorts it (bytes, big-endian).
+    private static int Position((long Us, Guid Uuid) a, (long Us, Guid Uuid) b) =>
+        a.Us != b.Us
+            ? b.Us.CompareTo(a.Us)
+            : a.Uuid.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(b.Uuid.ToByteArray(bigEndian: true));
+
+    private async Task ShowAsync()
+    {
+        if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
+        {
+            return;
+        }
+
+        dayText = string.IsNullOrEmpty(Day) ? Http.Request.Form["Day"].ToString() : Day;
+        if (!SampleTime.TryRange(dayText, dayText, out var from, out var before) || from == long.MinValue)
+        {
+            error = "Choose a day.";
+            return;
+        }
+
+        var (afterUs, afterUuid) = Before is { } us && BeforeId is { } uuid ? (us, (Guid?)uuid) : (0L, null);
+        var outcome = await Actions.PostAsync(Http, async () =>
+        {
+            var all = new List<DecryptedSample>();
+            (long Us, Guid Uuid)? cutoff = null;
+            foreach (var type in Types)
+            {
+                if (await Browser.ReadAsync(userId, sessionId, new SampleQuery(type, from, before, afterUs, afterUuid), Http.RequestAborted) is not { } read)
+                {
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
+
+                all.AddRange(read.Samples);
+                // A type with more than a page: rows after its last shown one may be missing for it, so a page ends
+                // at the earliest such place in the order, and the next one starts right after it.
+                if (read.MoreExist && read.Samples.Count > 0)
+                {
+                    var oldest = read.Samples.Select(x => (x.StartUs, x.Uuid)).OrderBy(x => x, Comparer<(long, Guid)>.Create((x, y) => Position(x, y))).Last();
+                    cutoff = cutoff is { } c && Position(c, oldest) <= 0 ? c : oldest;
+                }
+            }
+
+            olderBefore = cutoff;
+            var shown = all.Where(x => cutoff is not { } c || Position((x.StartUs, x.Uuid), c) <= 0)
+                .OrderBy(x => ContextEventText.TimeOf(x.Payload)?.ToUnixTimeMilliseconds() * 1000 ?? x.StartUs).ToList();
+            return Results.Ok(shown);
+        });
+        events = outcome.Value as IReadOnlyList<DecryptedSample>;
+        if (events is null)
+        {
+            error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
+        }
+    }
+}

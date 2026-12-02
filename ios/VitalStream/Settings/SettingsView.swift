@@ -21,6 +21,7 @@ struct SettingsView: View {
             HealthPermissionSection(groups: groups, openSettings: openHealth, openFailed: healthOpenFailed)
             MobileDataSection()
             RoutesSection()
+            ContextDataSection()
             BackgroundSection(status: background)
             Section {
                 NavigationLink {
