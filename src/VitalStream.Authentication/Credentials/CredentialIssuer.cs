@@ -27,12 +27,12 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
 {
     public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
         Guid userId, Guid sessionId, string name, string[] scopes, int lifetimeDays, CancellationToken cancellationToken) =>
-        IssueAsync(userId, sessionId, name, scopes, TimeSpan.FromDays(lifetimeDays), cancellationToken);
+        IssueAsync(userId, sessionId, name, scopes, publicKey: null, TimeSpan.FromDays(lifetimeDays), cancellationToken);
 
-    /// <summary>Makes a management key; its scopes come from <see cref="ManagementKeyRequest.Scopes"/>.</summary>
+    /// <summary>Makes a management key; its group keys are sealed to the agent's public key, so the server cannot open them.</summary>
     public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateManagementAsync(
-        Guid userId, Guid sessionId, string name, string[] scopes, TimeSpan lifetime, CancellationToken cancellationToken) =>
-        IssueAsync(userId, sessionId, name, scopes, lifetime, cancellationToken);
+        Guid userId, Guid sessionId, string name, string[] scopes, byte[] publicKey, TimeSpan lifetime, CancellationToken cancellationToken) =>
+        IssueAsync(userId, sessionId, name, scopes, publicKey, lifetime, cancellationToken);
 
     /// <summary>Whether the stored epochs of <paramref name="groups"/> are exactly the wrapped ones; call with the account locked.</summary>
     internal static async Task<bool> CoversAsync(VitalStreamDbContext context, List<KeyWrap> wraps, IReadOnlyList<TypeGroup> groups, CancellationToken cancellationToken)
@@ -50,8 +50,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     {
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
         AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
-        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac,
-        EscrowPublicKey = c.EscrowPublicKey, SealedKeyHash = c.SealedKeyHash, IssuedBy = c.IssuedBy,
+        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac, PublicKey = c.PublicKey, IssuedBy = c.IssuedBy,
     };
 
     internal static KeyWrap Copy(KeyWrap w) => new()
@@ -65,6 +64,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         Guid sessionId,
         string name,
         string[] scopes,
+        byte[]? publicKey,
         TimeSpan lifetime,
         CancellationToken cancellationToken)
     {
@@ -84,12 +84,12 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
             KeyEpoch = user.KeyEpoch,
             CreatedAt = now,
             ExpiresAt = now + lifetime,
+            PublicKey = publicKey,
             Verifier = [],
         };
         var secret = RandomNumberGenerator.GetBytes(ApiCredentialToken.SecretBytes);
         try
         {
-            var management = CredentialScopes.IsManagement(scopes);
             var groups = CredentialScopes.AllGroups(scopes);
             if (!vault.TryUse(sessionId, userId, keys => keys.AreCurrentFor(user) ? Prepare(credential, secret, keys, groups) : null, out var wraps)
                 || wraps is null)
@@ -105,7 +105,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
 
             return (CreateOutcome.Created, new IssuedCredential(
                 credential.Id,
-                management ? ManagementToken.Format(credential.Id, secret) : ApiCredentialToken.Format(credential.Id, secret),
+                CredentialScopes.IsManagement(scopes) ? ManagementToken.Format(credential.Id, secret) : ApiCredentialToken.Format(credential.Id, secret),
                 credential.ExpiresAt));
         }
         finally
@@ -117,17 +117,19 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     // Fills the credential's key material and returns its group wraps. Runs under the vault entry's lock.
     private static List<KeyWrap> Prepare(ApiCredential credential, byte[] secret, UnlockedKeys keys, IReadOnlyList<TypeGroup> groups)
     {
-        using var access = CredentialAccessKey.Create();
         credential.Verifier = CredentialWraps.ComputeVerifier(secret, credential.Id);
+        if (credential.PublicKey is not null)
+        {
+            return [.. keys.AllGroupKeys
+                .Where(entry => groups.Contains(entry.Key.Group))
+                .Select(entry => CredentialKeyRows.ReceiverWrap(credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
+        }
+
+        using var access = CredentialAccessKey.Create();
         var accessWrap = access.WrapWithSecret(CredentialKeyRows.AccessHeader(credential), secret);
         credential.AccessWrapNonce = accessWrap.Nonce;
         credential.AccessWrapCiphertext = accessWrap.Ciphertext;
         credential.SealedAccessKey = access.SealWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential));
-        if (CredentialScopes.IsManagement(credential.Scopes))
-        {
-            credential.EscrowPublicKey = AccessKeyEscrow.PublicKey(keys.RootKey, credential.UserId, credential.KeyEpoch);
-        }
-
         return [.. keys.AllGroupKeys
             .Where(entry => groups.Contains(entry.Key.Group))
             .Select(entry => CredentialKeyRows.GroupWrap(access, credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];

@@ -32,8 +32,8 @@ public sealed class WebhookVectorTests
         await stage.RunAsync();
         var message = Assert.Single(stage.Sender.Messages);
         var live = new WebhookVector(
-            "One synthetic webhook delivery (VS1). body is the exact request body; payloads are the opened stored records in order. The secret is made up and opens nothing else.",
-            secret, message.DeliveryId.ToString(), message.Timestamp, message.Signature, Encoding.UTF8.GetString(message.Body), [.. WebhookDeliveryTests.Open(stage.Body(0), secret)]);
+            "One synthetic webhook delivery (VS1). body is the exact request body; payloads are the opened stored records in order. The secret and the receiver's private key are made up and open nothing else.",
+            secret, ReceiverKey.Shared.PrivateText, message.DeliveryId.ToString(), message.Timestamp, message.Signature, Encoding.UTF8.GetString(message.Body), [.. WebhookDeliveryTests.Open(stage.Body(0))]);
         if (Environment.GetEnvironmentVariable("VITALSTREAM_RECORD_WEBHOOK_VECTOR") == "1")
         {
             live.Save();

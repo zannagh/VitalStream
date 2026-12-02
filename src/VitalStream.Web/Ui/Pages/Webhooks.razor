@@ -19,8 +19,8 @@
 
 <h1>Webhooks</h1>
 <p>
-    A webhook sends new and deleted records to a server of yours as they arrive. Records are sent encrypted; only the
-    webhook's secret opens them. <a href="/webhooks/keys">Let a script or agent set them up</a>
+    A webhook sends new and deleted records to a server of yours as they arrive. Records are sent encrypted; only your
+    server's private key opens them, and VitalStream never has it. <a href="/webhooks/keys">Let a script or agent set them up</a>
 </p>
 <Alert Text="@error" />
 <StepUpPrompt Needed="stepUpNeeded" Next="webhooks" />
@@ -41,12 +41,12 @@
             <input type="hidden" name="Webhook" value="@deleting.Id" />
             <div class="choices">
                 <button type="submit" name="Reason" value="@RevokeRequest.Routine" class="danger">Delete it</button>
-                <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Delete it, the secret leaked</button>
+                <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Delete it, its private key leaked</button>
                 <a class="button" href="/webhooks">Keep it</a>
             </div>
         </form>
         <p class="meta">
-            If the secret leaked, its data groups also get new keys, so data stored from now on stays out of its reach. That
+            If the receiver's private key leaked, its data groups also get new keys, so data stored from now on stays out of its reach. That
             needs your passphrase typed within the last 10 minutes.
         </p>
     </section>
@@ -58,12 +58,14 @@
         <h2 id="rotate-title">New secret for <bdi>@rotating.Name</bdi></h2>
         <p>
             It keeps sending <bdi>@string.Join(", ", rotating.Groups)</bdi> to the same address, from where it stopped. Messages
-            from now on need the new secret; the old one is retired.
+            from now on are signed with the new secret; the old one is retired.
         </p>
         <form method="post" @formname="rotate" @onsubmit="RotateAsync">
             <AntiforgeryToken />
             <input type="hidden" name="Nonce" value="@Nonce" />
             <input type="hidden" name="Webhook" value="@rotating.Id" />
+            <label for="rotate-public-key">New public key of the receiver. Leave empty to keep the current one.</label>
+            <input id="rotate-public-key" name="PublicKey" maxlength="64" autocomplete="off" spellcheck="false" />
             <p class="meta">This needs your passphrase typed within the last 10 minutes.</p>
             <div class="choices">
                 <button type="submit" class="primary">Make a new secret</button>
@@ -90,6 +92,8 @@
         <input id="webhook-name" name="Name" value="@Name" maxlength="64" autocomplete="off" required />
         <label for="webhook-url">Address, starting with https://</label>
         <input id="webhook-url" name="Url" type="url" value="@Url" maxlength="@WebhookPolicy.MaxUrlLength" autocomplete="off" required />
+        <label for="webhook-public-key">Public key of your server (docs/webhooks.md shows how to make one). Never paste the private key.</label>
+        <input id="webhook-public-key" name="PublicKey" value="@PublicKey" maxlength="64" autocomplete="off" spellcheck="false" required />
         <CredentialChoices Groups="Groups" Chosen="chosen" Legend="What it sends" />
         @foreach (var (group, noun) in RestrictedGroups.All)
         {

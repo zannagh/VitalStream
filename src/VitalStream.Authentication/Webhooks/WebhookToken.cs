@@ -7,8 +7,8 @@ namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
 /// A webhook's secret as shown once: <c>vsw_&lt;credential id as 32 hex digits&gt;_&lt;43 characters of unpadded
-/// base64url&gt;</c>. The server never reads it back; the receiver derives the signing key and the key that opens the
-/// hook's wraps from it.
+/// base64url&gt;</c>. It proves that a delivery comes from the server and opens no data: the receiver derives the signing
+/// key from it.
 /// </summary>
 public static class WebhookToken
 {

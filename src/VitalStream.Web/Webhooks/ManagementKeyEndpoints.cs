@@ -47,13 +47,13 @@ public static class ManagementKeyEndpoints
         http.Response.Headers.CacheControl = "no-store";
         var hours = body?.ExpiresInHours ?? ManagementKeyRequest.DefaultHours;
         if (body is null || !AccountNames.TryNormalize(body.Name, out var name) || hours is < 1 or > ManagementKeyRequest.MaxHours
-            || body.Scopes() is not { } scopes)
+            || body.Scopes() is not { } scopes || !ClientPublicKey.TryParse(body.PublicKey, out var publicKey))
         {
             return Results.BadRequest();
         }
 
         var (outcome, issued) = await issuer.CreateManagementAsync(
-            user.UserId!.Value, user.SessionId!.Value, name, scopes, TimeSpan.FromHours(hours), cancellationToken);
+            user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, TimeSpan.FromHours(hours), cancellationToken);
         return outcome == CreateOutcome.Created
             ? Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt))
             : Results.Conflict();

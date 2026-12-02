@@ -120,6 +120,20 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   app coming to the foreground, every 5 minutes while it stays open, and "Sync now". iOS decides when background work
   really runs. HealthKit cannot be read while the iPhone is locked, some types are delivered hourly at most, and after
   a force quit nothing runs until the app is opened. A refused read permission is invisible to the app.
+- **Nothing waits forever.** Every HealthKit read and every request has a limit (`Deadline`, `HealthLimits`,
+  `APISession`; an upload's limit grows with its size); at the limit it is stopped and a late answer is ignored. The
+  limits count the time the app runs, not the time iOS suspends it. A type whose read times out is left out of that
+  sync and its anchor stays; the third one ends the sync, after what was read is sent and the turn went to the next
+  group. A series that times out is deferred; when all of a page do, the type is left out of the rest of that sync and
+  its history does not count as read. A watchdog
+  (`SyncWatchdog`) ends a sync without any progress for 10 minutes and shows in which step. "Sync now" starts over when
+  the running sync made no progress for 150 seconds. A run that was given up on can no longer save, send or change what is shown
+  (`RunLease`).
+  One device request runs at a time, and one that was given up on is off the line before the next starts. A 429 or 503
+  with a short `Retry-After` is waited out (about two minutes in all) and never pauses uploads. While the app is open, a
+  sync stopped by a pause, a busy or failing server or a missing connection goes on by itself (`resumeDelay`).
+  HealthKit's observer gets its answer after 25 seconds at most. The main screen shows the step, what the sync waits
+  for, the last complete sync and the last error (kept in the app's settings until a sync completes).
 - **Not read yet:** blood pressure and food correlations (their parts are read as quantity types), heartbeat series and
   workout routes. `HealthTests` fails when the type-group map and the SDK drift further apart.
 
@@ -177,10 +191,38 @@ credential store protocol and its in-memory test double, the device description,
 (from its sign-in state machine, with device linking replaced by pairing), and the Sign in with Apple error handling.
 In the app: the system Apple authorizer, the Apple button and the server address entry. For sync: the app delegate
 (there for background relaunches), the connectivity monitor, the status model with its summary and pill (its upload
-queues became batches), the server reachability check (against `/health`) and the two TestFlight scripts.
+queues became batches), the server reachability check (against `/alive`) and the two TestFlight scripts.
 
 ## What later steps add
 
 - **I4 write queue:** expiry, replay, payload-field and tier checks on top of `WriteItemSignature`, on-device
   confirmation, local notifications, polling.
 - **I5 settings:** settings screen, notices, cancel of a pending reset or deletion, demo mode with synthetic data. Requesting a deletion stays web-only (there is no in-app deletion request).
+
+## Upload over mobile data
+
+Settings has "Upload over mobile data": Off, Recent only (default) or Everything. It is stored on this iPhone only and
+never uploaded. It applies when the network is mobile data, a hotspot (expensive) or in Low Data Mode (constrained), or
+when the system has not yet said which network it is (treated as metered).
+
+| Setting | On Wi-Fi | On a metered network |
+| --- | --- | --- |
+| Off | everything | nothing; charging does not change that |
+| Recent only | everything | the recent window (14 days at the start of a scan, then what is new); history waits for Wi-Fi or charging |
+| Everything | everything | everything |
+
+History is a re-scan, a new type's past, or anything older than the recent window. Sync diagnostics show the setting,
+the network now and why uploads wait. A sync that waited goes on when Wi-Fi returns or charging starts.
+
+### SECURITY
+
+- The server learns nothing new: the setting never leaves the phone. It sees only that uploads arrive later.
+- Retention: nothing is stored beyond one `UserDefaults` value. Nothing waits on disk in plain text; the anchors stay
+  where they were, so a held history is read again later from HealthKit.
+- Opt-in and opt-out: the default (Recent only) sends less over mobile data than before; Off sends nothing.
+- The setting is checked before the manifest request and again before every batch and delete, and the path is treated
+  as metered until the system reports it. Requests made with the device credential (sync, notices, write queue) are
+  also sent with the system's "no expensive, no constrained network" flags while Off, so the system itself refuses them
+  on mobile data, a hotspot or Low Data Mode. What still uses mobile data under Off: pairing, sign-in and the server
+  health check, which the owner starts by hand, the status screen's look at the public `/alive` after a sync that got
+  no answer (no credential, no data), and iOS's own HealthKit and push traffic, which VitalStream does not control.

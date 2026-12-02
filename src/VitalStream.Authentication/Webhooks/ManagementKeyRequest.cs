@@ -6,8 +6,9 @@ using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication.Webhooks;
 
-/// <summary>A management key the owner asks for: what it may do, which groups it may hand out, and for how long.</summary>
-public sealed record ManagementKeyRequest(string? Name, bool Manage, bool ReadDeliveries, IReadOnlyList<string?>? Groups, int? ExpiresInHours)
+/// <summary>A management key the owner asks for: what it may do, which groups it may hand out, for how long,
+/// and the agent's public key.</summary>
+public sealed record ManagementKeyRequest(string? Name, bool Manage, bool ReadDeliveries, IReadOnlyList<string?>? Groups, int? ExpiresInHours, string? PublicKey)
 {
     public const int DefaultHours = 24;
 

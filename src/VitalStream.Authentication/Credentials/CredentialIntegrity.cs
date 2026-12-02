@@ -15,7 +15,7 @@ namespace VitalStream.Authentication.Credentials;
 /// consumer of its writes), under a key derived from the instance pepper
 /// (<see cref="CredentialRowMac"/>). Someone who can write the database but not read the key file cannot make a
 /// credential, revive a revoked one, extend its expiry or widen its scopes: the row fails the check and is refused.
-/// The escrow key, the hash of an escrowed access key and the issuing management key are covered where present.
+/// The receiver's public key is covered where there is one, so group keys are never sealed to another.
 /// Use time, networks and the leaked mark are bookkeeping and stay outside the tag. Replacing the pepper invalidates
 /// every credential (they must be made again).
 /// </summary>
@@ -48,13 +48,12 @@ public sealed class CredentialIntegrity(InstanceKeys instance)
             .Add(credential.ExpiresAt.ToUnixTimeMilliseconds())
             .Add(credential.RevokedAt is null ? 0 : 1)
             .Add(credential.KeyEpoch);
-
-        // Only webhook and management keys have these; other rows keep the tag they always had.
-        if (credential.EscrowPublicKey is not null || credential.SealedKeyHash is not null || credential.IssuedBy is not null)
+        if (credential.PublicKey is { } publicKey)
         {
-            writer.Add(credential.EscrowPublicKey ?? []).Add(credential.SealedKeyHash ?? []).Add(credential.IssuedBy ?? Guid.Empty);
+            writer.Add(publicKey);
         }
 
-        return writer.ToArray();
+        // Only a webhook key has an issuer, and it always has a public key, so the two never take each other's place.
+        return (credential.IssuedBy is { } issuer ? writer.Add(issuer) : writer).ToArray();
     }
 }

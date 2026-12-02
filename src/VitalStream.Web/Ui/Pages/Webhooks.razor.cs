@@ -48,6 +48,9 @@ public partial class Webhooks
     private string? Url { get; set; }
 
     [SupplyParameterFromForm(FormName = "create")]
+    private string? PublicKey { get; set; }
+
+    [SupplyParameterFromForm(FormName = "create")]
     private int? Days { get; set; }
 
     // Drawn with the page, after any handler ran, so a form sent again finds its number spent.
@@ -87,15 +90,15 @@ public partial class Webhooks
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
         var invalid = chosen.Count == 0 ? "Choose at least one data group it sends." : null;
         invalid ??= RestrictedGroups.Unconfirmed(chosen, Http.Request.Form) is { } noun ? $"Confirm that the webhook may send your {noun}." : null;
-        var request = new WebhookRequest(Name, Url, [.. chosen], Days is null or 0 ? null : Days);
+        var request = new WebhookRequest(Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days);
         if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, Http.RequestAborted)))
         {
-            (chosen, Name, Url) = ([], null, null);
+            (chosen, Name, Url, PublicKey) = ([], null, null, null);
         }
     }
 
     private Task<bool> RotateAsync() =>
-        IssueAsync(null, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), Viewer, Vault, Lifecycle, Http.RequestAborted));
+        IssueAsync(null, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), new WebhookRotation(Http.Request.Form["PublicKey"]), Viewer, Vault, Lifecycle, Http.RequestAborted));
 
     private async Task<bool> IssueAsync(string? invalid, Func<Task<IResult>> handler)
     {
@@ -120,7 +123,7 @@ public partial class Webhooks
 
         var message = outcome.Status switch
         {
-            StatusCodes.Status400BadRequest => "Give it a name, an address that starts with https:// on an allowed port (normally 443 or 8443), and at least one group.",
+            StatusCodes.Status400BadRequest => "Give it a name, an address that starts with https:// on an allowed port (normally 443 or 8443), the receiver's public key, and at least one group.",
             StatusCodes.Status404NotFound => "That webhook does not exist.",
             StatusCodes.Status409Conflict => "Your keys changed meanwhile, this session is locked, or the webhook failed an integrity check. Unlock again and retry.",
             StatusCodes.Status429TooManyRequests => "Too many webhooks or new secrets today. Try again tomorrow.",

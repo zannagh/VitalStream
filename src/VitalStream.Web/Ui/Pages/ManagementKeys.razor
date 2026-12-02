@@ -63,6 +63,8 @@
         <input type="hidden" name="Nonce" value="@Nonce" />
         <label for="key-name">Name, for example the agent that uses it</label>
         <input id="key-name" name="Name" maxlength="64" autocomplete="off" required />
+        <label for="key-public-key">Public key of the agent (docs/webhooks.md shows how to make one). Never paste the private key.</label>
+        <input id="key-public-key" name="PublicKey" maxlength="64" autocomplete="off" spellcheck="false" required />
         <fieldset>
             <legend>What it may do</legend>
             <label class="check"><input type="checkbox" name="Manage" value="yes" /> Make and change webhooks</label>

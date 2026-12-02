@@ -4,6 +4,7 @@
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Webhooks;
 
 namespace VitalStream.Web.Tests.Ui;
 
@@ -40,6 +41,6 @@ public sealed class ManagementKeysPageTests
     {
         var page = await browser.OpenAsync(Path);
         return await browser.SubmitAsync(
-            Path, "create", ("Name", "Agent"), ("Manage", "yes"), ("Groups", group), ("Hours", "24"), ("Nonce", PageForms.Hidden(page.Html, "Nonce")));
+            Path, "create", ("Name", "Agent"), ("Manage", "yes"), ("Groups", group), ("Hours", "24"), ("PublicKey", ReceiverKey.PublicText), ("Nonce", PageForms.Hidden(page.Html, "Nonce")));
     }
 }

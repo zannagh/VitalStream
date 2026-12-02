@@ -59,7 +59,7 @@ public sealed class WebhooksPageTests
         await using var host = IdentityHost.Start();
         var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
         var nonce = PageForms.Hidden((await browser.OpenAsync(Path)).Html, "Nonce");
-        (string, string)[] fields = [("Name", "Hook"), ("Url", WebhookFlows.Url), ("Groups", "sleep"), ("Days", "0"), ("Nonce", nonce)];
+        (string, string)[] fields = [("Name", "Hook"), ("Url", WebhookFlows.Url), ("PublicKey", ReceiverKey.PublicText), ("Groups", "sleep"), ("Days", "0"), ("Nonce", nonce)];
 
         await browser.SubmitAsync(Path, "create", fields);
         var second = await browser.SubmitAsync(Path, "create", fields);
@@ -110,6 +110,6 @@ public sealed class WebhooksPageTests
     {
         var page = await browser.OpenAsync(Path);
         return await browser.SubmitAsync(
-            Path, "create", [("Name", "Hook"), ("Url", WebhookFlows.Url), ("Days", "0"), ("Nonce", PageForms.Hidden(page.Html, "Nonce")), .. groups.Select(g => ("Groups", g)), .. more]);
+            Path, "create", [("Name", "Hook"), ("Url", WebhookFlows.Url), ("PublicKey", ReceiverKey.PublicText), ("Days", "0"), ("Nonce", PageForms.Hidden(page.Html, "Nonce")), .. groups.Select(g => ("Groups", g)), .. more]);
     }
 }

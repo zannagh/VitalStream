@@ -9,6 +9,7 @@ public sealed record WebhookView(
     Guid Id,
     string Name,
     string Url,
+    byte[]? PublicKey,
     IReadOnlyList<string> Groups,
     string? CreatedByKey,
     string State,

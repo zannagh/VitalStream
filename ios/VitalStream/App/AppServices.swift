@@ -19,6 +19,8 @@ final class AppServices {
     private let health: HealthAccess
     private let engine: SyncEngine
     private let store: HKHealthStore
+    private var diagnosticsModel: SyncDiagnosticsModel?
+    let conditions: NetworkConditions
 
     private init() {
         let states = FileSyncStateStore.standard()
@@ -32,6 +34,7 @@ final class AppServices {
                 AppServices.shared.notices.reset()
             }
             SyncConsent.forget()
+            LastSyncError.forget(.standard)
             SeenNotices(defaults: .standard).forget()
             Task { @MainActor in await AppServices.shared.stopSyncing() }
         })
@@ -41,7 +44,9 @@ final class AppServices {
         }
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
-        let conditions = BulkUploadConditions()
+        MobileDataStore.apply()
+        let conditions = NetworkConditions()
+        self.conditions = conditions
         let consent = SyncConsent(credentials: credentials)
         pairing = PairingStore.system(credentials: credentials)
         let owner = SystemOwnerAuthenticator()
@@ -58,17 +63,19 @@ final class AppServices {
             source: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }),
             states: states,
             onRotation: { await notifier.keysRotated() },
-            bulkAllowed: { await conditions.allowed() },
+            permission: { await conditions.permission(setting: MobileDataStore.setting) },
             // The one sync also looks at the write queue; there is no second loop.
             writes: writes,
             breadcrumb: breadcrumb)
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(
-            engine: engine, owner: owner, notifier: notifier,
+            engine: engine, owner: owner, notifier: notifier, defaults: .standard,
             isEnabled: { consent.isGiven })
         background = BackgroundSync(coordinator: coordinator, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)
+        // A sync that waited for Wi-Fi or power goes on when either arrives.
+        conditions.whenImproved { Task { @MainActor in await AppServices.shared.coordinator.sync() } }
         self.consent = consent
         self.writes = writes
         let lock = AppLock(owner: owner)
@@ -79,11 +86,19 @@ final class AppServices {
             onUnpaired: { AppServices.shared.pairing.serverUnpairedThisPhone() })
     }
 
-    /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only.
+    /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only. Kept, so
+    /// that a screen opened again shows the running count instead of starting a second one. Other types get a new one
+    /// once nothing is being counted.
     func diagnostics() -> SyncDiagnosticsModel {
-        SyncDiagnosticsModel(
-            types: HealthTypeCatalog.names(optedIn: OptInStore.groups), inventory: HealthKitInventory(store: store),
+        let types = HealthTypeCatalog.names(optedIn: OptInStore.groups)
+        if let model = diagnosticsModel, model.isCounting || model.reads(types) {
+            return model
+        }
+        let model = SyncDiagnosticsModel(
+            types: types, inventory: HealthKitInventory(store: store),
             state: { [engine] in engine.savedState() }, progress: { [engine] in engine.progress() })
+        diagnosticsModel = model
+        return model
     }
 
     /// What Health holds, for the settings screen's permission summary. Read on this iPhone only.
