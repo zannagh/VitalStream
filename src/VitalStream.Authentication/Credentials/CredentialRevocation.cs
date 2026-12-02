@@ -87,7 +87,11 @@ public sealed class CredentialRevocation(
 
             // Outside Postgres and before the row changes: if this write fails nothing is revoked and the owner asks
             // again; if the commit fails after it, the credential stays refused and a repeat finishes the revoke.
-            anchors.RevokeCredential(userId, credentialId, credential.ExpiresAt, time.GetUtcNow());
+            // The expiry of a row that fails its tag is not trusted (a database writer may have set it in the past so the
+            // entry would be forgotten at once): such a row is anchored for the longest lifetime a credential can have.
+            var now = time.GetUtcNow();
+            var anchoredUntil = integrity.Verify(credential) ? credential.ExpiresAt : now.AddDays(CredentialPolicy.MaxLifetimeDays);
+            anchors.RevokeCredential(userId, credentialId, anchoredUntil, now);
             await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)
             {
@@ -96,7 +100,6 @@ public sealed class CredentialRevocation(
             }
 
             var authentic = integrity.Verify(credential);
-            var now = time.GetUtcNow();
             credential.RevokedAt = now;
             credential.AccessWrapNonce = null;
             credential.AccessWrapCiphertext = null;

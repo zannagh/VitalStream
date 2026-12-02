@@ -28,6 +28,15 @@ public sealed partial class ManifestAnchors
                 }
             });
 
+    /// <summary>The key epoch of the account's newest committed manifest in the anchor; null when none is anchored.</summary>
+    public long? AnchoredKeyEpoch(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId)?.Committed?.KeyEpoch;
+        }
+    }
+
     /// <summary>Whether the credential of this account was revoked through this server (and has not expired since).</summary>
     public bool IsCredentialRevoked(Guid userId, Guid credentialId)
     {
