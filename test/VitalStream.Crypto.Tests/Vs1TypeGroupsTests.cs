@@ -36,6 +36,42 @@ public sealed class Vs1TypeGroupsTests
         Assert.Equal(group, actual);
     }
 
+    private static readonly string[] Symptoms =
+    [
+        "AbdominalCramps", "Acne", "AppetiteChanges", "BladderIncontinence", "Bloating", "BreastPain",
+        "ChestTightnessOrPain", "Chills", "Constipation", "Coughing", "Diarrhea", "Dizziness", "DrySkin", "Fainting",
+        "Fatigue", "Fever", "GeneralizedBodyAche", "HairLoss", "Headache", "Heartburn", "HotFlashes", "LossOfSmell",
+        "LossOfTaste", "LowerBackPain", "MemoryLapse", "MoodChanges", "Nausea", "NightSweats", "PelvicPain",
+        "RapidPoundingOrFlutteringHeartbeat", "RunnyNose", "ShortnessOfBreath", "SinusCongestion", "SkippedHeartbeat",
+        "SleepChanges", "SoreThroat", "VaginalDryness", "Vomiting", "Wheezing",
+    ];
+
+    [Theory]
+    [InlineData("HKQuantityTypeIdentifierCrossCountrySkiingSpeed", "activity")]
+    [InlineData("HKQuantityTypeIdentifierPaddleSportsSpeed", "activity")]
+    [InlineData("HKQuantityTypeIdentifierRowingSpeed", "activity")]
+    [InlineData("HKQuantityTypeIdentifierWorkoutEffortScore", "activity")]
+    [InlineData("HKQuantityTypeIdentifierEstimatedWorkoutEffortScore", "activity")]
+    [InlineData("HKCategoryTypeIdentifierHandwashingEvent", "activity")]
+    [InlineData("HKCategoryTypeIdentifierToothbrushingEvent", "activity")]
+    [InlineData("HKCategoryTypeIdentifierSleepApneaEvent", "sleep")]
+    public void NewQuantityAndEventTypes_MapToTheirGroup(string type, string group)
+    {
+        Assert.True(Vs1TypeGroups.TryGetGroup(type, out var actual));
+        Assert.Equal(group, actual);
+    }
+
+    [Fact]
+    public void SymptomTypes_AreInTheReproductiveGroup_WhichIsTheRestrictedOne()
+    {
+        Assert.Equal(39, Symptoms.Length);
+        Assert.All(Symptoms, name =>
+        {
+            Assert.True(Vs1TypeGroups.TryGetGroup("HKCategoryTypeIdentifier" + name, out var group), name);
+            Assert.Equal("reproductive", group);
+        });
+    }
+
     /// <summary>Names HealthKit does not use: the route type's string and the environmental audio event's differ.</summary>
     [Theory]
     [InlineData("HKWorkoutRoute")]

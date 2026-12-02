@@ -81,7 +81,7 @@ struct NoticeTests {
         let steps = "HKQuantityTypeIdentifierStepCount"
         let heart = "HKQuantityTypeIdentifierHeartRate"
         let inventory = FakeInventory(counts: [:], asked: [steps])
-        let rows = await HealthGroupSummary.make(types: [steps, heart, "HKCategoryTypeIdentifierHeadache"], inventory: inventory)
+        let rows = await HealthGroupSummary.make(types: [steps, heart, "HKCategoryTypeIdentifierSyntheticUnmapped"], inventory: inventory)
         #expect(rows.map(\.group) == rows.map(\.group).sorted())
         #expect(rows.reduce(0) { $0 + $1.types } == 2 && rows.reduce(0) { $0 + $1.asked } == 1)
         #expect(rows.reduce(0) { $0 + $1.notAsked } == 1)
