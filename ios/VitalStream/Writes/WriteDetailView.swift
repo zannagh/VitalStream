@@ -52,6 +52,7 @@ struct WriteDetailView: View {
                 .disabled(queue.isWorking)
             }
         }
+        .privacyCover()
         .navigationTitle(description.headline)
         .navigationBarTitleDisplayMode(.inline)
     }

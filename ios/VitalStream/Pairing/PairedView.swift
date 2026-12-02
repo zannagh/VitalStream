@@ -12,17 +12,21 @@ struct PairedView: View {
             WriteQueueSection(queue: AppServices.shared.writes)
             SyncSections(record: record)
             AppLockSection(lock: AppServices.shared.lock)
-            Section("Paired with") {
+            Section {
                 ServerIdentityView(host: record.server.host, fullURL: record.server.url.absoluteString)
+            } header: {
+                Label("Paired with", systemImage: "checkmark.seal.fill")
             }
             if let words = try? FingerprintWords.words(for: record.identityKeyFingerprint) {
-                Section("Pinned identity key") {
+                Section {
                     Text(words.joined(separator: " "))
                         .font(.body.monospaced())
+                } header: {
+                    Label("Pinned identity key", systemImage: "key.fill")
                 }
             }
             Section {
-                Button("Change server", role: .destructive) {
+                Button("Change server", systemImage: "arrow.triangle.2.circlepath", role: .destructive) {
                     Task { await pairing.changeServer() }
                 }
                 .disabled(pairing.isWorking)
@@ -35,5 +39,6 @@ struct PairedView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .privacyCover()
     }
 }
