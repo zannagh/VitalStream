@@ -20,7 +20,9 @@ public sealed class AppleKeyRingDecryptor : IXmlDecryptor
         key = services.GetRequiredService<AppleKeyRingKey>();
     }
 
-    public XElement Decrypt(XElement encryptedElement)
+    public XElement Decrypt(XElement encryptedElement) => Open(key, encryptedElement);
+
+    internal static XElement Open(AppleKeyRingKey key, XElement encryptedElement)
     {
         ArgumentNullException.ThrowIfNull(encryptedElement);
         if (encryptedElement.Name != AppleKeyRingEncryptor.ElementName || (string?)encryptedElement.Attribute("version") != "1")

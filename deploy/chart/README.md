@@ -43,6 +43,14 @@ migrations do.
 Flags: `apple.enabled`, `apns.enabled`, `apns.useSandbox`. `nodeSelector`, `tolerations`, `resources`,
 `podSecurityContext` and `securityContext` can be set; see `values.yaml`.
 
+## Data protection keys
+
+The host keeps its data protection key ring (antiforgery tokens) in `data-protection/` on the files volume, encrypted
+with a key derived from the instance keys in `keys.secretName`. No new setting or secret is needed: the chart's mount
+at `/var/lib/vitalstream` already covers the default `VitalStream:Keys:DataProtectionDirectory`. Without a writable
+files volume the host refuses to start, naming that setting. Open forms survive a restart. Back the directory up
+with the files volume; losing it only invalidates tokens that are open at that moment.
+
 ## One replica
 
 `replicas` is 0 or 1. The anchor, grant and Apple files live on one volume, and rate limits and sign-in state live in

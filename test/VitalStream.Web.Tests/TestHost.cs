@@ -50,6 +50,7 @@ internal static class TestHost
             builder.UseSetting("VitalStream:Keys:AnchorFile", TestKeyFile.AnchorPath);
             builder.UseSetting("VitalStream:Keys:DeviceGrantFile", TestKeyFile.DeviceGrantPath);
             builder.UseSetting("VitalStream:Keys:WriteGrantFile", TestKeyFile.WriteGrantPath);
+            builder.UseSetting("VitalStream:Keys:DataProtectionDirectory", TestKeyFile.DataProtectionPath);
             builder.UseSetting("VitalStream:Keys:AllowUnlockedMemory", "true");
             foreach (var (key, value) in settings)
             {
