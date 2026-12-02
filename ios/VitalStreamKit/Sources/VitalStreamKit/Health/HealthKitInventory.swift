@@ -50,14 +50,6 @@ public struct HealthKitInventory: HealthInventory {
         }
     }
 
-    public func requestReadAccess(to types: [String]) async throws {
-        let sampleTypes = Set(types.compactMap(HealthTypeCatalog.sampleType(named:)))
-        guard HKHealthStore.isHealthDataAvailable(), !sampleTypes.isEmpty else {
-            return
-        }
-        try await store.requestAuthorization(toShare: [], read: sampleTypes)
-    }
-
     private func edge(of type: String, order: SortOrder) async throws -> Date? {
         guard let sampleType = HealthTypeCatalog.sampleType(named: type) else {
             return nil

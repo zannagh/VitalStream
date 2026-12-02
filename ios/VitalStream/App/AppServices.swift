@@ -23,6 +23,7 @@ final class AppServices {
         })
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
+        let conditions = BulkUploadConditions()
         let consent = SyncConsent(credentials: credentials)
         pairing = PairingStore.system(credentials: credentials)
         let engine = SyncEngine(
@@ -31,7 +32,8 @@ final class AppServices {
             device: pairing.deviceSession,
             source: HealthKitChangeSource(store: store),
             states: states,
-            onRotation: { await notifier.keysRotated() })
+            onRotation: { await notifier.keysRotated() },
+            bulkAllowed: { await conditions.allowed() })
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(

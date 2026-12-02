@@ -1,5 +1,6 @@
 /// HealthKit sample types that the VS1 type-group map does not list, as far as this app knows them. The diagnostics
-/// screen checks them for data, so a type worth adding to the map shows up. Only identifiers this system knows are used.
+/// screen checks those the app already has read access to for data, so a type worth adding to the map shows up; it
+/// never asks for access to them. Only identifiers this system knows are used.
 public enum HealthTypeCandidates {
     static let names: [String] = quantities.map { "HKQuantityTypeIdentifier" + $0 }
         + categories.map { "HKCategoryTypeIdentifier" + $0 }
