@@ -119,4 +119,10 @@ public enum NoticeKind
     /// with Apple must be linked again to be used.
     /// </summary>
     AppleRelinkNeeded,
+
+    /// <summary>
+    /// A full key replacement or recovery stopped an API credential, named by <see cref="Notice.CredentialId"/>: its key
+    /// material was dropped and it needs a replacement, made from the API access page.
+    /// </summary>
+    CredentialStopped,
 }

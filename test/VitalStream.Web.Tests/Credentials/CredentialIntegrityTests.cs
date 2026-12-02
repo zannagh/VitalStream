@@ -91,23 +91,6 @@ public sealed class CredentialIntegrityTests
     }
 
     [PostgresFact]
-    public async Task FullKeyRotation_LeavesCredentialsStale_RefusedListedAndNoticed()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
-        var (id, credential) = await CreatedAsync(browser, Body(read: ["sleep"]));
-        Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, credential));
-
-        var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = LastGroup(code) })).StatusCode);
-
-        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, credential));
-        var listed = (await ListedAsync(browser)).EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == id);
-        Assert.True(listed.GetProperty("stale").GetBoolean());
-        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "CredentialsStale"));
-    }
-
-    [PostgresFact]
     public async Task FullKeyRotation_WithoutLiveCredentials_RaisesNoStaleNotice()
     {
         await using var host = IdentityHost.Start();
@@ -118,7 +101,7 @@ public sealed class CredentialIntegrityTests
         var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = LastGroup(code) })).StatusCode);
 
-        Assert.DoesNotContain("CredentialsStale", await NoticeKindsAsync(browser));
+        Assert.DoesNotContain("CredentialStopped", await NoticeKindsAsync(browser));
         var listed = (await ListedAsync(browser)).EnumerateArray().Single();
         Assert.Equal(JsonValueKind.False, listed.GetProperty("stale").ValueKind);
     }

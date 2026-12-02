@@ -727,9 +727,15 @@ holds the secret and an older backup. If a rotation fails, the request gets 409 
 rotated by hand (`POST /account/groups/{group}/rotate`) also carries the credentials of that group along. Creation,
 revocation and the first use from a network (the very first use included) raise a notice naming the credential.
 
-**Full rotation and recovery** give the account a new root key, and credentials are not carried into it yet: the live
-ones become stale. A stale credential is refused, shows `stale: true` in the list, and the key change raises one notice.
-Make them again afterwards.
+**Full rotation and recovery** give the account a new root key and **stop every credential**. A credential's access key
+is one secret key under two wrappers (the secret's, and the root key's), and the server cannot give it a new key without
+the secret; moving it under the new root key would let anyone holding the old root key and a copy of the database open
+the old seal and, through it, every new-epoch group key the credential holds. So the same transaction drops the key
+material of each live credential (its seal under the root key, its wrap under the secret, every group wrap), the row
+stays as a stopped credential (refused, `stale: true` in the list), and one `CredentialStopped` notice names each. The
+owner makes a replacement from the API access page: **Create a replacement** pre-fills the groups from the
+integrity-checked row, needs the passphrase typed within 10 minutes and the owner's confirmation, and makes a new
+secret with fresh keys and revokes the stopped one.
 
 **API** (`/api/v1`, bearer only, paths matched ignoring case). Like the sync API it skips the Origin check and the
 session middleware: a cookie sent there is ignored. Its middleware checks the credential before a body is read (64 KiB

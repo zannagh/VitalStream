@@ -27,8 +27,9 @@ The list shows each credential's name, groups, creation and expiry, and when it 
 new keys, so data stored afterwards stays out of its reach (data it could already read stays readable to whoever holds
 the secret). That needs your passphrase typed within the last 10 minutes.
 
-A full key replacement or recovery of the account stops every credential (it is listed as stopped); make it again
-afterwards. Creation,
+A full key replacement or recovery of the account stops every credential: their key material is dropped, a notice names
+each, and the list shows them as stopped with **Create a replacement**. Make the replacements, then give the scripts
+the new secrets. Creation,
 revocation and the first use from a new network raise a notice under Overview.
 
 ## Authenticate
