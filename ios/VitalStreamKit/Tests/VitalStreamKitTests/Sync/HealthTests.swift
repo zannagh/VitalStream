@@ -8,10 +8,7 @@ struct HealthTests {
     /// Fails when the map and the SDK drift apart.
     @Test func everyMapEntryIsReadableOrKnownNotToBe() {
         let unresolved = Set(VS1TypeGroups.types.filter { HealthTypeCatalog.sampleType(named: $0) == nil })
-        #expect(unresolved == [
-            "HKCorrelationTypeIdentifierBloodPressure", "HKCorrelationTypeIdentifierFood",
-            "HKDataTypeIdentifierHeartbeatSeries", "HKWorkoutRouteTypeIdentifier",
-        ])
+        #expect(unresolved == ["HKDataTypeIdentifierHeartbeatSeries", "HKWorkoutRouteTypeIdentifier"])
         // The SDK's environmental audio exposure event has the older string, which is the one the map lists.
         #expect(HKCategoryTypeIdentifier.environmentalAudioExposureEvent.rawValue
             == "HKCategoryTypeIdentifierAudioExposureEvent")

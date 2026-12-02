@@ -16,6 +16,10 @@ public struct SamplePayload: Equatable, Sendable, Codable {
     public var sourceName: String?
     public var sourceBundleId: String?
     public var metadata: [String: String]?
+    /// A correlation's member samples, in the order of their type names.
+    public var members: [CorrelationMember]?
+    /// How many members the record leaves out because there were more than the app keeps.
+    public var membersOmitted: Int?
 
     public init(
         kind: SampleKind,
@@ -26,7 +30,9 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         durationSeconds: Double? = nil,
         sourceName: String? = nil,
         sourceBundleId: String? = nil,
-        metadata: [String: String]? = nil
+        metadata: [String: String]? = nil,
+        members: [CorrelationMember]? = nil,
+        membersOmitted: Int? = nil
     ) {
         self.kind = kind
         self.value = value
@@ -37,6 +43,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         self.sourceName = sourceName
         self.sourceBundleId = sourceBundleId
         self.metadata = metadata
+        self.members = members
+        self.membersOmitted = membersOmitted
     }
 
     func encoded() throws -> Data {
