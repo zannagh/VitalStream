@@ -41,7 +41,11 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
 
         var credential = found.Credential;
         var matches = CredentialWraps.VerifierMatches(secret, credentialId, credential.Verifier);
-        var live = credential.RevokedAt is null && time.GetUtcNow() < credential.ExpiresAt && found.AccountEpoch == credential.KeyEpoch;
+
+        // The account's epoch must also be the anchored one, so a users row put back from a backup (an older epoch) does
+        // not bring credentials stopped by a key change back to life.
+        var epochHolds = found.AccountEpoch == credential.KeyEpoch && (anchors.AnchoredKeyEpoch(credential.UserId) ?? credential.KeyEpoch) == credential.KeyEpoch;
+        var live = credential.RevokedAt is null && time.GetUtcNow() < credential.ExpiresAt && epochHolds;
 
         // A deleted account's rows put back from a backup authenticate nothing (its tombstone in the anchor).
         // Refused too when the anchor file is lost (what it knows of revocations is gone) or lists the credential as revoked.
