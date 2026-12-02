@@ -64,6 +64,11 @@ public sealed class ResetTests
         await SyntheticData.AddAsync(host.Contexts, otherId, Guid.NewGuid());
         await UnlockTests.UnlockAsync(browser, passphrase);
         var before = await UserAsync(host, userId);
+        await using (var flag = host.Contexts.For(userId))
+        {
+            await flag.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
+        }
+
         await RequestAsync(browser);
 
         host.Clock.Advance(AccountReset.Delay - TimeSpan.FromSeconds(1));
@@ -77,6 +82,7 @@ public sealed class ResetTests
         Assert.Null(wiped.IdentityPublicKey);
         Assert.Null(wiped.Manifest);
         Assert.Null(wiped.ResetDueAt);
+        Assert.False(wiped.ContextDataEnabled);
         Assert.Equal(0, await RowCountAsync(host, userId));
         Assert.Equal(9, await RowCountAsync(host, otherId));
         await using (var context = host.Contexts.For(userId))
