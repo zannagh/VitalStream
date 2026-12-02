@@ -28,4 +28,7 @@ public enum UploadOutcome
 
     /// <summary>Another upload or delete of the account held its lock too long; the batch may be sent again shortly.</summary>
     Busy,
+
+    /// <summary>The batch is of the location or device group and the owner has not turned context data on (or turned it off).</summary>
+    ContextOff,
 }
