@@ -1,13 +1,18 @@
 import SwiftUI
 import VitalStreamKit
 
-/// One type on the diagnostics screen.
 struct TypeDiagnosticsRow: View {
     let row: TypeDiagnostics
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(Self.shortName(row.type)).font(.headline)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Self.shortName(row.type)).font(.headline)
+                Spacer(minLength: 8)
+                if row.lastError != nil {
+                    StatusChip(text: "Error", symbol: "exclamationmark.triangle.fill", tint: .red)
+                }
+            }
             line("Group", row.group ?? "Not mapped")
             line("Read access", row.request.rawValue)
             line("In Health", row.healthCount.map(String.init) ?? "Not counted")
@@ -18,13 +23,18 @@ struct TypeDiagnosticsRow: View {
             line("Uploaded and acknowledged", String(row.acknowledged))
             line("Anchor", row.anchor.rawValue)
             if let error = row.lastError {
-                Text(error).font(.footnote).foregroundStyle(.red)
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
             }
         }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
     private func line(_ label: String, _ value: String) -> some View {
-        LabeledContent(label, value: value).font(.footnote)
+        LabeledContent(label, value: value)
+            .font(.footnote)
     }
 
     static func shortName(_ type: String) -> String {

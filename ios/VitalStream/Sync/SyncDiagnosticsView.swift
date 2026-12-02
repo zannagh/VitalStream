@@ -10,23 +10,27 @@ struct SyncDiagnosticsView: View {
     var body: some View {
         List {
             Section {
-                Button("Count samples in Health") {
+                Button("Count samples in Health", systemImage: "number") {
                     Task { await model.countAll() }
                 }
-                Button("Check other Health types for data") {
+                Button("Check other Health types for data", systemImage: "magnifyingglass") {
                     Task { await model.checkUnmapped() }
                 }
                 if model.isWorking {
                     ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Working")
                 }
             } footer: {
                 Text("Read on this iPhone only; nothing on this screen is uploaded. Uploaded counts are since the app started.")
             }
             unmapped
-            Section("Types VitalStream reads") {
+            Section {
                 ForEach(model.rows) { row in
                     TypeDiagnosticsRow(row: row)
                 }
+            } header: {
+                Label("Types VitalStream reads", systemImage: "list.bullet")
             }
         }
         .redacted(reason: scenePhase == .active ? [] : .privacy)
@@ -46,7 +50,8 @@ struct SyncDiagnosticsView: View {
         if let types = model.unmappedWithData {
             Section("With data, not read by VitalStream") {
                 if types.isEmpty {
-                    Text("None found.")
+                    Label("None found.", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
                 }
                 ForEach(types, id: \.self) { type in
                     Text(TypeDiagnosticsRow.shortName(type))
