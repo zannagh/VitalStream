@@ -7,7 +7,7 @@ namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
 /// The safety tier of each type a credential may be granted to write. Blocked types (insulin delivery, medication and
-/// dose events, and every workout route) can never be granted. Restricted types (glucose, blood pressure, carbohydrates,
+/// dose events, every workout route, and all context data: location points and device events) can never be granted. Restricted types (glucose, blood pressure, carbohydrates,
 /// alcohol, every reproductive and cycle type, sexual activity included, and every symptom) are granted only one by one, each named in the owner's
 /// consent. All other listed types are standard: granted one by one as <c>write:&lt;type&gt;</c>, or together as
 /// <c>write:&lt;group&gt;</c>, which means exactly the group's standard types (<see cref="StandardTypes"/>) and never a
@@ -34,9 +34,10 @@ public static class WriteTiers
         "HKQuantityTypeIdentifierNumberOfAlcoholicBeverages",
     };
 
-    /// <summary>Whether a type can never be written: listed above, or in the routes group (read-only data).</summary>
+    /// <summary>Whether a type can never be written: listed above, or in the routes, location or device group (read-only data).</summary>
     public static bool IsBlocked(string type) =>
-        Blocked.Contains(type) || (Vs1TypeGroups.TryGetGroup(type, out var group) && group == "routes");
+        Blocked.Contains(type)
+        || (Vs1TypeGroups.TryGetGroup(type, out var group) && group is "routes" or "location" or "device");
 
     /// <summary>Whether a known type is restricted: listed above, or in the reproductive or symptoms group.</summary>
     public static bool IsRestricted(string type) =>

@@ -80,6 +80,7 @@ public static class AuthenticationSetup
         services.AddOptions<UploadLimits>().BindConfiguration(UploadLimits.SectionName);
         services.AddScoped<DeviceDeletes>();
         services.AddScoped<OwnerDeletes>();
+        services.AddScoped<VitalStream.Authentication.Context.ContextData>();
         services.AddScoped<SampleBrowser>();
         services.AddHostedService<DeletedSamplePurge>();
 

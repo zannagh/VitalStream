@@ -105,7 +105,9 @@ public sealed class PreparedRotation : IPendingKeys
     /// <summary>Signs the first manifest of the new key epoch, cross-signed by the old identity key.</summary>
     public byte[] SignManifest(long counter, byte[] queueSigningPublicKey)
     {
+        // A full rotation starts with context data off: the owner turns it on again, which lists its groups.
         var groups = added
+            .Where(g => !Context.ContextData.IsContextGroup(TypeGroupNames.NameOf(g.Group)))
             .Select(g => new ManifestGroupKey(TypeGroupNames.NameOf(g.Group), g.GroupEpoch, g.PublicKey))
             .OrderBy(g => g.Group, StringComparer.Ordinal)
             .ToList();

@@ -24,6 +24,10 @@ public struct SamplePayload: Equatable, Sendable, Codable {
     public var series: SeriesSummary?
     /// A slice of a series' points.
     public var chunk: SeriesChunk?
+    /// A location point, for `kind == .location`.
+    public var location: LocationPayload?
+    /// A device event, for `kind == .deviceEvent`.
+    public var device: DeviceEventPayload?
     /// Filler that brings a series chunk to one fixed size, so its length says nothing about its points.
     public var pad: String?
 
@@ -41,6 +45,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         membersOmitted: Int? = nil,
         series: SeriesSummary? = nil,
         chunk: SeriesChunk? = nil,
+        location: LocationPayload? = nil,
+        device: DeviceEventPayload? = nil,
         pad: String? = nil
     ) {
         self.kind = kind
@@ -56,6 +62,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         self.membersOmitted = membersOmitted
         self.series = series
         self.chunk = chunk
+        self.location = location
+        self.device = device
         self.pad = pad
     }
 
