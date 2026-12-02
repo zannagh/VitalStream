@@ -20,6 +20,11 @@ public enum HealthTypeCatalog {
         }
     }()
 
+    /// The names this system has no HealthKit type for; they are not read.
+    public static func unsupported(in names: [String] = VS1TypeGroups.types) -> [String] {
+        names.filter { sampleType(named: $0) == nil }.sorted()
+    }
+
     /// Groups that stay off until the owner turns them on in Settings: workout routes show where the owner was.
     public static let optInGroups: Set<String> = ["routes"]
 

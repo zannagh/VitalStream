@@ -16,8 +16,13 @@ public struct HealthSample: Equatable, Sendable {
         self.payload = payload
     }
 
-    /// Microseconds since the Unix epoch, truncated (design §3), so the server stores exactly what was sealed.
+    /// Microseconds since the Unix epoch, truncated (design §3), so the server stores exactly what was sealed. A date
+    /// beyond what fits is cut off, since converting it would trap.
     public static func micros(_ date: Date) -> Int64 {
-        Int64((date.timeIntervalSince1970 * 1_000_000).rounded(.towardZero))
+        let micros = (date.timeIntervalSince1970 * 1_000_000).rounded(.towardZero)
+        guard !micros.isNaN else {
+            return 0
+        }
+        return Int64(exactly: micros) ?? (micros < 0 ? .min : .max)
     }
 }
