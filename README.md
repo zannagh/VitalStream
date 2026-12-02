@@ -47,7 +47,9 @@ docker stop vitalstream-testpg
 
 `VitalStream.Core` uses an external PostgreSQL server. `AddVitalStreamData` reads the connection string from
 `ConnectionStrings:VitalStream` (environment variable `ConnectionStrings__VitalStream`, for example from an existing
-Kubernetes secret). There is no default; the web host does not start without it.
+Kubernetes secret). There is no default; the web host does not start without it. The host switches GSS/Kerberos
+encryption off (`GSS Encryption Mode=Disable`), so Npgsql does not try to load `libgssapi_krb5`, which the image does not
+carry; set `GSS Encryption Mode` in the connection string to choose otherwise.
 
 Migrations are not applied at startup, so that the app can run with a database role that cannot change the schema. Apply
 them with the image's `migrate` command (`docker run … <image> migrate`, or `dotnet VitalStream.Web.dll migrate`): it

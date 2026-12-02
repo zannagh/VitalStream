@@ -9,22 +9,20 @@ using VitalStream.Authentication.Accounts;
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
-/// Warns at start, without refusing it, when the key file can be read or written by its group or by others (common
-/// for mounted secrets, but then other users of the host can read the pepper), or when it lies on the data volume,
-/// which is likely backed up together with the database.
+/// Warns at start, without refusing it, when the key file can be read or written by others, or by a group the service
+/// does not belong to (then other users of the host can read the pepper), or when it lies on the data volume, which is
+/// likely backed up together with the database. A group-readable file whose group is the service's own, as a mounted
+/// secret with a pod <c>fsGroup</c> is, raises no warning.
 /// </summary>
 public sealed partial class KeyFileWarnings(
     IOptions<InstanceKeyOptions> keys,
     IOptions<SetupOptions> setup,
     ILogger<KeyFileWarnings> logger) : IHostedService
 {
-    private const UnixFileMode Shared =
-        UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite;
-
     public Task StartAsync(CancellationToken cancellationToken)
     {
         var file = Path.GetFullPath(keys.Value.File);
-        if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(file) & Shared) != 0)
+        if (!OperatingSystem.IsWindows() && KeyFileAccess.IsShared(file))
         {
             LogShared();
         }
