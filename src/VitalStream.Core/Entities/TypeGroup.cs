@@ -19,5 +19,7 @@ public enum TypeGroup
     Symptoms,
     Workouts,
     Routes,
+    Location,
+    Device,
     Clinical,
 }
