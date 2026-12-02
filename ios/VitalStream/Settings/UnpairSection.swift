@@ -14,11 +14,11 @@ struct UnpairSection: View {
             }
             .disabled(pairing.isWorking)
             .confirmationDialog("Unpair this iPhone?", isPresented: $isConfirming, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) {
+                Button("Unpair and pair again later", role: .destructive) {
                     Task { await pairing.changeServer() }
                 }
             } message: {
-                Text("It stops syncing and deletes its keys and queue. Data on your server stays. You then pair again from the start.")
+                Text("It stops syncing, ends background delivery and deletes its keys and queue. Data on your server stays. To use VitalStream again you pair again from the start.")
             }
         } footer: {
             Text("Needs Face ID or your passcode. App Lock stays as you set it.")

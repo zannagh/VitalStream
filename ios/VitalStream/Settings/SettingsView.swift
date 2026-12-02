@@ -8,15 +8,17 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var groups: [HealthGroupSummary] = []
     @State private var background: BackgroundStatus?
+    @State private var healthOpenFailed = false
 
     var body: some View {
         Form {
+            NoticeSection()
             ServerSettingsSection(
                 host: record.server.host, fullURL: record.server.url.absoluteString,
                 identityKeyFingerprint: (try? FingerprintWords.words(for: record.identityKeyFingerprint))?
                     .joined(separator: " "))
             AppLockSection(lock: AppServices.shared.lock)
-            HealthPermissionSection(groups: groups, openSettings: openHealth)
+            HealthPermissionSection(groups: groups, openSettings: openHealth, openFailed: healthOpenFailed)
             BackgroundSection(status: background)
             Section {
                 NavigationLink {
@@ -37,10 +39,14 @@ struct SettingsView: View {
         }
     }
 
-    /// The Health app's sharing page is not reachable by a public link; the app's own settings page is.
+    /// Opens the Health app. iOS has no public link to its sharing page, so the person goes on from there.
     private func openHealth() {
-        if let url = URL(string: "x-apple-health://") {
-            openURL(url)
+        healthOpenFailed = false
+        guard let url = URL(string: "x-apple-health://") else {
+            return
+        }
+        openURL(url) { accepted in
+            healthOpenFailed = !accepted
         }
     }
 }

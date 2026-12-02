@@ -1,17 +1,21 @@
 import Foundation
 import Observation
 
-/// The in-app notices: the list, and how many were not seen yet. Read only.
+/// The in-app notices: the list, how many were not seen yet, and cancelling a pending reset or deletion.
 @MainActor
 @Observable
 public final class NoticeCenter {
     public private(set) var feed: NoticeFeed?
+    /// The last refresh failed. The list shown, if any, is the old one.
     public private(set) var failed = false
+    public private(set) var cancelFailed = false
     public private(set) var isLoading = false
     private var seen: Set<String>
 
     @ObservationIgnored private let source: any NoticeSource
     @ObservationIgnored private let log: SeenNotices
+    /// Grows at every `reset`; an answer that was asked for before it is dropped.
+    @ObservationIgnored private var generation = 0
 
     public init(source: any NoticeSource, log: SeenNotices) {
         self.source = source
@@ -33,20 +37,55 @@ public final class NoticeCenter {
             return
         }
         isLoading = true
+        let started = generation
         defer {
-            isLoading = false
+            if started == generation {
+                isLoading = false
+            }
         }
         do {
-            feed = try await source.feed()
+            let fresh = try await source.feed()
+            guard started == generation else {
+                return
+            }
+            feed = fresh
             failed = false
         } catch {
-            failed = true
+            if started == generation {
+                failed = true
+            }
         }
+    }
+
+    /// Cancels a pending reset or deletion, then reads the feed again.
+    public func cancel(_ pending: PendingRequest) async {
+        cancelFailed = false
+        let started = generation
+        do {
+            try await source.cancel(pending)
+        } catch {
+            if started == generation {
+                cancelFailed = true
+            }
+            return
+        }
+        isLoading = false
+        await load()
     }
 
     /// Called when the list is closed: what it showed counts as seen from now on.
     public func markShownAsSeen() {
         log.insert(feed?.notices.map(\.id) ?? [])
+        seen = log.ids
+    }
+
+    /// Unpairing: nothing of the old pairing stays, and an answer still on its way is dropped.
+    public func reset() {
+        generation += 1
+        feed = nil
+        failed = false
+        cancelFailed = false
+        isLoading = false
         seen = log.ids
     }
 }

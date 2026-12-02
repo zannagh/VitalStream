@@ -10,7 +10,7 @@ struct DemoSettingsView: View {
                 identityKeyFingerprint: "demo demo demo demo demo demo")
             HealthPermissionSection(
                 groups: DemoData.groups.map { HealthGroupSummary(group: $0.name, types: $0.types, asked: $0.types) },
-                openSettings: {})
+                openSettings: nil)
             BackgroundSection(status: BackgroundStatus(refreshAllowed: true, lowPowerMode: false, nextRun: nil))
             AboutSection()
         }

@@ -28,6 +28,13 @@ final class HealthAccess {
         queries.forEach(store.execute)
     }
 
+    /// Ends the observers and the system's wake-ups for them.
+    func stop() async {
+        queries.forEach(store.stop)
+        queries = []
+        try? await store.disableAllBackgroundDelivery()
+    }
+
     func enableBackgroundDelivery() async {
         for type in HealthTypeCatalog.readable.values {
             // A type the system refuses is still synced by the other triggers. Some are delivered hourly at most.
