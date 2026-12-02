@@ -12,6 +12,8 @@ public static class NextPages
     public static string After(string? key, string fallback) => key switch
     {
         "data" => "/data",
+        "context" => "/context",
+        "security-context" => "/security/context",
         "devices" => "/devices",
         "api-access" => "/api-access",
         "webhooks" => "/webhooks",

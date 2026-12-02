@@ -5,7 +5,9 @@ extension SyncEngine {
     /// per open type, starting with the group whose turn it is (`SyncState.nextGroup`), and each group's pages are read
     /// just before they are sent. Types of a group without a key are skipped; their anchors stay where they are.
     func pass(recent: Bool, run: inout SyncRun) async throws {
-        var open = Dictionary(grouping: syncableTypes(run.manifest)) { VS1TypeGroups.group(of: $0) ?? "" }
+        let contextPaused = run.state.contextPausedUntil.map { $0 > now() } ?? false
+        let types = syncableTypes(run.manifest).filter { !(contextPaused && ContextEvent.isContextType($0)) }
+        var open = Dictionary(grouping: types) { VS1TypeGroups.group(of: $0) ?? "" }
         let order = open.keys.sorted()
         while !open.isEmpty {
             // A re-scan sends the whole history again: each round waits for Wi-Fi or charging, unless the owner allowed
@@ -29,8 +31,9 @@ extension SyncEngine {
                     throw SyncStop.waitingForWiFiOrPower
                 }
                 let next = Self.successor(of: group, in: order)
-                try await recording(types, device: run.record.deviceId, lease: run.lease) {
-                    try await send(pages, group: group, recent: recent, next: next, run: &run)
+                guard try await deliver(pages, group: group, recent: recent, next: next, run: &run) else {
+                    open[group] = nil
+                    continue
                 }
                 // Only now: what Health did answer is sent, and the next sync starts with another group.
                 if run.healthIsSilent {
@@ -90,6 +93,23 @@ extension SyncEngine {
             }
         }
         return pages
+    }
+
+    /// Sends one group's part and notes a failure against its types. False when the server refused it because the owner
+    /// has context data off there: only that group waits, nothing else does.
+    private func deliver(
+        _ pages: [String: HealthChanges], group: String, recent: Bool, next: String?, run: inout SyncRun
+    ) async throws -> Bool {
+        do {
+            try await recording(pages.keys.sorted(), device: run.record.deviceId, lease: run.lease) {
+                try await send(pages, group: group, recent: recent, next: next, run: &run)
+            }
+            return true
+        } catch SyncStop.contextOff {
+            run.state.contextPausedUntil = now().addingTimeInterval(SyncState.contextPause)
+            try save(run)
+            return false
+        }
     }
 
     /// Uploads one group's part of a round, then saves its anchors and whose turn is next.
