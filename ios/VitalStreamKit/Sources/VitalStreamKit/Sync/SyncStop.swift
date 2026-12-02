@@ -16,6 +16,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     case storageFull
     /// The re-scan's history waits for an inexpensive network (not cellular or Low Data Mode) or charging.
     case waitingForWiFiOrPower
+    /// "Upload over mobile data" is Off and the iPhone is not on Wi-Fi: nothing uploads until it is.
+    case mobileDataOff
     /// 429 with a long `Retry-After`, or 413: no upload before `until`. Nothing is lost: the anchors stay.
     case limitReached(until: Date)
     case batchRefused(Int)
@@ -39,7 +41,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Stops that end by themselves: the sync goes on later without the owner doing anything.
     public var isWaiting: Bool {
         switch self {
-        case .offline, .tryLater, .healthLocked, .healthIncomplete, .limitReached, .waitingForWiFiOrPower: true
+        case .offline, .tryLater, .healthLocked, .healthIncomplete, .limitReached, .waitingForWiFiOrPower,
+             .mobileDataOff: true
         default: false
         }
     }
@@ -57,7 +60,9 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .notAllowed: "The server does not accept uploads from this iPhone. Check its web page."
         case .storageFull: "The server's storage limit for this account is reached."
         case .waitingForWiFiOrPower:
-            "Recent data is up to date. Reading your history again waits for Wi-Fi or for the iPhone to charge."
+            "Recent data is up to date. Your history waits for Wi-Fi or for the iPhone to charge, or for \"Upload over mobile data\" to be set to Everything."
+        case .mobileDataOff:
+            "Uploads over mobile data are off in Settings. VitalStream continues on Wi-Fi."
         case .limitReached(let until):
             "The server's upload limit is reached. VitalStream continues after \(until.formatted(date: .abbreviated, time: .shortened))."
         case .batchRefused(let status): "The server refused an upload (HTTP \(status))."

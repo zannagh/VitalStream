@@ -81,16 +81,13 @@ extension SyncReviewTests {
         try fixture.states.save(try JSONDecoder().decode(SyncState.self, from: Data(old.utf8)))
         let pages = (0..<3).map { _ in [FakeHealthSource.sample()] }
         let source = FakeHealthSource([Self.heart: pages.map { ($0, []) }])
-        // Wi-Fi for the first round of the history, then gone.
-        let checks = Locked(0)
-        let bulk: @Sendable () async -> Bool = {
-            checks.withLock { count in
-                count += 1
-                return count == 1
-            }
+        // Wi-Fi until the first page is up, then gone.
+        let server = fixture.server
+        let bulk: @Sendable () async -> UploadPermission = {
+            UploadPermission(recent: true, history: server.batches.isEmpty)
         }
 
-        let stop = await fixture.stop { _ = try await fixture.engine(source, bulk: bulk).run() }
+        let stop = await fixture.stop { _ = try await fixture.engine(source, permission: bulk).run() }
 
         #expect(stop == .waitingForWiFiOrPower)
         #expect(fixture.server.batches.flatMap { $0.samples.map(\.uuid) } == [pages[0][0].uuid])
