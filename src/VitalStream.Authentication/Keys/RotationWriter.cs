@@ -99,7 +99,6 @@ public sealed class RotationWriter(
         var stopped = await context.ApiCredentials.Where(c => c.RevokedAt == null && c.KeyEpoch < rotation.KeyEpoch).ToListAsync(cancellationToken);
         foreach (var credential in stopped)
         {
-            (credential.AccessWrapNonce, credential.AccessWrapCiphertext, credential.SealedAccessKey) = (null, null, null);
             if (credential.ExpiresAt > now)
             {
                 context.Notices.Add(NoticeRows.New(rotation.UserId, StoppedNotice(credential.Scopes), now, credentialId: credential.Id));

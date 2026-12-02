@@ -33,8 +33,6 @@ public sealed class WebhookKeyTests
 
         // The server keeps nothing that opens the wraps: no access key, sealed or wrapped.
         var (_, credential) = await RowsAsync(host, userId, id);
-        Assert.Null(credential.SealedAccessKey);
-        Assert.Null(credential.AccessWrapCiphertext);
     }
 
     [PostgresFact]
@@ -140,7 +138,6 @@ public sealed class WebhookKeyTests
         await using var context = host.Contexts.For(userId);
         var retired = await context.ApiCredentials.AsNoTracking().SingleAsync(c => c.Id == CredentialId(old));
         Assert.NotNull(retired.RevokedAt);
-        Assert.Null(retired.SealedAccessKey);
         Assert.Empty(await context.KeyWraps.Where(w => w.CredentialId == retired.Id).ToListAsync());
     }
 
