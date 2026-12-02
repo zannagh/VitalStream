@@ -2,7 +2,9 @@ import Foundation
 
 /// The event log in one JSON file. Writes are atomic; an unreadable file counts as empty.
 public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
-    public static let retention: TimeInterval = 28 * 24 * 3600
+    /// Nothing older is sent. Shorter than the shortest life of a tombstone on the server: 30 days, of which deleting
+    /// context data uses up the 7-day undo window at once, which leaves 23.
+    public static let retention: TimeInterval = 21 * 24 * 3600
     public static let capacity = 5_000
 
     private let url: URL
@@ -34,8 +36,7 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
     }
 
     public func events(of type: String, after anchor: Int64, limit: Int) -> [ContextEvent] {
-        // Nothing older than the retention is sent, whatever is still in the file: the server forgets a tombstone after
-        // 30 days, and an older event sent again would come back as new.
+        // Nothing older than the retention is sent, whatever is still in the file: the server forgets a tombstone, and an older event sent again would come back as new.
         let oldest = now().addingTimeInterval(-Self.retention)
         return lock.withLock {
             Array(load().events.filter { $0.type == type && $0.sequence > anchor && $0.time >= oldest }.prefix(limit))

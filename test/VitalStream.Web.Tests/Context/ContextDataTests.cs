@@ -8,6 +8,7 @@ using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
@@ -141,6 +142,50 @@ public sealed class ContextDataTests
         // The same holds for any other path through the builder (the queue-key refresh uses it).
         var built = ManifestRows.Build(user, user.ManifestCounter + 1, new byte[32], keys, ManifestRows.Stored(user));
         Assert.DoesNotContain(built.Groups, g => g.Group is "location" or "device");
+    }
+
+    [PostgresFact]
+    public async Task ATamperedStoredManifest_StopsTheNextRotation()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await PairedAsync(host);
+        async Task<byte[]> StoredAsync()
+        {
+            await using var read = host.Contexts.For(userId);
+            return (await read.Users.AsNoTracking().SingleAsync()).Manifest!;
+        }
+
+        async Task PlantAsync(byte[] manifest)
+        {
+            await using var writer = host.Contexts.For(userId);
+            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, manifest));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
+        var whileOn = await StoredAsync();
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/disable")).StatusCode);
+        var whileOff = await StoredAsync();
+        var forged = whileOff.ToArray();
+        forged[^1] ^= 1;
+
+        // An older genuine manifest that lists location, then one with a broken signature.
+        foreach (var planted in new[] { whileOn, forged })
+        {
+            await PlantAsync(planted);
+
+            Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+            Assert.Equal(planted, await StoredAsync());
+        }
+
+        await PlantAsync(whileOff);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+    }
+
+    [Fact]
+    public void ADeletionsTombstoneOutlivesThePhonesSendWindow()
+    {
+        // FileContextEventLog.retention on the phone is 21 days.
+        Assert.True(DeletedSamplePurge.TombstoneLifetime - DeviceDeletes.UndoWindow > TimeSpan.FromDays(21));
     }
 
     [PostgresFact]

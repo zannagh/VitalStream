@@ -214,11 +214,32 @@ import Testing
         let base = FakeHealthSource(["HKQuantityTypeIdentifierHeartRate": [([sample], [])]])
         let refusing = RefusingSource(base: base)
 
-        _ = try await fixture.engine(refusing).run()
+        let report = try await fixture.engine(refusing).run()
 
         #expect(fixture.server.batches.isEmpty)
+        #expect(report.uploaded == 0)
         // The page counted as read: the anchor moved on, so it is not sent later either.
         #expect(fixture.states.state.withLock { $0?.historyAnchors["HKQuantityTypeIdentifierHeartRate"] } != nil)
+    }
+
+    @Test func theToggleIsAskedBeforeEveryBatch() async throws {
+        // Two pages' worth in one read: more than one batch, with the toggle going off after the first upload.
+        let samples = (0..<(SyncEngine.pageSize + 1)).map { _ in FakeHealthSource.sample() }
+        let base = FakeHealthSource(["HKQuantityTypeIdentifierHeartRate": [(samples, [])]])
+        let server = fixture.server
+        let source = RefusingSource(base: base, allows: { server.batches.isEmpty })
+
+        let report = try await fixture.engine(source).run()
+
+        #expect(fixture.server.batches.count == 1)
+        #expect(report.uploaded == fixture.server.batches[0].samples.count)
+        #expect(report.uploaded < samples.count)
+    }
+
+    @Test func theSendWindowIsShorterThanTheShortestTombstone() {
+        let serverTombstoneDays = 30.0
+        let serverUndoDays = 7.0
+        #expect(FileContextEventLog.retention < (serverTombstoneDays - serverUndoDays) * 24 * 3600)
     }
 
     @Test func eventsTheServerAcknowledgedAreDroppedFromTheLog() async throws {
@@ -276,6 +297,7 @@ private struct ContextRefusing: DeviceRequesting {
 /// A source that reads normally but no longer allows anything to be sent.
 private struct RefusingSource: HealthChangeSource {
     let base: FakeHealthSource
+    var allows: @Sendable () -> Bool = { false }
 
     var types: [String] { base.types }
 
@@ -288,6 +310,6 @@ private struct RefusingSource: HealthChangeSource {
     }
 
     func mayUpload(type: String) -> Bool {
-        false
+        allows()
     }
 }

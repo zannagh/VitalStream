@@ -7,8 +7,9 @@ extension SyncEngine {
         guard !samples.isEmpty else {
             return
         }
+        let sent: Int
         do {
-            try await send(samples, group: group, history: history, run: run)
+            sent = try await send(samples, group: group, history: history, run: run)
         } catch SyncStop.conflict {
             let fresh = try await verifiedManifest(for: run.record)
             guard fresh.keyEpoch != run.manifest.keyEpoch
@@ -17,28 +18,31 @@ extension SyncEngine {
                 throw SyncStop.conflict
             }
             run.manifest = fresh
-            try await send(samples, group: group, history: history, run: run)
+            sent = try await send(samples, group: group, history: history, run: run)
         }
-        run.report.uploaded += samples.count
+        run.report.uploaded += sent
     }
 
-    private func send(_ samples: [HealthSample], group: String, history: Bool, run: SyncRun) async throws {
+    /// Returns how many samples were sent: those dropped because they may no longer go are not counted.
+    private func send(_ samples: [HealthSample], group: String, history: Bool, run: SyncRun) async throws -> Int {
         guard let key = run.manifest.groupKey(for: group) else {
             throw SyncStop.conflict
         }
-        // Context data the owner turned off since it was read is dropped, never sent.
-        let samples = samples.filter { source.mayUpload(type: $0.type) }
-        guard !samples.isEmpty else {
-            return
-        }
         let sealer = BatchSealer(manifest: run.manifest, groupKey: key, sourceSalt: run.state.sourceSalt)
+        var sent = 0
         for batch in try sealer.seal(samples) {
             // A sync that was cancelled (a background task out of time) seals and sends nothing more.
             try Task.checkCancellation()
             try requireSamePairing(run.record)
             try await requirePermission(history: history)
+            // Asked for every batch: context data the owner turned off since it was read is dropped, never sent.
+            guard batch.samples.allSatisfy({ source.mayUpload(type: $0.type) }) else {
+                continue
+            }
             try await uploader.upload(batch)
+            sent += batch.samples.count
         }
+        return sent
     }
 
     /// Nothing sealed under one pairing goes to another one made while the sync ran.
