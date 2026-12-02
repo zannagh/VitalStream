@@ -48,6 +48,50 @@ public sealed class DataProtectionKeyRingTests : IDisposable
     }
 
     [Fact]
+    public async Task ExistingDirectoryAndKeyFiles_AreMadeOwnerOnly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = Path.Combine(root, "ring");
+        await using (var factory = TestHost.Create("Production", (Setting, directory)))
+        {
+            _ = Protector(factory).Protect("synthetic state");
+        }
+
+        File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+        var key = Assert.Single(Directory.GetFiles(directory, "key-*.xml"));
+        File.SetUnixFileMode(key, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+        await using var restarted = TestHost.Create("Production", (Setting, directory));
+        _ = restarted.Services;
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(directory));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(key));
+    }
+
+    [Fact]
+    public async Task ExtendedExpiryInAKeyFile_IsRefused()
+    {
+        var directory = Path.Combine(root, "ring");
+        string sealedText;
+        await using (var factory = TestHost.Create("Production", (Setting, directory)))
+        {
+            sealedText = Protector(factory).Protect("synthetic state");
+        }
+
+        var file = Assert.Single(Directory.GetFiles(directory, "key-*.xml"));
+        var key = System.Xml.Linq.XElement.Load(file);
+        key.SetAttributeValue("expirationDate", "2099-01-01T00:00:00Z");
+        key.Save(file);
+
+        await using var restarted = TestHost.Create("Production", (Setting, directory));
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Protector(restarted).Unprotect(sealedText));
+    }
+
+    [Fact]
     public async Task MissingDirectory_IsCreated()
     {
         var directory = Path.Combine(root, "a", "b");
