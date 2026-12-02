@@ -19,6 +19,7 @@ final class AppServices {
     private let health: HealthAccess
     private let engine: SyncEngine
     private let store: HKHealthStore
+    let conditions: NetworkConditions
 
     private init() {
         let states = FileSyncStateStore.standard()
@@ -41,7 +42,9 @@ final class AppServices {
         }
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
-        let conditions = BulkUploadConditions()
+        MobileDataStore.apply()
+        let conditions = NetworkConditions()
+        self.conditions = conditions
         let consent = SyncConsent(credentials: credentials)
         pairing = PairingStore.system(credentials: credentials)
         let owner = SystemOwnerAuthenticator()
@@ -58,7 +61,7 @@ final class AppServices {
             source: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }),
             states: states,
             onRotation: { await notifier.keysRotated() },
-            bulkAllowed: { await conditions.allowed() },
+            permission: { await conditions.permission(setting: MobileDataStore.setting) },
             // The one sync also looks at the write queue; there is no second loop.
             writes: writes,
             breadcrumb: breadcrumb)
@@ -69,6 +72,8 @@ final class AppServices {
             isEnabled: { consent.isGiven })
         background = BackgroundSync(coordinator: coordinator, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)
+        // A sync that waited for Wi-Fi or power goes on when either arrives.
+        conditions.whenImproved { Task { @MainActor in await AppServices.shared.coordinator.sync() } }
         self.consent = consent
         self.writes = writes
         let lock = AppLock(owner: owner)

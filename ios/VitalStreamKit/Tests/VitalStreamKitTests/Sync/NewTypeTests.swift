@@ -31,8 +31,10 @@ struct NewTypeTests {
         try saveState(knowing: [Self.heart])
         let (source, recent, history) = source()
 
-        _ = try await fixture.engine(source, bulkAllowed: false).run()
+        // The known type's own history is held too: it is not the recent window.
+        let stop = await fixture.stop { _ = try await fixture.engine(source, bulkAllowed: false).run() }
 
+        #expect(stop == .waitingForWiFiOrPower)
         let sent = fixture.server.batches.flatMap { $0.samples.map(\.uuid) }
         #expect(sent.contains(recent.uuid) && !sent.contains(history.uuid))
         #expect(!source.historyQueries.contains(Self.rowing))
@@ -47,7 +49,8 @@ struct NewTypeTests {
 
     @Test func aFirstSyncMarksNothingNew() async throws {
         let (source, _, history) = source()
-        _ = try await fixture.engine(source, bulkAllowed: false).run()
+        // With history allowed (Wi-Fi, charging or Everything) a first sync sends it all.
+        _ = try await fixture.engine(source, bulkAllowed: true).run()
         #expect(fixture.server.batches.flatMap { $0.samples.map(\.uuid) }.contains(history.uuid))
         let state = try #require(try fixture.states.load())
         #expect(state.newTypes.isEmpty && state.knownTypes?.contains(Self.rowing) == true)

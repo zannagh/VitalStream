@@ -97,7 +97,8 @@ public actor DeviceSession {
         APIClient(
             baseURL: record.server.url,
             authorizer: BearerAuthorizer(credential: secret.credential(deviceId: record.deviceId)),
-            session: session
+            session: session,
+            allowsMobileData: { DeviceNetworkAccess.allowsMobileData }
         )
     }
 
