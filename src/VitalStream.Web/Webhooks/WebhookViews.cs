@@ -31,6 +31,7 @@ public static class WebhookViews
             r.Webhook.Id,
             r.Credential.Name,
             r.Webhook.Url,
+            r.Credential.PublicKey,
             [.. CredentialScopes.HookGroups(r.Credential.Scopes).Order().Select(TypeGroupNames.NameOf)],
             r.Creator,
             State(r.Webhook, r.Credential, gate, epoch, time.GetUtcNow()),

@@ -16,12 +16,12 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
-/// Makes webhooks from an unlocked session or a management key, and gives one a new secret. Either way a new <see cref="ApiCredential"/>
-/// with <c>hook:</c> scopes is made: a fresh access key wrapped under the new secret and sealed for the owner (so a group
-/// rotation can wrap the new group key for it), and wraps of exactly the chosen groups. Its stored verifier is
-/// random, so the secret authenticates nothing. A new secret keeps the hook's id, cursor and log; the former key
-/// material is revoked in the same transaction, anchored outside Postgres right before the commit. If that commit fails
-/// for good, the hook stays stopped and can only be deleted: nothing is left live that the anchor calls revoked.
+/// Makes webhooks from an unlocked session or through a management key, and gives one a new secret or receiver key. Either way a new
+/// <see cref="ApiCredential"/> with <c>hook:</c> scopes is made, whose wraps hold exactly the chosen groups' keys, sealed
+/// to the receiver's public key. The server keeps nothing that opens them. The secret only signs; the stored verifier is
+/// random, so it authenticates nothing. The hook keeps its id, cursor and log; the former key is revoked in the same
+/// transaction, anchored outside Postgres right before the commit. If that commit fails for good, the hook stays stopped
+/// and can only be deleted: nothing is left live that the anchor calls revoked.
 /// </summary>
 public sealed class WebhookIssuer(
     BoundContextFactory contexts,
@@ -53,12 +53,11 @@ public sealed class WebhookIssuer(
             user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         }
 
-        var credential = NewCredential(user, spec);
+        var credential = NewCredential(user, spec, source);
         var secret = RandomNumberGenerator.GetBytes(WebhookToken.SecretBytes);
         try
         {
-            credential.IssuedBy = source.IssuedBy;
-            if (source.Prepare(credential, secret, user, spec.Groups) is not { } wraps)
+            if (source.Wraps(credential, user, spec.Groups) is not { } wraps)
             {
                 return (WebhookOutcome.NoKeys, null);
             }
@@ -76,15 +75,17 @@ public sealed class WebhookIssuer(
         }
     }
 
-    private ApiCredential NewCredential(User user, WebhookSpec spec)
+    private ApiCredential NewCredential(User user, WebhookSpec spec, IWebhookKeySource source)
     {
         // Whole milliseconds, as the database and the tag keep it.
         var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
         return new ApiCredential
         {
-            Id = Guid.NewGuid(),
+            Id = source.CredentialId,
+            IssuedBy = source.IssuedBy,
             UserId = user.Id,
             Name = spec.Name,
+            PublicKey = spec.PublicKey,
             Scopes = [.. spec.Groups.Select(g => CredentialScopes.HookPrefix + TypeGroupNames.NameOf(g)).Order(StringComparer.Ordinal)],
             KeyEpoch = user.KeyEpoch,
             CreatedAt = now,
@@ -135,9 +136,10 @@ public sealed class WebhookIssuer(
                 return WebhookOutcome.KeysChanged;
             }
 
-            if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id, cancellationToken))
+            // Ours from an attempt whose reply was lost; an agent may also have named an id that is taken, by anyone.
+            if (await TakenAsync(context, credential, wraps, cancellationToken) is { } taken)
             {
-                return WebhookOutcome.Done;
+                return taken;
             }
 
             if (credential.IssuedBy is { } manager && !await IsLiveAsync(context, credential.UserId, manager, cancellationToken))
@@ -181,6 +183,20 @@ public sealed class WebhookIssuer(
             await transaction.CommitAsync(CancellationToken.None);
             return outcome;
         });
+    }
+
+    private static async Task<WebhookOutcome?> TakenAsync(VitalStreamDbContext context, ApiCredential credential, List<KeyWrap> wraps, CancellationToken cancellationToken)
+    {
+        var stored = await context.ApiCredentials.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == credential.Id).Select(c => c.Verifier).SingleOrDefaultAsync(cancellationToken);
+        if (stored is not null)
+        {
+            // The verifier is random per call, so only our own row has it.
+            return stored.AsSpan().SequenceEqual(credential.Verifier) ? WebhookOutcome.Done : WebhookOutcome.KeysChanged;
+        }
+
+        var ids = wraps.Select(w => w.Id).ToList();
+        return await context.KeyWraps.IgnoreQueryFilters().AnyAsync(w => ids.Contains(w.Id), cancellationToken) ? WebhookOutcome.KeysChanged : null;
     }
 
     // Under the account lock: a management key revoked meanwhile makes nothing more.

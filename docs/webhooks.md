@@ -1,14 +1,26 @@
 # Webhooks
 
-A webhook sends new and deleted records to your server as they arrive. The records are encrypted. The VitalStream server
-never opens them to send them; only the webhook's secret does.
+A webhook sends new and deleted records to your server as they arrive. The records are encrypted. Only your server's
+**private key** opens them, and VitalStream never has that key.
+
+Two separate things, for two jobs:
+
+| | Made by | Job |
+| --- | --- | --- |
+| **Private key** | you | Opens the data. Never leaves your server. |
+| **Signing secret** (`vsw_…`) | VitalStream | Proves a message came from VitalStream. Opens nothing. |
 
 ## Set one up
 
-1. Sign in, unlock your data and open **Webhooks**.
-2. Enter a name and an address that starts with `https://`. Choose the data groups. Nothing is chosen for you.
-3. Type your passphrase if asked, then **copy the secret**. It looks like `vsw_<32 hex>_<43 characters>` and is shown once.
-4. Choose **Send a test ping** to check the connection.
+1. **Make a key pair** on your server, with one of the files under [Code you can copy](#code-you-can-copy):
+   `python3 receiver.py keygen receiver.key` or `node receiver.mjs keygen receiver.key`.
+   It saves the private key in `receiver.key` and prints the public key.
+2. Sign in, unlock your data and open **Webhooks**.
+3. Enter a name, an address that starts with `https://`, and the **public** key. Choose the data groups. Nothing is chosen
+   for you.
+4. Type your passphrase if asked, then **copy the signing secret**. It looks like `vsw_<32 hex>_<43 characters>` and is
+   shown once.
+5. Choose **Send a test ping** to check the connection.
 
 A webhook sends only what changes after you made it. It does not expire unless you choose an expiry. If it delivers
 nothing for 90 days, you get a notice.
@@ -34,8 +46,7 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
   "deliveryId": "…",
   "keys": {
     "userId": "…", "credentialId": "…", "keyEpoch": 1,
-    "accessNonce": "…", "accessCiphertext": "…",
-    "groups": [{ "wrapId": "…", "group": "activity", "groupEpoch": 1, "nonce": "…", "ciphertext": "…" }],
+    "groups": [{ "wrapId": "…", "group": "activity", "groupEpoch": 1, "enc": "…", "ciphertext": "…" }],
     "dataKeys": [{ "id": "…", "group": "activity", "groupEpoch": 1, "enc": "…", "wrapped": "…", "commitTag": "…" }]
   },
   "records": [
@@ -57,7 +68,8 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
 ## Check the signature first
 
 The signature is `HMAC-SHA256(key, delivery id + "." + timestamp + "." + body)`. Use the body bytes exactly as received.
-The key comes from the secret. Then:
+The key comes from the signing secret: `HKDF-SHA256(secret, canon("VS1","webhook-sign",id))`, where the id is the first part
+of the secret. Then:
 
 1. Compare the signature in constant time. Refuse the message if it differs.
 2. Refuse it if the timestamp is more than 5 minutes off.
@@ -81,33 +93,37 @@ import json, os
 from receiver import open_records, verify
 
 SECRET = os.environ["VITALSTREAM_WEBHOOK_SECRET"]
+PRIVATE_KEY = open("receiver.key").read()
 
 def handle(headers, body):          # body: the raw bytes
     verify(SECRET, headers, body)   # raises if the message is not genuine
     message = json.loads(body)
     if message["event"] == "records":
-        for record, payload in open_records(SECRET, message):
+        for record, payload in open_records(PRIVATE_KEY, message):
             ...                     # payload is None for a deleted record
 ```
 
 JavaScript:
 
 ```js
+import fs from "node:fs";
 import { openRecords, verify } from "./receiver.mjs";
 
 const secret = process.env.VITALSTREAM_WEBHOOK_SECRET;
+const privateKey = fs.readFileSync("receiver.key", "utf8");
 
 export function handle(headers, body) {   // body: a Buffer; header names in lower case, as Node gives them
   verify(secret, headers, body);          // throws if the message is not genuine
   const message = JSON.parse(body);
-  return message.event === "records" ? openRecords(secret, message) : [];
+  return message.event === "records" ? openRecords(privateKey, message) : [];
 }
 ```
 
 C#:
 
 ```csharp
-var receiver = new WebhookReceiver(Environment.GetEnvironmentVariable("VITALSTREAM_WEBHOOK_SECRET")!);
+var receiver = new WebhookReceiver(
+    Environment.GetEnvironmentVariable("VITALSTREAM_WEBHOOK_SECRET")!, File.ReadAllText("receiver.key"));
 receiver.Verify(delivery, timestamp, signature, body, DateTimeOffset.UtcNow); // throws if the message is not genuine
 var message = JsonDocument.Parse(body).RootElement;
 if (message.GetProperty("event").GetString() == "records")
@@ -121,13 +137,14 @@ if (message.GetProperty("event").GetString() == "records")
 
 ## How a record is opened
 
-Everything needed is in the message and the secret. `canon(…)` joins fields, each with a 2-byte length before it.
+Everything needed is in the message and the private key. `canon(…)` joins fields, each with a 2-byte length before it.
+Locked keys use HPKE (RFC 9180): X25519, HKDF-SHA256, ChaCha20-Poly1305.
 
-1. **Access key:** `HKDF-SHA256(secret, canon("VS1","kek",credentialId))` opens `accessCiphertext` (XChaCha20-Poly1305).
-2. **Group key:** the same HKDF on the access key opens each entry of `groups`.
-3. **Data key:** the group key opens each entry of `dataKeys` (HPKE: X25519, HKDF-SHA256, ChaCha20-Poly1305). Check its
-   `commitTag`.
-4. **Record:** the data key opens `ciphertext` (ChaCha20-Poly1305). Its fields are part of the check, so a changed field
+1. **Group key:** the private key opens each entry of `groups`, with `info = canon("VS1", "receiver-wrap", userId, wrapId,
+   credentialId, keyEpoch, group, groupEpoch)`.
+2. **Data key:** the group key opens each entry of `dataKeys`, with `info = canon("VS1", "dek", userId, group,
+   groupEpoch)`. Check its `commitTag`.
+3. **Record:** the data key opens `ciphertext` (ChaCha20-Poly1305). Its fields are part of the check, so a changed field
    makes opening fail. Remove the padding: everything from the last `0x80` byte on.
 
 ## When sending fails
@@ -144,46 +161,55 @@ Everything needed is in the message and the secret. `canon(…)` joins fields, e
 
 ## Automate it
 
-A script or an agent can set up webhooks with a **management key**. Make one under **Webhooks > Let a script or agent set
-them up**. It looks like `vsm_…`, is shown once, and lasts 24 hours unless you choose otherwise (at most 7 days).
+A script or an agent can set up webhooks with a **management key**. The agent has its own key pair. VitalStream locks the
+group keys to the agent's public key, and the agent locks them again for each webhook's receiver. VitalStream can open
+neither.
 
-You choose what it may do (make and change webhooks, read delivery logs) and which groups its webhooks may send. It
-**cannot** read data, make keys, change your account or delete data. It sees only webhooks whose groups are all on its
-list. The exact request and answer formats are in [`openapi/v1.json`](openapi/v1.json).
+1. The agent makes a key pair: `python3 receiver.py keygen agent.key`. It prints the public key.
+2. You open **Webhooks > Let a script or agent set them up**, paste that public key, and choose what the agent may do
+   (make and change webhooks, read delivery logs), which groups its webhooks may send, and for how long: 24 hours unless you
+   choose otherwise, at most 7 days.
+3. You give the agent the management key (`vsm_…`). It is shown once.
+
+The key **cannot** make other keys, change your account or delete data, and no data request accepts it. It sees only
+webhooks whose groups are all on its list. The exact formats are in [`openapi/v1.json`](openapi/v1.json).
+
+**Be aware:** the agent holds the group keys you give it, so it could open records of those groups if it also got hold of
+the encrypted records. Give it only the groups it needs.
 
 | Request | Does |
 | --- | --- |
-| `GET /api/v1/webhooks` | List |
-| `POST /api/v1/webhooks` | Create. **The answer holds the secret, once.** |
-| `GET /api/v1/webhooks/{id}` | Show one |
-| `PUT /api/v1/webhooks/{id}/groups` | Change its groups. **Makes a new secret.** |
-| `POST /api/v1/webhooks/{id}/rotate` | New secret |
+| `GET /api/v1/webhooks/keys` | The group keys, locked to the agent |
+| `GET /api/v1/webhooks` and `/{id}` | List, show one |
+| `POST /api/v1/webhooks` | Create. **The answer holds the signing secret, once.** |
+| `POST /api/v1/webhooks/{id}/rotate` | New signing secret. Can change the receiver's public key and the groups too. |
 | `POST /api/v1/webhooks/{id}/pause` and `/resume` | Pause and resume |
 | `POST /api/v1/webhooks/{id}/ping` | Test ping |
 | `DELETE /api/v1/webhooks/{id}` | Delete |
 | `GET /api/v1/webhooks/{id}/deliveries` | Delivery log of the last 7 days |
 | `POST /api/v1/webhooks/{id}/deliveries/{deliveryId}/redeliver` | Send again |
 
-Create one, with the key in an environment variable. The answer goes to a file only you can read, not to the screen:
+Creating one and making a new secret need locked group keys. [`manage.py`](snippets/manage.py) does that:
 
 ```sh
-umask 077
-curl -sS --fail -X POST "https://your-server/api/v1/webhooks" \
-  -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" -H "Content-Type: application/json" \
-  -d '{"name":"Home server","url":"https://hooks.example.com/vitalstream","groups":["activity","sleep"]}' \
-  -o webhook.json
+python3 manage.py --server https://your-server --agent-key agent.key --name "Home server" \
+  --url https://hooks.example.com/vitalstream --public-key "$RECEIVER_PUBLIC_KEY" \
+  --groups activity,sleep --secret-file webhook.secret
 ```
 
-Test it, then look at the log:
+It prints the webhook's id and saves the signing secret in a file only you can read. Everything else works with curl:
 
 ```sh
-ID=$(jq -r .id webhook.json)
 curl -sS --fail -X POST -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" "https://your-server/api/v1/webhooks/$ID/ping"
 curl -sS --fail -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" "https://your-server/api/v1/webhooks/$ID/deliveries"
 ```
 
+To write your own client: open each entry of `keys.groups` as in [How a record is opened](#how-a-record-is-opened), step 1.
+Pick a new random `credentialId` and `wrapId`s. Lock every epoch of every chosen group to the receiver's public key with the
+same `info`, using your new ids. Send them as `wraps`.
+
 Answers: 400 wrong input, 401 wrong or ended key, 403 not allowed for this key, 404 no such webhook (or not yours to see),
-409 not possible right now, 422 too many webhooks, 429 too many requests.
+409 a group's keys changed or an id is taken (fetch the keys again and retry), 422 too many webhooks, 429 too many requests.
 
 ### Recipe for an agent
 
@@ -191,15 +217,17 @@ Copy this into the agent's instructions:
 
 ```text
 Set up a VitalStream webhook. The management key is in the environment variable VITALSTREAM_MANAGEMENT_KEY.
-Never print the key or the webhook secret, and never put them in code, logs, commits or chat.
-1. GET /api/v1/webhooks. If one with the same address exists, ask before you make another.
-2. POST /api/v1/webhooks with name, url (https only) and groups. Use only the groups I named.
-3. Move "secret" from the answer straight into the receiver's secret store as VITALSTREAM_WEBHOOK_SECRET.
-4. Install docs/snippets/receiver.py, receiver.mjs or WebhookReceiver.cs. Check the signature before reading the body.
-5. POST /api/v1/webhooks/{id}/ping, wait 10 seconds, GET /api/v1/webhooks/{id}/deliveries.
+Never print a key or secret, and never put one in code, logs, commits or chat. Never send a private key anywhere.
+1. If you have no key pair: python3 receiver.py keygen agent.key. Give me the public key it prints, and wait.
+2. On the receiving server: python3 receiver.py keygen receiver.key. Note the public key it prints.
+3. GET /api/v1/webhooks. If one with the same address exists, ask before you make another.
+4. Run manage.py with the receiver's public key and only the groups I named.
+5. Move the signing secret into the receiver's secret store as VITALSTREAM_WEBHOOK_SECRET.
+6. Install receiver.py, receiver.mjs or WebhookReceiver.cs. Check the signature before reading the body.
+7. POST /api/v1/webhooks/{id}/ping, wait 10 seconds, GET /api/v1/webhooks/{id}/deliveries.
    Done when the ping is "delivered". Otherwise report "failure" and "httpStatus", and change nothing else.
 On 401 stop: the key ended. On 403 stop and tell me which group or right is missing. On 429 wait a minute.
-Do not delete, pause or rotate webhooks you did not make.
+Do not delete, pause or rotate webhooks you did not make. Delete agent.key when you are done.
 ```
 
 ### When a management key ends
@@ -218,9 +246,11 @@ Do not delete, pause or rotate webhooks you did not make.
 
 ## Keys and leaks
 
-- **New secret** retires the old one. Messages sent afterwards need the new one.
-- **The secret leaked?** Choose **Delete it, the secret leaked**. Its data groups get new keys, so it cannot open data
-  stored from then on. Data it could already open stays open to whoever has it.
+- **New secret** retires the old one. You can give a new public key at the same time.
+- **The private key leaked?** Choose **Delete it, its private key leaked**. Its data groups get new keys, so the leaked key
+  cannot open data stored from then on. Data it could already open stays open to whoever has it.
+- **Only the signing secret leaked?** Make a new secret. No data is exposed, but someone could fake messages to you.
+- **You lost the private key?** VitalStream cannot help: make a new key pair and a new secret. Old messages stay closed.
 - A full key replacement or account recovery stops every webhook. **Create a replacement secret** starts it again.
-- The secret opens health data. Keep it in a secret manager, and never in code, logs or chats.
+- Keep the private key in a file only your server can read. Never put it in code, logs or chats.
 - The receiver and anyone between can see which record types changed and when, but not their content.

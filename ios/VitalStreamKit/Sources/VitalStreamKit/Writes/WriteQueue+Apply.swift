@@ -21,6 +21,9 @@ extension WriteQueue {
             } else if overCap(write.credentialId) {
                 hold(write.requiringConfirmation())
             } else {
+                // A poll that was given up on may still be applying it when the next one gets the same item.
+                inFlight.insert(write.id)
+                defer { inFlight.remove(write.id) }
                 await apply(write, confirmed: false)
             }
         } catch WriteRejection.unavailable {

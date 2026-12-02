@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace VitalStream.Core.Migrations
 {
-    /// <summary>Management keys: what they seal webhook keys to, and which webhooks they made.</summary>
+    /// <summary>Which management key made a webhook.</summary>
     public partial class ManagementKeys : Migration
     {
         /// <inheritdoc />
@@ -20,22 +20,10 @@ namespace VitalStream.Core.Migrations
                 type: "uuid",
                 nullable: true);
 
-            migrationBuilder.AddColumn<byte[]>(
-                name: "escrow_public_key",
-                table: "api_credentials",
-                type: "bytea",
-                nullable: true);
-
             migrationBuilder.AddColumn<Guid>(
                 name: "issued_by",
                 table: "api_credentials",
                 type: "uuid",
-                nullable: true);
-
-            migrationBuilder.AddColumn<byte[]>(
-                name: "sealed_key_hash",
-                table: "api_credentials",
-                type: "bytea",
                 nullable: true);
         }
 
@@ -47,15 +35,7 @@ namespace VitalStream.Core.Migrations
                 table: "webhooks");
 
             migrationBuilder.DropColumn(
-                name: "escrow_public_key",
-                table: "api_credentials");
-
-            migrationBuilder.DropColumn(
                 name: "issued_by",
-                table: "api_credentials");
-
-            migrationBuilder.DropColumn(
-                name: "sealed_key_hash",
                 table: "api_credentials");
         }
     }

@@ -18,7 +18,8 @@ namespace VitalStream.Authentication.Credentials;
 /// transaction, after the account row is locked, so a credential saved before it is seen and one saved after it
 /// already wraps the new epoch (see <see cref="CredentialIssuer"/>). A credential qualifies only by what it holds, never
 /// by its scopes text: its row's integrity tag holds, and its wrap of the previous epoch opens under its access key
-/// (opened from the copy sealed under this session's root key) to the key stored for that epoch. A scope added in the
+/// (opened from the copy sealed under this session's root key) to the key stored for that epoch; a receiver's group must be in
+/// its tagged scopes. A scope added in the
 /// database therefore earns nothing. A credential whose key material does not open is skipped and named in a notice;
 /// one bad row never stops the rotation. Revoked credentials hold no access key and get nothing; that is what keeps a
 /// credential revoked as leaked away from data uploaded after the rotation.
@@ -42,7 +43,7 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
 
         // Credentials made before a full rotation hold an access key sealed under the previous root key; see the README.
         var holders = await context.ApiCredentials.AsNoTracking()
-            .Where(c => c.RevokedAt == null && c.ExpiresAt > now && c.SealedAccessKey != null && c.KeyEpoch == user.KeyEpoch)
+            .Where(c => c.RevokedAt == null && c.ExpiresAt > now && (c.SealedAccessKey != null || c.PublicKey != null) && c.KeyEpoch == user.KeyEpoch)
             .Join(
                 context.KeyWraps.AsNoTracking().Where(w => w.Kind == KeyWrapKind.Credential && w.Group == group && w.GroupEpoch == previous),
                 c => c.Id,
@@ -95,9 +96,17 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
             return null;
         }
 
+        // Sealed to a receiver: the tag says which groups and which public key, and nothing else is needed.
+        if (credential.PublicKey is not null)
+        {
+            return CredentialScopes.AllGroups(credential.Scopes).Contains(held.Group!.Value)
+                ? CredentialKeyRows.ReceiverWrap(credential, held.Group!.Value, groupEpoch, groupKey)
+                : null;
+        }
+
         try
         {
-            using var access = OpenAccess(keys, credential);
+            using var access = CredentialAccessKey.OpenWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential), credential.SealedAccessKey!);
             using var opened = CredentialKeyRows.OpenGroupWrap(access, held);
             return CryptographicOperations.FixedTimeEquals(GroupKeys.PublicKeyBytes(opened), previousKey)
                 ? CredentialKeyRows.GroupWrap(access, credential, held.Group!.Value, groupEpoch, groupKey)
@@ -107,21 +116,5 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
         {
             return null;
         }
-    }
-
-    // An escrowed key (a webhook made through a management key) counts only with its hash in the checked tag: anyone who
-    // holds a group key could otherwise seal an access key of their own choice and be handed the next group key.
-    private static CredentialAccessKey OpenAccess(UnlockedKeys keys, ApiCredential credential)
-    {
-        var slot = CredentialKeyRows.AccessSlot(credential);
-        var sealedKey = credential.SealedAccessKey!;
-        if (sealedKey.Length != AccessKeyEscrow.SealedSize)
-        {
-            return CredentialAccessKey.OpenWithRootKey(keys.RootKey, slot, sealedKey);
-        }
-
-        return credential.SealedKeyHash is { } hash && CryptographicOperations.FixedTimeEquals(hash, SHA256.HashData(sealedKey))
-            ? CredentialAccessKey.OpenEscrowed(keys.RootKey, slot, sealedKey)
-            : throw new CryptographicException("The sealed access key is not the one the server stored.");
     }
 }

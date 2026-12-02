@@ -193,7 +193,7 @@ public sealed class WebhookHardeningTests
 
         Assert.Equal(HttpStatusCode.TooManyRequests, await PostAsync(stage, $"{id}/rotate"));
         Assert.True(await MayDeliverAsync(stage.Host, stage.UserId, id));
-        var port = await stage.Browser.PostAsync("/account/webhooks", new { name = "port", url = "https://hooks.example.test:22/", groups = new[] { "activity" } });
+        var port = await stage.Browser.PostAsync("/account/webhooks", new { name = "port", url = "https://hooks.example.test:22/", publicKey = ReceiverKey.PublicText, groups = new[] { "activity" } });
         Assert.Equal(HttpStatusCode.BadRequest, port.StatusCode);
     }
 

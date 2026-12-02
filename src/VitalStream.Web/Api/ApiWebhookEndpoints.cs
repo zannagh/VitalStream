@@ -21,10 +21,10 @@ public static class ApiWebhookEndpoints
         ArgumentNullException.ThrowIfNull(api);
         var hooks = api.MapGroup("/webhooks").WithTags("webhooks");
         hooks.MapGet(string.Empty, ListAsync).Produces<IReadOnlyList<WebhookView>>();
+        hooks.MapGet("/keys", KeysAsync).Produces<ApiManagementKeys>().Produces(StatusCodes.Status403Forbidden);
         hooks.MapGet("/{id:guid}", GetAsync).Produces<WebhookView>().Produces(StatusCodes.Status404NotFound);
         Issues(hooks.MapPost(string.Empty, CreateAsync)).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status422UnprocessableEntity);
-        Issues(hooks.MapPut("/{id:guid}/groups", SetGroupsAsync)).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
-        Issues(hooks.MapPost("/{id:guid}/rotate", RotateAsync)).Produces(StatusCodes.Status404NotFound);
+        Issues(hooks.MapPost("/{id:guid}/rotate", RotateAsync)).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
         Changes(hooks.MapPost("/{id:guid}/pause", PauseAsync), StatusCodes.Status204NoContent);
         Changes(hooks.MapPost("/{id:guid}/resume", ResumeAsync), StatusCodes.Status204NoContent);
         Changes(hooks.MapDelete("/{id:guid}", DeleteAsync), StatusCodes.Status204NoContent);
@@ -59,16 +59,38 @@ public static class ApiWebhookEndpoints
             ? Results.Ok(hook)
             : Results.NotFound();
 
-    /// <summary>Makes a webhook for some of the key's groups. The answer holds its secret, once.</summary>
-    private static async Task<IResult> CreateAsync(
-        WebhookRequest body, ApiCaller caller, BoundContextFactory contexts, WebhookIssuer issuer, CancellationToken cancellationToken)
+    /// <summary>The group keys this key may hand out, sealed to the agent.</summary>
+    private static async Task<IResult> KeysAsync(ApiCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
     {
         if (!MayManage(caller))
         {
             return Forbidden();
         }
 
-        if (WebhookEndpoints.Spec(body) is not { } spec)
+        var manager = caller.Credential;
+        var granted = CredentialScopes.GrantGroups(manager.Scopes);
+        await using var context = contexts.For(manager.UserId);
+        var wraps = await context.KeyWraps.AsNoTracking()
+            .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == manager.Id && granted.Contains(w.Group!.Value))
+            .OrderBy(w => w.Group).ThenBy(w => w.GroupEpoch)
+            .ToListAsync(cancellationToken);
+        return Results.Ok(new ApiManagementKeys(
+            manager.UserId,
+            manager.Id,
+            manager.KeyEpoch,
+            [.. wraps.Select(w => new AgentWrap(w.Id, TypeGroupNames.NameOf(w.Group!.Value), w.GroupEpoch!.Value, w.Nonce, w.Ciphertext))]));
+    }
+
+    /// <summary>Makes a webhook for some of the key's groups. The answer holds its signing secret, once.</summary>
+    private static async Task<IResult> CreateAsync(ApiWebhookCreate body, ApiCaller caller, WebhookIssuer issuer, CancellationToken cancellationToken)
+    {
+        if (!MayManage(caller))
+        {
+            return Forbidden();
+        }
+
+        if (WebhookEndpoints.Spec(new WebhookRequest(body.Name, body.Url, body.PublicKey, body.Groups, body.ExpiresInDays)) is not { } spec
+            || Source(caller, body.CredentialId, body.Wraps) is not { } source)
         {
             return Results.BadRequest();
         }
@@ -78,17 +100,26 @@ public static class ApiWebhookEndpoints
             return Forbidden();
         }
 
-        await using var context = contexts.For(caller.Credential.UserId);
-        var source = await ManagementKeySource.LoadAsync(context, caller.Credential, caller.Secret, cancellationToken);
         var (outcome, issued) = await issuer.IssueAsync(caller.Credential.UserId, source, spec, existing: null, cancellationToken);
         return WebhookEndpoints.Answer(outcome, issued);
     }
 
-    /// <summary>Changes a webhook's groups. That makes a new secret, which the answer holds, once.</summary>
-    private static async Task<IResult> SetGroupsAsync(
-        Guid id, ApiWebhookGroups body, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+    /// <summary>Makes a new signing secret, which the answer holds, once; can change the receiver key and the groups too.</summary>
+    private static async Task<IResult> RotateAsync(
+        Guid id, ApiWebhookReissue body, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
-        var groups = new SortedSet<TypeGroup>();
+        if (await RefusalAsync(id, caller, contexts, cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
+        // The wraps are sealed to one public key, so it is always named.
+        if (!ClientPublicKey.TryParse(body.PublicKey, out var publicKey) || Source(caller, body.CredentialId, body.Wraps) is not { } source)
+        {
+            return Results.BadRequest();
+        }
+
+        SortedSet<TypeGroup>? groups = null;
         foreach (var name in body.Groups ?? [])
         {
             if (!TypeGroupNames.TryParse(name, out var group))
@@ -96,35 +127,21 @@ public static class ApiWebhookEndpoints
                 return Results.BadRequest();
             }
 
-            groups.Add(group);
+            (groups ??= []).Add(group);
         }
 
-        if (groups.Count == 0)
+        if (groups is not null && !MayGrant(caller, groups))
         {
-            return Results.BadRequest();
+            return Forbidden();
         }
 
-        return MayGrant(caller, groups) ? await ReissueAsync(id, [.. groups], caller, contexts, webhooks, cancellationToken) : Forbidden();
-    }
-
-    /// <summary>Makes a new secret, which the answer holds, once; the old one is retired.</summary>
-    private static Task<IResult> RotateAsync(
-        Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
-        ReissueAsync(id, null, caller, contexts, webhooks, cancellationToken);
-
-    private static async Task<IResult> ReissueAsync(
-        Guid id, IReadOnlyList<TypeGroup>? groups, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken)
-    {
-        if (await RefusalAsync(id, caller, contexts, cancellationToken) is { } refusal)
-        {
-            return refusal;
-        }
-
-        await using var context = contexts.For(caller.Credential.UserId);
-        var source = await ManagementKeySource.LoadAsync(context, caller.Credential, caller.Secret, cancellationToken);
-        var (outcome, issued) = await webhooks.RotateAsync(caller.Credential.UserId, source, id, groups, cancellationToken);
+        var (outcome, issued) = await webhooks.RotateAsync(
+            caller.Credential.UserId, source, id, publicKey, groups is null ? null : [.. groups], cancellationToken);
         return WebhookEndpoints.Answer(outcome, issued);
     }
+
+    private static AgentKeySource? Source(ApiCaller caller, Guid credentialId, IReadOnlyList<AgentWrap>? wraps) =>
+        credentialId != Guid.Empty && wraps is { Count: > 0 and <= AgentKeySource.MaxWraps } ? new AgentKeySource(caller.Credential, credentialId, wraps) : null;
 
     private static Task<IResult> PauseAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
         SetPausedAsync(id, true, caller, contexts, webhooks, cancellationToken);

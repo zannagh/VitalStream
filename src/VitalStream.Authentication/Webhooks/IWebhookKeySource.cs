@@ -5,12 +5,15 @@ using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Webhooks;
 
-/// <summary>Where a new webhook's group keys come from: an unlocked session, or a management key's own wraps.</summary>
+/// <summary>Where a new webhook's sealed group keys come from: an unlocked session, or an agent that sealed them itself.</summary>
 public interface IWebhookKeySource
 {
     /// <summary>Gets the management key that issues; null for the owner's session.</summary>
     Guid? IssuedBy { get; }
 
-    /// <summary>Fills the credential's key material and returns its group wraps; null when there are no current keys for all groups.</summary>
-    List<KeyWrap>? Prepare(ApiCredential credential, byte[] secret, User user, IReadOnlyList<TypeGroup> groups);
+    /// <summary>Gets the id of the new key; the wraps are bound to it.</summary>
+    Guid CredentialId { get; }
+
+    /// <summary>The group wraps for <paramref name="credential"/>; null when there are no current keys for the groups.</summary>
+    List<KeyWrap>? Wraps(ApiCredential credential, User user, IReadOnlyList<TypeGroup> groups);
 }
