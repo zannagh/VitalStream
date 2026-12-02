@@ -8,8 +8,9 @@ struct NoticeSection: View {
     var body: some View {
         if let notice = pairing.notice {
             Section {
-                Label(notice, systemImage: "exclamationmark.triangle")
+                Label(notice, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
+                    .accessibilityLabel("Problem: \(notice)")
             }
         }
     }
