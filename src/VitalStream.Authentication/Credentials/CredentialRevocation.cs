@@ -105,7 +105,7 @@ public sealed class CredentialRevocation(
             credential.AccessWrapCiphertext = null;
             credential.SealedAccessKey = null;
             credential.RowMac = authentic ? integrity.Tag(credential) : null;
-            context.Notices.Add(NoticeRows.New(userId, NoticeKind.CredentialRevoked, now, credentialId: credentialId));
+            context.Notices.Add(NoticeRows.New(userId, CredentialScopes.IsHook(credential.Scopes) ? NoticeKind.WebhookRevoked : NoticeKind.CredentialRevoked, now, credentialId: credentialId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return (credential, groups);
@@ -125,6 +125,6 @@ public sealed class CredentialRevocation(
             .Select(w => w.Group!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
-        return [.. wrapped.Union(CredentialScopes.ReadGroups(credential.Scopes)).Order()];
+        return [.. wrapped.Union(CredentialScopes.ReadGroups(credential.Scopes)).Union(CredentialScopes.HookGroups(credential.Scopes)).Order()];
     }
 }

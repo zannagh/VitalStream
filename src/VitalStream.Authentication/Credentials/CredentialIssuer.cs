@@ -74,6 +74,31 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         }
     }
 
+    /// <summary>Whether the stored epochs of <paramref name="groups"/> are exactly the wrapped ones; call with the account locked.</summary>
+    internal static async Task<bool> CoversAsync(VitalStreamDbContext context, List<KeyWrap> wraps, IReadOnlyList<TypeGroup> groups, CancellationToken cancellationToken)
+    {
+        var stored = await context.GroupKeys.AsNoTracking()
+            .Where(g => groups.Contains(g.Group))
+            .Select(g => new { g.Group, g.GroupEpoch })
+            .ToListAsync(cancellationToken);
+        var wrapped = wraps.Select(w => new { Group = w.Group!.Value, GroupEpoch = w.GroupEpoch!.Value }).ToHashSet();
+        return stored.Count == wrapped.Count && stored.All(wrapped.Contains);
+    }
+
+    // A fresh entity per attempt, so a retried attempt never sees rows a failed one was tracking.
+    internal static ApiCredential Copy(ApiCredential c) => new()
+    {
+        Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
+        AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
+        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac,
+    };
+
+    internal static KeyWrap Copy(KeyWrap w) => new()
+    {
+        Id = w.Id, UserId = w.UserId, Kind = w.Kind, Group = w.Group, GroupEpoch = w.GroupEpoch, CredentialId = w.CredentialId,
+        KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
+    };
+
     // Fills the credential's key material and returns its group wraps. Runs under the vault entry's lock.
     private static List<KeyWrap> Prepare(ApiCredential credential, byte[] secret, UnlockedKeys keys, IReadOnlyList<TypeGroup> groups)
     {
@@ -107,12 +132,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
                 return true;
             }
 
-            var stored = await context.GroupKeys.AsNoTracking()
-                .Where(g => groups.Contains(g.Group))
-                .Select(g => new { g.Group, g.GroupEpoch })
-                .ToListAsync(cancellationToken);
-            var wrapped = wraps.Select(w => new { Group = w.Group!.Value, GroupEpoch = w.GroupEpoch!.Value }).ToHashSet();
-            if (stored.Count != wrapped.Count || !stored.All(wrapped.Contains))
+            if (!await CoversAsync(context, wraps, groups, cancellationToken))
             {
                 return false;
             }
@@ -131,18 +151,4 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
             return true;
         });
     }
-
-    // A fresh entity per attempt, so a retried attempt never sees rows a failed one was tracking.
-    private static ApiCredential Copy(ApiCredential c) => new()
-    {
-        Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
-        AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
-        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac,
-    };
-
-    private static KeyWrap Copy(KeyWrap w) => new()
-    {
-        Id = w.Id, UserId = w.UserId, Kind = w.Kind, Group = w.Group, GroupEpoch = w.GroupEpoch, CredentialId = w.CredentialId,
-        KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
-    };
 }

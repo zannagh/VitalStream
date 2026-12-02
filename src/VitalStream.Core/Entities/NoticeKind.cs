@@ -125,4 +125,16 @@ public enum NoticeKind
     /// material was dropped and it needs a replacement, made from the API access page.
     /// </summary>
     CredentialStopped,
+
+    /// <summary>A webhook was made, or got a new secret; <see cref="Notice.CredentialId"/> names its key.</summary>
+    WebhookCreated,
+
+    /// <summary>A webhook was deleted, or its former secret was retired.</summary>
+    WebhookRevoked,
+
+    /// <summary>A full key replacement or recovery stopped a webhook; it needs a replacement secret.</summary>
+    WebhookStopped,
+
+    /// <summary>A webhook was paused because its deliveries kept failing.</summary>
+    WebhookPaused,
 }

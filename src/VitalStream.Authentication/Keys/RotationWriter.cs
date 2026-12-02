@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
@@ -101,7 +102,7 @@ public sealed class RotationWriter(
             (credential.AccessWrapNonce, credential.AccessWrapCiphertext, credential.SealedAccessKey) = (null, null, null);
             if (credential.ExpiresAt > now)
             {
-                context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialStopped, now, credentialId: credential.Id));
+                context.Notices.Add(NoticeRows.New(rotation.UserId, CredentialScopes.IsHook(credential.Scopes) ? NoticeKind.WebhookStopped : NoticeKind.CredentialStopped, now, credentialId: credential.Id));
             }
         }
 

@@ -20,6 +20,12 @@ public static class CredentialScopes
 
     public const string WritesRead = "writes:read";
 
+    /// <summary>
+    /// <c>hook:&lt;group&gt;</c>: the groups a webhook's key material covers. Only <c>Webhooks</c> code makes these
+    /// (<see cref="From"/> never does), and a credential that has one never authenticates an API request.
+    /// </summary>
+    public const string HookPrefix = "hook:";
+
     private const int MaxEntries = 64;
 
     /// <summary>The sorted scopes of <paramref name="request"/>; null when it names nothing, or anything unknown, blocked or not consented to.</summary>
@@ -79,10 +85,17 @@ public static class CredentialScopes
     public static IReadOnlyList<string> GroupTypes(string group) => [.. WriteTiers.StandardTypes(group).Where(IsWritable)];
 
     /// <summary>The groups a credential with <paramref name="scopes"/> may read.</summary>
-    public static IReadOnlyList<TypeGroup> ReadGroups(IEnumerable<string> scopes) =>
+    public static IReadOnlyList<TypeGroup> ReadGroups(IEnumerable<string> scopes) => Groups(scopes, ReadPrefix);
+
+    public static bool IsHook(IEnumerable<string> scopes) => scopes.Any(s => s.StartsWith(HookPrefix, StringComparison.Ordinal));
+
+    /// <summary>The groups a webhook with <paramref name="scopes"/> delivers.</summary>
+    public static IReadOnlyList<TypeGroup> HookGroups(IEnumerable<string> scopes) => Groups(scopes, HookPrefix);
+
+    private static IReadOnlyList<TypeGroup> Groups(IEnumerable<string> scopes, string prefix) =>
         [.. scopes
-            .Where(s => s.StartsWith(ReadPrefix, StringComparison.Ordinal))
-            .Select(s => TypeGroupNames.TryParse(s[ReadPrefix.Length..], out var group) ? group : (TypeGroup?)null)
+            .Where(s => s.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(s => TypeGroupNames.TryParse(s[prefix.Length..], out var group) ? group : (TypeGroup?)null)
             .OfType<TypeGroup>()
             .Distinct()];
 

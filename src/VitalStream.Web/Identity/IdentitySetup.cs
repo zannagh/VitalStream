@@ -14,6 +14,7 @@ using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Sync;
+using VitalStream.Web.Webhooks;
 
 namespace VitalStream.Web.Identity;
 
@@ -87,5 +88,6 @@ public static class IdentitySetup
         account.MapDevices();
         account.MapDeviceData();
         account.MapCredentials();
+        account.MapWebhooks();
     }
 }

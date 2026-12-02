@@ -62,6 +62,8 @@ public sealed class SyntheticAccount
         await using var context = database.CreateContext(User.Id);
         context.AddRange(User, GroupKey, Credential, Device, DataKey, Sample);
         context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession(), NewNotice(), NewAppleAccount());
+        var webhook = NewWebhook();
+        context.AddRange(webhook, NewDelivery(webhook.Id));
         await context.SaveChangesAsync();
     }
 
@@ -84,6 +86,17 @@ public sealed class SyntheticAccount
     private Session NewSession() => new()
     {
         Id = Guid.NewGuid(), UserId = User.Id, IdHash = Bytes(), CreatedAt = Now, LastSeenAt = Now, ExpiresAt = Now.AddHours(12),
+    };
+
+    private Webhook NewWebhook() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, CredentialId = Credential.Id, Url = "https://hooks.example.test/in",
+        SealedSigningKey = Bytes(), CreatedAt = Now,
+    };
+
+    private WebhookDelivery NewDelivery(Guid webhookId) => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, WebhookId = webhookId, CreatedAt = Now,
     };
 
     private Notice NewNotice() => new()
