@@ -89,7 +89,8 @@ public static class ApiWebhookEndpoints
             return Forbidden();
         }
 
-        if (WebhookEndpoints.Spec(new WebhookRequest(body.Name, body.Url, body.PublicKey, body.Groups, body.ExpiresInDays)) is not { } spec
+        // The owner confirmed location and device data, if any, when making the management key.
+        if (WebhookEndpoints.Spec(new WebhookRequest(body.Name, body.Url, body.PublicKey, body.Groups, body.ExpiresInDays, body.Groups)) is not { } spec
             || Source(caller, body.CredentialId, body.Wraps) is not { } source)
         {
             return Results.BadRequest();
