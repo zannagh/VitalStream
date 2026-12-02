@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
@@ -114,7 +115,9 @@ public static class WebhookEndpoints
         var groups = new SortedSet<TypeGroup>();
         foreach (var text in names)
         {
-            if (!TypeGroupNames.TryParse(text, out var group))
+            // Location and device data show where and when the owner was, so they need the owner's confirmation.
+            var confirmed = !ContextData.IsContextGroup(text) || body.ConfirmedGroups?.Contains(text) == true;
+            if (!TypeGroupNames.TryParse(text, out var group) || !confirmed)
             {
                 return null;
             }
