@@ -151,6 +151,8 @@ public sealed class ManagementApiTests
         {
             new { name = "x", manage = true, groups = new[] { "sleep" } },
             new { name = "x", manage = true, groups = new[] { "sleep" }, publicKey = "not a key" },
+            new { name = "x", manage = true, publicKey, groups = new[] { "location" } },
+            new { name = "x", manage = true, publicKey, groups = new[] { "device" }, confirmedGroups = new[] { "location" } },
             new { name = "x", manage = true, publicKey, groups = Array.Empty<string>() },
             new { name = "x", manage = true, publicKey, groups = new[] { "unknown" } },
             new { name = "x", publicKey, groups = new[] { "sleep" } },
