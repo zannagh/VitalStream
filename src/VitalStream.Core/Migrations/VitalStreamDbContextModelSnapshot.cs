@@ -987,6 +987,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset>("CaughtUpAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("caught_up_at");
+
                     b.Property<int>("ConsecutiveFailures")
                         .HasColumnType("integer")
                         .HasColumnName("consecutive_failures");
@@ -1011,6 +1015,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_success_at");
 
+                    b.Property<DateTimeOffset?>("LastTurnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_turn_at");
+
                     b.Property<DateTimeOffset?>("LeasedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("leased_until");
@@ -1027,6 +1035,10 @@ namespace VitalStream.Core.Migrations
                         .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("sealed_signing_key");
+
+                    b.Property<long>("StartSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("start_seq");
 
                     b.Property<string>("State")
                         .IsRequired()
@@ -1128,6 +1140,35 @@ namespace VitalStream.Core.Migrations
                     b.HasIndex("UserId", "WebhookId", "CreatedAt");
 
                     b.ToTable("webhook_deliveries", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.WebhookUsage", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Meter")
+                        .HasColumnType("text")
+                        .HasColumnName("meter");
+
+                    b.Property<Guid>("Scope")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scope");
+
+                    b.Property<DateTimeOffset>("WindowStart")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_start");
+
+                    b.Property<long>("Used")
+                        .HasColumnType("bigint")
+                        .HasColumnName("used");
+
+                    b.HasKey("UserId", "Meter", "Scope", "WindowStart");
+
+                    b.ToTable("webhook_usage", (string)null);
 
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
@@ -1385,6 +1426,15 @@ namespace VitalStream.Core.Migrations
                         .HasForeignKey("UserId", "WebhookId")
                         .HasPrincipalKey("UserId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.WebhookUsage", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 #pragma warning restore 612, 618

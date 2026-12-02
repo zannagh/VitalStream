@@ -91,7 +91,7 @@ public sealed class CredentialRevocation(
             // The expiry of a row that fails its tag is not trusted (a database writer may have set it in the past so the
             // entry would be forgotten at once): such a row is anchored for good, since it may have been a webhook, which can live for good.
             var now = time.GetUtcNow();
-            var anchoredUntil = integrity.Verify(credential) ? credential.ExpiresAt : WebhookPolicy.NoExpiry;
+            var anchoredUntil = integrity.Verify(credential) && !CredentialScopes.IsHook(credential.Scopes) ? credential.ExpiresAt : WebhookPolicy.NoExpiry;
             anchors.RevokeCredential(userId, credentialId, anchoredUntil, now);
             await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)

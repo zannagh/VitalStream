@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Credentials;
@@ -19,7 +20,8 @@ namespace VitalStream.Authentication.Webhooks;
 /// with <c>hook:</c> scopes is made: a fresh access key wrapped under the new secret and sealed under the root key (so a
 /// group rotation can wrap the new group key for it), and wraps of exactly the chosen groups. Its stored verifier is
 /// random, so the secret authenticates nothing. A new secret keeps the hook's id, cursor and log; the former key
-/// material is revoked through <see cref="CredentialRevocation"/>, which anchors it outside Postgres.
+/// material is revoked in the same transaction, anchored outside Postgres right before the commit. If that commit fails
+/// for good, the hook stays stopped and can only be deleted: nothing is left live that the anchor calls revoked.
 /// </summary>
 public sealed class WebhookIssuer(
     BoundContextFactory contexts,
@@ -27,6 +29,8 @@ public sealed class WebhookIssuer(
     InstanceKeys instance,
     CredentialIntegrity credentials,
     WebhookIntegrity webhooks,
+    ManifestAnchors anchors,
+    IOptions<WebhookOptions> options,
     TimeProvider time)
 {
     /// <summary>Makes a webhook, or replaces the key material of <paramref name="existing"/>.</summary>
@@ -38,6 +42,11 @@ public sealed class WebhookIssuer(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        if (!options.Value.AllowsPort(new Uri(spec.Url).Port))
+        {
+            return (WebhookOutcome.PortRefused, null);
+        }
+
         User user;
         await using (var context = contexts.For(userId))
         {
@@ -110,6 +119,7 @@ public sealed class WebhookIssuer(
                 Url = spec.Url,
                 SealedSigningKey = WebhookSigningKey.Seal(instance.Pepper, credential.UserId, credential.Id, signing),
                 CreatedAt = existing?.CreatedAt ?? credential.CreatedAt,
+                CaughtUpAt = credential.CreatedAt,
             };
             webhook.RowMac = webhooks.Tag(webhook);
             return webhook;
@@ -125,6 +135,8 @@ public sealed class WebhookIssuer(
     private async Task<WebhookOutcome> SaveAsync(
         Webhook webhook, Guid? replaced, ApiCredential credential, List<KeyWrap> wraps, IReadOnlyList<TypeGroup> groups, CancellationToken cancellationToken)
     {
+        // Whether an earlier attempt of this call anchored the revocation; a repeat must not take it for another's.
+        var anchored = false;
         await using var outer = contexts.For(credential.UserId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -140,6 +152,11 @@ public sealed class WebhookIssuer(
                 return WebhookOutcome.Done;
             }
 
+            if (!await WebhookBudget.TryIssueAsync(context, credential.UserId, replaced is null ? null : webhook.Id, time.GetUtcNow(), cancellationToken))
+            {
+                return WebhookOutcome.TooOften;
+            }
+
             if (!await CredentialIssuer.CoversAsync(context, wraps, groups, cancellationToken))
             {
                 return WebhookOutcome.KeysChanged;
@@ -149,14 +166,46 @@ public sealed class WebhookIssuer(
             context.KeyWraps.AddRange(wraps.Select(CredentialIssuer.Copy));
             context.Notices.Add(NoticeRows.New(credential.UserId, NoticeKind.WebhookCreated, time.GetUtcNow(), credentialId: credential.Id));
             var outcome = await PutAsync(context, webhook, replaced, cancellationToken);
-            if (outcome == WebhookOutcome.Done)
+            if (outcome == WebhookOutcome.Done && replaced is { } old)
             {
-                await context.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                outcome = await RetireAsync(context, webhook.UserId, old, anchored, cancellationToken);
             }
 
+            if (outcome != WebhookOutcome.Done)
+            {
+                return outcome;
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+
+            // From here on the caller's cancellation is ignored, so the anchor and the database do not part.
+            if (replaced is { } retired && !anchored)
+            {
+                anchors.RevokeCredential(webhook.UserId, retired, WebhookPolicy.NoExpiry, time.GetUtcNow());
+                anchored = true;
+            }
+
+            await transaction.CommitAsync(CancellationToken.None);
             return outcome;
         });
+    }
+
+    // Takes the replaced key material away. Refused when it was revoked meanwhile (a deletion as leaked, say) or is not
+    // authentic: a new secret must not bring such a hook back.
+    private async Task<WebhookOutcome> RetireAsync(VitalStreamDbContext context, Guid userId, Guid replaced, bool anchored, CancellationToken cancellationToken)
+    {
+        var old = await context.ApiCredentials.SingleAsync(c => c.Id == replaced, cancellationToken);
+        if (old.RevokedAt is not null || !credentials.Verify(old) || (!anchored && anchors.IsCredentialRevoked(userId, replaced)))
+        {
+            return WebhookOutcome.Tampered;
+        }
+
+        var now = time.GetUtcNow();
+        await context.KeyWraps.Where(w => w.CredentialId == replaced).ExecuteDeleteAsync(cancellationToken);
+        (old.RevokedAt, old.AccessWrapNonce, old.AccessWrapCiphertext, old.SealedAccessKey) = (now, null, null, null);
+        old.RowMac = credentials.Tag(old);
+        context.Notices.Add(NoticeRows.New(userId, NoticeKind.WebhookRevoked, now, credentialId: replaced));
+        return WebhookOutcome.Done;
     }
 
     private static async Task<WebhookOutcome> PutAsync(VitalStreamDbContext context, Webhook webhook, Guid? replaced, CancellationToken cancellationToken)
@@ -169,11 +218,12 @@ public sealed class WebhookIssuer(
             }
 
             // Only what changes from now on is delivered.
+            var start = await SampleQueries.NewestChangeAsync(context, cancellationToken);
             context.Webhooks.Add(new Webhook
             {
                 Id = webhook.Id, UserId = webhook.UserId, CredentialId = webhook.CredentialId, Url = webhook.Url,
                 SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhook.RowMac,
-                Cursor = await SampleQueries.NewestChangeAsync(context, cancellationToken),
+                Cursor = start, StartSeq = start, CaughtUpAt = webhook.CaughtUpAt,
             });
             return WebhookOutcome.Done;
         }
@@ -186,6 +236,7 @@ public sealed class WebhookIssuer(
         }
 
         (row.CredentialId, row.Url, row.SealedSigningKey, row.RowMac) = (webhook.CredentialId, webhook.Url, webhook.SealedSigningKey, webhook.RowMac);
+        row.State = row.State == WebhookState.Stopped ? WebhookState.Active : row.State;
         return WebhookOutcome.Done;
     }
 }

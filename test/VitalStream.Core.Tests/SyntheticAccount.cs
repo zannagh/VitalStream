@@ -63,7 +63,7 @@ public sealed class SyntheticAccount
         context.AddRange(User, GroupKey, Credential, Device, DataKey, Sample);
         context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession(), NewNotice(), NewAppleAccount());
         var webhook = NewWebhook();
-        context.AddRange(webhook, NewDelivery(webhook.Id));
+        context.AddRange(webhook, NewDelivery(webhook.Id), NewUsage());
         await context.SaveChangesAsync();
     }
 
@@ -93,6 +93,8 @@ public sealed class SyntheticAccount
         Id = Guid.NewGuid(), UserId = User.Id, CredentialId = Credential.Id, Url = "https://hooks.example.test/in",
         SealedSigningKey = Bytes(), CreatedAt = Now,
     };
+
+    private WebhookUsage NewUsage() => new() { UserId = User.Id, WindowStart = Now, Used = 1 };
 
     private WebhookDelivery NewDelivery(Guid webhookId) => new()
     {

@@ -28,6 +28,12 @@ public static class WebhookPolicy
     /// <summary>The most pings and redeliveries an account may ask for within a minute.</summary>
     public const int AccountManualPerMinute = 10;
 
+    /// <summary>The most new secrets of one webhook within a day.</summary>
+    public const int RotationsPerDay = 10;
+
+    /// <summary>The most webhooks made and new secrets of an account within a day.</summary>
+    public const int IssuesPerDay = 50;
+
     /// <summary>This many failed attempts in a row pause the webhook.</summary>
     public const int MaxConsecutiveFailures = 10;
 
@@ -42,6 +48,12 @@ public static class WebhookPolicy
 
     /// <summary>The expiry of a webhook that does not expire.</summary>
     public static readonly DateTimeOffset NoExpiry = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>How long a worker stays with one account in a round.</summary>
+    public static readonly TimeSpan AccountTurn = TimeSpan.FromSeconds(30);
+
+    /// <summary>A webhook behind for this long may have missed deletions, whose markers are purged; a resync follows.</summary>
+    public static readonly TimeSpan ResyncAfter = Uploads.DeletedSamplePurge.TombstoneLifetime - TimeSpan.FromDays(1);
 
     public static readonly TimeSpan LogRetention = TimeSpan.FromDays(7);
 

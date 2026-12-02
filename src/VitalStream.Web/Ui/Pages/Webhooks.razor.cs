@@ -120,9 +120,10 @@ public partial class Webhooks
 
         var message = outcome.Status switch
         {
-            StatusCodes.Status400BadRequest => "Give it a name, an address that starts with https://, and at least one group.",
+            StatusCodes.Status400BadRequest => "Give it a name, an address that starts with https:// on an allowed port (normally 443 or 8443), and at least one group.",
             StatusCodes.Status404NotFound => "That webhook does not exist.",
             StatusCodes.Status409Conflict => "Your keys changed meanwhile, this session is locked, or the webhook failed an integrity check. Unlock again and retry.",
+            StatusCodes.Status429TooManyRequests => "Too many webhooks or new secrets today. Try again tomorrow.",
             StatusCodes.Status422UnprocessableEntity => "You have the most webhooks an account can have. Delete one first.",
             var status => CommonMessages.For(status),
         };
@@ -150,7 +151,7 @@ public partial class Webhooks
             "ping" => await Actions.PostAsync(Http, () => WebhookDeliveryEndpoints.PingAsync(id, Viewer, Manual, Http.RequestAborted)),
             _ => new PageOutcome(StatusCodes.Status400BadRequest, null),
         };
-        Finish(outcome, parts[0], "That could not be done.");
+        Finish(outcome, parts[0], "That could not be done. A stopped webhook needs a new secret first.");
     }
 
     private async Task RedeliverAsync()
@@ -158,7 +159,7 @@ public partial class Webhooks
         var outcome = await Actions.PostAsync(
             Http,
             () => WebhookDeliveryEndpoints.RedeliverAsync(LogId ?? Guid.Empty, Field("Delivery"), Viewer, Manual, Http.RequestAborted));
-        Finish(outcome, "again", "That could not be sent again.");
+        Finish(outcome, "again", "That could not be sent again. The webhook must be active.");
     }
 
     private Guid Field(string name) => Guid.TryParse(Http.Request.Form[name], out var id) ? id : Guid.Empty;

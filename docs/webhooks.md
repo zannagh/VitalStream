@@ -19,7 +19,7 @@ A `POST` with a JSON body and these headers:
 
 | Header | Meaning |
 | --- | --- |
-| `X-VitalStream-Event` | `records` or `ping` |
+| `X-VitalStream-Event` | `records`, `ping` or `resync` |
 | `X-VitalStream-Delivery` | The message id. A retry has the same id. |
 | `X-VitalStream-Timestamp` | When this try was signed, in seconds since 1970 |
 | `X-VitalStream-Signature` | `v1=` and the signature in hex |
@@ -47,6 +47,8 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
 ```
 
 - Byte values are base64. Times are microseconds since 1970, UTC.
+- `resync` has no records. It means deletions may have been missed. **Drop every record this webhook sent you.** All that
+  still exist come again in the next messages.
 - A ping has no `keys` and no `records`. Ignore fields you do not know.
 - A message holds at most 200 records. Messages of a webhook come one at a time and in order.
 - `deleted` means: remove the record with that `uuid`. A record you have never seen can be deleted too.
@@ -132,13 +134,21 @@ Everything needed is in the message and the secret. `canon(…)` joins fields, e
 
 - The next try comes after 30 seconds, then twice as long each time, at most one hour.
 - After 10 failures in a row the webhook pauses and you get a notice. **Resume** continues where it stopped.
-- Deletions are kept 30 days. A webhook paused longer misses older ones.
+- Deletions are kept 30 days. A webhook that was behind for 29 days sends a `resync` first.
+- A paused webhook sends no records, and what you asked to send again is cancelled. A test ping still works.
 - Redirects are never followed. The address must be public: private, local and cloud-internal addresses are refused at
   every try.
 - The log (status, tries, duration) is kept 7 days. Message bodies are never stored.
-- Limits per account: 10 webhooks, 60 tries a minute, 1 GiB a day, 10 pings or resends a minute.
+- Limits per account: 10 webhooks, 60 tries a minute, 1 GiB a day, 10 pings or resends a minute, 50 new webhooks or
+  secrets a day (10 per webhook).
 
-The operator can turn sending off with `VitalStream:Webhooks:Deliver=false`.
+## Settings for the operator
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `VitalStream:Webhooks:Deliver` | `true` | `false` stops all sending; messages wait |
+| `VitalStream:Webhooks:AllowedPorts` | 443, 8443 | Ports an address may use |
+| `VitalStream:Webhooks:BlockedNetworks` | none | More networks to refuse, for example your own public range (`203.0.113.0/24`) |
 
 ## Keys and leaks
 

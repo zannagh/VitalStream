@@ -42,6 +42,34 @@ public sealed class WebhookResults(BoundContextFactory contexts, TimeProvider ti
         });
     }
 
+    /// <summary>The gate refuses the hook: it is marked stopped, and what waited is given up, until it gets a new secret or is resumed.</summary>
+    public async Task StopAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        await context.Webhooks.Where(h => h.Id == webhookId)
+            .ExecuteUpdateAsync(u => u.SetProperty(h => h.State, WebhookState.Stopped), cancellationToken);
+        await CancelAsync(context, webhookId, manualOnly: false, cancellationToken);
+    }
+
+    /// <summary>An attempt could not be made at all (a damaged row, say): it counts as a failure, and what was asked for is given up.</summary>
+    public async Task FaultAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        await CancelAsync(context, webhookId, manualOnly: true, cancellationToken);
+        if (await context.Webhooks.SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken) is { } webhook)
+        {
+            CountFailure(context, webhook, time.GetUtcNow());
+            await context.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    internal static Task CancelAsync(VitalStreamDbContext context, Guid webhookId, bool manualOnly, CancellationToken cancellationToken) =>
+        context.WebhookDeliveries
+            .Where(d => d.WebhookId == webhookId && d.Status == WebhookDeliveryStatus.Pending && (d.Manual || !manualOnly))
+            .ExecuteUpdateAsync(
+                u => u.SetProperty(d => d.Status, WebhookDeliveryStatus.Failed).SetProperty(d => d.Failure, WebhookSendResult.Cancelled),
+                cancellationToken);
+
     private void Note(WebhookDelivery row, WebhookSendResult result, long bytes, TimeSpan duration)
     {
         row.Attempts++;
@@ -60,23 +88,33 @@ public sealed class WebhookResults(BoundContextFactory contexts, TimeProvider ti
         var now = time.GetUtcNow();
         if (result.Succeeded)
         {
-            webhook.Cursor = Math.Max(webhook.Cursor, row.ThroughSeq);
+            webhook.Cursor = row.Event == WebhookEvent.Resync ? row.ThroughSeq : Math.Max(webhook.Cursor, row.ThroughSeq);
+            webhook.CaughtUpAt = row.Event == WebhookEvent.Resync ? now : webhook.CaughtUpAt;
             webhook.ConsecutiveFailures = 0;
             webhook.LastSuccessAt = now;
             webhook.NextAttemptAt = null;
             return;
         }
 
+        if (CountFailure(context, webhook, now))
+        {
+            // The cursor stays: resuming starts a new delivery at the same place.
+            row.Status = WebhookDeliveryStatus.Failed;
+        }
+    }
+
+    // True when that was one too many and the hook is paused.
+    private static bool CountFailure(VitalStreamDbContext context, Webhook webhook, DateTimeOffset now)
+    {
         webhook.ConsecutiveFailures++;
         webhook.NextAttemptAt = now + WebhookPolicy.Backoff(webhook.ConsecutiveFailures);
         if (webhook.ConsecutiveFailures < WebhookPolicy.MaxConsecutiveFailures || webhook.State != WebhookState.Active)
         {
-            return;
+            return false;
         }
 
-        // The cursor stays: resuming starts a new delivery at the same place.
-        row.Status = WebhookDeliveryStatus.Failed;
         webhook.State = WebhookState.Failing;
         context.Notices.Add(NoticeRows.New(webhook.UserId, NoticeKind.WebhookPaused, now, credentialId: webhook.CredentialId));
+        return true;
     }
 }

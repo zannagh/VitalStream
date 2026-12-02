@@ -58,6 +58,7 @@ else
             "timeout" => "no answer in time",
             "address" => "address not allowed or not found",
             "connection" => "could not connect",
+            "cancelled" => "cancelled",
             _ => string.Empty,
         };
         var state = d.Status switch { "delivered" => "Delivered", "failed" => "Failed", _ => "Waiting" };
