@@ -32,6 +32,7 @@ public static class NoticeText
         [NoticeKind.CredentialNewNetwork] = "An API credential was used from a new network, or for the first time.",
         [NoticeKind.CredentialKeyUnusable] = "An API credential did not get a group's new key, because its stored key data failed a check.",
         [NoticeKind.CredentialsStale] = "API credentials stopped working because the keys changed. Create them again to restore access.",
+        [NoticeKind.CredentialStopped] = "An API credential was stopped because the keys were replaced. Create a replacement on the API access page.",
         [NoticeKind.AppleLinked] = "An Apple account was linked. It can now be used to sign in.",
         [NoticeKind.SignInMethodsTaggedAtUpgrade] = "An update marked your existing passkeys and Apple link as trusted. Check that you recognise every one of them.",
         [NoticeKind.WriteUnverified] = "A phone reported an API write as done, but the written sample has not come back from the phone for a day.",

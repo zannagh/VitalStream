@@ -67,7 +67,7 @@ public sealed class RotationWriter(
         user.ManifestCounter = counter.Value;
         user.Manifest = rotation.SignManifest(counter.Value, instance.QueueSigningPublicKey);
         context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));
-        await NoticeStaleCredentialsAsync(context, rotation, now, cancellationToken);
+        await StopCredentialsAsync(context, rotation, now, cancellationToken);
 
         // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed: forgotten in the
         // anchor whatever the database says (a request there is what would let a reset happen).
@@ -88,13 +88,26 @@ public sealed class RotationWriter(
         return true;
     }
 
-    // API credentials are not carried into the new key epoch yet: the live ones stop authenticating (stale), and the
-    // owner is told once per key change.
-    private static async Task NoticeStaleCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
+    // A new root key stops every API credential. The access key of a credential is one secret key under two wrappers,
+    // and the server cannot give it a new key without the credential's secret: carrying it over would leave every
+    // new-epoch group key readable to anyone holding the old root key and a copy of the database. So the key material
+    // of each credential is dropped (its seals, its wrap under the secret and every group wrap), the row stays as a
+    // stopped credential (stale: its epoch is the old one), and the owner is told about each by name.
+    private static async Task StopCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (await context.ApiCredentials.AnyAsync(c => c.RevokedAt == null && c.ExpiresAt > now && c.KeyEpoch < rotation.KeyEpoch, cancellationToken))
+        var stopped = await context.ApiCredentials.Where(c => c.RevokedAt == null && c.KeyEpoch < rotation.KeyEpoch).ToListAsync(cancellationToken);
+        foreach (var credential in stopped)
         {
-            context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialsStale, now));
+            (credential.AccessWrapNonce, credential.AccessWrapCiphertext, credential.SealedAccessKey) = (null, null, null);
+            if (credential.ExpiresAt > now)
+            {
+                context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialStopped, now, credentialId: credential.Id));
+            }
+        }
+
+        if (stopped.Count > 0)
+        {
+            await context.KeyWraps.Where(w => w.Kind == KeyWrapKind.Credential).ExecuteDeleteAsync(cancellationToken);
         }
     }
 
