@@ -35,6 +35,33 @@ public sealed class WriteRulesTests
         Assert.Equal(WriteTier.Standard, WriteRules.TierOf(BodyMass));
     }
 
+    [Theory]
+    [InlineData("HKCategoryTypeIdentifierHeadache")]
+    [InlineData("HKCategoryTypeIdentifierSkippedHeartbeat")]
+    [InlineData("HKCategoryTypeIdentifierSleepChanges")]
+    public void SymptomTypes_AreRestricted_AndNotWritable(string type)
+    {
+        Assert.True(WriteTiers.IsRestricted(type));
+        Assert.False(WriteTiers.IsStandard(type));
+        Assert.False(WriteTiers.IsBlocked(type));
+        Assert.DoesNotContain(type, WritableTypes.All);
+    }
+
+    [Fact]
+    public void RouteTypes_AreBlocked_SoNoCredentialCanBeGrantedThem()
+    {
+        Assert.True(WriteTiers.IsBlocked("HKWorkoutRouteTypeIdentifier"));
+        Assert.False(WriteTiers.IsStandard("HKWorkoutRouteTypeIdentifier"));
+        Assert.Empty(WriteTiers.StandardTypes("routes"));
+        Assert.Empty(WriteTiers.StandardTypes("symptoms"));
+    }
+
+    [Theory]
+    [InlineData("HKQuantityTypeIdentifierRowingSpeed")]
+    [InlineData("HKCategoryTypeIdentifierSleepApneaEvent")]
+    [InlineData("HKCategoryTypeIdentifierHandwashingEvent")]
+    public void NewReadOnlyTypes_AreNotWritable(string type) => Assert.DoesNotContain(type, WritableTypes.All);
+
     [Fact]
     public void EveryGroupScope_ExpandsToStandardTypesOnly()
     {

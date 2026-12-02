@@ -70,6 +70,11 @@ struct SyncSections: View {
                 Task { await coordinator.syncNow() }
             }
             .disabled(coordinator.isSyncing)
+            Button("Allow new types in Health", systemImage: "heart.text.square") {
+                Task { await allowNewTypes() }
+            }
+            Text("After an update, Health lists the types it added. Ones you already answered are not asked again.")
+                .font(.footnote).foregroundStyle(.secondary)
         } else {
             Button("Allow access to Health and start syncing", systemImage: "heart.text.square") {
                 Task { await start() }
@@ -117,6 +122,15 @@ struct SyncSections: View {
         do {
             try await AppServices.shared.startSyncing()
             isEnabled = true
+            failure = nil
+        } catch {
+            failure = "Access to Health could not be requested."
+        }
+    }
+
+    private func allowNewTypes() async {
+        do {
+            try await AppServices.shared.allowNewTypes()
             failure = nil
         } catch {
             failure = "Access to Health could not be requested."

@@ -17,7 +17,10 @@ guide; the [README](../README.md) (API credentials, REST read API) is the refere
    two calls, not one transaction: the new secret is shown first, and if revoking the old credential fails the page says
    so and you revoke it from the list. Until the old one is revoked, scripts that use it keep working.
 
-Choosing the reproductive group needs an extra confirmation (a tick box on the form, and again when you replace such a credential).
+Choosing the reproductive, symptoms or routes group needs an extra confirmation each (one tick box per group on the form,
+and again when you replace such a credential). Symptoms are the 39 symptom categories; routes are workout routes (GPS
+locations), which a phone sends only when its owner turned that on in Settings, and which can never be written. A key
+made before these groups existed does not open them: groups added later get their keys through a key rotation.
 
 The page offers read access only. The credential opens the data groups you chose and nothing else: the choice is
 enforced by keys, not only by a setting.

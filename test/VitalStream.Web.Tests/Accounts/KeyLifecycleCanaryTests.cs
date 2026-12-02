@@ -73,7 +73,7 @@ public sealed class KeyLifecycleCanaryTests
             keys.RootKey.Export(root);
             return (List<byte[]>)[root, keys.IdentityKey!.Export(KeyBlobFormat.RawPrivateKey), .. keys.AllGroupKeys.Values.Select(k => k.Export(KeyBlobFormat.RawPrivateKey))];
         }, out var bytes));
-        Assert.Equal(12, bytes!.Count); // root, identity, 9 groups and the rotated vitals key
+        Assert.Equal(3 + Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length, bytes!.Count); // root, identity, every group and the rotated vitals key
         return bytes;
     }
 }

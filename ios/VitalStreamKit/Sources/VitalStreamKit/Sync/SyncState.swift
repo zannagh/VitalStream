@@ -26,6 +26,12 @@ public struct SyncState: Equatable, Sendable, Codable {
     public var nextGroup: String?
     /// A re-scan's history is still being read; it waits for an inexpensive network or charging.
     public var rescanPending: Bool
+    /// The types this app could sync at the last run (it knows them and holds the group's key), or nil before any run
+    /// that noted them. Only names of types the app knows, not what a person has.
+    public var knownTypes: [String]?
+    /// Types that appeared after the first run (a newer app, a group key that arrived). Their recent window is read at
+    /// once; their history waits for an inexpensive network or charging, as a re-scan's does, until it has been read.
+    public var newTypes: [String]
 
     public init(deviceId: UUID, now: Date) {
         self.deviceId = deviceId
@@ -36,6 +42,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         recentAnchors = [:]
         historyAnchors = [:]
         rescanPending = false
+        newTypes = []
     }
 
     /// A state written before scans were counted is scan 1; its `anchors` are not read.
@@ -51,6 +58,8 @@ public struct SyncState: Equatable, Sendable, Codable {
         pausedUntil = try container.decodeIfPresent(Date.self, forKey: .pausedUntil)
         nextGroup = try container.decodeIfPresent(String.self, forKey: .nextGroup)
         rescanPending = try container.decodeIfPresent(Bool.self, forKey: .rescanPending) ?? false
+        knownTypes = try container.decodeIfPresent([String].self, forKey: .knownTypes)
+        newTypes = try container.decodeIfPresent([String].self, forKey: .newTypes) ?? []
     }
 
     /// Whether the anchors belong to an older scan and everything has to be read again.
@@ -67,6 +76,24 @@ public struct SyncState: Equatable, Sendable, Codable {
         lastCompleted = nil
         nextGroup = nil
         rescanPending = true
+    }
+
+    /// Notes the types that can be synced now. Those not known at the last run are new. A state that never noted any
+    /// (from an app before this one) has nothing to compare with: if it has synced before, every type whose history has
+    /// no anchor yet is new. A first sync has synced nothing, so nothing is new.
+    public mutating func noteTypes(_ current: [String]) {
+        if let known = knownTypes {
+            let added = current.filter { !known.contains($0) && !newTypes.contains($0) }
+            newTypes = (newTypes + added).sorted()
+        } else if lastCompleted != nil || !historyAnchors.isEmpty || !recentAnchors.isEmpty {
+            newTypes = current.filter { historyAnchors[$0] == nil }.sorted()
+        }
+        knownTypes = current.sorted()
+    }
+
+    /// The type's history has been read to its end.
+    public mutating func historyRead(of type: String) {
+        newTypes.removeAll { $0 == type }
     }
 
     public func window(recent: Bool) -> SampleWindow {
@@ -90,6 +117,6 @@ public struct SyncState: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil, nextGroup
-        case rescanPending
+        case rescanPending, knownTypes, newTypes
     }
 }

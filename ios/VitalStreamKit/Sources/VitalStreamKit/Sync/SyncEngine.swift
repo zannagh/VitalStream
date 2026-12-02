@@ -102,6 +102,8 @@ public struct SyncEngine: SyncRunning {
         if let until = run.state.pausedUntil, until > now() {
             throw SyncStop.limitReached(until: until)
         }
+        run.state.noteTypes(syncableTypes(manifest))
+        try save(run.state, for: record)
         do {
             try await pass(recent: true, run: &run)
             try await pass(recent: false, run: &run)

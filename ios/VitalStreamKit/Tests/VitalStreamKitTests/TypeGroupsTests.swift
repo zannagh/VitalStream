@@ -10,6 +10,53 @@ struct TypeGroupsTests {
         #expect(bundled == server)
     }
 
+    private static let symptoms = [
+        "AbdominalCramps", "Acne", "AppetiteChanges", "BladderIncontinence", "Bloating", "BreastPain",
+        "ChestTightnessOrPain", "Chills", "Constipation", "Coughing", "Diarrhea", "Dizziness", "DrySkin", "Fainting",
+        "Fatigue", "Fever", "GeneralizedBodyAche", "HairLoss", "Headache", "Heartburn", "HotFlashes", "LossOfSmell",
+        "LossOfTaste", "LowerBackPain", "MemoryLapse", "MoodChanges", "Nausea", "NightSweats", "PelvicPain",
+        "RapidPoundingOrFlutteringHeartbeat", "RunnyNose", "ShortnessOfBreath", "SinusCongestion", "SkippedHeartbeat",
+        "SleepChanges", "SoreThroat", "VaginalDryness", "Vomiting", "Wheezing",
+    ]
+
+    @Test func symptomsAreRestrictedReadOnlyAndKnownToHealthKit() {
+        for name in Self.symptoms.map({ "HKCategoryTypeIdentifier" + $0 }) {
+            #expect(VS1TypeGroups.group(of: name) == "symptoms", Comment(rawValue: name))
+            #expect(WriteTier.of(name) == .restricted, Comment(rawValue: name))
+            #expect(WritableTypes.entry(for: name) == nil, Comment(rawValue: name))
+            #expect(HealthTypeCatalog.sampleType(named: name) != nil, Comment(rawValue: name))
+        }
+    }
+
+    @Test func routesAreTheirOwnBlockedGroup() {
+        #expect(VS1TypeGroups.group(of: "HKWorkoutRouteTypeIdentifier") == "routes")
+        #expect(VS1TypeGroups.group(of: "HKWorkoutTypeIdentifier") == "workouts")
+        #expect(WriteTier.of("HKWorkoutRouteTypeIdentifier") == .blocked)
+        #expect(VS1TypeGroups.groups.isSuperset(of: ["symptoms", "routes"]))
+    }
+
+    @Test func newQuantityAndEventTypesAreMappedReadOnlyAndKnownToHealthKit() {
+        let expected = [
+            "HKQuantityTypeIdentifierCrossCountrySkiingSpeed": "activity",
+            "HKQuantityTypeIdentifierPaddleSportsSpeed": "activity",
+            "HKQuantityTypeIdentifierRowingSpeed": "activity",
+            "HKQuantityTypeIdentifierWorkoutEffortScore": "activity",
+            "HKQuantityTypeIdentifierEstimatedWorkoutEffortScore": "activity",
+            "HKCategoryTypeIdentifierHandwashingEvent": "activity",
+            "HKCategoryTypeIdentifierToothbrushingEvent": "activity",
+            "HKCategoryTypeIdentifierSleepApneaEvent": "sleep",
+        ]
+        for (name, group) in expected {
+            #expect(VS1TypeGroups.group(of: name) == group, Comment(rawValue: name))
+            #expect(WritableTypes.entry(for: name) == nil, Comment(rawValue: name))
+            #expect(HealthTypeCatalog.readable[name] != nil, Comment(rawValue: name))
+        }
+    }
+
+    @Test func noCandidateThatThisSystemKnowsIsLeftUnmapped() {
+        #expect(HealthTypeCandidates.unmapped.isEmpty)
+    }
+
     @Test func lookupsUseTheMap() {
         #expect(VS1TypeGroups.group(of: "HKQuantityTypeIdentifierHeartRate") == "vitals")
         #expect(VS1TypeGroups.group(of: "HKCategoryTypeIdentifierSleepAnalysis") == "sleep")
