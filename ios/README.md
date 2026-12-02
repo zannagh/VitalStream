@@ -158,8 +158,9 @@ The upload exports with `ExportOptions.plist` (team `5MAFJY995R`, profile "Vital
 through the key) and sends the build to App Store Connect. The key path is only handed to `xcodebuild`. Check the
 exported app's entitlements before relying on a first build (`codesign -d --entitlements -`).
 
-The Info.plist deliberately has no `ITSAppUsesNonExemptEncryption` key: the app does its own end-to-end encryption
-(standard algorithms through CryptoKit), and the encryption questions are answered in App Store Connect for each build.
+The Info.plist sets `ITSAppUsesNonExemptEncryption` to false, matching the export compliance answer given in App Store
+Connect: the app's own end-to-end encryption uses standard algorithms through CryptoKit. Without the key, every build
+waits in App Store Connect until the question is answered again and never reaches TestFlight testers.
 
 The app icon is `VitalStream/Assets.xcassets/AppIcon.appiconset` (one 1024x1024 PNG); redraw it from the repository
 root with `swift ios/scripts/make-icon.swift`.
