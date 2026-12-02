@@ -6,8 +6,9 @@ namespace VitalStream.Web.Logging;
 /// <summary>
 /// Turns every unhandled exception into a status code with an empty body. It runs inside the framework's developer
 /// exception page, so that page never sees an exception and cannot echo it, whatever the environment. A request the
-/// client gave up on is no server error: whatever it threw on the way out (a cancelled database command, the aborted
-/// transaction behind it) is logged as a cancellation and answered with 499, which no client ever reads.
+/// client gave up on is no server error: a cancellation it threw on the way out (an <see cref="OperationCanceledException"/>
+/// or a cancelled database command, also wrapped in another exception) is logged as a cancellation and answered with
+/// 499, which no client ever reads. Any other exception stays a 500, even if the client has left by then.
 /// </summary>
 public sealed partial class ExceptionBoundaryMiddleware(
     RequestDelegate next,
@@ -27,7 +28,7 @@ public sealed partial class ExceptionBoundaryMiddleware(
             LogBadRequest(exception);
             Respond(context, exception.StatusCode);
         }
-        catch (Exception) when (context.RequestAborted.IsCancellationRequested)
+        catch (Exception exception) when (context.RequestAborted.IsCancellationRequested && CancellationLog.IsCancellation(exception))
         {
             LogCancelled();
             Respond(context, ClientClosedRequest);

@@ -29,6 +29,21 @@ public sealed class CancelledRequestTests
     }
 
     [Fact]
+    public async Task AFailureAfterTheClientLeft_IsStillA500()
+    {
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+        var context = new DefaultHttpContext { RequestAborted = aborted.Token };
+        var logger = new ListLogger<ExceptionBoundaryMiddleware>();
+        var boundary = new ExceptionBoundaryMiddleware(_ => throw new InvalidOperationException("synthetic"), logger);
+
+        await boundary.InvokeAsync(context);
+
+        Assert.Equal(StatusCodes.Status500InternalServerError, context.Response.StatusCode);
+        Assert.Equal(["Unhandled exception while handling a request"], logger.Messages);
+    }
+
+    [Fact]
     public async Task AFailureWhileTheClientWaits_IsStillA500()
     {
         var context = new DefaultHttpContext();

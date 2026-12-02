@@ -25,6 +25,7 @@ public static class IdentitySetup
         builder.Services.AddVitalStreamData(builder.Configuration);
         builder.Services.AddVitalStreamAuthentication();
         builder.Services.AddSingleton<IdentityLimiters>();
+        builder.Services.AddSingleton<VitalStream.Web.Sync.DeviceUploadGate>();
         builder.Services.AddOptions<PasskeyOptions>()
             .Configure<IOptions<HostingOptions>>((passkeys, hosting) =>
                 passkeys.Origin = WebOrigin.TryNormalize(hosting.Value.PublicOrigin, out var origin) ? origin : null);

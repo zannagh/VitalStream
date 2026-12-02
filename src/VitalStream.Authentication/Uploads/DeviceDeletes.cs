@@ -34,7 +34,15 @@ public sealed class DeviceDeletes(BoundContextFactory contexts, TimeProvider tim
     public static readonly TimeSpan UndoWindow = TimeSpan.FromDays(7);
 
     /// <summary>Tombstones or queues <paramref name="uuids"/>; null when the device may not upload (or delete) now.</summary>
-    public async Task<DeleteResult?> RequestAsync(Guid userId, Guid deviceId, IReadOnlyList<Guid> uuids, CancellationToken cancellationToken)
+    public Task<DeleteResult?> RequestAsync(Guid userId, Guid deviceId, IReadOnlyList<Guid> uuids, CancellationToken cancellationToken) =>
+        RequestAsync(userId, deviceId, uuids, cancellationToken, cancellationToken);
+
+    /// <summary>
+    /// As above; <paramref name="untilLocked"/> (the client's) cancels until the account lock is taken, waited for at most
+    /// <see cref="BatchUploads.LockWait"/> (<see cref="DeleteResult.NotNow"/> after that), and <paramref name="afterLocked"/> after.
+    /// </summary>
+    public async Task<DeleteResult?> RequestAsync(
+        Guid userId, Guid deviceId, IReadOnlyList<Guid> uuids, CancellationToken untilLocked, CancellationToken afterLocked)
     {
         ArgumentNullException.ThrowIfNull(uuids);
         var asked = uuids.Distinct().ToList();
@@ -42,48 +50,63 @@ public sealed class DeviceDeletes(BoundContextFactory contexts, TimeProvider tim
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var context = contexts.For(userId);
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            await AccountLock.TakeAsync(context, userId, cancellationToken);
-            if (!await context.Devices.AnyAsync(d => d.Id == deviceId && d.RevokedAt == null && !d.NeedsReconfirm, cancellationToken))
+            await using var transaction = await context.Database.BeginTransactionAsync(untilLocked);
+            try
             {
-                return null;
+                await AccountLock.TakeWithinAsync(context, userId, BatchUploads.LockWait, untilLocked);
+            }
+            catch (Exception exception) when (PostgresErrors.Is(exception, PostgresErrors.LockNotAvailable))
+            {
+                return DeleteResult.NotNow;
             }
 
-            var mine = context.Samples.Where(s => s.UploadedByDevice == deviceId);
-            var queued = context.PendingDeletes.Where(p => p.DeviceId == deviceId).Select(p => p.SampleUuid);
-            var fresh = await mine.Where(s => asked.Contains(s.Uuid) && s.DeletedAt == null && !queued.Contains(s.Uuid))
-                .Select(s => s.Uuid).ToListAsync(cancellationToken);
-            var (allowed, today) = await AllowanceAsync(mine, cancellationToken);
-            var now = time.GetUtcNow();
-            var deleting = fresh.Take(allowed).ToList();
-            var waiting = fresh.Skip(allowed).ToList();
-            await mine.Where(s => deleting.Contains(s.Uuid)).ExecuteUpdateAsync(
-                u => u.SetProperty(s => s.DeletedAt, now).SetProperty(s => s.DeleteRequestedAt, now),
-                cancellationToken);
-            await DigestAsync(context, userId, deviceId, today, deleting.Count, cancellationToken);
-            if (deleting.Count > 0)
-            {
-                await WriteVerification.MatchDeletesAsync(context, deviceId, now, cancellationToken);
-            }
-
-            if (waiting.Count > 0)
-            {
-                var hadPending = await queued.AnyAsync(cancellationToken);
-                context.PendingDeletes.AddRange(waiting.Select(uuid => new PendingDelete
-                {
-                    DeviceId = deviceId, SampleUuid = uuid, UserId = userId, RequestedAt = now,
-                }));
-                if (!hadPending)
-                {
-                    context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeletesPending, now, deviceId: deviceId));
-                }
-
-                await context.SaveChangesAsync(cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            return new DeleteResult(deleting.Count, waiting.Count, asked.Count - fresh.Count);
+            var result = await DeleteLockedAsync(context, userId, deviceId, asked, afterLocked);
+            await transaction.CommitAsync(afterLocked);
+            return result;
         });
+    }
+
+    private async Task<DeleteResult?> DeleteLockedAsync(
+        VitalStreamDbContext context, Guid userId, Guid deviceId, List<Guid> asked, CancellationToken cancellationToken)
+    {
+        if (!await context.Devices.AnyAsync(d => d.Id == deviceId && d.RevokedAt == null && !d.NeedsReconfirm, cancellationToken))
+        {
+            return null;
+        }
+
+        var mine = context.Samples.Where(s => s.UploadedByDevice == deviceId);
+        var queued = context.PendingDeletes.Where(p => p.DeviceId == deviceId).Select(p => p.SampleUuid);
+        var fresh = await mine.Where(s => asked.Contains(s.Uuid) && s.DeletedAt == null && !queued.Contains(s.Uuid))
+            .Select(s => s.Uuid).ToListAsync(cancellationToken);
+        var (allowed, today) = await AllowanceAsync(mine, cancellationToken);
+        var now = time.GetUtcNow();
+        var deleting = fresh.Take(allowed).ToList();
+        var waiting = fresh.Skip(allowed).ToList();
+        await mine.Where(s => deleting.Contains(s.Uuid)).ExecuteUpdateAsync(
+            u => u.SetProperty(s => s.DeletedAt, now).SetProperty(s => s.DeleteRequestedAt, now),
+            cancellationToken);
+        await DigestAsync(context, userId, deviceId, today, deleting.Count, cancellationToken);
+        if (deleting.Count > 0)
+        {
+            await WriteVerification.MatchDeletesAsync(context, deviceId, now, cancellationToken);
+        }
+
+        if (waiting.Count > 0)
+        {
+            var hadPending = await queued.AnyAsync(cancellationToken);
+            context.PendingDeletes.AddRange(waiting.Select(uuid => new PendingDelete
+            {
+                DeviceId = deviceId, SampleUuid = uuid, UserId = userId, RequestedAt = now,
+            }));
+            if (!hadPending)
+            {
+                context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeletesPending, now, deviceId: deviceId));
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        return new DeleteResult(deleting.Count, waiting.Count, asked.Count - fresh.Count);
     }
 
     // Deletes left today, and the device's own deletes of the last 24 hours.
