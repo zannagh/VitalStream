@@ -46,7 +46,6 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
             Name = name,
             Scopes = scopes,
             KeyEpoch = user.KeyEpoch,
-            AccessWrapEpoch = user.KeyEpoch,
             CreatedAt = now,
             ExpiresAt = now.AddDays(lifetimeDays),
             Verifier = [],
@@ -136,7 +135,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     // A fresh entity per attempt, so a retried attempt never sees rows a failed one was tracking.
     private static ApiCredential Copy(ApiCredential c) => new()
     {
-        Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch, AccessWrapEpoch = c.AccessWrapEpoch,
+        Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
         AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
         CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac,
     };

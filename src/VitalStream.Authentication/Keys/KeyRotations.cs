@@ -4,7 +4,6 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
-using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Notices;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Sessions;
@@ -31,7 +30,6 @@ public sealed class KeyRotations(
     PassphraseOffers offers,
     PendingRotations pending,
     RotationWriter writer,
-    CredentialIntegrity credentialIntegrity,
     ManifestAnchors anchors,
     TimeProvider time)
 {
@@ -42,13 +40,11 @@ public sealed class KeyRotations(
         string? offerToken,
         CancellationToken cancellationToken)
     {
-        var (user, rows) = await LoadAsync(userId, sessionId, cancellationToken);
+        var (user, _) = await LoadAsync(userId, sessionId, cancellationToken);
         if (user is null)
         {
             return (RotationOutcome.HeldElsewhere, null);
         }
-
-        var carry = CarryOf(rows!.Value);
 
         return await PrepareAsync(user, sessionId, () =>
         {
@@ -61,7 +57,7 @@ public sealed class KeyRotations(
             var used = vault.TryUse(
                 sessionId,
                 userId,
-                current => current.AreCurrentFor(user) ? Rotate(user, current, passphrase, true, NoticeKind.KeysRotated, carry) : default((PreparedRotation, string)?),
+                current => current.AreCurrentFor(user) ? Rotate(user, current, passphrase, true, NoticeKind.KeysRotated) : default((PreparedRotation, string)?),
                 out var made);
             return used && made is not null ? (RotationOutcome.Prepared, made) : (RotationOutcome.NoKeys, null);
         }, cancellationToken);
@@ -101,7 +97,7 @@ public sealed class KeyRotations(
                 return (RotationOutcome.TooWeak, null);
             }
 
-            return mayTry() ? Recover(user, rows!.Value, wrap, code, passphrase, onFailure) : (RotationOutcome.AccountLimited, null);
+            return mayTry() ? Recover(user, rows!.Value.Groups, wrap, code, passphrase, onFailure) : (RotationOutcome.AccountLimited, null);
         }, cancellationToken);
         if (started.Outcome == RotationOutcome.WrongCode)
         {
@@ -175,15 +171,12 @@ public sealed class KeyRotations(
     private bool IsAccepted(User user, string passphrase, string? offerToken) =>
         offers.WasOffered(user.Id, passphrase, offerToken) || PassphrasePolicy.IsStrongEnough(passphrase, user.Name);
 
-    private (PreparedRotation Rotation, string RecoveryCode) Rotate(User user, UnlockedKeys current, string passphrase, bool forCause, NoticeKind notice, CarryInput carry) =>
-        PreparedRotation.Create(user, current, passphrase, instance.Pepper, policy.Target, forCause, notice, carry);
-
-    private CarryInput CarryOf((List<GroupKey> Groups, List<KeyWrap> Wraps, List<ApiCredential> Credentials) rows) =>
-        new(rows.Credentials, rows.Wraps, credentialIntegrity);
+    private (PreparedRotation Rotation, string RecoveryCode) Rotate(User user, UnlockedKeys current, string passphrase, bool forCause, NoticeKind notice) =>
+        PreparedRotation.Create(user, current, passphrase, instance.Pepper, policy.Target, forCause, notice);
 
     private (RotationOutcome Outcome, (PreparedRotation Rotation, string RecoveryCode)? Made) Recover(
         User user,
-        (List<GroupKey> Groups, List<KeyWrap> Wraps, List<ApiCredential> Credentials) rows,
+        List<GroupKey> groups,
         KeyWrap wrap,
         RecoveryCode code,
         string passphrase,
@@ -206,8 +199,8 @@ public sealed class KeyRotations(
 
         try
         {
-            using var current = UnlockedKeys.Open(rootKey, user, rows.Groups, anchors);
-            return (RotationOutcome.Prepared, Rotate(user, current, passphrase, false, NoticeKind.RecoveryUsed, CarryOf(rows)));
+            using var current = UnlockedKeys.Open(rootKey, user, groups, anchors);
+            return (RotationOutcome.Prepared, Rotate(user, current, passphrase, false, NoticeKind.RecoveryUsed));
         }
         catch (CryptographicException)
         {
@@ -237,7 +230,7 @@ public sealed class KeyRotations(
     }
 
     // Null user: another live session holds a key change. A holder whose session ended is dropped first.
-    private async Task<(User? User, (List<GroupKey> Groups, List<KeyWrap> Wraps, List<ApiCredential> Credentials)? Rows)> LoadAsync(
+    private async Task<(User? User, (List<GroupKey> Groups, List<KeyWrap> Wraps)? Rows)> LoadAsync(
         Guid userId,
         Guid sessionId,
         CancellationToken cancellationToken)
@@ -256,10 +249,6 @@ public sealed class KeyRotations(
         var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         var groups = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
         var wraps = await context.KeyWraps.AsNoTracking().ToListAsync(cancellationToken);
-        var now = time.GetUtcNow();
-        var credentials = await context.ApiCredentials.AsNoTracking()
-            .Where(c => c.RevokedAt == null && c.ExpiresAt > now && c.KeyEpoch == user.KeyEpoch)
-            .ToListAsync(cancellationToken);
-        return (user, (groups, wraps, credentials));
+        return (user, (groups, wraps));
     }
 }
