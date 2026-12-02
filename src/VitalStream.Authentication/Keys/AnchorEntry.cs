@@ -44,6 +44,13 @@ public sealed class AnchorEntry
     public DateTimeOffset? GrantsWithdrawnAt { get; set; }
 
     /// <summary>
+    /// Gets or sets the credentials of the account revoked through this server, each with its expiry (after which the
+    /// entry is forgotten: an expired credential authenticates nothing anyway). Kept outside Postgres, so rows of a
+    /// revoked credential put back from an older backup are still refused (see <see cref="ManifestAnchors.IsCredentialRevoked"/>).
+    /// </summary>
+    public Dictionary<Guid, DateTimeOffset> RevokedCredentials { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets when the account was deleted, on a tombstone only: an entry kept under a key derived from the account
     /// id (<see cref="ManifestAnchors.TombstoneKey"/>) that holds nothing else.
     /// </summary>

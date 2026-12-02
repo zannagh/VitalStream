@@ -727,6 +727,18 @@ holds the secret and an older backup. If a rotation fails, the request gets 409 
 rotated by hand (`POST /account/groups/{group}/rotate`) also carries the credentials of that group along. Creation,
 revocation and the first use from a network (the very first use included) raise a notice naming the credential.
 
+**Revocations are anchored.** Revoking a credential first records its id and expiry in the manifest anchor file
+(`RevokedCredentials` of the account's entry, outside Postgres), and only then changes the row; if the file cannot be
+written durably the revoke fails and nothing is revoked. A presented credential is refused when the anchor lists it, so
+rows of a revoked credential put back from an older backup (with their tag and wraps) authenticate nothing, for reads
+as for writes. An entry is dropped by the first anchor write after its credential has expired (an expired credential
+authenticates nothing); a row that fails its integrity tag is anchored for the longest lifetime (365 days) instead of
+its stored expiry, which a database writer may have set in the past. A credential is also refused unless its key epoch
+equals the anchored one (the newest committed manifest), so a `users` row put back with an older epoch does not revive
+credentials a key change stopped. While the anchor is lost
+(`IsLost`: the file was missing with accounts present, until the operator deletes the marker) no credential
+authenticates at all, since what the file knew of revocations is gone.
+
 **Full rotation and recovery** give the account a new root key and **stop every credential**. A credential's access key
 is one secret key under two wrappers (the secret's, and the root key's), and the server cannot give it a new key without
 the secret; moving it under the new root key would let anyone holding the old root key and a copy of the database open
