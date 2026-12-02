@@ -7,8 +7,18 @@ struct UnavailableView: View {
     var body: some View {
         Form {
             NoticeSection()
-            Button("Try again") {
-                pairing.load()
+            Section {
+                ContentUnavailableView {
+                    Label("Nothing to show yet", systemImage: "exclamationmark.circle")
+                } description: {
+                    Text("VitalStream could not read its saved settings. Try again.")
+                } actions: {
+                    Button("Try again", systemImage: "arrow.clockwise") {
+                        pairing.load()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .listRowBackground(Color.clear)
             }
         }
     }

@@ -1,14 +1,30 @@
-@* The chart with its scale as text. The table next to it holds every value, which is the accessible form. *@
+@* The chart with its scale as text. Hovering a point shows its value (a title on the point). The table next to it holds every value, which is the accessible form. *@
 @using VitalStream.Web.Ui.Browsing
 
 <figure class="chart">
-    <p class="meta">Highest: @SampleValue.Format(Chart.Highest) <bdi>@Chart.Unit</bdi></p>
-    <svg viewBox="0 0 @SampleChart.Width @SampleChart.Height" role="img" aria-label="Line chart of @Chart.Count values over time. The table below lists each value.">
-        <path class="chart-line" d="@Chart.Line" />
-        <path class="chart-points" d="@Chart.Points" />
-    </svg>
-    <p class="meta">Lowest: @SampleValue.Format(Chart.Lowest) <bdi>@Chart.Unit</bdi></p>
-    <figcaption class="meta">From @SampleTime.Text(Chart.FirstUs) to @SampleTime.Text(Chart.LastUs) UTC</figcaption>
+    <div class="chart-body">
+        <ul class="chart-y" aria-hidden="true">
+            <li>@SampleValue.Format(Chart.Highest)</li>
+            <li>@SampleValue.Format(Chart.Middle)</li>
+            <li>@SampleValue.Format(Chart.Lowest)</li>
+        </ul>
+        <svg viewBox="0 0 @SampleChart.Width @SampleChart.Height" role="img" aria-label="Line chart of @Chart.Count values over time. The table below lists each value.">
+            <path class="chart-grid" d="M@(SampleChart.Margin) @(SampleChart.Margin)H@(SampleChart.Width - SampleChart.Margin)M@(SampleChart.Margin) @(SampleChart.Height / 2)H@(SampleChart.Width - SampleChart.Margin)M@(SampleChart.Margin) @(SampleChart.Height - SampleChart.Margin)H@(SampleChart.Width - SampleChart.Margin)" />
+            <path class="chart-area" d="@Chart.Area" />
+            <path class="chart-line" d="@Chart.Line" />
+            @foreach (var dot in Chart.Dots)
+            {
+                <circle class="chart-dot" cx="@dot.XText" cy="@dot.YText" r="3.5">
+                    <title>@SampleValue.Format(dot.Number) @Chart.Unit, @SampleTime.Text(dot.AtUs) UTC</title>
+                </circle>
+            }
+        </svg>
+        <div class="chart-x meta" aria-hidden="true">
+            <span>@SampleTime.Text(Chart.FirstUs)</span>
+            <span>@SampleTime.Text(Chart.LastUs)</span>
+        </div>
+    </div>
+    <figcaption class="meta">Values in <bdi>@Chart.Unit</bdi>, times in UTC. Hover a point to read it.</figcaption>
 </figure>
 
 @code {

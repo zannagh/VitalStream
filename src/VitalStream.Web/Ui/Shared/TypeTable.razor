@@ -1,12 +1,14 @@
-@* The sample types the account holds. *@
+@* The sample types the account holds, each with how recently a phone uploaded it. *@
 @using VitalStream.Authentication.Browsing
 @using VitalStream.Web.Ui.Browsing
+@inject TimeProvider Time
 
 <div class="scroll" role="region" aria-label="Sample types" tabindex="0">
-    <table>
+    <table class="stack">
         <thead>
             <tr>
                 <th scope="col">Type</th>
+                <th scope="col">Sync</th>
                 <th scope="col">Samples</th>
                 <th scope="col">First start (UTC)</th>
                 <th scope="col">Last start (UTC)</th>
@@ -16,12 +18,14 @@
         <tbody>
             @foreach (var type in Types)
             {
+                var health = UploadHealth.For(type.LastUploadedAt, Time.GetUtcNow());
                 <tr>
                     <th scope="row"><bdi>@type.Type</bdi></th>
-                    <td>@type.Count</td>
-                    <td>@SampleTime.Text(type.FirstStartUs)</td>
-                    <td>@SampleTime.Text(type.LastStartUs)</td>
-                    <td>@SampleTime.Text(type.LastUploadedAt)</td>
+                    <td data-label="Sync"><span class="@("chip " + health.Style)">@health.Label</span></td>
+                    <td data-label="Samples">@type.Count</td>
+                    <td data-label="First start (UTC)">@SampleTime.Text(type.FirstStartUs)</td>
+                    <td data-label="Last start (UTC)">@SampleTime.Text(type.LastStartUs)</td>
+                    <td data-label="Last upload (UTC)">@SampleTime.Text(type.LastUploadedAt)</td>
                 </tr>
             }
         </tbody>

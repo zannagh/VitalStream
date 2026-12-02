@@ -37,6 +37,7 @@ struct RootView: View {
         switch pairing.state {
         case .loading:
             ProgressView()
+                .accessibilityLabel("Loading")
         case .unavailable:
             UnavailableView()
         case .enterServer:
