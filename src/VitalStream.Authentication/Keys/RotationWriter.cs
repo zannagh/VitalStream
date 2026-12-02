@@ -67,7 +67,10 @@ public sealed class RotationWriter(
         user.ManifestCounter = counter.Value;
         user.Manifest = rotation.SignManifest(counter.Value, instance.QueueSigningPublicKey);
         context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));
-        await NoticeStaleCredentialsAsync(context, rotation, now, cancellationToken);
+        if (!await CarryCredentialsAsync(context, rotation, now, cancellationToken))
+        {
+            return false;
+        }
 
         // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed: forgotten in the
         // anchor whatever the database says (a request there is what would let a reset happen).
@@ -88,14 +91,46 @@ public sealed class RotationWriter(
         return true;
     }
 
-    // API credentials are not carried into the new key epoch yet: the live ones stop authenticating (stale), and the
-    // owner is told once per key change.
-    private static async Task NoticeStaleCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
+    // The credentials the rotation moved into the new epoch get their row, access key seal and group wraps replaced; the
+    // others that are live stay behind (stale) and the owner is told once. False when the credentials changed since the
+    // rotation was made: one was added, or one it moved was altered, so the owner starts the rotation again.
+    private static async Task<bool> CarryCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (await context.ApiCredentials.AnyAsync(c => c.RevokedAt == null && c.ExpiresAt > now && c.KeyEpoch < rotation.KeyEpoch, cancellationToken))
+        var live = await context.ApiCredentials
+            .Where(c => c.RevokedAt == null && c.ExpiresAt > now && c.KeyEpoch == rotation.OldKeyEpoch)
+            .ToListAsync(cancellationToken);
+        var stale = 0;
+        foreach (var credential in live)
+        {
+            if (rotation.Carried.SingleOrDefault(c => c.Id == credential.Id) is not { } carried)
+            {
+                if (!rotation.LeftBehind.Contains(credential.Id))
+                {
+                    return false;
+                }
+
+                stale++;
+                continue;
+            }
+
+            if (credential.RowMac is null || !credential.RowMac.AsSpan().SequenceEqual(carried.OldRowMac))
+            {
+                return false;
+            }
+
+            credential.KeyEpoch = carried.KeyEpoch;
+            credential.SealedAccessKey = carried.SealedAccessKey;
+            credential.RowMac = carried.RowMac;
+            await context.KeyWraps.Where(w => w.CredentialId == credential.Id).ExecuteDeleteAsync(cancellationToken);
+            context.KeyWraps.AddRange(carried.WrapRows());
+        }
+
+        if (stale > 0)
         {
             context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialsStale, now));
         }
+
+        return true;
     }
 
     // Every stored group key must be one the rotation sealed again; a key added since (by a rotation elsewhere) refuses.

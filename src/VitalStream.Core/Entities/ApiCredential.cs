@@ -25,6 +25,13 @@ public sealed class ApiCredential
     /// <summary>Gets or sets the key epoch of the account when the credential was made; part of its wraps' AAD.</summary>
     public int KeyEpoch { get; set; }
 
+    /// <summary>
+    /// Gets or sets the key epoch in the AAD of the access key's wrap under the secret's KEK. That wrap can only be made
+    /// with the secret, so it keeps the epoch the credential was made in when a full key change carries the credential
+    /// (and <see cref="KeyEpoch"/>) forward.
+    /// </summary>
+    public int AccessWrapEpoch { get; set; }
+
     /// <summary>Gets or sets the nonce of the access key wrapped under the secret's KEK; null once revoked.</summary>
     public byte[]? AccessWrapNonce { get; set; }
 
