@@ -13,8 +13,11 @@ guide; the [README](../README.md) (API credentials, REST read API) is the refere
    wraps the keys of the chosen groups for the new credential from your unlocked session.
 4. **Copy the credential now.** It looks like `vs_<32 hex>_<43 characters>` and is shown once. The server does not store
    it and cannot show it again. If you lose it, use **Replace with a new secret** on the list: it makes a new credential
-   for the same groups (with fresh keys, after your confirmation and passphrase) and revokes the old one in the same
-   step, so scripts that still use the old secret stop.
+   for the same groups (with fresh keys, after your confirmation and passphrase) and then revokes the old one. These are
+   two calls, not one transaction: the new secret is shown first, and if revoking the old credential fails the page says
+   so and you revoke it from the list. Until the old one is revoked, scripts that use it keep working.
+
+Choosing the reproductive group needs an extra confirmation (a tick box on the form, and again when you replace such a credential).
 
 The page offers read access only. The credential opens the data groups you chose and nothing else: the choice is
 enforced by keys, not only by a setting.
