@@ -47,7 +47,10 @@ public sealed class AppleKeyRing : IDisposable
             .SetApplicationName(ApplicationName);
         var repository = new AppleKeyRingRepository(
             new FileSystemXmlRepository(new DirectoryInfo(directory), NullLoggerFactory.Instance),
-            logger ?? NullLogger<AppleKeyRing>.Instance);
+            logger ?? NullLogger<AppleKeyRing>.Instance,
+            key,
+            AppleKeyRingKey.Label,
+            acceptUnsealed: true);
         services.Configure<KeyManagementOptions>(options =>
         {
             options.XmlRepository = repository;

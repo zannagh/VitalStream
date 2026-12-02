@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.XmlEncryption;
@@ -80,6 +81,81 @@ public sealed class AppleKeyRingTests : IDisposable
         Assert.Equal(2, Directory.GetFiles(directory, "*.xml").Length);
         Assert.NotEmpty(log.Messages);
         Assert.All(log.Messages, message => Assert.Equal($"Ignored Apple key ring key {planted}: it is not encrypted by this key ring.", message));
+    }
+
+    [Fact]
+    public void RotatedPepper_SkipsTheKeyAndMintsANewOne()
+    {
+        string sealedText;
+        using (var ring = new AppleKeyRing(directory, pepper))
+        {
+            sealedText = Protector(ring).Protect("synthetic state");
+        }
+
+        using var rotated = Pepper.Create("rotated-pepper");
+        var log = new ListLogger<AppleKeyRing>();
+        using var next = new AppleKeyRing(directory, rotated, log);
+
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Protector(next).Unprotect(sealedText));
+        Assert.Equal("fresh", Protector(next).Unprotect(Protector(next).Protect("fresh")));
+        Assert.Equal(2, Directory.GetFiles(directory, "*.xml").Length);
+        Assert.NotEmpty(log.Messages);
+    }
+
+    [Fact]
+    public void KeyFileWithAnotherKeysDescriptor_IsRefused()
+    {
+        var other = directory + "-other";
+        string sealedText;
+        using (var ring = new AppleKeyRing(directory, pepper))
+        {
+            sealedText = Protector(ring).Protect("synthetic state");
+        }
+
+        using (var second = new AppleKeyRing(other, pepper))
+        {
+            _ = Protector(second).Protect("other state");
+        }
+
+        try
+        {
+            var target = Assert.Single(Directory.GetFiles(directory, "*.xml"));
+            var donor = XElement.Load(Assert.Single(Directory.GetFiles(other, "*.xml")));
+            var swapped = XElement.Load(target);
+            swapped.Element("descriptor")!.ReplaceWith(donor.Element("descriptor")!);
+            swapped.Save(target);
+
+            var log = new ListLogger<AppleKeyRing>();
+            using var restarted = new AppleKeyRing(directory, pepper, log);
+
+            Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Protector(restarted).Unprotect(sealedText));
+            Assert.NotEmpty(log.Messages);
+        }
+        finally
+        {
+            Directory.Delete(other, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ExtendedExpiry_IsRefused()
+    {
+        string sealedText;
+        using (var ring = new AppleKeyRing(directory, pepper))
+        {
+            sealedText = Protector(ring).Protect("synthetic state");
+        }
+
+        var file = Assert.Single(Directory.GetFiles(directory, "*.xml"));
+        var key = XElement.Load(file);
+        key.SetAttributeValue("expirationDate", "2099-01-01T00:00:00Z");
+        key.Save(file);
+
+        var log = new ListLogger<AppleKeyRing>();
+        using var restarted = new AppleKeyRing(directory, pepper, log);
+
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => Protector(restarted).Unprotect(sealedText));
+        Assert.NotEmpty(log.Messages);
     }
 
     public void Dispose()

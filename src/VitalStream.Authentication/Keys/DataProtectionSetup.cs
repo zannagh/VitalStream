@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Runtime.Versioning;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
@@ -40,7 +41,9 @@ public static class DataProtectionSetup
                 var directory = new DirectoryInfo(keyOptions.Value.DataProtectionDirectory);
                 options.XmlRepository = new AppleKeyRingRepository(
                     new FileSystemXmlRepository(directory, loggers),
-                    loggers.CreateLogger<AppleKeyRingRepository>());
+                    loggers.CreateLogger<AppleKeyRingRepository>(),
+                    key,
+                    KeyLabel);
                 options.XmlEncryptor = new AppleKeyRingEncryptor(key);
             });
         return services;
@@ -68,6 +71,11 @@ public static class DataProtectionSetup
                 }
             }
 
+            if (!OperatingSystem.IsWindows())
+            {
+                OwnerOnly(directory);
+            }
+
             var probe = Path.Combine(directory, ".write-check-" + Guid.NewGuid().ToString("N"));
             File.WriteAllBytes(probe, []);
             File.Delete(probe);
@@ -76,6 +84,23 @@ public static class DataProtectionSetup
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
             return false;
+        }
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static void OwnerOnly(string directory)
+    {
+        File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        foreach (var file in Directory.EnumerateFiles(directory, "*.xml"))
+        {
+            try
+            {
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+            catch (FileNotFoundException)
+            {
+                // Another host sharing the directory moved or removed it meanwhile.
+            }
         }
     }
 }
