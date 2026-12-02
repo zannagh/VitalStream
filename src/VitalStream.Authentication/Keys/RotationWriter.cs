@@ -67,10 +67,7 @@ public sealed class RotationWriter(
         user.ManifestCounter = counter.Value;
         user.Manifest = rotation.SignManifest(counter.Value, instance.QueueSigningPublicKey);
         context.Notices.Add(NoticeRows.New(rotation.UserId, rotation.Notice, now));
-        if (!await CarryCredentialsAsync(context, rotation, now, cancellationToken))
-        {
-            return false;
-        }
+        await StopCredentialsAsync(context, rotation, now, cancellationToken);
 
         // Whoever can rotate or recover holds the keys again, so a pending reset is no longer needed: forgotten in the
         // anchor whatever the database says (a request there is what would let a reset happen).
@@ -91,46 +88,27 @@ public sealed class RotationWriter(
         return true;
     }
 
-    // The credentials the rotation moved into the new epoch get their row, access key seal and group wraps replaced; the
-    // others that are live stay behind (stale) and the owner is told once. False when the credentials changed since the
-    // rotation was made: one was added, or one it moved was altered, so the owner starts the rotation again.
-    private static async Task<bool> CarryCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
+    // A new root key stops every API credential. The access key of a credential is one secret key under two wrappers,
+    // and the server cannot give it a new key without the credential's secret: carrying it over would leave every
+    // new-epoch group key readable to anyone holding the old root key and a copy of the database. So the key material
+    // of each credential is dropped (its seals, its wrap under the secret and every group wrap), the row stays as a
+    // stopped credential (stale: its epoch is the old one), and the owner is told about each by name.
+    private static async Task StopCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var live = await context.ApiCredentials
-            .Where(c => c.RevokedAt == null && c.ExpiresAt > now && c.KeyEpoch == rotation.OldKeyEpoch)
-            .ToListAsync(cancellationToken);
-        var stale = 0;
-        foreach (var credential in live)
+        var stopped = await context.ApiCredentials.Where(c => c.RevokedAt == null && c.KeyEpoch < rotation.KeyEpoch).ToListAsync(cancellationToken);
+        foreach (var credential in stopped)
         {
-            if (rotation.Carried.SingleOrDefault(c => c.Id == credential.Id) is not { } carried)
+            (credential.AccessWrapNonce, credential.AccessWrapCiphertext, credential.SealedAccessKey) = (null, null, null);
+            if (credential.ExpiresAt > now)
             {
-                if (!rotation.LeftBehind.Contains(credential.Id))
-                {
-                    return false;
-                }
-
-                stale++;
-                continue;
+                context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialStopped, now, credentialId: credential.Id));
             }
-
-            if (credential.RowMac is null || !credential.RowMac.AsSpan().SequenceEqual(carried.OldRowMac))
-            {
-                return false;
-            }
-
-            credential.KeyEpoch = carried.KeyEpoch;
-            credential.SealedAccessKey = carried.SealedAccessKey;
-            credential.RowMac = carried.RowMac;
-            await context.KeyWraps.Where(w => w.CredentialId == credential.Id).ExecuteDeleteAsync(cancellationToken);
-            context.KeyWraps.AddRange(carried.WrapRows());
         }
 
-        if (stale > 0)
+        if (stopped.Count > 0)
         {
-            context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialsStale, now));
+            await context.KeyWraps.Where(w => w.Kind == KeyWrapKind.Credential).ExecuteDeleteAsync(cancellationToken);
         }
-
-        return true;
     }
 
     // Every stored group key must be one the rotation sealed again; a key added since (by a rotation elsewhere) refuses.

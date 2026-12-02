@@ -101,7 +101,7 @@ public sealed class CredentialIntegrityTests
         var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = LastGroup(code) })).StatusCode);
 
-        Assert.DoesNotContain("CredentialsStale", await NoticeKindsAsync(browser));
+        Assert.DoesNotContain("CredentialStopped", await NoticeKindsAsync(browser));
         var listed = (await ListedAsync(browser)).EnumerateArray().Single();
         Assert.Equal(JsonValueKind.False, listed.GetProperty("stale").ValueKind);
     }
