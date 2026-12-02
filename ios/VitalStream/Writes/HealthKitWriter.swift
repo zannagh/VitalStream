@@ -40,7 +40,7 @@ struct HealthKitWriter: WriteApplying {
     /// Asks only if the owner was never asked for this type; a refusal in Settings shows as not authorized.
     private func requireShareAccess(to type: HKSampleType) async throws {
         if store.authorizationStatus(for: type) == .notDetermined {
-            try? await store.requestAuthorization(toShare: [type], read: [])
+            try? await HealthAuthorization(store: store).requestShare([type])
         }
         guard store.authorizationStatus(for: type) == .sharingAuthorized else {
             throw WriteRejection.failed
