@@ -15,6 +15,7 @@ public static class UiSetup
     {
         builder.Services.AddRazorComponents();
         builder.Services.AddScoped<PageActions>();
+        builder.Services.AddSingleton<FormNonces>();
 
         // This replaces data protection for the WHOLE host, not only for antiforgery, which is its one user today: keys
         // in memory, so a restart only means that a form open across it has to be loaded again. Whatever later has to

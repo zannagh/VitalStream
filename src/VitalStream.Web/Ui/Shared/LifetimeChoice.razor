@@ -1,0 +1,16 @@
+@* How long a new credential lasts, in days. *@
+<label for="credential-days">Valid for</label>
+<select id="credential-days" name="Days">
+    @foreach (var days in Options)
+    {
+        <option value="@days" selected="@(days == Days)">@days days</option>
+    }
+</select>
+
+@code {
+    [Parameter]
+    public int Days { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<int> Options { get; set; } = [];
+}
