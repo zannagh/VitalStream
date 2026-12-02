@@ -8,9 +8,9 @@ namespace VitalStream.Crypto.Tests;
 public sealed class Vs1TypeGroupsTests
 {
     [Fact]
-    public void Groups_AreTheNineDesignGroupsAndTheSymptomsAndRoutesGroups()
+    public void Groups_AreTheDesignGroupsAndTheSymptomsRoutesLocationAndDeviceGroups()
     {
-        string[] expected = ["activity", "body", "vitals", "sleep", "nutrition", "mindfulness", "reproductive", "symptoms", "workouts", "routes", "clinical"];
+        string[] expected = ["activity", "body", "vitals", "sleep", "nutrition", "mindfulness", "reproductive", "symptoms", "workouts", "routes", "location", "device", "clinical"];
 
         Assert.True(Vs1TypeGroups.Groups.SetEquals(expected));
     }
@@ -29,6 +29,9 @@ public sealed class Vs1TypeGroupsTests
     [InlineData("HKCategoryTypeIdentifierMenstrualFlow", "reproductive")]
     [InlineData("HKWorkoutTypeIdentifier", "workouts")]
     [InlineData("HKWorkoutRouteTypeIdentifier", "routes")]
+    [InlineData("VitalStreamContextLocation", "location")]
+    [InlineData("VitalStreamContextWifi", "device")]
+    [InlineData("VitalStreamContextCharging", "device")]
     [InlineData("HKCategoryTypeIdentifierAudioExposureEvent", "vitals")]
     public void KnownTypes_MapToTheirGroup(string type, string group)
     {
