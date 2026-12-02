@@ -6,9 +6,11 @@ struct PairedView: View {
 
     var body: some View {
         Form {
+            // First, so the status is on screen without scrolling.
+            SyncStatusSection(record: record)
             NoticeSection()
             WriteQueueSection(queue: AppServices.shared.writes)
-            SyncSections(record: record)
+            SyncSections()
             Section {
                 NoticesLink(center: AppServices.shared.notices)
                 NavigationLink {

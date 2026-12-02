@@ -48,6 +48,17 @@ struct NetworkingTests {
         #expect(request.url?.path() == "/sync/v1/manifest")
     }
 
+    @Test func everyRequestCarriesTheMobileDataChoice() async throws {
+        for allowed in [true, false] {
+            let (session, base) = StubURLProtocol.session { _ in (204, [:], Data()) }
+            let client = APIClient(baseURL: base, session: session, allowsMobileData: { allowed })
+            _ = try await client.response("x", method: "GET")
+            let request = try #require(StubURLProtocol.recorded(for: base).first)
+            #expect(request.allowsExpensiveNetworkAccess == allowed)
+            #expect(request.allowsConstrainedNetworkAccess == allowed)
+        }
+    }
+
     @Test func reportsA401AndThrows() async throws {
         let (session, base) = StubURLProtocol.session { _ in (401, [:], Data()) }
         let calls = Locked(0)

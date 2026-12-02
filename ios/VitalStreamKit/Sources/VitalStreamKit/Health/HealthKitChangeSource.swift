@@ -24,16 +24,15 @@ public struct HealthKitChangeSource: HealthChangeSource {
         guard let sampleType = HealthTypeCatalog.readable[type], !HealthTypeCatalog.isOff(type, optedIn: optedIn()) else {
             return HealthChanges(added: [], deleted: [], anchor: anchor)
         }
-        let descriptor = HKAnchoredObjectQueryDescriptor(
-            predicates: [.sample(type: sampleType, predicate: Self.predicate(for: window))],
-            anchor: anchor.flatMap(AnchorArchive.decode),
-            limit: SeriesKind(type: type) == nil ? limit : min(limit, Self.seriesPageSize))
         do {
-            let result = try await descriptor.result(for: store)
-            let (added, deferred) = try await records(of: result.addedSamples, as: type)
+            let result = try await AnchoredPage.read(
+                sampleType, predicate: Self.predicate(for: window), after: anchor.flatMap(AnchorArchive.decode),
+                limit: SeriesKind(type: type) == nil ? limit : min(limit, Self.seriesPageSize), from: store)
+            SyncProgress.report()
+            let page = try await records(of: result.added, as: type)
             return HealthChanges(
-                added: added, deleted: Self.deletions(result.deletedObjects.map(\.uuid), of: type),
-                anchor: try AnchorArchive.encode(result.newAnchor), deferred: deferred)
+                added: page.added, deleted: Self.deletions(result.deleted.map(\.uuid), of: type),
+                anchor: try AnchorArchive.encode(result.anchor), deferred: page.deferred, timedOut: page.gotNoAnswer)
         } catch let error as HKError where error.code == .errorDatabaseInaccessible {
             throw SyncStop.healthLocked
         } catch let error as HKError where error.code == .errorAuthorizationNotDetermined {
@@ -52,7 +51,10 @@ public struct HealthKitChangeSource: HealthChangeSource {
             predicates: [.sample(type: sampleType, predicate: HKQuery.predicateForObject(with: uuid))],
             sortDescriptors: [], limit: 1)
         do {
-            guard let series = try await query.result(for: store).first as? HKSeriesSample else {
+            let found = try await Deadline.run(
+                within: HealthLimits.query, error: SyncStop.healthTimedOut
+            ) { [store] in try await query.result(for: store) }
+            guard let series = found.first as? HKSeriesSample else {
                 return .gone
             }
             guard let points = try await points(of: series, kind: kind) else {
@@ -71,27 +73,30 @@ public struct HealthKitChangeSource: HealthChangeSource {
     }
 
     /// A series is its summary and chunks. Its points are read until HealthKit has given as many as it holds. A series
-    /// Health still gives short after several reads is left out and returned as deferred (it is read again later, never
+    /// Health still gives short after several reads, or does not answer for in time, is left out and returned as deferred (it is read again later, never
     /// uploaded partial, and never holds up the sync); a locked phone, a cancellation or any other failure ends the page
     /// and the sync, and the page is read again.
-    private func records(of samples: [HKSample], as type: String) async throws -> ([HealthSample], [UUID]) {
+    private func records(of samples: [HKSample], as type: String) async throws -> SeriesPage {
+        var page = SeriesPage()
         guard let kind = SeriesKind(type: type) else {
-            return (samples.compactMap { HealthSampleMapper.map($0, as: type) }, [])
+            page.add(samples.compactMap { HealthSampleMapper.map($0, as: type) })
+            return page
         }
-        var records: [HealthSample] = []
-        var deferred: [UUID] = []
         for case let series as HKSeriesSample in samples {
             do {
                 if let points = try await points(of: series, kind: kind) {
-                    records += SeriesMapper.records(SeriesInfo(series), as: type, kind: kind, points: points)
+                    page.add(SeriesMapper.records(SeriesInfo(series), as: type, kind: kind, points: points))
                 } else {
-                    deferred.append(series.uuid)
+                    page.short(series.uuid)
                 }
+            } catch SyncStop.healthTimedOut {
+                page.timedOut(series.uuid)
             } catch let error as HKError where error.code == .errorDatabaseInaccessible {
                 throw SyncStop.healthLocked
             }
+            SyncProgress.report()
         }
-        return (records, deferred)
+        return page
     }
 
     /// The points of a series, or nil when Health stays short of what it holds.
@@ -99,7 +104,9 @@ public struct HealthKitChangeSource: HealthChangeSource {
         let reader = HealthKitSeriesReader(store: store)
         do {
             return try await SeriesLoader.load(count: series.count, cap: SeriesKind.cap(kind)) {
-                try await reader.read(series)
+                try await Deadline.run(within: HealthLimits.series, error: SyncStop.healthTimedOut) {
+                    try await reader.read(series)
+                }
             }
         } catch SyncStop.healthIncomplete {
             return nil
