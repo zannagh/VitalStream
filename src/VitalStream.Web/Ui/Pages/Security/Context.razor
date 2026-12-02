@@ -1,6 +1,7 @@
 @page "/security/context"
 @inject RequestUser Viewer
 @inject ContextData ContextSettings
+@inject KeyManifestUpdates Manifests
 @inject PageActions Actions
 @inject NavigationManager Navigation
 
@@ -66,9 +67,9 @@ else
         }
     }
 
-    private Task EnableAsync() => RunAsync(() => ContextEndpoints.EnableAsync(Viewer, ContextSettings, Http.RequestAborted), "on");
+    private Task EnableAsync() => RunAsync(() => ContextEndpoints.EnableAsync(Viewer, Manifests, Http.RequestAborted), "on");
 
-    private Task DisableAsync() => RunAsync(() => ContextEndpoints.DisableAsync(Viewer, ContextSettings, Http.RequestAborted), "off");
+    private Task DisableAsync() => RunAsync(() => ContextEndpoints.DisableAsync(Viewer, Manifests, Http.RequestAborted), "off");
 
     private Task DeleteAsync() => RunAsync(() => ContextEndpoints.DeleteAsync(Viewer, ContextSettings, Http.RequestAborted), "deleted");
 

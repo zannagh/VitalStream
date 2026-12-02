@@ -113,6 +113,10 @@ import Testing
         let source = ContextChangeSource(base: FakeHealthSource([:]), log: log, isEnabled: { true })
 
         let report = try await fixture.engine(source).run()
+        // Every event seals to the same size, and the server's times are minutes.
+        let sizes = Set(fixture.server.batches.flatMap(\.samples).map(\.ciphertext.count))
+        #expect(sizes.count == 1)
+        #expect(fixture.server.batches.flatMap(\.samples).allSatisfy { $0.startUs % 60_000_000 == 0 })
 
         #expect(report.uploaded == 2)
         #expect(Set(fixture.server.batches.map(\.group)) == ["location", "device"])
@@ -167,6 +171,48 @@ import Testing
 
         #expect(stop == .mobileDataOff)
         #expect(fixture.server.batches.isEmpty)
+    }
+
+    @Test func numbersAreNeverReused_AfterAWipeOrADrop() {
+        let log = log()
+        log.record(Self.place())
+        log.record(Self.place())
+        log.wipe()
+        log.record(Self.place())
+        #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).map(\.sequence) == [3])
+
+        log.drop(type: ContextEvent.locationType, upTo: 3)
+        log.record(Self.place())
+        #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).map(\.sequence) == [4])
+    }
+
+    @Test func eventsTheServerAcknowledgedAreDroppedFromTheLog() async throws {
+        let log = log()
+        log.record(Self.place())
+        log.record(Self.place())
+        let source = ContextChangeSource(base: FakeHealthSource([:]), log: log, isEnabled: { true })
+
+        _ = try await source.changes(of: ContextEvent.locationType, in: .startingFrom(.distantPast), after: ContextChangeSource.anchor(1), limit: 10)
+
+        #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).map(\.sequence) == [2])
+    }
+
+    @Test func theEnvelopeHoldsTheMinuteAndTheSealedRecordTheExactTime() {
+        let time = Date(timeIntervalSince1970: 1_700_000_123.456)
+        let sample = ContextEvent(time: time, location: LocationPayload(latitude: 1, longitude: 2, accuracyMeters: 5, source: .visitArrival)).sample
+        #expect(sample.startMicros == 1_700_000_100_000_000)
+        #expect(sample.payload.location?.timeMicros == 1_700_000_123_456_000)
+    }
+
+    @Test func theManifestIsTheSwitchForTheAccount() async throws {
+        let seen = Locked<[Bool]>([])
+        let engine = SyncEngine(
+            store: fixture.store, device: fixture.server, source: FakeHealthSource([:]), states: fixture.states,
+            now: { FakeSyncServer.now }, onContextAllowed: { value in seen.withLock { $0.append(value) } }, wait: { _ in })
+        _ = try await engine.run()
+        fixture.change { $0.keys.groups["location"] = .init(); $0.keys.groups["device"] = .init(); $0.counter += 1 }
+        _ = try await engine.run()
+        #expect(seen.withLock { $0 } == [false, true])
     }
 
     @Test func theTypeGroupMapKnowsTheContextTypes() {

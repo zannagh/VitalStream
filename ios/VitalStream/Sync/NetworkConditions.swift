@@ -61,8 +61,9 @@ final class NetworkConditions: @unchecked Sendable {
     }
 
     static func classify(_ path: NWPath) -> NetworkSituation.Path {
+        // A path that is not satisfied yet may be about to come up on mobile data: until it says, it counts as metered.
         guard path.status == .satisfied else {
-            return .offline
+            return .unknown
         }
         if path.isConstrained {
             return .lowData

@@ -125,7 +125,7 @@ public final class SyncCoordinator {
         repeat {
             again = false
             completed = await runOnce()
-        } while again && completed && !Task.isCancelled
+        } while again && !Task.isCancelled
         return completed
     }
 

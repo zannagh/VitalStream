@@ -31,6 +31,23 @@ struct SyncCoordinatorTests {
         #expect(!coordinator.isSyncing)
     }
 
+    @Test func aTriggerThatArrivesWhileASyncStopsWaitingStillRunsAgain() async {
+        engine.hold()
+        engine.fail(with: .waitingForWiFiOrPower)
+        let first = Task { await coordinator.sync() }
+        await engine.waitForRuns(1)
+        let late = Task { await coordinator.sync() }
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        engine.fail(with: nil)
+        engine.release()
+        _ = await first.value
+        _ = await late.value
+        #expect(engine.runs == 2)
+        #expect(coordinator.stop == nil)
+    }
+
     @Test func syncNowEndsAPauseFirst() async {
         #expect(await coordinator.syncNow())
         #expect(engine.pauseCleared == 1)

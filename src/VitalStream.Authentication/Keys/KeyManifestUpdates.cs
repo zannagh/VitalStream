@@ -90,6 +90,18 @@ public sealed class KeyManifestUpdates(
         await PublishAsync(user, sessionId, null, NoticeRows.New(userId, NoticeKind.QueueSigningKeyChanged, time.GetUtcNow()), null, cancellationToken);
     }
 
+    /// <summary>
+    /// Turns context data on or off by publishing a manifest that lists the location and device group keys, or leaves
+    /// them out. The signed manifest is the switch phones and the upload check read, so it needs the unlocked session;
+    /// a database writer cannot turn it on. False when the session is not unlocked or the keys changed meanwhile.
+    /// </summary>
+    public async Task<bool> SetContextDataAsync(Guid userId, Guid sessionId, bool enabled, CancellationToken cancellationToken)
+    {
+        var (user, _) = await LoadAsync(userId, cancellationToken);
+        return user?.IdentityPublicKey is not null
+            && await PublishAsync(user, sessionId, null, null, null, cancellationToken, enabled);
+    }
+
     private static bool Hand(UnlockedKeys keys, TypeGroup group, int epoch, Key key)
     {
         keys.Add(group, epoch, key);
@@ -118,9 +130,10 @@ public sealed class KeyManifestUpdates(
         User user,
         Guid sessionId,
         GroupKey? added,
-        Notice notice,
+        Notice? notice,
         Func<VitalStreamDbContext, Task<bool>>? alongside,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool? contextData = null)
     {
         await using var outer = contexts.For(user.Id);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -131,6 +144,11 @@ public sealed class KeyManifestUpdates(
             if (counter is null)
             {
                 return false;
+            }
+
+            if (contextData is { } switched)
+            {
+                await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, switched), cancellationToken);
             }
 
             var rows = await context.GroupKeys.AsNoTracking().ToListAsync(cancellationToken);
@@ -151,7 +169,7 @@ public sealed class KeyManifestUpdates(
 
             var current = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
             var stored = ManifestRows.Stored(current);
-            if (added is null && stored is not null && stored.QueueSigningPublicKey.AsSpan().SequenceEqual(instance.QueueSigningPublicKey))
+            if (added is null && contextData is null && stored is not null && stored.QueueSigningPublicKey.AsSpan().SequenceEqual(instance.QueueSigningPublicKey))
             {
                 return true;
             }
@@ -164,7 +182,11 @@ public sealed class KeyManifestUpdates(
             }
 
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, signed), cancellationToken);
-            context.Notices.Add(new Notice { Id = notice.Id, UserId = notice.UserId, Kind = notice.Kind, Group = notice.Group, CreatedAt = notice.CreatedAt });
+            if (notice is not null)
+            {
+                context.Notices.Add(new Notice { Id = notice.Id, UserId = notice.UserId, Kind = notice.Kind, Group = notice.Group, CreatedAt = notice.CreatedAt });
+            }
+
             await context.SaveChangesAsync(cancellationToken);
             anchors.Propose(user.Id, signed);
             await transaction.CommitAsync(cancellationToken);

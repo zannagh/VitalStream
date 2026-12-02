@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
@@ -79,6 +81,57 @@ public sealed class ContextDataTests
         Assert.Equal(3, rows.Count(s => s.DeletedAt is not null));
         Assert.All(rows.Where(s => s.DeletedAt is not null), s => Assert.True(s.DeletedAt <= host.Clock.GetUtcNow() - TimeSpan.FromDays(7)));
         Assert.Single(rows, s => s.DeletedAt is null);
+    }
+
+    [PostgresFact]
+    public async Task TheSignedManifestIsTheSwitch_ListedOnlyWhileOn_AndADatabaseWriterCannotTurnItOn()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: LocationType);
+        using var owned = dataKey;
+        async Task<string[]> ListedAsync()
+        {
+            await using var read = host.Contexts.For(userId);
+            return [.. ManifestRows.Stored(await read.Users.AsNoTracking().SingleAsync())!.Groups.Select(g => g.Group)];
+        }
+
+        Assert.DoesNotContain("location", await ListedAsync());
+        await using (var writer = host.Contexts.For(userId))
+        {
+            // A database writer sets the flag without the owner: the manifest still lacks the group, so nothing is stored.
+            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
+        }
+
+        Assert.Equal(HttpStatusCode.Conflict, (await PostAsync(phone, batch)).StatusCode);
+        await using (var writer = host.Contexts.For(userId))
+        {
+            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, false));
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
+        Assert.Contains("location", await ListedAsync());
+        Assert.Contains("device", await ListedAsync());
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/disable")).StatusCode);
+        Assert.DoesNotContain("location", await ListedAsync());
+    }
+
+    [PostgresFact]
+    public async Task AKeyForLocationOrDeviceNeedsTheConfirmationOnTheJsonRouteToo()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+
+        foreach (var group in new[] { "location", "device" })
+        {
+            var refused = await browser.PostAsync("/account/credentials", new { name = "Synthetic", readGroups = new[] { group }, readsOwnWrites = false });
+            var confirmed = await browser.PostAsync(
+                "/account/credentials",
+                new { name = "Synthetic", readGroups = new[] { group }, readsOwnWrites = false, confirmedReadGroups = new[] { group } });
+
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        }
     }
 
     [Theory]

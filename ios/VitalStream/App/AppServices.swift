@@ -45,6 +45,7 @@ final class AppServices {
         }
         let store = HKHealthStore()
         let notifier = SystemSyncNotifier()
+        MobileDataStore.apply()
         let conditions = NetworkConditions()
         let contextLog = FileContextEventLog.standard()
         context = ContextCollector(log: contextLog)
@@ -64,9 +65,14 @@ final class AppServices {
             device: pairing.deviceSession,
             source: ContextChangeSource(
                 base: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }), log: contextLog,
-                isEnabled: { ContextSettings.isEnabled }),
+                isEnabled: { ContextSettings.isRecording }),
             states: states,
             onRotation: { await notifier.keysRotated() },
+            onContextAllowed: { allowed in
+                ContextSettings.accountAllows = allowed
+                // The account turned it off: nothing recorded is kept or sent, and recording stops.
+                await MainActor.run { allowed ? AppServices.shared.context.apply() : AppServices.shared.context.accountTurnedOff() }
+            },
             permission: { await conditions.permission(setting: MobileDataStore.setting) },
             // The one sync also looks at the write queue; there is no second loop.
             writes: writes,

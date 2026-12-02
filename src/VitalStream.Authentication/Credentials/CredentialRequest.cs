@@ -9,6 +9,7 @@ namespace VitalStream.Authentication.Credentials;
 /// <param name="Writes">Groups (standard-tier types) or single restricted types it may queue writes for.</param>
 /// <param name="ReadsOwnWrites">Whether it may read the status of its own queued writes.</param>
 /// <param name="ConsentedRestrictedTypes">The restricted types the owner consented to; must name exactly those in <paramref name="Writes"/>.</param>
+/// <param name="ConfirmedReadGroups">The location and device groups the owner confirmed it may read (like the web form's tick boxes); required for each of them in <paramref name="ReadGroups"/>.</param>
 /// <param name="ExpiresInDays">Days until it expires; 90 when not given, at most 365.</param>
 public sealed record CredentialRequest(
     string? Name,
@@ -16,7 +17,8 @@ public sealed record CredentialRequest(
     IReadOnlyList<string>? Writes,
     bool ReadsOwnWrites,
     IReadOnlyList<string>? ConsentedRestrictedTypes,
-    int? ExpiresInDays)
+    int? ExpiresInDays,
+    IReadOnlyList<string>? ConfirmedReadGroups = null)
 {
     public override string ToString() => nameof(CredentialRequest);
 }

@@ -14,11 +14,20 @@ public struct LocationPayload: Equatable, Sendable, Codable {
     public let longitude: Double
     public let accuracyMeters: Double
     public let source: Source
+    /// The exact time, in microseconds since the epoch; the server sees only the minute.
+    public var timeMicros: Int64?
 
-    public init(latitude: Double, longitude: Double, accuracyMeters: Double, source: Source) {
+    public init(latitude: Double, longitude: Double, accuracyMeters: Double, source: Source, timeMicros: Int64? = nil) {
+        self.timeMicros = timeMicros
         self.latitude = (latitude * 100_000).rounded() / 100_000
         self.longitude = (longitude * 100_000).rounded() / 100_000
         self.accuracyMeters = accuracyMeters.rounded()
         self.source = source
+    }
+
+    func at(_ micros: Int64) -> LocationPayload {
+        var copy = self
+        copy.timeMicros = micros
+        return copy
     }
 }
