@@ -16,8 +16,13 @@ public final class NoticeCenter {
     @ObservationIgnored private let log: SeenNotices
     /// Grows at every `reset`; an answer that was asked for before it is dropped.
     @ObservationIgnored private var generation = 0
+    /// Grows with every load; only the newest load's answer is kept.
+    @ObservationIgnored private var loads = 0
+    @ObservationIgnored private let onUnpaired: @MainActor () -> Void
 
-    public init(source: any NoticeSource, log: SeenNotices) {
+    /// `onUnpaired` runs when the server answers a cancel with "I do not know this phone".
+    public init(source: any NoticeSource, log: SeenNotices, onUnpaired: @escaping @MainActor () -> Void = {}) {
+        self.onUnpaired = onUnpaired
         self.source = source
         self.log = log
         seen = log.ids
@@ -36,41 +41,56 @@ public final class NoticeCenter {
         guard !isLoading else {
             return
         }
+        await refresh()
+    }
+
+    private func refresh() async {
         isLoading = true
         let started = generation
+        loads += 1
+        let mine = loads
         defer {
-            if started == generation {
+            if mine == loads && started == generation {
                 isLoading = false
             }
         }
         do {
             let fresh = try await source.feed()
-            guard started == generation else {
+            guard mine == loads, started == generation else {
                 return
             }
             feed = fresh
             failed = false
         } catch {
-            if started == generation {
+            if mine == loads && started == generation {
                 failed = true
             }
         }
     }
 
-    /// Cancels a pending reset or deletion, then reads the feed again.
+    /// Cancels a pending reset or deletion, then reads the feed again. A server that no longer knows this phone
+    /// (held back, then unpaired there) ends the pairing here.
     public func cancel(_ pending: PendingRequest) async {
         cancelFailed = false
         let started = generation
         do {
             try await source.cancel(pending)
+        } catch DeviceSessionError.unpaired, DeviceSessionError.notPaired, APIError.unauthorized {
+            if started == generation {
+                reset()
+                onUnpaired()
+            }
+            return
         } catch {
             if started == generation {
                 cancelFailed = true
             }
             return
         }
-        isLoading = false
-        await load()
+        guard started == generation else {
+            return
+        }
+        await refresh()
     }
 
     /// Called when the list is closed: what it showed counts as seen from now on.

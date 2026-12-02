@@ -101,6 +101,28 @@ struct SyncCoordinatorTests {
         #expect(scheduler.cancelled)
     }
 
+    @Test func unpairingStopsTheTimerTheRunningSyncTheScheduleAndHealth() async {
+        let scheduler = StubScheduler()
+        let background = BackgroundSync(coordinator: coordinator, scheduler: scheduler, now: { PairingFixtures.now })
+        let healthStopped = Locked(false)
+        let shutdown = SyncShutdown(
+            coordinator: coordinator, background: background, stopHealth: { healthStopped.withLock { $0 = true } })
+        engine.hold()
+        coordinator.startForeground(every: .seconds(300)) { _ in try await Task.sleep(for: .seconds(300)) }
+        await engine.waitForRuns(1)
+        await shutdown.run()
+        engine.release()
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        #expect(scheduler.cancelled && healthStopped.withLock { $0 })
+        #expect(engine.runs == 1)
+        // The timer is gone: starting it again is possible and runs a sync at once.
+        coordinator.startForeground(every: .seconds(300)) { _ in throw CancellationError() }
+        await engine.waitForRuns(2)
+        coordinator.stopForeground()
+    }
+
     @Test func processingWaitsLongerOnceHistoryIsComplete() async {
         let background = BackgroundSync(
             coordinator: coordinator, scheduler: StubScheduler(), now: { PairingFixtures.now })

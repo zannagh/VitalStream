@@ -73,7 +73,8 @@ final class AppServices {
         self.lock = lock
         lockPresenter = LockWindowPresenter(lock: lock)
         notices = NoticeCenter(
-            source: NoticeClient(device: pairing.deviceSession), log: SeenNotices(defaults: .standard))
+            source: NoticeClient(device: pairing.deviceSession), log: SeenNotices(defaults: .standard),
+            onUnpaired: { AppServices.shared.pairing.serverUnpairedThisPhone() })
     }
 
     /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only.
@@ -90,10 +91,8 @@ final class AppServices {
 
     /// Unpairing: no timer, no observer, no background delivery and no scheduled run is left for the old pairing.
     func stopSyncing() async {
-        coordinator.stopForeground()
-        coordinator.cancel()
-        background.cancelAll()
-        await health.stop()
+        await SyncShutdown(coordinator: coordinator, background: background, stopHealth: { [health] in await health.stop() })
+            .run()
     }
 
     func launch() {
