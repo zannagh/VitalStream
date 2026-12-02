@@ -74,7 +74,7 @@ public sealed class WebhookDispatcher(
 
         var body = delivery.Event == WebhookEvent.Records
             ? await WebhookRange.BodyAsync(context, webhook, credential, delivery, cancellationToken)
-            : WebhookBody.Bare(webhook, delivery);
+            : WebhookBody.Of(webhook, delivery, envelope: null);
         if (!await WebhookBudget.TrySendAsync(context, userId, body.Length, now, cancellationToken))
         {
             return false;

@@ -67,7 +67,7 @@ public sealed class CredentialIntegrityTests
 
         // The revocation is anchored outside Postgres, so even the row as it was is refused.
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, credential));
-        Assert.Empty(await ReadableGroupsAsync(host, userId, id, credential));
+        Assert.Empty(await ReadableGroupsAsync(host, userId, id));
     }
 
     [PostgresFact]

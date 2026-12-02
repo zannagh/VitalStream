@@ -18,6 +18,7 @@ and the write queue between API consumers and the phone.
 | `src/VitalStream.Web` | Web host |
 | `test/` | xunit tests |
 | `src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json` | Sample type to key group map, the single source of truth for server and iOS |
+| `docs/api.md` | Reading your data: key pair, credential and code to fetch and open records |
 | `docs/webhooks.md` | Webhooks: message format, signature check and code to open messages |
 | `test/vectors` | Test vectors shared with other implementations: VS1 encodings, data keys, sample payloads, key wraps, key manifests and the RFC 9180 suite vector |
 
@@ -692,22 +693,23 @@ credential expired does not count.
 ## API credentials
 
 **Credential.** `vs_<credential id, 32 hex>_<secret, 43 base64url>`, sent as `Authorization: Bearer` to `/api/v1`. The
-server makes the 256-bit secret, shows it once in the response that creates it, and never stores it. It stores the
-verifier `HKDF-SHA256(secret, info = canon("VS1","verify",id))`, compared in constant time, and an **access key**
-(256 random bits) twice: wrapped under the credential KEK `HKDF-SHA256(secret, info = canon("VS1","kek",id))` and sealed
-under the account's root key. The access key wraps every epoch of the key of each group the credential may read, and
-nothing else: no root key, identity key or other group. Read scopes are therefore enforced by the keys: a scope string
-added in the database opens nothing, and the verifier in a backup cannot derive the KEK. The copy under the root key
-lets an unlocked session give a rotated group's new key to the remaining credentials without their secrets; the root key
-already opens every group key, and it cannot be used to act as the credential, which needs the secret.
+server makes the 256-bit secret, shows it once and never stores it. It stores the verifier
+`HKDF-SHA256(secret, info = canon("VS1","verify",id))`, compared in constant time. **The secret only authenticates; it opens
+no data.**
+
+**Keys.** A credential that reads is made with the client's X25519 **public key**. Every epoch of the key of each group it
+may read is sealed to that public key (HPKE, `info = canon("VS1","receiver-wrap", user id, wrap id, credential id, key
+epoch, group, group epoch)`), and nothing else is. The private key never reaches the server, and the server keeps nothing
+that opens these wraps. The public key is covered by the integrity tag, so a database writer cannot swap it. Webhooks and
+management keys work the same way.
 
 **Integrity tag.** Every credential row carries an HMAC-SHA256 tag over its id, account, name (shown to the phone as the consumer of its
 writes), verifier, scopes, expiry,
 revocation and key epoch, under a key derived from the instance pepper (`canon("VS1","credential-row")`), which is not in
 the database or its backups. A row someone made, revived, extended or widened in the database fails the tag and is
 refused; a leaked revoke of such a row rotates every group. Upgrading to the version that added the name to the tag, and replacing the pepper, both invalidate every credential:
-make them again afterwards. Group rotations carry a credential along only if its wrap of the previous epoch opens to the
-stored key; one whose key material does not open is skipped and named in a notice, and the rotation goes on.
+make them again afterwards. Group rotations seal the new key to a credential's public key only if its tag holds, the group is among its tagged scopes,
+and it held the previous epoch; another one is skipped and named in a notice, and the rotation goes on.
 
 **Scopes.** `read:<group>`; `write:<group>` for exactly the group's standard-tier types (refused for a group that has
 none, such as reproductive); `write:<type>` for one standard type, or for one restricted type (glucose, blood pressure,
@@ -719,13 +721,12 @@ otherwise, at most after 365.
 
 **Management** (web session only; the API cannot reach it). The web page **API access** (`/api-access`, see [docs/api.md](docs/api.md)) makes, lists, replaces (a new secret and fresh keys for the same groups, taken from the verified row and its key wraps, never its scopes text alone; the old one is revoked right after, as a second call) and revokes read credentials with the same checks as these routes. `GET /account/credentials` lists them without secrets, with
 last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
-`readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes` and `expiresInDays` needs the passphrase within 10
-minutes, because the server wraps the group keys from the unlocked session. `POST /account/credentials/{id}/revoke` with
+`readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes`, `expiresInDays` and `publicKey` (needed exactly when it reads) needs the passphrase within 10
+minutes, because the server seals the group keys from the unlocked session. `POST /account/credentials/{id}/revoke` with
 `reason` `routine` needs only a sign-in, so a credential can be stopped at once; `leaked` needs the passphrase within 10
-minutes. Revoking deletes the access key (both copies) and every group wrap, so the secret opens nothing in a later
-backup either. As `leaked`, every group it could read is rotated: data uploaded afterwards is sealed to keys it never
+minutes. Revoking deletes every group wrap, so the private key opens nothing in a later backup either. As `leaked`, every group it could read is rotated: data uploaded afterwards is sealed to keys it never
 had, and the remaining credentials of those groups get the new keys. What it could already read stays readable to whoever
-holds the secret and an older backup. If a rotation fails, the request gets 409 and asking again rotates again. A group
+holds the private key and an older backup. If a rotation fails, the request gets 409 and asking again rotates again. A group
 rotated by hand (`POST /account/groups/{group}/rotate`) also carries the credentials of that group along. Creation,
 revocation and the first use from a network (the very first use included) raise a notice naming the credential.
 
@@ -734,22 +735,18 @@ revocation and the first use from a network (the very first use included) raise 
 written durably the revoke fails and nothing is revoked. A presented credential is refused when the anchor lists it, so
 rows of a revoked credential put back from an older backup (with their tag and wraps) authenticate nothing, for reads
 as for writes. An entry is dropped by the first anchor write after its credential has expired (an expired credential
-authenticates nothing); a row that fails its integrity tag is anchored for the longest lifetime (365 days) instead of
-its stored expiry, which a database writer may have set in the past. A credential is also refused unless its key epoch
+authenticates nothing); a webhook, and a row that fails its integrity tag (a database writer may have set its expiry in the past),
+is anchored for good. A credential is also refused unless its key epoch
 equals the anchored one (the newest committed manifest), so a `users` row put back with an older epoch does not revive
 credentials a key change stopped. While the anchor is lost
 (`IsLost`: the file was missing with accounts present, until the operator deletes the marker) no credential
 authenticates at all, since what the file knew of revocations is gone.
 
-**Full rotation and recovery** give the account a new root key and **stop every credential**. A credential's access key
-is one secret key under two wrappers (the secret's, and the root key's), and the server cannot give it a new key without
-the secret; moving it under the new root key would let anyone holding the old root key and a copy of the database open
-the old seal and, through it, every new-epoch group key the credential holds. So the same transaction drops the key
-material of each live credential (its seal under the root key, its wrap under the secret, every group wrap), the row
-stays as a stopped credential (refused, `stale: true` in the list), and one `CredentialStopped` notice names each. The
-owner makes a replacement from the API access page: **Create a replacement** pre-fills the groups from the
-integrity-checked row, needs the passphrase typed within 10 minutes and the owner's confirmation, and makes a new
-secret with fresh keys and revokes the stopped one.
+**Full rotation and recovery** give the account a new root key and **stop every credential**. The same transaction drops
+every group wrap; the row stays as a stopped credential (refused, `stale: true` in the list), and one `CredentialStopped`
+notice names each. The owner makes a replacement from the API access page: **Create a replacement** takes the groups from
+the integrity-checked row, asks for the client's public key, needs the passphrase typed within 10 minutes and the owner's
+confirmation, and makes a new credential and revokes the stopped one.
 
 **API** (`/api/v1`, bearer only, paths matched ignoring case). Like the sync API it skips the Origin check and the
 session middleware: a cookie sent there is ignored. Its middleware checks the credential before a body is read (64 KiB
@@ -758,13 +755,14 @@ existing one with a wrong secret, or revoked or expired (30 per 15 minutes), per
 ones (shared with device credentials, 300 per 15 minutes); past that the answer is 429. An address that has used up the
 unknown budget gets 429 before any lookup until its window ends. An unknown id costs the same HKDF as a known one. The
 scheme name `Bearer` is matched ignoring case. Accepted requests count against the credential (120 per minute). Data
-reads go by the groups whose newest key the presented secret actually opens, worked out once per request, never by the
-scopes text; and every `/api/v1` endpoint answers 401 if it is ever reached without an authenticated caller. `GET me`
+reads go by the tagged read scopes for which a wrap of the newest epoch is stored, worked out once per request; and every `/api/v1` endpoint answers 401 if it is ever reached without an authenticated caller. `GET me`
 returns the credential's id, name, scopes, expiry and those readable groups.
 
 **Reads.** All `GET`; times are microseconds since the Unix epoch, UTC. The OpenAPI document is generated from the
 endpoints and checked in as [`docs/openapi/v1.json`](docs/openapi/v1.json); the instance does not serve it. After an
-intended API change, run the tests once with `VITALSTREAM_WRITE_OPENAPI=1` and commit the rewritten document.
+intended API change, run the tests once with `VITALSTREAM_WRITE_OPENAPI=1` and commit the rewritten document. CI fails a
+pull request that breaks the document. For a break everyone agreed on, give the pull request the label `api-breaking`
+**before** the run: the failure becomes a notice, and the log still lists the changes.
 
 | Endpoint | Returns |
 | --- | --- |
@@ -778,11 +776,11 @@ intended API change, run the tests once with `VITALSTREAM_WRITE_OPENAPI=1` and c
 started; a GiST index on each sample's span finds them without reading older history. `sync-status` reports the upload
 time of the sample with the latest end, so a late upload of older data does not move it.
 
-Payloads are decrypted on the server with the credential's own keys: its secret opens its access key, which opens its
-wraps of the readable groups' keys (every epoch it was given), which open the data keys. A type of a group the secret
-does not open answers 403; a sample of such a group, of another account, or deleted answers 404, so ids cannot be
-probed. A payload whose ciphertext is above the upload limit of 64 KiB is not loaded (`payloadStatus: TooLarge`); one
-that does not open, or whose nonce or data key has another size than VS1's, is `Unreadable` and does not fail the page.
+**Nothing is decrypted to answer a read.** Records leave sealed, as stored, with the sealed data keys and the group wraps
+they need, in the form of a webhook message ([docs/webhooks.md](docs/webhooks.md)). A type of a group without a current wrap
+answers 403; a sample of such a group, of another account, or deleted answers 404, so ids cannot be probed. A record above
+the upload limit of 64 KiB, or whose nonce, data key or wrap has another size than VS1's, comes without its `ciphertext` and
+does not fail the page.
 Pages hold 1 to 500 rows (default 100, 400 outside). Each request is charged against a row budget of 10,000 per
 credential and minute before anything is read: a page its requested size but at least 8, a single sample 8, `types` and
 `sync-status` 100 each; past that the answer is 429. A row uses one unit of its page's charge per started 8 KiB of
@@ -800,13 +798,11 @@ database cannot make it skip later changes. Deletions are kept for 30
 days, so a change cursor whose client was last caught up more than 29 days ago answers 410: start again without one.
 Replacing the pepper invalidates all cursors: clients then start their change feed from the beginning.
 
-**Reads may rely on the key gate; writes must not.** Someone who can write the database can put back an old credential
-row with its old integrity tag, for example one revoked since. That credential then reads again, but only the groups
-whose keys its old wraps still open, which are the groups not rotated since (revoking as leaked rotates them). Reads
-accept this because it hands out no key that secret did not already hold (to cut a holder off from a group's data,
-revoke the credential as leaked so the group rotates). A write endpoint gains nothing from keys, so the same restored
+**Reads may rely on the key gate; writes must not.** Reads hand out nothing readable: whoever presents an old credential
+still needs its private key, and only gets wraps that key opened before (to cut a holder off from a group's data, revoke
+the credential as leaked so the group rotates). A write endpoint gains nothing from keys, so the same restored
 row would let a revoked credential write. Write endpoints therefore check the credential's current state against files
-the database cannot roll back (see Write queue), never what the secret opens.
+the database cannot roll back (see Write queue), never what a key opens.
 
 ## Write queue
 

@@ -3,8 +3,8 @@
 
 namespace VitalStream.Contracts.Api;
 
-/// <summary>A page of samples; pass <c>nextCursor</c> back for the next one. Null when there is no more.</summary>
-public sealed record ApiSamplePage(IReadOnlyList<ApiSample> Samples, string? NextCursor)
+/// <summary>A page of sealed records of one type, by start time.</summary>
+public sealed record ApiSamplePage(SealedKeys Keys, IReadOnlyList<SealedRecord> Records, string? NextCursor)
 {
     public override string ToString() => nameof(ApiSamplePage);
 }

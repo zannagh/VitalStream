@@ -7,9 +7,12 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Credentials;
+using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
+using VitalStream.Crypto.Keys;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Webhooks;
 
 namespace VitalStream.Web.Tests.Credentials;
 
@@ -25,7 +28,11 @@ internal static class CredentialFlows
     }
 
     public static object Body(string[]? read = null, string[]? writes = null, string[]? consent = null, int? days = null, string name = "Synthetic consumer") =>
-        new { name, readGroups = read ?? ["vitals"], writes, readsOwnWrites = false, consentedRestrictedTypes = consent, expiresInDays = days };
+        new
+        {
+            name, readGroups = read ?? ["vitals"], writes, readsOwnWrites = false, consentedRestrictedTypes = consent, expiresInDays = days,
+            publicKey = read is { Length: 0 } ? null : ReceiverKey.PublicText,
+        };
 
     public static Task<HttpResponseMessage> CreateAsync(Browser browser, object? body = null) =>
         browser.PostAsync("/account/credentials", body ?? Body());
@@ -68,12 +75,22 @@ internal static class CredentialFlows
         return (await scope.ServiceProvider.GetRequiredService<CredentialAuthenticator>().AuthenticateAsync(id, secret, CancellationToken.None)).Outcome;
     }
 
-    /// <summary>The groups whose current key the credential's secret opens.</summary>
-    public static async Task<IReadOnlyList<string>> ReadableGroupsAsync(IdentityHost host, Guid userId, Guid id, string credential)
+    /// <summary>The groups whose current key the client's private key opens.</summary>
+    public static async Task<IReadOnlyList<string>> ReadableGroupsAsync(IdentityHost host, Guid userId, Guid id)
     {
-        var row = await RowAsync(host, userId, id);
-        await using var scope = host.Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<CredentialKeyring>().ReadableGroupsAsync(row, Secret(credential), CancellationToken.None);
+        await using var context = host.Contexts.For(userId);
+        var newest = (await context.GroupKeys.AsNoTracking().ToListAsync()).GroupBy(g => g.Group).Select(g => g.MaxBy(k => k.GroupEpoch)!).ToList();
+        var opened = new List<string>();
+        foreach (var wrap in await WrapsAsync(host, userId, id))
+        {
+            using var key = ReceiverKey.Shared.Open(wrap);
+            if (newest.Any(g => g.Group == wrap.Group && g.GroupEpoch == wrap.GroupEpoch && g.PublicKey.SequenceEqual(GroupKeys.PublicKeyBytes(key))))
+            {
+                opened.Add(TypeGroupNames.NameOf(wrap.Group!.Value));
+            }
+        }
+
+        return [.. opened.Order(StringComparer.Ordinal)];
     }
 
     // The secret starts after "vs_", the 32-hex id and "_"; base64url text may itself contain "_".

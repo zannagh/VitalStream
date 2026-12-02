@@ -14,7 +14,7 @@ public sealed class WebhookReceiver
 
     private readonly Guid credential;
     private readonly byte[] secret;
-    private readonly byte[] privateKey;
+    private readonly string privateKey;
 
     // The secret checks who sent a message; the private key opens it.
     public WebhookReceiver(string secretText, string privateKeyText)
@@ -26,7 +26,7 @@ public sealed class WebhookReceiver
 
         credential = Guid.ParseExact(secretText.AsSpan(4, 32), "N");
         secret = Base64Url.DecodeFromChars(secretText.AsSpan(37));
-        privateKey = Convert.FromBase64String(privateKeyText.Trim());
+        privateKey = privateKeyText;
     }
 
     // A new private key to keep, and the public key to paste into VitalStream.
@@ -54,11 +54,15 @@ public sealed class WebhookReceiver
     }
 
     // The payload is null for a deleted or damaged record.
-    public List<(JsonElement Record, byte[]? Payload)> Open(JsonElement message)
+    public List<(JsonElement Record, byte[]? Payload)> Open(JsonElement message) => Open(message, privateKey);
+
+    // The same for an answer of the API, which comes over TLS and has no signature.
+    public static List<(JsonElement Record, byte[]? Payload)> Open(JsonElement message, string privateKeyText)
     {
+        var key = Convert.FromBase64String(privateKeyText.Trim());
         var keys = message.GetProperty("keys");
         var user = keys.GetProperty("userId").GetGuid();
-        var groups = OpenGroups(keys, user);
+        var groups = OpenGroups(keys, user, key);
         var dataKeys = keys.GetProperty("dataKeys").EnumerateArray()
             .ToDictionary(k => k.GetProperty("id").GetGuid(), k => OpenDataKey(k, user, groups));
         return [.. message.GetProperty("records").EnumerateArray().Select(r => (r, OpenRecord(r, user, dataKeys)))];
@@ -154,7 +158,7 @@ public sealed class WebhookReceiver
 
     private static byte[] Bytes(JsonElement element, string name) => element.GetProperty(name).GetBytesFromBase64();
 
-    private Dictionary<(string Group, long Epoch), byte[]> OpenGroups(JsonElement keys, Guid user)
+    private static Dictionary<(string Group, long Epoch), byte[]> OpenGroups(JsonElement keys, Guid user, byte[] privateKey)
     {
         var (receiver, epoch) = (keys.GetProperty("credentialId").GetGuid(), Number(keys, "keyEpoch"));
         return keys.GetProperty("groups").EnumerateArray().ToDictionary(

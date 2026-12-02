@@ -3,11 +3,8 @@
 
 namespace VitalStream.Contracts.Api;
 
-/// <summary>
-/// Changes in the order they were made. Keep <c>nextCursor</c> and pass it back later to get what changed
-/// since; <c>hasMore</c> says whether more are waiting now.
-/// </summary>
-public sealed record ApiChangePage(IReadOnlyList<ApiChange> Changes, string NextCursor, bool HasMore)
+/// <summary>Sealed changes in order; keep the cursor to ask later what changed since.</summary>
+public sealed record ApiChangePage(SealedKeys Keys, IReadOnlyList<SealedRecord> Records, string NextCursor, bool HasMore)
 {
     public override string ToString() => nameof(ApiChangePage);
 }

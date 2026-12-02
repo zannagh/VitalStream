@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
 namespace VitalStream.Web.Tests.Ui;
@@ -28,7 +29,7 @@ public sealed class ApiAccessPageTests
         Assert.Empty((await ListedAsync(browser)).EnumerateArray());
 
         await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=api-access");
-        using var response = await SendAsync(browser, Path, (await browser.OpenAsync(Path)).Html, "create", [("Name", "Nightly export"), ("Groups", "sleep"), ("Groups", "vitals"), ("Days", "30")]);
+        using var response = await SendAsync(browser, Path, (await browser.OpenAsync(Path)).Html, "create", [("Name", "Nightly export"), ("PublicKey", ReceiverKey.PublicText), ("Groups", "sleep"), ("Groups", "vitals"), ("Days", "30")]);
         var html = await response.Content.ReadAsStringAsync();
         var secret = PageForms.Secret(html);
 
@@ -73,6 +74,19 @@ public sealed class ApiAccessPageTests
 
         Assert.Contains("Choose at least one", noGroup.Text, StringComparison.Ordinal);
         Assert.Contains("name", noName.Text, StringComparison.Ordinal);
+        Assert.Empty((await ListedAsync(browser)).EnumerateArray());
+    }
+
+    [PostgresFact]
+    public async Task Create_WithoutAValidPublicKey_MakesNothing()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, _) = await UnlockedAccountAsync(host);
+        foreach (var text in new[] { string.Empty, "not a key", Convert.ToBase64String(new byte[32]), ReceiverKey.PublicText + "AAAA" })
+        {
+            Assert.Contains("public key is not valid", (await Create(browser, "Script", ["sleep"], 30, ("PublicKey", text))).Text, StringComparison.Ordinal);
+        }
+
         Assert.Empty((await ListedAsync(browser)).EnumerateArray());
     }
 
@@ -186,7 +200,7 @@ public sealed class ApiAccessPageTests
         var secret = PageForms.Secret(replaced.Html);
         var newId = (await ListedAsync(browser)).EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).Single(id => id != oldId);
         Assert.Equal((await RowAsync(host, userId, oldId)).Scopes, (await RowAsync(host, userId, newId)).Scopes);
-        Assert.Equal(["sleep", "vitals"], await ReadableGroupsAsync(host, userId, newId, secret));
+        Assert.Equal(["sleep", "vitals"], await ReadableGroupsAsync(host, userId, newId));
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, oldSecret));
         Assert.NotNull((await RowAsync(host, userId, oldId)).RevokedAt);
@@ -253,7 +267,8 @@ public sealed class ApiAccessPageTests
 
     // The form as a browser sends it: the page's antiforgery token and one-time number, and the fields typed.
     private static Task<HttpResponseMessage> SendAsync(Browser browser, string url, string html, string handler, (string Name, string Value)[] fields) =>
-        browser.PostFormAsync(url, fields.Select(f => KeyValuePair.Create(f.Name, f.Value))
+        browser.PostFormAsync(url, fields.Where(f => f.Name != "PublicKey").Select(f => KeyValuePair.Create(f.Name, f.Value))
+            .Append(KeyValuePair.Create("PublicKey", fields.Where(f => f.Name == "PublicKey").Select(f => f.Value).FirstOrDefault(ReceiverKey.PublicText)))
             .Append(KeyValuePair.Create("_handler", handler))
             .Append(KeyValuePair.Create(PageForms.TokenField, PageForms.Token(html)))
             .Append(KeyValuePair.Create("Nonce", PageForms.Hidden(html, "Nonce"))));
