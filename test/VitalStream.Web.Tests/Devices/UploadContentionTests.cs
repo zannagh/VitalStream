@@ -34,6 +34,26 @@ public sealed class UploadContentionTests
 
     [PostgresFact]
     [Trait("Db", "Postgres")]
+    public async Task TheLockWait_EndsOnceTheAccountLockIsHeld()
+    {
+        await using var host = Identity.IdentityHost.Start();
+        var (userId, _, _) = await PairedAsync(host);
+        await using var outer = host.Contexts.For(userId);
+        var (before, after) = await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = host.Contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            var before = await LockTimeoutAsync(context);
+            await VitalStream.Authentication.Accounts.AccountLock.TakeWithinAsync(context, userId, TimeSpan.FromSeconds(5), CancellationToken.None);
+            return (before, await LockTimeoutAsync(context));
+        });
+
+        Assert.Equal(before, after);
+        Assert.NotEqual("5s", before);
+    }
+
+    [PostgresFact]
+    [Trait("Db", "Postgres")]
     public async Task AHeldAccountLock_Gets503WithRetryAfter()
     {
         await using var host = Identity.IdentityHost.Start();
@@ -51,4 +71,7 @@ public sealed class UploadContentionTests
         await transaction.RollbackAsync();
         Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
     }
+
+    private static async Task<string> LockTimeoutAsync(VitalStream.Core.Data.VitalStreamDbContext context) =>
+        (await context.Database.SqlQuery<string>($"SELECT current_setting('lock_timeout') AS \"Value\"").ToListAsync()).Single();
 }
