@@ -7,7 +7,7 @@ namespace VitalStream.Authentication.Browsing;
 /// One sample as read in an unlocked session. <see cref="Payload"/> is whatever the uploading device sealed, so it is
 /// untrusted text; null when it could not be opened, or was not tried because it is too large. Never prints its values.
 /// </summary>
-public sealed record DecryptedSample(long StartUs, long EndUs, string? Payload, bool Shortened, bool TooLarge = false)
+public sealed record DecryptedSample(long StartUs, long EndUs, string? Payload, bool Shortened, bool TooLarge = false, Guid Uuid = default)
 {
     public override string ToString() => nameof(DecryptedSample);
 }

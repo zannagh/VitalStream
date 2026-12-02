@@ -17,7 +17,7 @@ internal static class WebhookFlows
 {
     public const string Url = "https://hooks.example.test/in";
 
-    public static object Body(params string[] groups) => new { name = "Synthetic hook", url = Url, publicKey = ReceiverKey.PublicText, groups };
+    public static object Body(params string[] groups) => new { name = "Synthetic hook", url = Url, publicKey = ReceiverKey.PublicText, groups, confirmedGroups = groups };
 
     public static async Task<(Guid Id, string Secret)> CreatedAsync(Browser browser, params string[] groups)
     {

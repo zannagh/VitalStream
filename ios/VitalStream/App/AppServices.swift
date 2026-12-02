@@ -21,6 +21,7 @@ final class AppServices {
     private let store: HKHealthStore
     private var diagnosticsModel: SyncDiagnosticsModel?
     let conditions: NetworkConditions
+    let context: ContextCollector
 
     private init() {
         let states = FileSyncStateStore.standard()
@@ -32,6 +33,9 @@ final class AppServices {
             Task { @MainActor in
                 AppServices.shared.writes.reset()
                 AppServices.shared.notices.reset()
+                ContextSettings.isEnabled = false
+                ContextSettings.accountAllows = false
+                AppServices.shared.context.turnOff()
             }
             SyncConsent.forget()
             LastSyncError.forget(.standard)
@@ -46,6 +50,8 @@ final class AppServices {
         let notifier = SystemSyncNotifier()
         MobileDataStore.apply()
         let conditions = NetworkConditions()
+        let contextLog = FileContextEventLog.standard()
+        context = ContextCollector(log: contextLog)
         self.conditions = conditions
         let consent = SyncConsent(credentials: credentials)
         pairing = PairingStore.system(credentials: credentials)
@@ -60,9 +66,16 @@ final class AppServices {
             store: credentials,
             // The one object through which the device credential is used.
             device: pairing.deviceSession,
-            source: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }),
+            source: ContextChangeSource(
+                base: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }), log: contextLog,
+                isEnabled: { ContextSettings.isRecording }),
             states: states,
             onRotation: { await notifier.keysRotated() },
+            onContextAllowed: { allowed in
+                ContextSettings.accountAllows = allowed
+                // The account turned it off: nothing recorded is kept or sent, and recording stops.
+                await MainActor.run { allowed ? AppServices.shared.context.apply() : AppServices.shared.context.accountTurnedOff() }
+            },
             permission: { await conditions.permission(setting: MobileDataStore.setting) },
             // The one sync also looks at the write queue; there is no second loop.
             writes: writes,
@@ -117,6 +130,7 @@ final class AppServices {
         defer { breadcrumb.end(.launch) }
         SystemBackgroundScheduler.register(background)
         coordinator.loadSaved()
+        context.apply()
         // Also without consent: an observer with nothing to do completes at once.
         health.observe(coordinator)
         if consent.isGiven {

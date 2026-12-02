@@ -117,6 +117,8 @@
         new(TypeGroupNames.NameOf(TypeGroup.Reproductive), "ConfirmReproductive", "reproductive health data"),
         new(TypeGroupNames.NameOf(TypeGroup.Symptoms), "ConfirmSymptoms", "symptom data"),
         new(TypeGroupNames.NameOf(TypeGroup.Routes), "ConfirmRoutes", "workout routes, which show where I was"),
+        new(TypeGroupNames.NameOf(TypeGroup.Location), "ConfirmLocation", "location points, which show where I was"),
+        new(TypeGroupNames.NameOf(TypeGroup.Device), "ConfirmDevice", "device events (Wi-Fi networks and charging), which show when and where I was"),
     ];
 
     private static readonly string[] Groups = [.. Enum.GetValues<TypeGroup>().Select(TypeGroupNames.NameOf)];
@@ -163,6 +165,8 @@
 
     [SupplyParameterFromForm(Name = "Nonce", FormName = "replace")]
     private string? ReplaceNonce { get; set; }
+
+    private string[] Confirmed() => [.. Restricted.Where(r => Http.Request.Form[r.Field] == "yes").Select(r => r.Group)];
 
     /// <summary>The message for the first group in <paramref name="groups"/> whose tick box was not ticked, or null.</summary>
     private string? Unconfirmed(IEnumerable<string> groups)
@@ -213,7 +217,7 @@
     private async Task CreateAsync()
     {
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
-        var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays, PublicKey);
+        var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays, PublicKey, Confirmed());
         var invalid = chosen.Count == 0 ? "Choose at least one data group it may read." : null;
         invalid ??= Unconfirmed(chosen);
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, CreateNonce))
@@ -240,7 +244,7 @@
         }
 
         var old = replacing;
-        var request = new CredentialRequest(old.Name, [.. replaceGroups], null, false, null, CredentialPolicy.DefaultLifetimeDays, ReplacePublicKey);
+        var request = new CredentialRequest(old.Name, [.. replaceGroups], null, false, null, CredentialPolicy.DefaultLifetimeDays, ReplacePublicKey, Confirmed());
         if (!await IssueAsync(request, invalid))
         {
             return;
