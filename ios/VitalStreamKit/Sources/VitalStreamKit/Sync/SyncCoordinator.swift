@@ -80,7 +80,8 @@ public final class SyncCoordinator {
                 again = true
                 return await running.value
             }
-            // It is ending without its work done (an expired background task): what asked now gets a run of its own.
+            // A sync that was cancelled (a background task out of time) will not run again: a trigger that arrives
+            // meanwhile waits for it to end and then starts its own, unless it was cancelled itself.
             _ = await running.value
             return Task.isCancelled ? false : await sync()
         }
@@ -179,7 +180,7 @@ public final class SyncCoordinator {
         repeat {
             again = false
             completed = await runOnce()
-        } while again && completed && !Task.isCancelled
+        } while again && !Task.isCancelled
         return completed
     }
 

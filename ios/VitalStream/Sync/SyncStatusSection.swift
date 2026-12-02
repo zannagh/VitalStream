@@ -33,7 +33,7 @@ struct SyncStatusSection: View {
             SyncPill(summary: summary)
             Text(summary.detail).font(.footnote).foregroundStyle(.secondary)
             if serverAnswers == false {
-                Label("The server does not answer right now.", systemImage: "wifi.exclamationmark")
+                Label("The server is not available right now.", systemImage: "wifi.exclamationmark")
                     .font(.footnote)
             }
             if let date = coordinator.lastCompleted {
@@ -133,7 +133,12 @@ struct SyncStatusSection: View {
         serverAnswers = nil
         // Only where no answer came; a busy or failing server did answer.
         if coordinator.stop == .offline || coordinator.stop == .serverTimedOut {
-            serverAnswers = await ServerHealth.isReachable(record.server.url)
+            let healthy = await ServerHealth.isHealthy(record.server.url)
+            // A probe for an earlier status says nothing about the newer one.
+            guard !Task.isCancelled else {
+                return
+            }
+            serverAnswers = healthy
         }
     }
 }

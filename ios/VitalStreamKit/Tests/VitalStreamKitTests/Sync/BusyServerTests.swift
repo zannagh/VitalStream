@@ -63,10 +63,23 @@ struct BusyServerTests {
         #expect(SyncStop.serverBusy.isWaiting && SyncStop.serverError(502).isWaiting)
     }
 
-    /// The public port answers `/health` with 404: the server is there all the same.
-    @Test(arguments: [200, 404, 429, 503]) func anyAnswerMeansTheServerAnswers(status: Int) async {
+    @Test(arguments: [200, 204, 404, 429, 503]) func onlyA2xxFromAliveIsHealthy(status: Int) async {
         let (session, base) = StubURLProtocol.session { _ in (status, [:], Data()) }
-        #expect(await ServerHealth.isReachable(base, session: session))
+        #expect(await ServerHealth.isHealthy(base, session: session) == (200..<300).contains(status))
+        #expect(StubURLProtocol.recorded(for: base).map { $0.url?.path } == ["/alive"])
+    }
+
+    /// A long `Retry-After` that is still short enough to wait out must not stretch the waiting past the budget.
+    @Test func theWaitsForABusyServerStayAboutTwoMinutes() async throws {
+        let fixture = try SyncFixture()
+        fixture.change { $0.postFailures = Array(repeating: APIError.retryLater(after: 60), count: 100) }
+        let waits = Locked<[Duration]>([])
+        let engine = SyncEngine(
+            store: fixture.store, device: fixture.server, source: source(), states: fixture.states,
+            now: { FakeSyncServer.now }, wait: { wait in waits.withLock { $0.append(wait) } })
+        let stop = await fixture.stop { _ = try await engine.run() }
+        #expect(stop == .serverBusy)
+        #expect(waits.withLock { $0 } == [60, 60].map { .seconds($0) })
     }
 
     @Test func syncNowSaysWhatItDoes() {
