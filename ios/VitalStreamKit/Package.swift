@@ -14,6 +14,7 @@ let package = Package(
             name: "VitalStreamKit",
             resources: [
                 .copy("Resources/vs1-type-groups.json"),
+                .copy("Resources/vs1-writable-types.json"),
                 // EFF large wordlist (CC BY 3.0 US), as the server embeds it.
                 .copy("Resources/eff-large-wordlist.txt"),
             ]

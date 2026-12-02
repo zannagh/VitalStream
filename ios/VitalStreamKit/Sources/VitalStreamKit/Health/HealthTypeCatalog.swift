@@ -18,7 +18,8 @@ public enum HealthTypeCatalog {
         }
     }()
 
-    static func sampleType(named name: String) -> HKSampleType? {
+    /// The HealthKit type of a type identifier, if this system knows it.
+    public static func sampleType(named name: String) -> HKSampleType? {
         if name == HKObjectType.workoutType().identifier {
             return HKObjectType.workoutType()
         }
