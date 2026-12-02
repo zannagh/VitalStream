@@ -78,12 +78,15 @@ public struct SyncState: Equatable, Sendable, Codable {
         rescanPending = true
     }
 
-    /// Notes the types that can be synced now. Those not known at the last run are new; a state that never noted any
-    /// (a first sync, or one from an older app) has nothing to compare with, so none of them is.
+    /// Notes the types that can be synced now. Those not known at the last run are new. A state that never noted any
+    /// (from an app before this one) has nothing to compare with: if it has synced before, every type whose history has
+    /// no anchor yet is new. A first sync has synced nothing, so nothing is new.
     public mutating func noteTypes(_ current: [String]) {
         if let known = knownTypes {
             let added = current.filter { !known.contains($0) && !newTypes.contains($0) }
             newTypes = (newTypes + added).sorted()
+        } else if lastCompleted != nil || !historyAnchors.isEmpty || !recentAnchors.isEmpty {
+            newTypes = current.filter { historyAnchors[$0] == nil }.sorted()
         }
         knownTypes = current.sorted()
     }
