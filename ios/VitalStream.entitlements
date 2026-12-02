@@ -8,6 +8,8 @@
   <!-- No clinical records or other special access. -->
   <key>com.apple.developer.healthkit.access</key>
   <array/>
+  <!-- Access Wi-Fi Information (enabled on the App ID): reads the current network's name, only when the owner turns on recording network names. -->
+  <key>com.apple.developer.networking.wifi-info</key><true/>
   <!-- Sign in with Apple (enabled on the App ID): only identifies an account that linked this Apple ID. -->
   <key>com.apple.developer.applesignin</key>
   <array>

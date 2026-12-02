@@ -226,3 +226,7 @@ the network now and why uploads wait. A sync that waited goes on when Wi-Fi retu
   on mobile data, a hotspot or Low Data Mode. What still uses mobile data under Off: pairing, sign-in and the server
   health check, which the owner starts by hand, the status screen's look at the public `/alive` after a sync that got
   no answer (no credential, no data), and iOS's own HealthKit and push traffic, which VitalStream does not control.
+
+## Location and device events
+
+Opt-in context data (significant location changes and visits, Wi-Fi connected or disconnected, charging) is described, with its SECURITY section, in `docs/context-data.md`. The entitlements file now holds `com.apple.developer.networking.wifi-info` (enabled on the App ID); the network name is read only when its per-phone toggle is on.

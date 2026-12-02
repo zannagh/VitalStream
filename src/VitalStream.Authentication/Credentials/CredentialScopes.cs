@@ -40,6 +40,13 @@ public static class CredentialScopes
             return null;
         }
 
+        // Location and device data show where and when the owner was: a key for them needs the same confirmation the web asks for.
+        var confirmedReads = request.ConfirmedReadGroups ?? [];
+        if (reads.Any(r => Context.ContextData.IsContextGroup(r) && !confirmedReads.Contains(r)))
+        {
+            return null;
+        }
+
         var restricted = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var write in writes)
         {

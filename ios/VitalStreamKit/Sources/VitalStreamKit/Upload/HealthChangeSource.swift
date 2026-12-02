@@ -12,6 +12,16 @@ public protocol HealthChangeSource: Sendable {
     /// Reads a series that an earlier page left out because Health had not yet given all its points (see
     /// `HealthChanges.deferred`).
     func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry
+
+    /// Whether samples of `type` already read may still be sent. False for context data the owner turned off while a
+    /// sync was running: those samples are dropped, not sent.
+    func mayUpload(type: String) -> Bool
+}
+
+extension HealthChangeSource {
+    public func mayUpload(type: String) -> Bool {
+        true
+    }
 }
 
 /// What a second try at a deferred series came to.
