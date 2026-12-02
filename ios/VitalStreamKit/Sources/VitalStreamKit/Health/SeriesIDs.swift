@@ -1,28 +1,28 @@
 import CryptoKit
 import Foundation
 
-/// The uuids a series is uploaded under: keyed with a secret of this pairing (the sync state's source salt), so the
-/// server can neither match a series to HealthKit's own uuid nor work out one chunk's id from another's. A retry derives
-/// the same ids; another pairing derives others.
-struct SeriesIDs {
-    let key: Data
-
+/// The uuids a series is uploaded under. The key is the series' own HealthKit uuid, which the server never sees (a
+/// series is uploaded under other ids), so the server can neither match a series to HealthKit's uuid nor work out one
+/// chunk's id from the summary's or another chunk's. Nothing else goes in: the ids are the same on every pairing, after
+/// a re-pairing and after a key rotation, so the server's refusal of samples it holds keeps working and the phone's
+/// deletes reach the copies uploaded earlier.
+enum SeriesIDs {
     /// The summary sample of the series HealthKit knows as `series`.
-    func summary(of series: UUID) -> UUID {
+    static func summary(of series: UUID) -> UUID {
         derive("series", series, index: nil)
     }
 
-    func chunk(of series: UUID, index: Int) -> UUID {
+    static func chunk(of series: UUID, index: Int) -> UUID {
         derive("chunk", series, index: index)
     }
 
-    private func derive(_ label: String, _ series: UUID, index: Int?) -> UUID {
+    private static func derive(_ label: String, _ series: UUID, index: Int?) -> UUID {
         var message = Data("VS1/series/\(label)".utf8)
-        withUnsafeBytes(of: series.uuid) { message.append(contentsOf: $0) }
         if let index {
             withUnsafeBytes(of: UInt32(index).bigEndian) { message.append(contentsOf: $0) }
         }
-        var bytes = Array(HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: key)).prefix(16))
+        let key = withUnsafeBytes(of: series.uuid) { SymmetricKey(data: Data($0)) }
+        var bytes = Array(HMAC<SHA256>.authenticationCode(for: message, using: key).prefix(16))
         bytes[6] = (bytes[6] & 0x0F) | 0x40
         bytes[8] = (bytes[8] & 0x3F) | 0x80
         return UUID(uuid: (

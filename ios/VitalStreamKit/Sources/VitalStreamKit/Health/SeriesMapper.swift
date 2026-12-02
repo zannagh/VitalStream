@@ -6,13 +6,13 @@ enum SeriesMapper {
     /// length of a series' parts from times or sizes (only how many chunks there are). `points` are the points HealthKit
     /// holds, in order; the series' `count` decides how many were left out beyond the cap.
     static func records(
-        _ info: SeriesInfo, as type: String, kind: SeriesKind, points: [[Double]], ids: SeriesIDs
+        _ info: SeriesInfo, as type: String, kind: SeriesKind, points: [[Double]]
     ) -> [HealthSample] {
         let kept = Array(points.prefix(kind.pointsPerChunk * SeriesKind.maxChunks))
-        let summaryId = ids.summary(of: info.uuid)
+        let summaryId = SeriesIDs.summary(of: info.uuid)
         let chunks = stride(from: 0, to: kept.count, by: kind.pointsPerChunk).enumerated().map { index, from in
             chunk(
-                info, as: type, kind: kind, series: summaryId, id: ids.chunk(of: info.uuid, index: index), index: index,
+                info, as: type, kind: kind, series: summaryId, id: SeriesIDs.chunk(of: info.uuid, index: index), index: index,
                 points: Array(kept[from..<min(from + kind.pointsPerChunk, kept.count)]))
         }
         let payload = SamplePayload(

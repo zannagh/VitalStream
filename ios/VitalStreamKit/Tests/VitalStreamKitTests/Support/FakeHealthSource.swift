@@ -33,9 +33,25 @@ final class FakeHealthSource: HealthChangeSource {
         _ = failing.withLock { $0.insert(type) }
     }
 
-    func changes(
-        of type: String, in window: SampleWindow, after anchor: Data?, limit: Int, seriesKey: Data
-    ) async throws -> HealthChanges {
+    /// Series (by type) that the first history page names as deferred.
+    let deferring = Locked<[String: [UUID]]>([:])
+    /// What `retrySeries` answers, in order, per series; `.gone` when it runs out.
+    let retryAnswers = Locked<[UUID: [SeriesRetry]]>([:])
+    let retryCalls = Locked<[UUID]>([])
+
+    func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry {
+        retryCalls.withLock { $0.append(uuid) }
+        return retryAnswers.withLock { answers in
+            guard var list = answers[uuid], !list.isEmpty else {
+                return .gone
+            }
+            let next = list.removeFirst()
+            answers[uuid] = list
+            return next
+        }
+    }
+
+    func changes(of type: String, in window: SampleWindow, after anchor: Data?, limit: Int) async throws -> HealthChanges {
         let isRecent = if case .startingFrom = window { true } else { false }
         log.withLock { $0.append(isRecent ? type + "@recent" : type) }
         if failing.withLock({ $0.contains(type) }) {
@@ -43,7 +59,12 @@ final class FakeHealthSource: HealthChangeSource {
         }
         let index = Int(anchor?.first ?? 0)
         let list = (isRecent ? recent : history)[type] ?? []
-        return index < list.count ? list[index] : HealthChanges(added: [], deleted: [], anchor: anchor ?? Data([0]))
+        guard index < list.count else {
+            return HealthChanges(added: [], deleted: [], anchor: anchor ?? Data([0]))
+        }
+        let page = list[index]
+        let deferred = index == 0 && !isRecent ? deferring.withLock { $0[type] ?? [] } : []
+        return HealthChanges(added: page.added, deleted: page.deleted, anchor: page.anchor, deferred: deferred)
     }
 
     private static func numbered(_ list: [(added: [HealthSample], deleted: [UUID])]) -> [HealthChanges] {
