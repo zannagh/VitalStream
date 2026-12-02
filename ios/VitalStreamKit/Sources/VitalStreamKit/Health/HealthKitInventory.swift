@@ -55,12 +55,10 @@ public struct HealthKitInventory: HealthInventory {
         var anchor: HKQueryAnchor?
         var total = 0
         while true {
-            let result = try await HKAnchoredObjectQueryDescriptor(
-                predicates: [.sample(type: sampleType)], anchor: anchor, limit: Self.countPage
-            ).result(for: store)
-            total += result.addedSamples.count
-            anchor = result.newAnchor
-            if result.addedSamples.count < Self.countPage {
+            let page = try await AnchoredPage.read(sampleType, after: anchor, limit: Self.countPage, from: store)
+            total += page.added.count
+            anchor = page.anchor
+            if page.added.count < Self.countPage {
                 return total
             }
         }
@@ -73,6 +71,8 @@ public struct HealthKitInventory: HealthInventory {
         let query = HKSampleQueryDescriptor(
             predicates: [.sample(type: sampleType)], sortDescriptors: [SortDescriptor(\.startDate, order: order)],
             limit: 1)
-        return try await query.result(for: store).first?.startDate
+        return try await Deadline.run(
+            within: HealthLimits.query, error: SyncStop.healthTimedOut
+        ) { [store] in try await query.result(for: store).first?.startDate }
     }
 }

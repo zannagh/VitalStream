@@ -23,16 +23,20 @@ extension SyncEngine {
             for group in Self.rotated(order, from: run.state.nextGroup) where open[group] != nil {
                 try Task.checkCancellation()
                 let types = open[group] ?? []
-                let pages = try await read(types, recent: recent, run: run)
+                let pages = try await read(types, recent: recent, run: &run)
                 // History found where none was expected (a first sync, a type's past) waits like a re-scan's.
                 if !recent, pages.values.contains(where: { !$0.isEmpty }), await !permission().history {
                     throw SyncStop.waitingForWiFiOrPower
                 }
                 let next = Self.successor(of: group, in: order)
-                try await recording(types, device: run.record.deviceId) {
+                try await recording(types, device: run.record.deviceId, lease: run.lease) {
                     try await send(pages, group: group, recent: recent, next: next, run: &run)
                 }
-                let left = types.filter { pages[$0]?.isEmpty == false }
+                // Only now: what Health did answer is sent, and the next sync starts with another group.
+                if run.healthIsSilent {
+                    throw SyncStop.healthTimedOut
+                }
+                let left = types.filter { pages[$0]?.isEmpty == false && !run.timedOut.contains($0) }
                 open[group] = left.isEmpty ? nil : left
             }
         }
@@ -61,13 +65,28 @@ extension SyncEngine {
         return groups[(index + 1) % groups.count]
     }
 
-    private func read(_ types: [String], recent: Bool, run: SyncRun) async throws -> [String: HealthChanges] {
+    /// A page per type. A type Health does not answer for is left out of the rest of this sync: without a page its
+    /// anchor stays where it is. The other types go on, until Health answers for too many of them.
+    private func read(_ types: [String], recent: Bool, run: inout SyncRun) async throws -> [String: HealthChanges] {
         var pages: [String: HealthChanges] = [:]
-        for type in types {
-            pages[type] = try await recording([type], device: run.record.deviceId) {
-                try await source.changes(
-                    of: type, in: run.state.window(recent: recent),
-                    after: run.state.anchor(of: type, recent: recent), limit: Self.pageSize)
+        let state = run.state
+        for type in types where !run.timedOut.contains(type) {
+            if run.healthIsSilent {
+                break
+            }
+            SyncProgress.report()
+            do {
+                let page = try await recording([type], device: run.record.deviceId, lease: run.lease) {
+                    try await source.changes(
+                        of: type, in: state.window(recent: recent),
+                        after: state.anchor(of: type, recent: recent), limit: Self.pageSize)
+                }
+                pages[type] = page
+                if page.timedOut {
+                    run.timedOut.insert(type)
+                }
+            } catch SyncStop.healthTimedOut {
+                run.timedOut.insert(type)
             }
         }
         return pages
@@ -82,30 +101,30 @@ extension SyncEngine {
         try await upload(added, group: group, history: !recent, run: &run)
         let deleted = types.flatMap { pages[$0]?.deleted ?? [] }
         if !deleted.isEmpty {
-            try requireSamePairing(run.record)
             try await requirePermission(history: !recent)
+            try requireSamePairing(run)
             try await uploader.delete(deleted)
             run.report.deleted += deleted.count
         }
-        commit(pages, recent: recent, to: &run)
+        try commit(pages, recent: recent, to: &run)
         run.state.nextGroup = next
-        try save(run.state, for: run.record)
+        try save(run)
     }
 
     /// Notes a failure against the types it concerns, for the diagnostics screen, and passes it on.
     private func recording<Value>(
-        _ types: [String], device: UUID, _ body: () async throws -> Value
+        _ types: [String], device: UUID, lease token: UUID, _ body: () async throws -> Value
     ) async throws -> Value {
         do {
             return try await body()
         } catch {
-            progressLog.failed(types, error: error, for: device)
+            lease.ifHolding(token) { progressLog.failed(types, error: error, for: device) }
             throw error
         }
     }
 
     /// Only called once everything in `pages` is acknowledged.
-    private func commit(_ pages: [String: HealthChanges], recent: Bool, to run: inout SyncRun) {
+    private func commit(_ pages: [String: HealthChanges], recent: Bool, to run: inout SyncRun) throws {
         for (type, page) in pages {
             run.state.setAnchor(page.anchor, of: type, recent: recent)
             if !recent, page.isEmpty {
@@ -114,7 +133,9 @@ extension SyncEngine {
             run.state.deferSeries(page.deferred, of: type, now: now())
         }
         let received = pages.filter { !$0.value.added.isEmpty }.map(\.key)
-        seen.record(received, at: now(), for: run.record.deviceId)
-        progressLog.acknowledged(pages, recent: recent, for: run.record.deviceId)
+        try lease.holding(run.lease) {
+            seen.record(received, at: now(), for: run.record.deviceId)
+            progressLog.acknowledged(pages, recent: recent, for: run.record.deviceId)
+        }
     }
 }
