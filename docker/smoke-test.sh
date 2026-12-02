@@ -16,7 +16,7 @@ keyed="vitalstream-smoke-keyed:$unique"
 # curl 8.11.1, by the digest of its multi-platform image. The requests below come from a container on the default bridge
 # network: the container's published ports would be on the daemon's host, which a containerised runner cannot reach.
 curl_image="curlimages/curl@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69"
-trap 'docker rm -f "$name" "$name-keyed" >/dev/null 2>&1 || true; docker rmi -f "$keyed" >/dev/null 2>&1 || true; rm -f "$context/run/secrets/vitalstream-keys"; rmdir "$context/run/secrets" "$context/run" "$context" 2>/dev/null || true' EXIT
+trap 'docker rm -f "$name" "$name-keyed" >/dev/null 2>&1 || true; docker volume rm -f "$name-state" >/dev/null 2>&1 || true; docker rmi -f "$keyed" >/dev/null 2>&1 || true; rm -f "$context/run/secrets/vitalstream-keys"; rmdir "$context/run/secrets" "$context/run" "$context" 2>/dev/null || true' EXIT
 
 fail() {
     echo "smoke test failed: $1" >&2
@@ -85,8 +85,10 @@ grep -q 'MigrateCommand' <<<"$migration" || fail "migrate did not run: $migratio
 
 # Requests from another container on the default bridge network, which reach this one by its address.
 bridge="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Subnet}}')"
+# The data volume is writable, as in a deployment (setup token, data protection keys); the rest stays read-only.
 docker run -d --name "$name" \
     --read-only --cap-drop ALL --security-opt no-new-privileges --ulimit memlock=-1 \
+    --mount "type=volume,source=$name-state,target=/var/lib/vitalstream" \
     -e VitalStream__Hosting__PublicOrigin=https://vitalstream.test \
     -e "ConnectionStrings__VitalStream=$database" \
     -e "VitalStream__Hosting__TrustedProxies__0=$bridge" \
