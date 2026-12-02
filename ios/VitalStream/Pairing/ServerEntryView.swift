@@ -4,6 +4,9 @@ import VitalStreamKit
 /// The start: scan the pairing QR code, or type the server's address.
 struct ServerEntryView: View {
     @Environment(PairingStore.self) private var pairing
+    /// Opens the demo, which runs on made-up data.
+    let onDemo: () -> Void
+
     @State private var address = ""
     @State private var isScanning = false
 
@@ -37,6 +40,11 @@ struct ServerEntryView: View {
                 Text("Without a camera")
             } footer: {
                 Text("The address of your own VitalStream server. You then sign in and enter your passphrase.")
+            }
+            Section {
+                Button("Try the demo", systemImage: "play.circle", action: onDemo)
+            } footer: {
+                Text("Explore the app with made-up data. No server or Health access is used.")
             }
         }
         .sheet(isPresented: $isScanning) {

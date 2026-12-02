@@ -14,6 +14,7 @@ final class AppServices {
     let writes: WriteQueue
     let lock: AppLock
     let lockPresenter: LockWindowPresenter
+    let notices: NoticeCenter
     private let health: HealthAccess
     private let engine: SyncEngine
     private let store: HKHealthStore
@@ -25,8 +26,13 @@ final class AppServices {
         let credentials = KeychainCredentialStore(onWipe: {
             try? states.delete()
             ledger.wipe()
-            Task { @MainActor in AppServices.shared.writes.reset() }
+            Task { @MainActor in
+                AppServices.shared.writes.reset()
+                AppServices.shared.notices.reset()
+            }
             SyncConsent.forget()
+            SeenNotices(defaults: .standard).forget()
+            Task { @MainActor in await AppServices.shared.stopSyncing() }
         })
         // A reinstall keeps the Keychain but loses the ledger: the old pairing must not carry on without it.
         if InstallMarker.isReinstall(store: credentials, defaults: .standard) {
@@ -66,6 +72,9 @@ final class AppServices {
         let lock = AppLock(owner: owner)
         self.lock = lock
         lockPresenter = LockWindowPresenter(lock: lock)
+        notices = NoticeCenter(
+            source: NoticeClient(device: pairing.deviceSession), log: SeenNotices(defaults: .standard),
+            onUnpaired: { AppServices.shared.pairing.serverUnpairedThisPhone() })
     }
 
     /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only.
@@ -73,6 +82,17 @@ final class AppServices {
         SyncDiagnosticsModel(
             types: HealthTypeCatalog.readable.keys.sorted(), inventory: HealthKitInventory(store: store),
             state: { [engine] in engine.savedState() }, progress: { [engine] in engine.progress() })
+    }
+
+    /// What Health holds, for the settings screen's permission summary. Read on this iPhone only.
+    func healthInventory() -> any HealthInventory {
+        HealthKitInventory(store: store)
+    }
+
+    /// Unpairing: no timer, no observer, no background delivery and no scheduled run is left for the old pairing.
+    func stopSyncing() async {
+        await SyncShutdown(coordinator: coordinator, background: background, stopHealth: { [health] in await health.stop() })
+            .run()
     }
 
     func launch() {
