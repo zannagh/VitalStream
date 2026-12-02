@@ -4,7 +4,7 @@
 namespace VitalStream.Web.Webhooks;
 
 /// <summary>A webhook just made or given a new secret. The secret is in this answer only.</summary>
-public sealed record CreatedWebhookView(Guid Id, string Secret, DateTimeOffset ExpiresAt)
+public sealed record CreatedWebhookView(Guid Id, string Secret, DateTimeOffset? ExpiresAt)
 {
     public override string ToString() => nameof(CreatedWebhookView);
 }
