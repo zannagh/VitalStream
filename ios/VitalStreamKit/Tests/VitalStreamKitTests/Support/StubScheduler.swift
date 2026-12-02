@@ -7,6 +7,16 @@ final class StubScheduler: BackgroundTaskSubmitting {
         log.withLock { $0 }
     }
 
+    private let cancels = Locked(0)
+
+    var cancelled: Bool {
+        cancels.withLock { $0 > 0 }
+    }
+
+    func cancelAll() {
+        cancels.withLock { $0 += 1 }
+    }
+
     func submit(_ request: BackgroundSyncRequest) throws {
         log.withLock { $0.append(request) }
     }

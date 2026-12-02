@@ -8,9 +8,25 @@ struct NoticesView: View {
 
     var body: some View {
         List {
+            if center.failed || center.cancelFailed {
+                Section {
+                    Label(center.cancelFailed ? "The request could not be cancelled. Try again."
+                          : "The notices could not be refreshed." + (center.feed == nil ? "" : " The list below is older."),
+                          systemImage: "wifi.exclamationmark")
+                        .foregroundStyle(.red)
+                }
+            }
             if let feed = center.feed {
-                due("A reset of the account is due", feed.resetDueAt)
-                due("Deleting the account is due", feed.deletionDueAt)
+                if let date = feed.resetDueAt {
+                    PendingRequestSection(
+                        title: "A reset of the account is due", cancelTitle: "Cancel the reset", date: date,
+                        pending: .reset, center: center)
+                }
+                if let date = feed.deletionDueAt {
+                    PendingRequestSection(
+                        title: "Deleting the account is due", cancelTitle: "Cancel the deletion", date: date,
+                        pending: .deletion, center: center)
+                }
                 Section {
                     if feed.notices.isEmpty {
                         Label("No notices.", systemImage: "checkmark.circle").foregroundStyle(.secondary)
@@ -21,9 +37,7 @@ struct NoticesView: View {
                 } footer: {
                     Text("Read only. Mark notices as read on your server's web page.")
                 }
-            } else if center.failed {
-                Label("The notices could not be loaded.", systemImage: "wifi.exclamationmark")
-            } else {
+            } else if !center.failed {
                 ProgressView().frame(maxWidth: .infinity).accessibilityLabel("Loading")
             }
         }
@@ -32,19 +46,6 @@ struct NoticesView: View {
         .task { await center.load() }
         .refreshable { await center.load() }
         .onDisappear { center.markShownAsSeen() }
-    }
-
-    @ViewBuilder
-    private func due(_ title: String, _ date: Date?) -> some View {
-        if let date {
-            Section {
-                Label {
-                    Text(title + " " + date.formatted(date: .abbreviated, time: .shortened) + ".")
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                }
-            }
-        }
     }
 }
 

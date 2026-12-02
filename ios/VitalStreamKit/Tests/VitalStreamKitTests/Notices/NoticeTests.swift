@@ -6,6 +6,7 @@ import Testing
 struct NoticeTests {
     private struct Failing: NoticeSource {
         func feed() async throws -> NoticeFeed { throw APIError.status(503) }
+        func cancel(_ pending: PendingRequest) async throws {}
     }
 
     private final class Recorder: DeviceRequesting {
@@ -69,17 +70,136 @@ struct NoticeTests {
         #expect(center.failed && center.feed == nil && center.unreadCount == 0)
     }
 
-    @Test func groupSummaryCountsAskedTypes() async {
+    @Test func groupStatesTellErrorPartlyAskedAndNotAskedApart() {
+        #expect(HealthGroupSummary(group: "a", types: 3, asked: 3).state == .asked)
+        #expect(HealthGroupSummary(group: "a", types: 3, asked: 1, notAsked: 2).state == .partlyAsked)
+        #expect(HealthGroupSummary(group: "a", types: 3, asked: 0, notAsked: 3).state == .notAsked)
+        #expect(HealthGroupSummary(group: "a", types: 3, asked: 1, notAsked: 1).state == .unknown)
+    }
+
+    @Test func groupSummaryCountsEachAnswer() async {
         let steps = "HKQuantityTypeIdentifierStepCount"
         let heart = "HKQuantityTypeIdentifierHeartRate"
         let inventory = FakeInventory(counts: [:], asked: [steps])
         let rows = await HealthGroupSummary.make(types: [steps, heart, "HKCategoryTypeIdentifierHeadache"], inventory: inventory)
         #expect(rows.map(\.group) == rows.map(\.group).sorted())
         #expect(rows.reduce(0) { $0 + $1.types } == 2 && rows.reduce(0) { $0 + $1.asked } == 1)
+        #expect(rows.reduce(0) { $0 + $1.notAsked } == 1)
     }
 
-    @Test func demoDataIsFixedAndHoldsNoRealHosts() {
+    // MARK: Review fixes
+
+    private final class Slow: NoticeSource {
+        let notice = NoticeItem(id: UUID(), kind: "DeviceEnrolled", createdAt: Date())
+        func feed() async throws -> NoticeFeed {
+            try await Task.sleep(for: .milliseconds(80))
+            return NoticeFeed(notices: [notice])
+        }
+        func cancel(_ pending: PendingRequest) async throws {}
+    }
+
+    @Test func anAnswerThatArrivesAfterUnpairingIsDropped() async {
+        let center = NoticeCenter(source: Slow(), log: SeenNotices())
+        let started = Task { await center.load() }
+        try? await Task.sleep(for: .milliseconds(20))
+        center.reset()
+        await started.value
+        #expect(center.feed == nil && !center.isLoading && center.unreadCount == 0)
+        await center.load()
+        #expect(center.feed?.notices.count == 1)
+    }
+
+    @Test func resetClearsTheListAndTheErrors() async {
+        let center = NoticeCenter(source: DemoNoticeSource(), log: SeenNotices())
+        await center.load()
+        center.reset()
+        #expect(center.feed == nil && !center.failed && !center.cancelFailed)
+    }
+
+    private final class Flaky: NoticeSource {
+        let fails = Locked(false)
+        func feed() async throws -> NoticeFeed {
+            if fails.withLock({ $0 }) { throw APIError.status(503) }
+            return NoticeFeed(notices: DemoData.notices())
+        }
+        func cancel(_ pending: PendingRequest) async throws {}
+    }
+
+    @Test func aFailedRefreshKeepsTheOldListAndSaysSo() async {
+        let source = Flaky()
+        let center = NoticeCenter(source: source, log: SeenNotices())
+        await center.load()
+        source.fails.withLock { $0 = true }
+        await center.load()
+        #expect(center.failed && center.feed?.notices.count == 3)
+        source.fails.withLock { $0 = false }
+        await center.load()
+        #expect(!center.failed)
+    }
+
+    @Test func cancellingSendsTheDeleteAndLoadsAgain() async throws {
+        let device = Recorder(Self.json)
+        let center = NoticeCenter(source: NoticeClient(device: device), log: SeenNotices())
+        await center.cancel(.reset)
+        await center.cancel(.deletion)
+        #expect(device.calls.withLock { $0 } == [
+            "DELETE sync/v1/reset", "GET sync/v1/notices", "DELETE sync/v1/deletion", "GET sync/v1/notices",
+        ])
+        #expect(center.feed?.deletionDueAt != nil && !center.cancelFailed)
+    }
+
+    private struct Refusing: DeviceRequesting {
+        func send(_ path: String, method: String, body: Data?) async throws -> Data { throw APIError.status(409) }
+    }
+
+    @Test func aRefusedCancelIsShownAndChangesNothing() async {
+        let center = NoticeCenter(source: NoticeClient(device: Refusing()), log: SeenNotices())
+        await center.cancel(.deletion)
+        #expect(center.cancelFailed && center.feed == nil)
+    }
+
+    // MARK: Demo isolation
+
+    private final class Counting: URLProtocol {
+        static let seen = Locked(0)
+        override class func canInit(with request: URLRequest) -> Bool { seen.withLock { $0 += 1 }; return false }
+    }
+
+    @Test func theDemoTouchesNoSettingsNoNetworkAndNoStore() async {
+        URLProtocol.registerClass(Counting.self)
+        defer { URLProtocol.unregisterClass(Counting.self) }
+        Counting.seen.withLock { $0 = 0 }
+        let before = UserDefaults.standard.dictionaryRepresentation().filter { $0.key.hasPrefix("notices") || $0.key.hasPrefix("sync") }
+        let center = NoticeCenter(source: DemoNoticeSource(), log: SeenNotices())
+        await center.load()
+        await center.cancel(.reset)
+        center.markShownAsSeen()
+        center.reset()
+        let after = UserDefaults.standard.dictionaryRepresentation().filter { $0.key.hasPrefix("notices") || $0.key.hasPrefix("sync") }
+        #expect(NSDictionary(dictionary: before).isEqual(to: after))
+        #expect(Counting.seen.withLock { $0 } == 0)
         #expect(DemoData.server.hasSuffix(".invalid"))
-        #expect(DemoData.notices().allSatisfy { $0.credential?.name != "" })
+    }
+
+    /// The demo screens must not reach for anything that holds real data or the network. Checked on the source: the
+    /// views are in the app target, which this package cannot import.
+    @Test func demoSourcesNameNoRealServiceOrStore() throws {
+        let demo = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("VitalStream/Demo")
+        let files = try FileManager.default.contentsOfDirectory(at: demo, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        #expect(files.count >= 2)
+        let banned = ["AppServices", "HealthKit", "HKHealthStore", "URLSession", "Keychain", "UserDefaults",
+                      "PairingStore", "DeviceSession", "CredentialStore", "BGTaskScheduler", "NoticeClient"]
+        for file in files {
+            let code = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            let text = code.joined(separator: "\n")
+            for word in banned {
+                #expect(!text.contains(word), "\(file.lastPathComponent) names \(word)")
+            }
+        }
     }
 }

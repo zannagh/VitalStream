@@ -56,4 +56,7 @@ public struct DemoNoticeSource: NoticeSource {
     public func feed() async throws -> NoticeFeed {
         NoticeFeed(notices: DemoData.notices())
     }
+
+    /// Nothing is pending in the demo.
+    public func cancel(_ pending: PendingRequest) async throws {}
 }

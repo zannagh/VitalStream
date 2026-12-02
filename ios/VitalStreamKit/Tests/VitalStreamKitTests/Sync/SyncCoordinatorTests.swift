@@ -93,6 +93,14 @@ struct SyncCoordinatorTests {
         #expect(!(await run.value))
     }
 
+    @Test func unpairingWithdrawsEveryScheduledRun() {
+        let scheduler = StubScheduler()
+        let background = BackgroundSync(coordinator: coordinator, scheduler: scheduler, now: { PairingFixtures.now })
+        background.scheduleAll()
+        background.cancelAll()
+        #expect(scheduler.cancelled)
+    }
+
     @Test func processingWaitsLongerOnceHistoryIsComplete() async {
         let background = BackgroundSync(
             coordinator: coordinator, scheduler: StubScheduler(), now: { PairingFixtures.now })

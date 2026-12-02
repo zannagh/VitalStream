@@ -26,9 +26,13 @@ final class AppServices {
         let credentials = KeychainCredentialStore(onWipe: {
             try? states.delete()
             ledger.wipe()
-            Task { @MainActor in AppServices.shared.writes.reset() }
+            Task { @MainActor in
+                AppServices.shared.writes.reset()
+                AppServices.shared.notices.reset()
+            }
             SyncConsent.forget()
             SeenNotices(defaults: .standard).forget()
+            Task { @MainActor in await AppServices.shared.stopSyncing() }
         })
         // A reinstall keeps the Keychain but loses the ledger: the old pairing must not carry on without it.
         if InstallMarker.isReinstall(store: credentials, defaults: .standard) {
@@ -82,6 +86,14 @@ final class AppServices {
     /// What Health holds, for the settings screen's permission summary. Read on this iPhone only.
     func healthInventory() -> any HealthInventory {
         HealthKitInventory(store: store)
+    }
+
+    /// Unpairing: no timer, no observer, no background delivery and no scheduled run is left for the old pairing.
+    func stopSyncing() async {
+        coordinator.stopForeground()
+        coordinator.cancel()
+        background.cancelAll()
+        await health.stop()
     }
 
     func launch() {
