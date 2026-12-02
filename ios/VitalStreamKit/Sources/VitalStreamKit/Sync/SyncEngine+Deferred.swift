@@ -15,7 +15,8 @@ extension SyncEngine {
             else {
                 continue
             }
-            switch try await source.retrySeries(of: entry.type, uuid: entry.uuid) {
+            SyncProgress.report()
+            switch try await retry(entry) {
             case .gone:
                 run.state.deferredSeries.removeAll { $0.uuid == entry.uuid }
             case .incomplete:
@@ -23,10 +24,25 @@ extension SyncEngine {
                     run.state.deferredSeries[index] = entry.failedAgain(now: now())
                 }
             case .records(let samples):
-                try await upload(samples, group: group, run: &run)
+                // A series that starts before the recent window is history: it waits like a re-scan does.
+                let windowStart = HealthSample.micros(run.state.windowStart)
+                let history = samples.contains { $0.startMicros < windowStart }
+                if history, await !permission().history {
+                    continue
+                }
+                try await upload(samples, group: group, history: history, run: &run)
                 run.state.deferredSeries.removeAll { $0.uuid == entry.uuid }
             }
-            try save(run.state, for: run.record)
+            try save(run)
+        }
+    }
+
+    /// One that Health does not answer for waits longer, as a short one does.
+    private func retry(_ entry: DeferredSeries) async throws -> SeriesRetry {
+        do {
+            return try await source.retrySeries(of: entry.type, uuid: entry.uuid)
+        } catch SyncStop.healthTimedOut {
+            return .incomplete
         }
     }
 }

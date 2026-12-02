@@ -96,7 +96,9 @@ private extension HKHealthStore {
             predicates: [.sample(type: type, predicate: HKQuery.predicateForObject(with: uuid))], sortDescriptors: [],
             limit: 1)
         do {
-            return try await descriptor.result(for: self)
+            return try await Deadline.run(
+                within: HealthLimits.query, error: HKError(.errorDatabaseInaccessible)
+            ) { [self] in try await descriptor.result(for: self) }
         } catch {
             let code = (error as? HKError)?.code
             throw code == .errorDatabaseInaccessible ? WriteRejection.unavailable : WriteRejection.failed

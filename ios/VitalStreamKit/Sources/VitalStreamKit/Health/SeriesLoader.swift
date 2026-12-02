@@ -6,7 +6,7 @@ enum SeriesLoader {
     static let attempts = 3
 
     /// What a read returned: the points kept, and how many HealthKit delivered before any were dropped.
-    struct Read {
+    struct Read: Sendable {
         let points: [[Double]]
         let delivered: Int
     }
@@ -20,6 +20,7 @@ enum SeriesLoader {
         let wanted = min(count, cap)
         for attempt in 1...attempts {
             try Task.checkCancellation()
+            // A timeout is passed on at once: another try would most likely wait as long again.
             let result = try await read()
             if result.delivered >= wanted {
                 return result.points

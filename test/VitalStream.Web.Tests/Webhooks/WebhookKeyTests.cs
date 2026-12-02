@@ -20,15 +20,21 @@ namespace VitalStream.Web.Tests.Webhooks;
 public sealed class WebhookKeyTests
 {
     [PostgresFact]
-    public async Task TheSecret_OpensExactlyTheChosenGroups()
+    public async Task TheReceiversKey_OpensExactlyTheChosenGroups_AndNobodyElseDoes()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
 
-        var (id, secret) = await CreatedAsync(browser, "sleep", "vitals");
+        var (id, _) = await CreatedAsync(browser, "sleep", "vitals");
 
-        Assert.Equal([TypeGroup.Vitals, TypeGroup.Sleep], (await OpenedAsync(host, userId, id, secret)).Select(o => o.Group).Order());
+        Assert.Equal([TypeGroup.Vitals, TypeGroup.Sleep], (await OpenedAsync(host, userId, id)).Select(o => o.Group).Order());
         Assert.True(await MayDeliverAsync(host, userId, id));
+        await Assert.ThrowsAnyAsync<System.Security.Cryptography.CryptographicException>(() => OpenedAsync(host, userId, id, new ReceiverKey()));
+
+        // The server keeps nothing that opens the wraps: no access key, sealed or wrapped.
+        var (_, credential) = await RowsAsync(host, userId, id);
+        Assert.Null(credential.SealedAccessKey);
+        Assert.Null(credential.AccessWrapCiphertext);
     }
 
     [PostgresFact]
@@ -38,9 +44,9 @@ public sealed class WebhookKeyTests
         var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
         var all = Enum.GetValues<TypeGroup>();
 
-        var (id, secret) = await CreatedAsync(browser, [.. all.Select(Core.Data.TypeGroupNames.NameOf)]);
+        var (id, _) = await CreatedAsync(browser, [.. all.Select(Core.Data.TypeGroupNames.NameOf)]);
 
-        Assert.Equal(all, (await OpenedAsync(host, userId, id, secret)).Select(o => o.Group).Order());
+        Assert.Equal(all, (await OpenedAsync(host, userId, id)).Select(o => o.Group).Order());
     }
 
     [PostgresFact]
@@ -84,8 +90,11 @@ public sealed class WebhookKeyTests
         var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
         foreach (var body in new object[]
         {
-            Body(), Body("unknown"), new { name = "x", url = "http://hooks.example.test/", groups = new[] { "vitals" } },
-            new { name = "\u202e", url = Url, groups = new[] { "vitals" } },
+            Body(), Body("unknown"), new { name = "x", url = "http://hooks.example.test/", publicKey = ReceiverKey.PublicText, groups = new[] { "vitals" } },
+            new { name = "\u202e", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "vitals" } },
+            new { name = "x", url = Url, groups = new[] { "vitals" } },
+            new { name = "x", url = Url, publicKey = "not a key", groups = new[] { "vitals" } },
+            new { name = "x", url = Url, publicKey = Convert.ToBase64String(new byte[32]), groups = new[] { "vitals" } },
         })
         {
             Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/webhooks", body)).StatusCode);
@@ -127,7 +136,7 @@ public sealed class WebhookKeyTests
 
         Assert.Equal(id, same);
         Assert.NotEqual(old, secret);
-        Assert.Equal([TypeGroup.Sleep], (await OpenedAsync(host, userId, id, secret)).Select(o => o.Group));
+        Assert.Equal([TypeGroup.Sleep], (await OpenedAsync(host, userId, id)).Select(o => o.Group));
         await using var context = host.Contexts.For(userId);
         var retired = await context.ApiCredentials.AsNoTracking().SingleAsync(c => c.Id == CredentialId(old));
         Assert.NotNull(retired.RevokedAt);
@@ -140,12 +149,12 @@ public sealed class WebhookKeyTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
-        var (kept, secret) = await CreatedAsync(browser, "sleep");
+        var (kept, _) = await CreatedAsync(browser, "sleep");
         var (leaked, leakedSecret) = await CreatedAsync(browser, "sleep");
 
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, leaked, "leaked")).StatusCode);
 
-        Assert.Equal([1, 2], (await OpenedAsync(host, userId, kept, secret)).Select(o => o.Epoch).Order());
+        Assert.Equal([1, 2], (await OpenedAsync(host, userId, kept)).Select(o => o.Epoch).Order());
         await using var context = host.Contexts.For(userId);
         Assert.Empty(await context.KeyWraps.Where(w => w.CredentialId == CredentialId(leakedSecret)).ToListAsync());
         Assert.False(await context.Webhooks.AnyAsync(h => h.Id == leaked));
@@ -162,14 +171,29 @@ public sealed class WebhookKeyTests
 
         Assert.False(await MayDeliverAsync(host, userId, id));
         Assert.Equal("stopped", await StateAsync(browser, id));
-        Assert.Null((await RowsAsync(host, userId, id)).Credential.SealedAccessKey);
+        Assert.Empty(await CredentialFlows.WrapsAsync(host, userId, (await RowsAsync(host, userId, id)).Credential.Id));
         (await UnlockTests.UnlockAsync(browser, KeyLifecycleTests.NewPassphrase)).EnsureSuccessStatusCode();
-        var (_, secret) = await RotatedAsync(browser, id);
+        await RotatedAsync(browser, id);
 
         Assert.True(await MayDeliverAsync(host, userId, id));
-        Assert.Equal([TypeGroup.Vitals, TypeGroup.Sleep], (await OpenedAsync(host, userId, id, secret)).Select(o => o.Group).Distinct().Order());
+        Assert.Equal([TypeGroup.Vitals, TypeGroup.Sleep], (await OpenedAsync(host, userId, id)).Select(o => o.Group).Distinct().Order());
         await using var context = host.Contexts.For(userId);
         Assert.Contains(NoticeKind.WebhookStopped, await context.Notices.Select(n => n.Kind).ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task ANewReceiverKey_ReplacesTheOldOne()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (id, _) = await CreatedAsync(browser, "sleep");
+        var next = new ReceiverKey();
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync($"/account/webhooks/{id}/rotate", new { publicKey = "not a key" })).StatusCode);
+        (await browser.PostAsync($"/account/webhooks/{id}/rotate", new { publicKey = next.Text })).EnsureSuccessStatusCode();
+
+        Assert.Equal([TypeGroup.Sleep], (await OpenedAsync(host, userId, id, next)).Select(o => o.Group));
+        await Assert.ThrowsAnyAsync<System.Security.Cryptography.CryptographicException>(() => OpenedAsync(host, userId, id));
     }
 
     private static T Service<T>(IdentityHost host)
