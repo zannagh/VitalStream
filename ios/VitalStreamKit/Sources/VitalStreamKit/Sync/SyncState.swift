@@ -34,6 +34,11 @@ public struct SyncState: Equatable, Sendable, Codable {
     public var newTypes: [String]
     /// Series Health has not yet given whole, each read again later (see `DeferredSeries`). Local only.
     public var deferredSeries: [DeferredSeries]
+    /// The server refused context data (the owner has it off on the web); none is sent before this time. Local only.
+    public var contextPausedUntil: Date?
+
+    /// How long context data waits after the server refused it.
+    public static let contextPause: TimeInterval = 6 * 3600
 
     public init(deviceId: UUID, now: Date) {
         self.deviceId = deviceId
@@ -64,6 +69,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         knownTypes = try container.decodeIfPresent([String].self, forKey: .knownTypes)
         newTypes = try container.decodeIfPresent([String].self, forKey: .newTypes) ?? []
         deferredSeries = try container.decodeIfPresent([DeferredSeries].self, forKey: .deferredSeries) ?? []
+        contextPausedUntil = try container.decodeIfPresent(Date.self, forKey: .contextPausedUntil)
     }
 
     /// Whether the anchors belong to an older scan and everything has to be read again.
@@ -128,6 +134,6 @@ public struct SyncState: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil, nextGroup
-        case rescanPending, knownTypes, newTypes, deferredSeries
+        case rescanPending, knownTypes, newTypes, deferredSeries, contextPausedUntil
     }
 }

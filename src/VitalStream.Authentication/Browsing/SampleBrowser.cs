@@ -105,6 +105,7 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         ArgumentNullException.ThrowIfNull(query);
         return Live(context, userId)
             .Where(s => s.Type == query.Type && s.StartUs >= query.FromUs && s.StartUs < query.BeforeUs)
+            .Where(s => query.AfterUuid == null || s.StartUs < query.AfterUs || (s.StartUs == query.AfterUs && s.Uuid.CompareTo(query.AfterUuid.Value) > 0))
             .OrderByDescending(s => s.StartUs).ThenBy(s => s.Uuid)
             .Take(MaxRows + 1)
             .Select(s => new SampleRow(
