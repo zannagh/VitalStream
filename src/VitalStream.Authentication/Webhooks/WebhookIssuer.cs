@@ -16,16 +16,15 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
-/// Makes webhooks from an unlocked session, and gives one a new secret. Either way a new <see cref="ApiCredential"/>
-/// with <c>hook:</c> scopes is made: a fresh access key wrapped under the new secret and sealed under the root key (so a
-/// group rotation can wrap the new group key for it), and wraps of exactly the chosen groups. Its stored verifier is
+/// Makes webhooks from an unlocked session or a management key, and gives one a new secret. Either way a new <see cref="ApiCredential"/>
+/// with <c>hook:</c> scopes is made: a fresh access key wrapped under the new secret and sealed for the owner (so a group
+/// rotation can wrap the new group key for it), and wraps of exactly the chosen groups. Its stored verifier is
 /// random, so the secret authenticates nothing. A new secret keeps the hook's id, cursor and log; the former key
 /// material is revoked in the same transaction, anchored outside Postgres right before the commit. If that commit fails
 /// for good, the hook stays stopped and can only be deleted: nothing is left live that the anchor calls revoked.
 /// </summary>
 public sealed class WebhookIssuer(
     BoundContextFactory contexts,
-    KeyVault vault,
     InstanceKeys instance,
     CredentialIntegrity credentials,
     WebhookIntegrity webhooks,
@@ -36,11 +35,12 @@ public sealed class WebhookIssuer(
     /// <summary>Makes a webhook, or replaces the key material of <paramref name="existing"/>.</summary>
     public async Task<(WebhookOutcome Outcome, IssuedWebhook? Issued)> IssueAsync(
         Guid userId,
-        Guid sessionId,
+        IWebhookKeySource source,
         WebhookSpec spec,
         Webhook? existing,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(spec);
         if (!options.Value.AllowsPort(new Uri(spec.Url).Port))
         {
@@ -57,8 +57,8 @@ public sealed class WebhookIssuer(
         var secret = RandomNumberGenerator.GetBytes(WebhookToken.SecretBytes);
         try
         {
-            if (!vault.TryUse(sessionId, userId, keys => keys.AreCurrentFor(user) ? Prepare(credential, secret, keys, spec.Groups) : null, out var wraps)
-                || wraps is null)
+            credential.IssuedBy = source.IssuedBy;
+            if (source.Prepare(credential, secret, user, spec.Groups) is not { } wraps)
             {
                 return (WebhookOutcome.NoKeys, null);
             }
@@ -74,19 +74,6 @@ public sealed class WebhookIssuer(
         {
             CryptographicOperations.ZeroMemory(secret);
         }
-    }
-
-    // Fills the credential's key material and returns its group wraps. Runs under the vault entry's lock.
-    private static List<KeyWrap> Prepare(ApiCredential credential, byte[] secret, UnlockedKeys keys, IReadOnlyList<TypeGroup> groups)
-    {
-        using var access = CredentialAccessKey.Create();
-        var accessWrap = access.WrapWithSecret(CredentialKeyRows.AccessHeader(credential), secret);
-        credential.AccessWrapNonce = accessWrap.Nonce;
-        credential.AccessWrapCiphertext = accessWrap.Ciphertext;
-        credential.SealedAccessKey = access.SealWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential));
-        return [.. keys.AllGroupKeys
-            .Where(entry => groups.Contains(entry.Key.Group))
-            .Select(entry => CredentialKeyRows.GroupWrap(access, credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
     }
 
     private ApiCredential NewCredential(User user, WebhookSpec spec)
@@ -120,6 +107,7 @@ public sealed class WebhookIssuer(
                 SealedSigningKey = WebhookSigningKey.Seal(instance.Pepper, credential.UserId, credential.Id, signing),
                 CreatedAt = existing?.CreatedAt ?? credential.CreatedAt,
                 CaughtUpAt = credential.CreatedAt,
+                CreatedBy = existing is null ? credential.IssuedBy : existing.CreatedBy,
             };
             webhook.RowMac = webhooks.Tag(webhook);
             return webhook;
@@ -150,6 +138,11 @@ public sealed class WebhookIssuer(
             if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id, cancellationToken))
             {
                 return WebhookOutcome.Done;
+            }
+
+            if (credential.IssuedBy is { } manager && !await IsLiveAsync(context, credential.UserId, manager, cancellationToken))
+            {
+                return WebhookOutcome.NoKeys;
             }
 
             if (!await WebhookBudget.TryIssueAsync(context, credential.UserId, replaced is null ? null : webhook.Id, time.GetUtcNow(), cancellationToken))
@@ -190,6 +183,14 @@ public sealed class WebhookIssuer(
         });
     }
 
+    // Under the account lock: a management key revoked meanwhile makes nothing more.
+    private async Task<bool> IsLiveAsync(VitalStreamDbContext context, Guid userId, Guid managementKeyId, CancellationToken cancellationToken)
+    {
+        var manager = await context.ApiCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.Id == managementKeyId, cancellationToken);
+        return manager is { RevokedAt: null } && credentials.Verify(manager) && manager.ExpiresAt > time.GetUtcNow()
+            && !anchors.IsLost && !anchors.IsCredentialRevoked(userId, managementKeyId);
+    }
+
     // Takes the replaced key material away. Refused when it was revoked meanwhile (a deletion as leaked, say) or is not
     // authentic: a new secret must not bring such a hook back.
     private async Task<WebhookOutcome> RetireAsync(VitalStreamDbContext context, Guid userId, Guid replaced, bool anchored, CancellationToken cancellationToken)
@@ -223,7 +224,7 @@ public sealed class WebhookIssuer(
             {
                 Id = webhook.Id, UserId = webhook.UserId, CredentialId = webhook.CredentialId, Url = webhook.Url,
                 SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhook.RowMac,
-                Cursor = start, StartSeq = start, CaughtUpAt = webhook.CaughtUpAt,
+                CreatedBy = webhook.CreatedBy, Cursor = start, StartSeq = start, CaughtUpAt = webhook.CaughtUpAt,
             });
             return WebhookOutcome.Done;
         }

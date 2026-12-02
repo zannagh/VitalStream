@@ -34,6 +34,21 @@ public sealed class ApiCredential
     /// <summary>Gets or sets the access key sealed under the root key of <see cref="KeyEpoch"/>; null once revoked.</summary>
     public byte[]? SealedAccessKey { get; set; }
 
+    /// <summary>
+    /// Gets or sets, on a management key only, the public key its webhooks' access keys are sealed to; derived from the
+    /// root key, so an unlocked session opens them.
+    /// </summary>
+    public byte[]? EscrowPublicKey { get; set; }
+
+    /// <summary>
+    /// Gets or sets the SHA-256 of <see cref="SealedAccessKey"/> when that is sealed to the escrow key. Anyone can seal to
+    /// a public key, so the tagged hash is what says the server did.
+    /// </summary>
+    public byte[]? SealedKeyHash { get; set; }
+
+    /// <summary>Gets or sets the management key that made this webhook key; null when the owner did.</summary>
+    public Guid? IssuedBy { get; set; }
+
     /// <summary>Gets or sets the networks (IPv4 /24, IPv6 /48) the credential was used from, oldest first, at most a few.</summary>
     public string[] KnownNetworks { get; set; } = [];
 

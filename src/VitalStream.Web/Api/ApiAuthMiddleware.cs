@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Webhooks;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Security;
@@ -37,7 +38,9 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
             return;
         }
 
-        if (!ApiCredentialToken.TryParse(BearerToken.Read(http.Request), out var credentialId, out var secret))
+        var management = ApiPaths.IsManagement(http.Request.Path);
+        var token = BearerToken.Read(http.Request);
+        if (!(management ? ManagementToken.TryParse(token, out var credentialId, out var secret) : ApiCredentialToken.TryParse(token, out credentialId, out secret)))
         {
             http.Response.StatusCode = Unauthorized(http, limiters.UnknownCredentials.TryAcquire(client));
             return;
@@ -45,7 +48,7 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
 
         try
         {
-            var result = await authenticator.AuthenticateAsync(credentialId, secret, http.RequestAborted);
+            var result = await authenticator.AuthenticateAsync(credentialId, secret, management, http.RequestAborted);
             if (Refusal(http, result, client) is { } status)
             {
                 http.Response.StatusCode = status;
@@ -53,7 +56,10 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
             }
 
             await usage.RecordAsync(result.Credential!, CredentialNetwork.Of(http.Connection.RemoteIpAddress), http.RequestAborted);
-            caller.Set(result.Credential!, secret, await keyring.ReadableGroupsAsync(result.Credential!, secret, http.RequestAborted));
+
+            // A management key reads nothing, whatever its wraps open.
+            IReadOnlyList<string> readable = management ? [] : await keyring.ReadableGroupsAsync(result.Credential!, secret, http.RequestAborted);
+            caller.Set(result.Credential!, secret, readable);
             await next(http);
         }
         finally

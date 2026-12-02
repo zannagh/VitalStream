@@ -21,6 +21,7 @@ public static class ApiEndpoints
         api.MapGet("/me", Me).Produces<WhoAmIView>();
         api.MapApiReadEndpoints();
         api.MapApiWriteEndpoints();
+        api.MapApiWebhookEndpoints();
     }
 
     private static IResult Me(ApiCaller caller)

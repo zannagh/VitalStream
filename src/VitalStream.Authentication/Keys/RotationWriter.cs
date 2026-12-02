@@ -102,7 +102,7 @@ public sealed class RotationWriter(
             (credential.AccessWrapNonce, credential.AccessWrapCiphertext, credential.SealedAccessKey) = (null, null, null);
             if (credential.ExpiresAt > now)
             {
-                context.Notices.Add(NoticeRows.New(rotation.UserId, CredentialScopes.IsHook(credential.Scopes) ? NoticeKind.WebhookStopped : NoticeKind.CredentialStopped, now, credentialId: credential.Id));
+                context.Notices.Add(NoticeRows.New(rotation.UserId, StoppedNotice(credential.Scopes), now, credentialId: credential.Id));
             }
         }
 
@@ -111,6 +111,11 @@ public sealed class RotationWriter(
             await context.KeyWraps.Where(w => w.Kind == KeyWrapKind.Credential).ExecuteDeleteAsync(cancellationToken);
         }
     }
+
+    private static NoticeKind StoppedNotice(string[] scopes) =>
+        CredentialScopes.IsHook(scopes) ? NoticeKind.WebhookStopped
+        : CredentialScopes.IsManagement(scopes) ? NoticeKind.ManagementKeyEnded
+        : NoticeKind.CredentialStopped;
 
     // Every stored group key must be one the rotation sealed again; a key added since (by a rotation elsewhere) refuses.
     private static bool Reseal(List<GroupKey> rows, IReadOnlyList<GroupKey> resealed)

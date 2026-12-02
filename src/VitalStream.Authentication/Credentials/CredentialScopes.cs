@@ -26,6 +26,15 @@ public static class CredentialScopes
     /// </summary>
     public const string HookPrefix = "hook:";
 
+    /// <summary><c>grant:&lt;group&gt;</c>: a group a management key may give to webhooks. Never made by <see cref="From"/>.</summary>
+    public const string GrantPrefix = "grant:";
+
+    /// <summary>A management key may make and change webhooks.</summary>
+    public const string ManageWebhooks = "manage:webhooks";
+
+    /// <summary>A management key may read delivery logs.</summary>
+    public const string ReadDeliveries = "read:deliveries";
+
     private const int MaxEntries = 64;
 
     /// <summary>The sorted scopes of <paramref name="request"/>; null when it names nothing, or anything unknown, blocked or not consented to.</summary>
@@ -91,6 +100,17 @@ public static class CredentialScopes
 
     /// <summary>The groups a webhook with <paramref name="scopes"/> delivers.</summary>
     public static IReadOnlyList<TypeGroup> HookGroups(IEnumerable<string> scopes) => Groups(scopes, HookPrefix);
+
+    /// <summary>The groups a management key may hand out.</summary>
+    public static IReadOnlyList<TypeGroup> GrantGroups(IEnumerable<string> scopes) => Groups(scopes, GrantPrefix);
+
+    /// <summary>Whether this is a management key: it reads no data, and only the webhook management API accepts it.</summary>
+    public static bool IsManagement(IEnumerable<string> scopes) =>
+        scopes.Any(s => s.StartsWith(GrantPrefix, StringComparison.Ordinal) || s is ManageWebhooks or ReadDeliveries);
+
+    /// <summary>Every group whose keys a credential with <paramref name="scopes"/> is given, of whatever kind it is.</summary>
+    public static IReadOnlyList<TypeGroup> AllGroups(IReadOnlyCollection<string> scopes) =>
+        [.. ReadGroups(scopes).Union(HookGroups(scopes)).Union(GrantGroups(scopes))];
 
     private static IReadOnlyList<TypeGroup> Groups(IEnumerable<string> scopes, string prefix) =>
         [.. scopes

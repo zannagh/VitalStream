@@ -72,6 +72,38 @@ public sealed class CredentialAccessKey : IDisposable
         }
     }
 
+    /// <summary>Opens the copy sealed to the account's escrow key (<see cref="AccessKeyEscrow"/>).</summary>
+    /// <exception cref="CryptographicException">The blob does not open under this root key and slot.</exception>
+    public static CredentialAccessKey OpenEscrowed(RootKey rootKey, RootSealSlot slot, byte[] sealedKey)
+    {
+        ArgumentNullException.ThrowIfNull(slot);
+        ArgumentNullException.ThrowIfNull(sealedKey);
+        if (sealedKey.Length != AccessKeyEscrow.SealedSize)
+        {
+            throw new CryptographicException(WrapAead.Failed);
+        }
+
+        var opened = new byte[Size];
+        try
+        {
+            AccessKeyEscrow.Open(rootKey, slot, sealedKey, opened);
+            return new CredentialAccessKey(opened);
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(opened);
+            throw;
+        }
+    }
+
+    /// <summary>Seals this key to the account's escrow public key, for a webhook made without the root key.</summary>
+    public byte[] SealToEscrow(byte[] escrowPublicKey, RootSealSlot slot)
+    {
+        ArgumentNullException.ThrowIfNull(escrowPublicKey);
+        ArgumentNullException.ThrowIfNull(slot);
+        return AccessKeyEscrow.Seal(escrowPublicKey, slot, bytes);
+    }
+
     /// <summary>Wraps this key under the credential KEK of <paramref name="secret"/>; the header's wrap id is the credential id.</summary>
     public WrappedKey WrapWithSecret(WrapHeader header, ReadOnlySpan<byte> secret)
     {
@@ -101,8 +133,8 @@ public sealed class CredentialAccessKey : IDisposable
 
     /// <summary>Unwraps a group key for one request; dispose it at request end.</summary>
     /// <exception cref="CryptographicException">The wrap does not open under this key, row, group and epoch.</exception>
-    public Key UnwrapGroupKey(WrapHeader header, Guid credentialId, string group, long groupEpoch, WrappedKey wrapped) =>
-        CredentialWraps.UnwrapGroupKey(header, bytes, credentialId, group, groupEpoch, wrapped);
+    public Key UnwrapGroupKey(WrapHeader header, Guid credentialId, string group, long groupEpoch, WrappedKey wrapped, bool exportable = false) =>
+        CredentialWraps.UnwrapGroupKey(header, bytes, credentialId, group, groupEpoch, wrapped, exportable);
 
     public void Dispose() => CryptographicOperations.ZeroMemory(bytes);
 

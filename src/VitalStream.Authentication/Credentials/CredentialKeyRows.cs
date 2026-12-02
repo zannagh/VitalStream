@@ -37,12 +37,13 @@ public static class CredentialKeyRows
     }
 
     /// <summary>Opens a group wrap of the credential; throws <see cref="System.Security.Cryptography.CryptographicException"/> if it does not open.</summary>
-    public static Key OpenGroupWrap(CredentialAccessKey access, KeyWrap wrap)
+    /// <remarks>Only a management key's wraps are opened <paramref name="exportable"/>, to wrap them again for a webhook.</remarks>
+    public static Key OpenGroupWrap(CredentialAccessKey access, KeyWrap wrap, bool exportable = false)
     {
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(wrap);
         var header = new WrapHeader(wrap.UserId, wrap.Id, wrap.KeyEpoch);
-        return access.UnwrapGroupKey(header, wrap.CredentialId!.Value, TypeGroupNames.NameOf(wrap.Group!.Value), wrap.GroupEpoch!.Value, new WrappedKey(null, wrap.Nonce, wrap.Ciphertext));
+        return access.UnwrapGroupKey(header, wrap.CredentialId!.Value, TypeGroupNames.NameOf(wrap.Group!.Value), wrap.GroupEpoch!.Value, new WrappedKey(null, wrap.Nonce, wrap.Ciphertext), exportable);
     }
 
     public static WrapHeader AccessHeader(ApiCredential credential) => new(credential.UserId, credential.Id, credential.KeyEpoch);

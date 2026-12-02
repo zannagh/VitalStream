@@ -97,7 +97,7 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
 
         try
         {
-            using var access = CredentialAccessKey.OpenWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential), credential.SealedAccessKey!);
+            using var access = OpenAccess(keys, credential);
             using var opened = CredentialKeyRows.OpenGroupWrap(access, held);
             return CryptographicOperations.FixedTimeEquals(GroupKeys.PublicKeyBytes(opened), previousKey)
                 ? CredentialKeyRows.GroupWrap(access, credential, held.Group!.Value, groupEpoch, groupKey)
@@ -107,5 +107,21 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
         {
             return null;
         }
+    }
+
+    // An escrowed key (a webhook made through a management key) counts only with its hash in the checked tag: anyone who
+    // holds a group key could otherwise seal an access key of their own choice and be handed the next group key.
+    private static CredentialAccessKey OpenAccess(UnlockedKeys keys, ApiCredential credential)
+    {
+        var slot = CredentialKeyRows.AccessSlot(credential);
+        var sealedKey = credential.SealedAccessKey!;
+        if (sealedKey.Length != AccessKeyEscrow.SealedSize)
+        {
+            return CredentialAccessKey.OpenWithRootKey(keys.RootKey, slot, sealedKey);
+        }
+
+        return credential.SealedKeyHash is { } hash && CryptographicOperations.FixedTimeEquals(hash, SHA256.HashData(sealedKey))
+            ? CredentialAccessKey.OpenEscrowed(keys.RootKey, slot, sealedKey)
+            : throw new CryptographicException("The sealed access key is not the one the server stored.");
     }
 }
