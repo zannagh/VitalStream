@@ -89,5 +89,6 @@ public static class IdentitySetup
         account.MapDeviceData();
         account.MapCredentials();
         account.MapWebhooks();
+        account.MapWebhookDeliveries();
     }
 }

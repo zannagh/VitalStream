@@ -20,9 +20,15 @@ public sealed class WebhookDelivery
     /// <summary>Gets or sets the last change number of the range.</summary>
     public long ThroughSeq { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the owner asked for it (a ping or redelivery): tried once, without effect on the hook's progress.</summary>
+    public bool Manual { get; set; }
+
     public WebhookDeliveryStatus Status { get; set; }
 
     public int Attempts { get; set; }
+
+    /// <summary>Gets or sets the body bytes sent over all attempts, for the account's daily budget.</summary>
+    public long SentBytes { get; set; }
 
     public int? HttpStatus { get; set; }
 
