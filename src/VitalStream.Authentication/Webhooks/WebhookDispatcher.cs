@@ -61,7 +61,7 @@ public sealed class WebhookDispatcher(
         }
 
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
-        if (!gate.Allows(webhook, credential, epoch) || credential.AccessWrapNonce is null || credential.AccessWrapCiphertext is null
+        if (!gate.Allows(webhook, credential, epoch) || credential.PublicKey is null
             || await ChooseAsync(context, webhook, credential, now, cancellationToken) is not { } delivery)
         {
             return false;

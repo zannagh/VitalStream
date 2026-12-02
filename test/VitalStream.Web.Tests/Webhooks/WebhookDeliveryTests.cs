@@ -20,11 +20,11 @@ namespace VitalStream.Web.Tests.Webhooks;
 public sealed class WebhookDeliveryTests
 {
     [PostgresFact]
-    public async Task NewRecords_ArriveSealed_AndTheSecretOpensThem()
+    public async Task NewRecords_ArriveSealed_AndTheReceiversKeyOpensThem()
     {
         await using var stage = await WebhookStage.StartAsync();
         await stage.UploadAsync(1, marker: "before the hook");
-        var (id, secret) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await CreatedAsync(stage.Browser, "activity");
         var uuids = await stage.UploadAsync(3, marker: "marker-in-plaintext-");
         await stage.UploadAsync(2, "vitals", ApiReadFlows.HeartType);
 
@@ -33,7 +33,7 @@ public sealed class WebhookDeliveryTests
         var body = stage.Body(0);
         Assert.Equal(uuids.Order(), body.GetProperty("records").EnumerateArray().Select(r => r.GetProperty("uuid").GetGuid()).Order());
         Assert.DoesNotContain("marker-in-plaintext-", Encoding.UTF8.GetString(stage.Sender.Messages[0].Body), StringComparison.Ordinal);
-        Assert.Equal(["marker-in-plaintext-0", "marker-in-plaintext-1", "marker-in-plaintext-2"], Open(body, secret).Order(StringComparer.Ordinal));
+        Assert.Equal(["marker-in-plaintext-0", "marker-in-plaintext-1", "marker-in-plaintext-2"], Open(body).Order(StringComparer.Ordinal));
         Assert.Equal(["activity"], body.GetProperty("keys").GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("group").GetString()));
         Assert.Equal(id, body.GetProperty("webhookId").GetGuid());
         Assert.Equal(0, await stage.RunAsync());
@@ -94,14 +94,14 @@ public sealed class WebhookDeliveryTests
     public async Task AfterAGroupRotation_NewRecordsStillOpen()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (_, secret) = await CreatedAsync(stage.Browser, "activity");
+        await CreatedAsync(stage.Browser, "activity");
         var (leaked, _) = await CreatedAsync(stage.Browser, "activity");
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(stage.Browser, leaked, "leaked")).StatusCode);
         await stage.UploadAsync(1, marker: "after rotation ");
 
         await stage.RunAsync();
 
-        Assert.Equal(["after rotation 0"], Open(stage.Body(0), secret));
+        Assert.Equal(["after rotation 0"], Open(stage.Body(0)));
         Assert.Equal(2, Assert.Single(stage.Body(0).GetProperty("keys").GetProperty("groups").EnumerateArray()).GetProperty("groupEpoch").GetInt32());
     }
 
@@ -140,24 +140,20 @@ public sealed class WebhookDeliveryTests
         Assert.DoesNotContain(stage.Sender.Messages[0].Signature[3..], logs, StringComparison.Ordinal);
     }
 
-    // What a receiver does with the secret and nothing else.
-    internal static List<string> Open(JsonElement body, string secret)
+    // What a receiver does with its private key and nothing else.
+    internal static List<string> Open(JsonElement body, ReceiverKey? receiver = null)
     {
         var keys = body.GetProperty("keys");
         var (user, credential) = (keys.GetProperty("userId").GetGuid(), keys.GetProperty("credentialId").GetGuid());
         var epoch = keys.GetProperty("keyEpoch").GetInt64();
-        using var access = CredentialAccessKey.OpenWithSecret(
-            new WrapHeader(user, credential, epoch),
-            SecretBytes(secret),
-            new WrappedKey(null, keys.GetProperty("accessNonce").GetBytesFromBase64(), keys.GetProperty("accessCiphertext").GetBytesFromBase64()));
         return [.. body.GetProperty("records").EnumerateArray().Where(r => r.GetProperty("change").GetString() == "stored").Select(record =>
         {
             var dataKey = keys.GetProperty("dataKeys").EnumerateArray().Single(k => k.GetProperty("id").GetGuid() == record.GetProperty("dataKeyId").GetGuid());
             var (group, groupEpoch) = (dataKey.GetProperty("group").GetString()!, dataKey.GetProperty("groupEpoch").GetInt32());
             var wrap = keys.GetProperty("groups").EnumerateArray().Single(g => g.GetProperty("group").GetString() == group && g.GetProperty("groupEpoch").GetInt32() == groupEpoch);
-            using var groupKey = access.UnwrapGroupKey(
+            using var groupKey = (receiver ?? ReceiverKey.Shared).Open(
                 new WrapHeader(user, wrap.GetProperty("wrapId").GetGuid(), epoch), credential, group, groupEpoch,
-                new WrappedKey(null, wrap.GetProperty("nonce").GetBytesFromBase64(), wrap.GetProperty("ciphertext").GetBytesFromBase64()));
+                wrap.GetProperty("enc").GetBytesFromBase64(), wrap.GetProperty("ciphertext").GetBytesFromBase64());
             using var opened = DataKeySealer.Open(
                 groupKey, new DataKeyContext(user, group, groupEpoch),
                 new SealedDataKey(dataKey.GetProperty("enc").GetBytesFromBase64(), dataKey.GetProperty("wrapped").GetBytesFromBase64(), dataKey.GetProperty("commitTag").GetBytesFromBase64()));
