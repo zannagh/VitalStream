@@ -1,6 +1,7 @@
 import SwiftUI
 import VitalStreamKit
 
+/// One type on the diagnostics screen.
 struct TypeDiagnosticsRow: View {
     let row: TypeDiagnostics
 

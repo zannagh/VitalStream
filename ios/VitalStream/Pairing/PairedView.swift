@@ -37,5 +37,6 @@ struct PairedView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .privacyCover()
     }
 }

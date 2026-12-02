@@ -1,6 +1,7 @@
 import SwiftUI
 import VitalStreamKit
 
+/// What went wrong on this screen, if anything.
 struct NoticeSection: View {
     @Environment(PairingStore.self) private var pairing
 

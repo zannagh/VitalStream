@@ -13,7 +13,7 @@ struct PassphraseView: View {
             Section {
                 ScreenHeader(
                     symbol: "lock.shield", title: "Enter your passphrase",
-                    message: "It unlocks your keys for this one sign-in.")
+                    message: "The server uses it once, to unlock your account and offer pairing.")
             }
             Section {
                 SecureField("Passphrase", text: $passphrase)

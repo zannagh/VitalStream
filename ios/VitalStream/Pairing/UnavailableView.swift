@@ -9,7 +9,7 @@ struct UnavailableView: View {
             NoticeSection()
             Section {
                 ContentUnavailableView {
-                    Label("Nothing to show yet", systemImage: "icloud.slash")
+                    Label("Nothing to show yet", systemImage: "exclamationmark.circle")
                 } description: {
                     Text("VitalStream could not read its saved settings. Try again.")
                 } actions: {
