@@ -38,7 +38,7 @@ public sealed class CredentialRevocation(
     public Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken) =>
         RevokeAllAsync(userId, sessionId, [credentialId], asLeaked, everyGroup: false, cancellationToken);
 
-    /// <summary>Revokes all of them; as leaked, each group any of them could read is rotated once, or every group there is.</summary>
+    /// <summary>Revokes all of them; as leaked, each group any of them could read is rotated once, or every group there is (always for a webhook's key).</summary>
     public async Task<RevokeOutcome> RevokeAllAsync(
         Guid userId, Guid sessionId, IReadOnlyList<Guid> credentialIds, bool asLeaked, bool everyGroup, CancellationToken cancellationToken)
     {
@@ -52,6 +52,9 @@ public sealed class CredentialRevocation(
             grants.Withdraw(credentialId, userId);
             var (revoked, groups) = await RevokeRowAsync(userId, credentialId, cancellationToken);
             found |= revoked is not null;
+
+            // A webhook's key: an earlier one of the same webhook may have had any group.
+            everyGroup |= revoked is not null && CredentialScopes.IsHook(revoked.Scopes);
             readable.UnionWith(groups);
         }
 
