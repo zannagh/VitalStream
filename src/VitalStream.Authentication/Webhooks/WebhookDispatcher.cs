@@ -93,8 +93,7 @@ public sealed class WebhookDispatcher(
         return true;
     }
 
-    private static bool MaySend(Webhook webhook, WebhookDelivery delivery) =>
-        delivery.Event == WebhookEvent.Ping || webhook.State == WebhookState.Active;
+    private bool MaySend(Webhook webhook, WebhookDelivery delivery) => delivery.Event == WebhookEvent.Ping || gate.IsActive(webhook);
 
     // The hook's rows as they are now; null when the gate refuses them.
     private async Task<(Webhook Webhook, ApiCredential Credential)?> AllowedAsync(VitalStreamDbContext context, Guid webhookId, CancellationToken cancellationToken)
@@ -124,7 +123,7 @@ public sealed class WebhookDispatcher(
             return asked;
         }
 
-        if (webhook.State != WebhookState.Active || webhook.NextAttemptAt > now)
+        if (!gate.IsActive(webhook) || webhook.NextAttemptAt > now)
         {
             return null;
         }
@@ -158,7 +157,7 @@ public sealed class WebhookDispatcher(
         var delivery = new WebhookDelivery
         {
             Id = Guid.NewGuid(), UserId = webhook.UserId, WebhookId = webhook.Id, Event = kind,
-            AfterSeq = webhook.Cursor, ThroughSeq = through, CreatedAt = now,
+            AfterSeq = WebhookRange.From(webhook), ThroughSeq = through, CreatedAt = now,
         };
         context.WebhookDeliveries.Add(delivery);
         await context.SaveChangesAsync(cancellationToken);
