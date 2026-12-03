@@ -29,15 +29,17 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
     public async Task<CredentialAuthResult> AuthenticateAsync(Guid credentialId, byte[] secret, bool management, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(secret);
-        await using var lookup = contexts.For(null);
-        var found = await lookup.ApiCredentials.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => c.Id == credentialId)
-            .Select(c => new
-            {
-                Credential = c,
-                AccountEpoch = lookup.Users.IgnoreQueryFilters().Where(u => u.Id == c.UserId).Select(u => (int?)u.KeyEpoch).FirstOrDefault(),
-            })
-            .SingleOrDefaultAsync(cancellationToken);
+        FoundCredential? found;
+        try
+        {
+            found = await FindAsync(credentialId, cancellationToken);
+        }
+        catch (Exception exception) when (ReadableCredentials.IsUnreadable(exception))
+        {
+            CredentialWraps.VerifierMatches(secret, credentialId, NoVerifier);
+            return CredentialAuthResult.Unreadable;
+        }
+
         if (found is null)
         {
             CredentialWraps.VerifierMatches(secret, credentialId, NoVerifier);
@@ -58,5 +60,14 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
             ? CredentialAuthOutcome.Accepted
             : CredentialAuthOutcome.Refused;
         return new CredentialAuthResult(outcome, credential);
+    }
+
+    private async Task<FoundCredential?> FindAsync(Guid credentialId, CancellationToken cancellationToken)
+    {
+        await using var lookup = contexts.For(null);
+        return await lookup.ApiCredentials.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == credentialId)
+            .Select(c => new FoundCredential(c, lookup.Users.IgnoreQueryFilters().Where(u => u.Id == c.UserId).Select(u => (int?)u.KeyEpoch).FirstOrDefault()))
+            .SingleOrDefaultAsync(cancellationToken);
     }
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 
@@ -25,7 +26,7 @@ internal static class ReadableCredentials
                     rows.Add(row);
                 }
             }
-            catch (Exception exception) when (exception is InvalidCastException or ArgumentException or OverflowException or InvalidOperationException)
+            catch (Exception exception) when (IsUnreadable(exception))
             {
                 unreadable.Add(id);
             }
@@ -33,6 +34,11 @@ internal static class ReadableCredentials
 
         return (rows, unreadable);
     }
+
+    /// <summary>Whether loading a row failed on what it holds, and not on the database being away.</summary>
+    public static bool IsUnreadable(Exception exception) =>
+        exception is InvalidCastException or ArgumentException or OverflowException
+            || (exception is InvalidOperationException && exception.InnerException is not DbException);
 
     private static IQueryable<ApiCredential> Tagged(IQueryable<ApiCredential> query) => query.Select(c => new ApiCredential
     {

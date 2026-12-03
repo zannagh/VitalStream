@@ -260,8 +260,11 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
   ones this webhook never had: it may have had more groups before, and the database alone cannot prove that it did not.
   The leaked key cannot open data stored from then on. Data it could already open stays open to whoever has it.
 - **Deleted means deleted.** It is recorded outside the database, so a webhook or key put back from a backup stays dead.
-- **Deleting answers "could not be finished"?** Unlock and try again. If it stays, someone changed the database: replace
-  all your keys (a full key replacement), which stops every webhook.
+- **Deleting answers "could not be finished"?** If the webhook is still listed, unlock and try again. If that does not
+  help, or it left the list anyway, someone changed the database: replace all your keys (a full key replacement), which
+  stops every webhook.
+- **Someone swapped a webhook's key in the database?** Deleting it leaves the webhook the key belongs to alone. Deleting
+  it as leaked ends that one too, because you were shown its key.
 - **The server's record file is lost or damaged?** Then nothing is sent, made, renewed or resumed until it is repaired.
 - **Never go back to an older version of VitalStream** without reading the [restore guide](restore.md): it forgets pauses,
   deletions and leaked management keys.
