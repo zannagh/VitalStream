@@ -21,6 +21,9 @@ public sealed class Webhook
     /// <summary>Gets or sets the signing key, sealed under a key derived from the instance pepper.</summary>
     public required byte[] SealedSigningKey { get; set; }
 
+    /// <summary>Gets or sets the change number the hook started at; nothing at or before it is ever sent. Under the tag.</summary>
+    public long StartSeq { get; set; }
+
     /// <summary>Gets or sets the change number up to which everything was delivered.</summary>
     public long Cursor { get; set; }
 
