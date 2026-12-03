@@ -15,7 +15,7 @@
 
 .quiet { margin: var(--s2) 0 0; border-top: 0; }
 
-.quiet > summary { display: inline-block; font-size: var(--fs-sm); color: var(--muted); }
+.quiet > summary { width: fit-content; font-size: var(--fs-sm); color: var(--muted); }
 
 .count { margin-left: var(--s2); color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
 

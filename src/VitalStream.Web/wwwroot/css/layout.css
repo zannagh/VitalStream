@@ -68,7 +68,7 @@ main > section .rows li {
 
 main > section .rows li:first-child { border-top: 0; }
 
-main > section .rows li.unread { padding-left: var(--s3); box-shadow: inset 0.25rem 0 0 var(--accent); }
+main > section .rows li.unread { padding-left: var(--s3); border-left: 0.25rem solid var(--accent); }
 
 main > section .empty { background: none; }
 
