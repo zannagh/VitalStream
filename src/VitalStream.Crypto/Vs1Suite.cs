@@ -49,6 +49,18 @@ public static class Vs1Suite
     /// <summary>First field of a key manifest's signed body.</summary>
     public const string ManifestLabel = "manifest";
 
+    /// <summary>Label of a phone-signed key manifest, followed by its version.</summary>
+    public const string PhoneManifestLabel = "key-manifest";
+
+    /// <summary>Label of the old identity key's signature over a key change in a phone-signed manifest.</summary>
+    public const string KeyChangeLabel = "key-change";
+
+    /// <summary>Label of a private key the phone sealed under its root key.</summary>
+    public const string KeySealLabel = "key-seal";
+
+    /// <summary>Label of the root key the phone sealed under the recovery code.</summary>
+    public const string RecoverySealLabel = "recovery-seal";
+
     /// <summary>Label of a public-key fingerprint, followed by the key's role.</summary>
     public const string FingerprintLabel = "fingerprint";
 

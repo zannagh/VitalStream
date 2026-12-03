@@ -1,0 +1,150 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.Manifest;
+using VitalStream.Crypto.PhoneKeys;
+
+namespace VitalStream.Crypto.Tests;
+
+/// <summary><c>test/vectors/vs1/phone-manifest.json</c>, shared with the Swift client.</summary>
+public sealed class PhoneManifestVectorTests
+{
+    private static readonly JsonElement Vectors = VectorFile.Load("vs1/phone-manifest.json");
+
+    private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(Long(Vectors, "now_unix"));
+
+    public static TheoryData<string> CheckNames() => [.. Vectors.GetProperty("checks").EnumerateArray().Select(c => c.Text("name"))];
+
+    [Fact]
+    public void Manifests_SignAsPublished_AndReadBack()
+    {
+        foreach (var entry in Vectors.GetProperty("manifests").EnumerateArray())
+        {
+            using var identity = SigningKeys.FromSeed(entry.Hex("identity_seed"));
+            var previousSeed = entry.Hex("previous_identity_seed");
+            using var previous = previousSeed.Length == 0 ? null : SigningKeys.FromSeed(previousSeed);
+            var manifest = Expected(entry, SigningKeys.PublicKeyBytes(identity));
+
+            var signed = PhoneManifestSigner.Sign(manifest, identity, previous);
+
+            Assert.Equal(entry.Hex("signed"), signed);
+            Assert.Equal(manifest.Grants.Select(g => g.GrantId), PhoneManifestCodec.Parse(signed).Manifest.Grants.Select(g => g.GrantId));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(CheckNames))]
+    public void Checks_AcceptOrRefuseForThePublishedReason(string name)
+    {
+        var check = Vectors.GetProperty("checks").EnumerateArray().Single(c => c.Text("name") == name);
+        var expect = check.Text("expect");
+        ManifestOutcome? outcome = expect switch
+        {
+            "ok" => ManifestOutcome.Accepted,
+            "rotated" => ManifestOutcome.IdentityRotated,
+            "confirm" => ManifestOutcome.NeedsConfirmation,
+            _ => null,
+        };
+        if (outcome is not null)
+        {
+            var result = Run(check);
+            Assert.Equal(outcome, result.Outcome);
+            Assert.Equal(SHA256.HashData(check.Hex("signed")), result.Pin.ManifestHash);
+            return;
+        }
+
+        var refusal = Enum.Parse<PhoneManifestRefusal>(expect.Replace("_", string.Empty, StringComparison.Ordinal), ignoreCase: true);
+        Assert.Equal(refusal, Assert.Throws<PhoneManifestException>(() => Run(check)).Refusal);
+    }
+
+    [Fact]
+    public void TheOldFormat_AndTheNewOne_AreNeverReadAsEachOther()
+    {
+        var signed = Vectors.GetProperty("manifests")[0].Hex("signed");
+
+        Assert.Throws<CryptographicException>(() => ManifestSigner.Decode(signed));
+    }
+
+    [Fact]
+    public void APin_KeepsGroupsThatAreNoLongerListed()
+    {
+        var check = Vectors.GetProperty("checks").EnumerateArray()
+            .Single(c => c.Text("name") == "a group left out, then listed again unchanged");
+        var pin = Pin(check.GetProperty("pin"));
+        var marks = GroupKeyMarks.Advance(pin.Groups, [pin.Groups[0]], mustBeNew: false);
+
+        Assert.Equal(pin.Groups.Select(g => g.Group), marks.Select(g => g.Group));
+    }
+
+    [Fact]
+    public void APinAtTheLargestCounter_RefusesWithoutOverflow()
+    {
+        var check = Vectors.GetProperty("checks").EnumerateArray().Single(c => c.Text("name") == "next manifest");
+        var pin = Pin(check.GetProperty("pin")) with { Counter = long.MaxValue };
+
+        var refused = Assert.Throws<PhoneManifestException>(() => PhoneManifestVerifier.Verify(check.Hex("signed"), pin, Now));
+        Assert.Equal(PhoneManifestRefusal.Rollback, refused.Refusal);
+    }
+
+    private static PhoneManifestCheck Run(JsonElement check)
+    {
+        var signed = check.Hex("signed");
+        if (check.TryGetProperty("first_use", out var first))
+        {
+            var firstUse = new PhoneManifestFirstUse(
+                Guid.Parse(first.Text("user_id")),
+                first.Hex("identity_fingerprint"),
+                Long(first, "min_key_epoch"),
+                Long(first, "min_counter"));
+            return PhoneManifestVerifier.VerifyFirstUse(signed, firstUse, Now);
+        }
+
+        if (check.TryGetProperty("v1_pin", out var old))
+        {
+            var oldPin = new ManifestPin(
+                Guid.Parse(old.Text("user_id")),
+                old.Hex("identity_public_key"),
+                Long(old, "key_epoch"),
+                Long(old, "counter"),
+                old.Hex("manifest_hash"));
+            return PhoneManifestVerifier.VerifyHandover(signed, old.Hex("signed"), oldPin, Now);
+        }
+
+        return PhoneManifestVerifier.Verify(signed, Pin(check.GetProperty("pin")), Now);
+    }
+
+    private static PhoneManifestPin Pin(JsonElement pin) => new(
+        Guid.Parse(pin.Text("user_id")),
+        pin.Hex("identity_public_key"),
+        Long(pin, "key_epoch"),
+        Long(pin, "counter"),
+        Long(pin, "signed_at_ms"),
+        pin.Hex("manifest_hash"),
+        Groups(pin));
+
+    private static PhoneManifest Expected(JsonElement entry, byte[] identity) => new(
+        Guid.Parse(entry.Text("user_id")),
+        Long(entry, "key_epoch"),
+        Long(entry, "counter"),
+        Long(entry, "signed_at_ms"),
+        entry.Hex("previous_hash"),
+        (KeyChange)Long(entry, "change"),
+        identity,
+        [],
+        [],
+        Guid.Parse(entry.Text("signing_phone_id")),
+        [.. entry.GetProperty("phones").EnumerateArray()
+            .Select(p => new ManifestPhone(Guid.Parse(p.Text("phone_id")), p.Hex("sealing_key"), p.Hex("upload_key")))],
+        Groups(entry),
+        [.. entry.GetProperty("grants").EnumerateArray().Select(g => new ManifestGrant(Guid.Parse(g.Text("grant_id")), g.Hex("hash")))]);
+
+    private static List<ManifestGroupKey> Groups(JsonElement element) =>
+        [.. element.GetProperty("groups").EnumerateArray()
+            .Select(g => new ManifestGroupKey(g.Text("group"), Long(g, "group_epoch"), g.Hex("public_key")))];
+
+    private static long Long(JsonElement element, string name) => long.Parse(element.Text(name), CultureInfo.InvariantCulture);
+}
