@@ -16,6 +16,7 @@ public static class PhoneManifestVerifier
     /// <summary>How far the signing time may run ahead of the clock.</summary>
     public static readonly TimeSpan MaxClockLead = TimeSpan.FromDays(1);
 
+    /// <summary>Checks the manifest of a client without a pin, against what the phone or the recovery kit showed.</summary>
     /// <exception cref="PhoneManifestException">The manifest is refused.</exception>
     public static PhoneManifestCheck VerifyFirstUse(byte[] signed, PhoneManifestFirstUse firstUse, DateTimeOffset now)
     {
@@ -27,6 +28,7 @@ public static class PhoneManifestVerifier
         return Checked(manifest, signed, [], ManifestOutcome.Accepted);
     }
 
+    /// <summary>Checks a manifest against the pin of the last accepted one.</summary>
     /// <exception cref="PhoneManifestException">The manifest is refused.</exception>
     public static PhoneManifestCheck Verify(byte[] signed, PhoneManifestPin pin, DateTimeOffset now)
     {
