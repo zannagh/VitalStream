@@ -67,7 +67,7 @@ public sealed class CredentialRevocation(
         return RevokeOutcome.Revoked;
     }
 
-    // The webhooks a leaked management key made, or gave their secret: revoked before the groups rotate, so none of them
+    // The webhooks a leaked management key made, or gave their secret or public key: revoked before the groups rotate, so none of them
     // gets a new key. The key itself is revoked already, and making a hook checks that under the account lock, so none
     // can be added in between. Returns the groups they had.
     private async Task<IReadOnlyList<TypeGroup>> RevokeIssuedAsync(Guid userId, Guid managementKeyId, CancellationToken cancellationToken)
@@ -77,7 +77,7 @@ public sealed class CredentialRevocation(
         {
             var made = context.Webhooks.Where(h => h.CreatedBy == managementKeyId).Select(h => h.CredentialId);
             issued = await context.ApiCredentials
-                .Where(c => c.IssuedBy == managementKeyId || made.Contains(c.Id))
+                .Where(c => c.IssuedBy == managementKeyId || c.PublicKeyFrom == managementKeyId || made.Contains(c.Id))
                 .Select(c => c.Id)
                 .ToListAsync(cancellationToken);
         }

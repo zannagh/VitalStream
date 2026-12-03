@@ -83,6 +83,7 @@ public sealed class WebhookIssuer(
         {
             Id = source.CredentialId,
             IssuedBy = source.IssuedBy,
+            PublicKeyFrom = spec.PublicKeyFrom,
             UserId = user.Id,
             Name = spec.Name,
             PublicKey = spec.PublicKey,
