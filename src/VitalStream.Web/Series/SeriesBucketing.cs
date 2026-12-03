@@ -11,37 +11,46 @@ public static class SeriesBucketing
 
     public const int Buckets = 600;
 
-    /// <summary>The width that spreads <paramref name="points"/> (not empty, oldest first) over at most <see cref="Buckets"/> buckets.</summary>
-    public static long Width(IReadOnlyList<SeriesPoint> points)
+    /// <summary>
+    /// The width that spreads <paramref name="points"/> (not empty, oldest first) over at most <see cref="Buckets"/>
+    /// buckets. A point that starts before <paramref name="floorUs"/>, the range's start, counts as at it.
+    /// </summary>
+    public static long Width(IReadOnlyList<SeriesPoint> points, long floorUs = long.MinValue)
     {
         ArgumentNullException.ThrowIfNull(points);
-        var span = (Int128)points[^1].StartUs - points[0].StartUs + 1;
+        var span = (Int128)Math.Max(points[^1].StartUs, floorUs) - Math.Max(points[0].StartUs, floorUs) + 1;
         return (long)((span + Buckets - 1) / Buckets);
     }
 
-    public static IReadOnlyList<SeriesBucket> Of(IReadOnlyList<SeriesPoint> points, long width)
+    /// <summary>The buckets of <paramref name="points"/>; each point is in exactly one.</summary>
+    public static IReadOnlyList<SeriesBucket> Of(IReadOnlyList<SeriesPoint> points, long width, long floorUs = long.MinValue)
     {
         ArgumentNullException.ThrowIfNull(points);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         var buckets = new List<SeriesBucket>();
         foreach (var point in points)
         {
-            var offset = (Int128)point.StartUs - points[0].StartUs;
-            var start = (long)(points[0].StartUs + (offset / width * width));
-            if (buckets.Count == 0 || buckets[^1].StartUs != start)
-            {
-                buckets.Add(new SeriesBucket(start, 1, point.Value, point.Value, point.Value));
-                continue;
-            }
-
-            var bucket = buckets[^1];
-            var count = bucket.Count + 1;
-
-            // Weighted this way the mean of finite numbers stays finite, however far apart they are.
-            var mean = (bucket.Mean * ((double)bucket.Count / count)) + (point.Value / count);
-            buckets[^1] = new SeriesBucket(start, count, Math.Min(bucket.Min, point.Value), Math.Max(bucket.Max, point.Value), mean);
+            var first = Math.Max(points[0].StartUs, floorUs);
+            var offset = (Int128)Math.Max(point.StartUs, floorUs) - first;
+            Add(buckets, (long)(first + (offset / width * width)), point.Value);
         }
 
         return buckets;
+    }
+
+    private static void Add(List<SeriesBucket> buckets, long start, double value)
+    {
+        if (buckets.Count == 0 || buckets[^1].StartUs != start)
+        {
+            buckets.Add(new SeriesBucket(start, 1, value, value, value));
+            return;
+        }
+
+        var bucket = buckets[^1];
+        var count = bucket.Count + 1;
+
+        // Weighted this way the mean of finite numbers stays finite, however far apart they are.
+        var mean = (bucket.Mean * ((double)bucket.Count / count)) + (value / count);
+        buckets[^1] = new SeriesBucket(start, count, Math.Min(bucket.Min, value), Math.Max(bucket.Max, value), mean);
     }
 }
