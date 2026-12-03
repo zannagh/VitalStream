@@ -1,0 +1,79 @@
+// The map as a whole against a stand-in page: drawing, stepping through points and tile requests after a pause.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createMap } from "../../src/VitalStream.Web/wwwroot/js/map/map.js";
+
+class Element {
+  listeners = {};
+  dataset = {};
+  textContent = "";
+  hidden = true;
+
+  addEventListener(type, listener) { this.listeners[type] = listener; }
+
+  fire(type, event = {}) { this.listeners[type]?.({ button: 0, pointerId: 1, preventDefault() {}, ...event }); }
+
+  getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 400 }; }
+
+  setPointerCapture() {}
+}
+
+const requested = [];
+const context = new Proxy({}, { get: () => () => {}, set: () => true });
+globalThis.window = { devicePixelRatio: 2, matchMedia: () => ({ addEventListener() {} }) };
+globalThis.ResizeObserver = class { observe() {} };
+globalThis.getComputedStyle = () => ({ getPropertyValue: () => "#000" });
+globalThis.Image = class { set src(url) { requested.push([url, this.referrerPolicy]); } };
+
+function frame(tiles, count) {
+  const parts = { canvas: Object.assign(new Element(), { getContext: () => context }), readout: new Element(), status: new Element() };
+  parts.points = {
+    children: Array.from({ length: count }, (_, i) => ({ dataset: { latitude: "0", longitude: String(-30 + i), accuracy: "20", kind: "wifiChange", time: `t${i}` } })),
+  };
+  const button = Object.assign(new Element(), { dataset: { do: "zoom-in" } });
+  const root = Object.assign(new Element(), { dataset: { tiles } });
+  root.querySelector = (selector) => parts[selector.match(/data-part="(\w+)"/)[1]];
+  root.querySelectorAll = () => [button];
+  return { root, parts, button };
+}
+
+const rested = () => new Promise((resolve) => setTimeout(resolve, 250));
+
+test("tiles are asked for only after the view rests, each with the origin referrer", async () => {
+  const { root, button } = frame("https://t.example/{z}/{x}/{y}.png", 2);
+  const map = createMap(root);
+  button.fire("click");
+  button.fire("click");
+  assert.equal(requested.length, 0);
+  await rested();
+  assert.ok(requested.length > 0 && requested.length <= 20);
+  assert.ok(requested.every(([url, policy]) => url.startsWith(`https://t.example/${Math.round(map.view.zoom)}/`) && policy === "origin"));
+  assert.equal(root.hidden, false);
+});
+
+test("without a tile source nothing is requested, and keys step through the points in time", async () => {
+  requested.length = 0;
+  const { root, parts } = frame("", 3);
+  const map = createMap(root);
+  const key = (name) => parts.canvas.fire("keydown", { key: name });
+  assert.match(parts.readout.textContent, /^3 points/);
+  key("n");
+  key("n");
+  assert.match(parts.readout.textContent, /^Point 2 of 3: t1 UTC, Wi-Fi changed, within 20 m/);
+  key("p");
+  assert.match(parts.readout.textContent, /^Point 1 of 3/);
+  key("+");
+  parts.canvas.fire("pointerdown", { clientX: 10, clientY: 10 });
+  parts.canvas.fire("pointermove", { clientX: 60, clientY: 10 });
+  parts.canvas.fire("pointerup", { clientX: 60, clientY: 10 });
+  parts.canvas.fire("wheel", { deltaY: -100, deltaMode: 0, clientX: 5, clientY: 5 });
+  await rested();
+  assert.equal(requested.length, 0);
+  assert.ok(Number.isFinite(map.view.x) && Number.isFinite(map.view.zoom));
+});
+
+test("a single point is described at once", () => {
+  const { root, parts } = frame("", 1);
+  createMap(root);
+  assert.match(parts.readout.textContent, /^Point 1 of 1/);
+});
