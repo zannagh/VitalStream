@@ -6,8 +6,10 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Export;
+using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.DataKeys;
 using VitalStream.Crypto.Keys;
@@ -96,7 +98,10 @@ public sealed class ExportTests
     [PostgresFact]
     public async Task Deadline_EndsTheExport_AndReleasesTheSnapshotAndTheSlot()
     {
-        await using var host = IdentityHost.Start(("VitalStream:Export:Deadline", "00:00:00"), ("VitalStream:Export:DailyExports", "3"));
+        await using var host = IdentityHost.Start(
+            services => services.ConfigureDbContext<VitalStreamDbContext>(options => options.AddInterceptors(new HeldSnapshots())),
+            ("VitalStream:Export:Deadline", "00:00:00"),
+            ("VitalStream:Export:DailyExports", "3"));
         var (_, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
         await UnlockTests.UnlockAsync(browser, passphrase);
 

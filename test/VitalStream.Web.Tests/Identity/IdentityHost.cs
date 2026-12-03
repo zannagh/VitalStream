@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry.Trace;
 using VitalStream.Authentication;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
@@ -91,6 +92,9 @@ internal sealed class IdentityHost : IAsyncDisposable
         // The anchor check decides once, against the empty database, that this is a fresh instance; a test seeding
         // accounts before it ran would make it take them for a lost anchor file and stop the host.
         host.Factory.Services.GetServices<IHostedService>().OfType<AnchorFileCheck>().Single().ExecuteTask?.Wait();
+
+        // The one-time tagging of sign-in rows too: still running, it would tag a row the test plants as untagged.
+        host.Factory.Services.GetRequiredService<RowTagUpgrade>().ExecuteTask?.Wait();
         return host;
     }
 
