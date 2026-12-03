@@ -80,8 +80,13 @@
     </section>
 }
 
-<section aria-labelledby="create-title">
-    <h2 id="create-title">New credential</h2>
+<section aria-labelledby="list-title">
+    <h2 id="list-title">Your credentials</h2>
+    <CredentialList Credentials="credentials" />
+</section>
+
+<details class="fold create" open="@(credentials.Count == 0 || error is not null || stepUpNeeded)">
+    <summary>New credential</summary>
     <form method="post" @formname="create" @onsubmit="CreateAsync">
         <AntiforgeryToken />
         <input type="hidden" name="Nonce" value="@Nonce" />
@@ -98,12 +103,7 @@
         <p class="meta">Creating one needs your passphrase typed within the last 10 minutes. It can only read, never write.</p>
         <button type="submit" class="primary">Create the credential</button>
     </form>
-</section>
-
-<section aria-labelledby="list-title">
-    <h2 id="list-title">Your credentials</h2>
-    <CredentialList Credentials="credentials" />
-</section>
+</details>
 
 @code {
     /// <summary>The groups whose reading needs its own tick box: what the owner confirms, and the form field that says so.</summary>

@@ -19,19 +19,6 @@
             </a>
         }
     </div>
-    @if (Viewer.UserId is not null)
-    {
-        <nav class="wrap" aria-label="Main">
-            <NavLink href="/" Match="NavLinkMatch.All">Overview</NavLink>
-            <NavLink href="/data">Data</NavLink>
-            <NavLink href="/context">Context</NavLink>
-            <NavLink href="/devices">Phones</NavLink>
-            <NavLink href="/api-access">API access</NavLink>
-            <NavLink href="/webhooks">Webhooks</NavLink>
-            <NavLink href="/security">Security</NavLink>
-            <NavLink href="/sessions">Sessions</NavLink>
-        </nav>
-    }
 </header>
 @if (resetDueAt is { } due)
 {
@@ -51,9 +38,33 @@
         </div>
     </div>
 }
-<main id="main" class="wrap" tabindex="-1">
-    @Body
-</main>
+@if (Viewer.UserId is not null)
+{
+    <div class="shell">
+        <nav class="nav-main" aria-label="Main">
+            <NavLink href="/" Match="NavLinkMatch.All">Overview</NavLink>
+            <NavLink href="/data">Data</NavLink>
+            <NavLink href="/context">Location</NavLink>
+            <NavLink href="/devices">Phones</NavLink>
+            <a class="nav-more" href="#more">More</a>
+        </nav>
+        <main id="main" tabindex="-1">
+            @Body
+        </main>
+        <nav class="nav-second" id="more" aria-label="Connections and account" tabindex="-1">
+            <NavLink href="/api-access">API access</NavLink>
+            <NavLink href="/webhooks">Webhooks</NavLink>
+            <NavLink href="/security">Security</NavLink>
+            <NavLink href="/sessions">Sessions</NavLink>
+        </nav>
+    </div>
+}
+else
+{
+    <main id="main" class="wrap narrow" tabindex="-1">
+        @Body
+    </main>
+}
 
 @code {
     private bool unlocked;

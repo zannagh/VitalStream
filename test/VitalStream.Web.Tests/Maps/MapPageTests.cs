@@ -101,6 +101,23 @@ public sealed class MapPageTests
     }
 
     [PostgresFact]
+    public async Task TheDayButtons_GoToTheDayBeforeAndAfter_WithoutTheDayInAnAddress()
+    {
+        await using var host = IdentityHost.Start(On);
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+
+        var before = await browser.SubmitAsync("/context", "show-context", ("Day", "1970-01-01"), ("Step", "-1"));
+        var after = await browser.SubmitAsync("/context", "show-context", ("Day", "1969-12-31"), ("Step", "1"));
+
+        Assert.Contains("value=\"1969-12-31\"", before.Html, StringComparison.Ordinal);
+        Assert.Contains("Nothing was recorded", before.Text, StringComparison.Ordinal);
+        Assert.Contains("value=\"1970-01-01\"", after.Html, StringComparison.Ordinal);
+        Assert.Contains(">Arrived<", after.Html, StringComparison.Ordinal);
+        Assert.Null(after.Location);
+    }
+
+    [PostgresFact]
     public async Task WithTiles_TheMapCreditsAndSaysWhatTheServerSees()
     {
         await using var host = IdentityHost.Start(On);
