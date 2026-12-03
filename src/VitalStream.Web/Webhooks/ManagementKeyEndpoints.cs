@@ -34,7 +34,7 @@ public static class ManagementKeyEndpoints
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
-        await MalformedScopes.EmptyAsync(context, user.UserId.Value, cancellationToken);
+        await DamagedRows.MarkAsync(context, user.UserId.Value, cancellationToken);
         var rows = await context.ApiCredentials.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync(cancellationToken);
         return Results.Ok(rows
             .Where(c => CredentialScopes.IsManagement(c.Scopes))

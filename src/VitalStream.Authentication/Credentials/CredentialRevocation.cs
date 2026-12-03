@@ -73,6 +73,10 @@ public sealed class CredentialRevocation(
         foreach (var credential in ended.Where(c => CredentialScopes.IsManagement(c.Scopes) || !integrity.Verify(c)))
         {
             anchors.MarkManagementKeyLeaked(userId, credential.Id);
+
+            // The rows of what it made may be hidden, and may have more groups than it had, so none of them says which ones.
+            // A key that only reads logs, by its tag, made nothing.
+            everyGroup |= !integrity.Verify(credential) || credential.Scopes.Contains(CredentialScopes.ManageWebhooks);
         }
 
         foreach (var credential in ended)
@@ -135,7 +139,7 @@ public sealed class CredentialRevocation(
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
-            await MalformedScopes.EmptyAsync(context, userId, cancellationToken);
+            await DamagedRows.MarkAsync(context, userId, cancellationToken);
             var credential = await context.ApiCredentials.SingleOrDefaultAsync(c => c.Id == credentialId, cancellationToken);
             if (credential is null)
             {

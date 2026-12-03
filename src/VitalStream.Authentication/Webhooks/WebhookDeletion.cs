@@ -56,7 +56,7 @@ public sealed class WebhookDeletion(BoundContextFactory contexts, WebhookGate ga
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
-            await MalformedScopes.EmptyAsync(context, userId, cancellationToken);
+            await DamagedRows.MarkAsync(context, userId, cancellationToken);
             var webhook = await context.Webhooks.AsNoTracking().SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken);
             var pointed = webhook?.CredentialId;
             var keys = await context.ApiCredentials.AsNoTracking().Where(c => c.WebhookId == webhookId || c.Id == pointed).ToListAsync(cancellationToken);
@@ -75,9 +75,10 @@ public sealed class WebhookDeletion(BoundContextFactory contexts, WebhookGate ga
             anchors.DeleteWebhook(webhook.UserId, other);
         }
 
-        // An older genuine row may hide the newest key and its groups, so then every group is taken as readable.
+        // Any other key may be an older one, whose rows are genuine but whose groups are not all: then every group counts.
+        var current = whole && gate.Check(webhook!, named!, deleting: true) == KeyStanding.Sound;
         var isKnown = webhook is null || gate.IsOwnRow(webhook) || keys.Any(c => c.WebhookId == webhook.Id && guard.IsAuthentic(c));
-        return new DeletedKeys([.. keys.Select(c => c.Id)], isKnown, !whole || named!.RevokedAt is not null);
+        return new DeletedKeys([.. keys.Select(c => c.Id)], isKnown, !current);
     }
 
     private async Task RemoveAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken)
