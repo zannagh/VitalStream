@@ -71,10 +71,15 @@ final class AppServices {
                 isEnabled: { ContextSettings.isRecording }),
             states: states,
             onRotation: { await notifier.keysRotated() },
-            onContextAllowed: { allowed in
-                ContextSettings.accountAllows = allowed
-                // The account turned it off: nothing recorded is kept or sent, and recording stops.
-                await MainActor.run { allowed ? AppServices.shared.context.apply() : AppServices.shared.context.accountTurnedOff() }
+            onContextAllowed: { report in
+                await MainActor.run {
+                    // Under the run lease: a replaced or late report changes nothing.
+                    report.apply {
+                        ContextSettings.accountAllows = report.allowed
+                        // The account turned it off: nothing recorded is kept or sent, and recording stops.
+                        report.allowed ? AppServices.shared.context.apply() : AppServices.shared.context.accountTurnedOff()
+                    }
+                }
             },
             permission: { await conditions.permission(setting: MobileDataStore.setting) },
             // The one sync also looks at the write queue; there is no second loop.

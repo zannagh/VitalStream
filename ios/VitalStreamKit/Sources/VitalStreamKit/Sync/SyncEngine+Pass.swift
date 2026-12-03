@@ -100,6 +100,8 @@ extension SyncEngine {
     private func deliver(
         _ pages: [String: HealthChanges], group: String, recent: Bool, next: String?, run: inout SyncRun
     ) async throws -> Bool {
+        // A "Sync now" while this group is on its way ends the pause its refusal would set.
+        let clears = lease.pauseClears
         do {
             try await recording(pages.keys.sorted(), device: run.record.deviceId, lease: run.lease) {
                 try await send(pages, group: group, recent: recent, next: next, run: &run)
@@ -107,6 +109,7 @@ extension SyncEngine {
             return true
         } catch SyncStop.contextOff {
             run.state.contextPausedUntil = now().addingTimeInterval(SyncState.contextPause)
+            run.pauseClears = clears
             try save(run)
             return false
         }
@@ -122,8 +125,10 @@ extension SyncEngine {
         let deleted = types.flatMap { pages[$0]?.deleted ?? [] }
         if !deleted.isEmpty {
             try await requirePermission(history: !recent)
-            try requireSamePairing(run)
-            try await uploader.delete(deleted)
+            try await uploader.delete(deleted) {
+                try requireSamePairing(run)
+                return true
+            }
             run.report.deleted += deleted.count
         }
         try commit(pages, recent: recent, to: &run)
