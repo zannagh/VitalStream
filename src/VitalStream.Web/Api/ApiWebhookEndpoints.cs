@@ -26,7 +26,7 @@ public static class ApiWebhookEndpoints
         Issues(hooks.MapPost(string.Empty, CreateAsync)).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status422UnprocessableEntity);
         Issues(hooks.MapPost("/{id:guid}/rotate", RotateAsync)).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
         Changes(hooks.MapPost("/{id:guid}/pause", PauseAsync), StatusCodes.Status204NoContent);
-        Changes(hooks.MapPost("/{id:guid}/resume", ResumeAsync), StatusCodes.Status204NoContent);
+        Changes(hooks.MapPost("/{id:guid}/resume", ResumeAsync), StatusCodes.Status204NoContent).Produces(StatusCodes.Status409Conflict);
         Changes(hooks.MapDelete("/{id:guid}", DeleteAsync), StatusCodes.Status204NoContent);
         Changes(hooks.MapPost("/{id:guid}/ping", PingAsync), StatusCodes.Status202Accepted)
             .Produces(StatusCodes.Status409Conflict).Produces(StatusCodes.Status429TooManyRequests);
@@ -158,7 +158,12 @@ public static class ApiWebhookEndpoints
             return refusal;
         }
 
-        return await webhooks.SetPausedAsync(caller.Credential.UserId, id, paused, cancellationToken) ? Results.NoContent() : Results.NotFound();
+        return await webhooks.SetPausedByKeyAsync(caller.Credential.UserId, id, paused, cancellationToken) switch
+        {
+            KeyPauseOutcome.Done => Results.NoContent(),
+            KeyPauseOutcome.NotFound => Results.NotFound(),
+            _ => Results.Conflict(),
+        };
     }
 
     private static async Task<IResult> DeleteAsync(

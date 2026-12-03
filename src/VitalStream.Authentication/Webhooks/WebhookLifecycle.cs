@@ -4,13 +4,14 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>New secret, pause, resume and delete of an existing webhook.</summary>
-public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer issuer, WebhookGate gate, CredentialRevocation revocation)
+public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer issuer, WebhookGate gate, CredentialRevocation revocation, ManifestAnchors anchors)
 {
     /// <summary>
     /// Gives the hook a new secret, and <paramref name="publicKey"/> as its receiver key if there is one, also after a full key change stopped it,
@@ -43,7 +44,12 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
 
         // An expiry starts again with the same length.
         int? days = credential.ExpiresAt == WebhookPolicy.NoExpiry ? null : (int)Math.Ceiling((credential.ExpiresAt - credential.CreatedAt).TotalDays);
-        return await issuer.IssueAsync(userId, source, new WebhookSpec(credential.Name, webhook.Url, publicKey ?? credential.PublicKey!, groups ?? held, days), webhook, cancellationToken);
+        var sameKey = publicKey is null || publicKey.AsSpan().SequenceEqual(credential.PublicKey);
+        var spec = new WebhookSpec(credential.Name, webhook.Url, publicKey ?? credential.PublicKey, groups ?? held, days)
+        {
+            PublicKeyFrom = sameKey ? credential.PublicKeyFrom : source.IssuedBy,
+        };
+        return await issuer.IssueAsync(userId, source, spec, webhook, cancellationToken);
     }
 
     /// <summary>Revokes the key material (anchored outside Postgres first), then removes the hook and its log. Repeat-safe.</summary>
@@ -65,27 +71,49 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         if (outcome == RevokeOutcome.Revoked)
         {
             await RemoveAsync(userId, webhookId, id, cancellationToken);
+            anchors.ResumeWebhook(userId, webhookId);
         }
 
         return outcome;
     }
 
-    /// <summary>Pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped; false when there is no such hook.</summary>
+    /// <summary>
+    /// The owner pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped; false when there is no such hook. The pause
+    /// is anchored outside Postgres, so nobody who can only write the database undoes it.
+    /// </summary>
     public async Task<bool> SetPausedAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
     {
-        var state = paused ? WebhookState.Paused : WebhookState.Active;
-        await using var context = contexts.For(userId);
-        var found = await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
-            u => u.SetProperty(h => h.State, state)
-                .SetProperty(h => h.ConsecutiveFailures, 0)
-                .SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
-            cancellationToken) > 0;
-        if (found && paused)
+        await using (var context = contexts.For(userId))
         {
-            await WebhookResults.CancelAsync(context, webhookId, manualOnly: true, cancellationToken);
+            if (!await context.Webhooks.AnyAsync(h => h.Id == webhookId, cancellationToken))
+            {
+                return false;
+            }
         }
 
-        return found;
+        if (paused)
+        {
+            anchors.PauseWebhook(userId, webhookId);
+        }
+        else
+        {
+            anchors.ResumeWebhook(userId, webhookId);
+        }
+
+        return await ChangeStateAsync(userId, webhookId, paused, cancellationToken);
+    }
+
+    /// <summary>
+    /// As <see cref="SetPausedAsync"/>, but through a management key, which does not undo the owner's pause.
+    /// </summary>
+    public async Task<KeyPauseOutcome> SetPausedByKeyAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
+    {
+        if (!paused && anchors.IsWebhookPaused(userId, webhookId))
+        {
+            return KeyPauseOutcome.PausedByOwner;
+        }
+
+        return await ChangeStateAsync(userId, webhookId, paused, cancellationToken) ? KeyPauseOutcome.Done : KeyPauseOutcome.NotFound;
     }
 
     private static async Task<List<TypeGroup>> GroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
@@ -103,6 +131,23 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
             .Distinct()
             .ToListAsync(cancellationToken);
         return [.. groups.Intersect(wrapped)];
+    }
+
+    private async Task<bool> ChangeStateAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
+    {
+        var state = paused ? WebhookState.Paused : WebhookState.Active;
+        await using var context = contexts.For(userId);
+        var found = await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
+            u => u.SetProperty(h => h.State, state)
+                .SetProperty(h => h.ConsecutiveFailures, 0)
+                .SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
+            cancellationToken) > 0;
+        if (found && paused)
+        {
+            await WebhookResults.CancelAsync(context, webhookId, manualOnly: true, cancellationToken);
+        }
+
+        return found;
     }
 
     // Not when a new secret came in between: that hook's key material is live and must be revoked by its own delete.
