@@ -75,6 +75,39 @@ public sealed class WebhookDeletionTests
     }
 
     [PostgresFact]
+    public async Task AnOlderKeyAndItsHookPutBack_DeletedAsLeaked_ChangesEveryGroup()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (id, _) = await CreatedAsync(browser, "sleep");
+        var (oldHook, oldKey) = await RowsAsync(host, userId, id);
+        var old = await RestoredRows.CopyAsync(host, userId, oldKey.Id);
+        await RotatedAsync(browser, id);
+        var (_, live) = await RowsAsync(host, userId, id);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Webhooks.ExecuteDeleteAsync();
+            await context.Notices.Where(n => n.CredentialId == live.Id).ExecuteDeleteAsync();
+            await context.KeyWraps.Where(w => w.CredentialId == live.Id).ExecuteDeleteAsync();
+            await context.ApiCredentials.Where(c => c.Id == live.Id).ExecuteDeleteAsync();
+        }
+
+        await old.PutBackAsync(host);
+        await using (var context = host.Contexts.For(userId))
+        {
+            context.Webhooks.Add(oldHook);
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, id, "leaked")).StatusCode);
+
+        // The hidden key may have had any group.
+        await using var after = host.Contexts.For(userId);
+        var newest = await after.GroupKeys.GroupBy(g => g.Group).Select(g => g.Max(k => k.GroupEpoch)).ToListAsync();
+        Assert.All(newest, epoch => Assert.Equal(2, epoch));
+    }
+
+    [PostgresFact]
     public async Task ARowUnderAMadeUpId_IsNoSuccess()
     {
         await using var host = IdentityHost.Start();
