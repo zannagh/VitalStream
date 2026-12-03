@@ -83,7 +83,7 @@ test("a limit and everything left out are said in words", () => {
     rows: 9, limit: "rows", coveredFromUs: 0, omitted: { unreadable: 1, tooLarge: 0, noNumber: 2, otherUnit: 3 },
   }));
   const [limit, left, outside] = notes(series, 1);
-  assert.match(limit, /^Incomplete: Only samples from 1970-01-01 00:00:00 UTC on were read/);
+  assert.match(limit, /^Incomplete: only samples from 1970-01-01 00:00:00 UTC on were read/);
   assert.equal(left, "Not drawn, of 9 samples read: 1 could not be read, 2 carry no number, 3 are in another unit.");
   assert.match(outside, /outside the value scale/);
   assert.deepEqual(notes(toSeries(answer([0]))), []);

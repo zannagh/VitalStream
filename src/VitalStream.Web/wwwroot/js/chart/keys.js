@@ -45,7 +45,8 @@ export function listenToKeys(parts, buttons, chart) {
   for (const button of buttons) {
     const action = ACTIONS[button.dataset.do];
     button.addEventListener("click", () => {
-      if (chart.time() !== null) {
+      // Reset also works with nothing loaded: it is how a failed load is tried again.
+      if (action === ACTIONS.reset || chart.time() !== null) {
         action(chart);
       }
     });

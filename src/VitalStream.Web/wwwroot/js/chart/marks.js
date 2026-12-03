@@ -18,8 +18,8 @@ const path = (points) => points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.to
 
 const dot = (x, y) => element("circle", { class: "chart-dot", cx: x.toFixed(1), cy: y.toFixed(1), r: 3 });
 
-function lineRun(series, run, x, y, dots) {
-  const line = run.map((item) => [x(middle(series, item)), y(item.value)]);
+function lineRun(series, run, x, y, dots, low) {
+  const line = run.map((item) => [x(middle(series, item, low)), y(item.value)]);
   const result = [];
   if (series.bucketed && run.length > 1) {
     const upper = run.map((item) => [x(middle(series, item)), y(item.max)]);
@@ -52,12 +52,12 @@ function bar(series, item, x, y) {
   return element("rect", { class: "chart-bar", x: x(item.at), y: y(item.value) - 4, width, height: 8 });
 }
 
-/** The series drawn with the given pixel positions of times and values. */
-export function marks(series, x, y) {
+/** The series drawn with the given pixel positions of times and values, in a view that starts at the time low. */
+export function marks(series, x, y, low) {
   if (series.category) {
     return series.items.map((item) => bar(series, item, x, y));
   }
 
   const dots = !series.bucketed && series.items.length <= 120;
-  return runs(series).flatMap((run) => lineRun(series, run, x, y, dots));
+  return runs(series).flatMap((run) => lineRun(series, run, x, y, dots, low));
 }

@@ -16,8 +16,10 @@ class Explorer {
   view = { time: null, value: null, fixedValue: null, cursor: -1, selected: null, type: "" };
   anchored = null;
   refit = true;
+  problem = "";
 
-  constructor(parts, source, range, type, loaded) {
+  constructor(parts, source, range, type, { loaded, refused }) {
+    this.refused = refused;
     this.parts = parts;
     this.initial = range;
     this.view.type = type;
@@ -31,8 +33,14 @@ class Explorer {
 
   start() { this.fetch(this.initial); }
 
+  // The status line: what went wrong with loading stays in front of whatever else is said, until a load succeeds.
+  say(note = "") {
+    this.parts.status.textContent = [this.problem, note].filter(Boolean).join(" ");
+  }
+
   fetch(range, delay = 0) {
-    this.parts.status.textContent = "Loading…";
+    this.problem = "";
+    this.say("Loading…");
     this.loader.request(range, delay);
   }
 
@@ -44,18 +52,47 @@ class Explorer {
     }
 
     this.view.cursor = -1;
-    this.parts.status.textContent = "";
+    this.problem = "";
+    this.say();
     this.parts.readout.textContent = "";
+    this.parts.chart.hidden = false;
     this.render();
     this.loaded?.();
     this.loaded = null;
   }
 
   fail(error) {
+    // The session ended or the keys are locked: nothing that was decrypted may stay.
+    if (error.status === 401 || error.status === 403) {
+      this.forget();
+      this.refused?.();
+    }
+
     const kept = this.series === null ? "" : " The chart still shows what was loaded before; shaded areas were not loaded.";
-    this.parts.status.textContent = errorText(error.status) + kept;
+    this.problem = errorText(error.status) + kept;
+    this.say();
     this.parts.chart.hidden = this.series === null;
     this.parts.root.hidden = false;
+  }
+
+  /** Drops the loaded data, everything drawn or written from it, and any load under way. */
+  forget() {
+    this.loader.cancel();
+    this.series = null;
+    this.anchored = null;
+    this.refit = true;
+    this.view = { time: null, value: null, fixedValue: null, cursor: -1, selected: null, type: this.view.type };
+    const { plot, xAxis, yAxis, notes: list, readout, shown, table, chart } = this.parts;
+    for (const part of [plot, xAxis, yAxis, list]) {
+      part.replaceChildren();
+    }
+
+    readout.textContent = "";
+    shown.textContent = "";
+    table.value = "";
+    chart.hidden = true;
+    this.problem = "";
+    this.say();
   }
 
   render() {
@@ -96,7 +133,8 @@ class Explorer {
     const range = rangeOf(domain);
     if (holds(this.series, range)) {
       this.loader.cancel();
-      this.parts.status.textContent = "";
+      this.problem = "";
+      this.say();
     } else {
       this.fetch(range, fromKeys ? KEY_PAUSE : 0);
     }
@@ -116,7 +154,7 @@ class Explorer {
   }
 
   pointAt(time) {
-    this.pointItem(nearest(this.series, time));
+    this.pointItem(nearest(this.series, time, this.view.time[0]));
   }
 
   pointItem(index, announce = false) {
@@ -125,7 +163,7 @@ class Explorer {
     this.parts.readout.setAttribute("aria-live", announce ? "polite" : "off");
     this.parts.readout.textContent = item === undefined ? emptyText(this.series) : describe(this.series, this.view.type, item);
     if (this.anchored !== null && item !== undefined) {
-      this.view.selected = [this.anchored, middle(this.series, item)];
+      this.view.selected = [this.anchored, middle(this.series, item, this.view.time[0])];
     }
 
     this.render();
@@ -139,14 +177,15 @@ class Explorer {
 
     const seen = (index) => items[index] !== undefined && overlaps(this.series, items[index], this.view.time);
     const centre = (this.view.time[0] + this.view.time[1]) / 2;
-    const next = seen(this.view.cursor) ? this.view.cursor + direction : nearest(this.series, centre);
+    const next = seen(this.view.cursor) ? this.view.cursor + direction : nearest(this.series, centre, this.view.time[0]);
     this.pointItem(seen(next) ? next : this.view.cursor, true);
   }
 
   mark(times) {
     this.view.selected = times;
-    if (times === null) {
+    if (times === null && this.anchored !== null) {
       this.anchored = null;
+      this.say();
     }
 
     this.render();
@@ -159,15 +198,15 @@ class Explorer {
       return;
     }
 
+    const at = middle(this.series, item, this.view.time[0]);
     if (this.anchored === null) {
-      this.anchored = middle(this.series, item);
-      this.parts.status.textContent = "Start of the range marked. Move to its end and press Enter again.";
+      this.anchored = at;
+      this.say("Start of the range marked. Move to its end and press Enter again.");
       return;
     }
 
-    const ends = [this.anchored, middle(this.series, item)].sort((a, b) => a - b);
+    const ends = [this.anchored, at].sort((a, b) => a - b);
     this.mark(null);
-    this.parts.status.textContent = "";
     if (ends[1] > ends[0]) {
       this.showTime([ends[0], ends[1] + 1]);
     }
@@ -176,16 +215,14 @@ class Explorer {
 
 /**
  * Starts an explorer in root, whose children carry data-part names. source(range, signal) returns a series answer;
- * range is { fromUs, beforeUs }, either null for open. loaded() runs after the first answer.
+ * range is { fromUs, beforeUs }, either null for open. loaded() runs after the first answer, refused() when the source
+ * refuses for want of a session or an unlock.
  */
-export function createExplorer(root, source, { range, type, loaded }) {
+export function createExplorer(root, source, { range, type, loaded, refused }) {
   const find = (name) => root.querySelector(`[data-part="${name}"]`);
   const parts = Object.fromEntries(["chart", "plot", "xAxis", "yAxis", "readout", "status", "notes", "shown", "table"].map((n) => [n, find(n)]));
   parts.root = root;
-  const explorer = new Explorer(parts, source, range, type, () => {
-    parts.chart.hidden = false;
-    loaded?.();
-  });
+  const explorer = new Explorer(parts, source, range, type, { loaded, refused });
   listenToPointer(parts, explorer);
   listenToKeys(parts, root.querySelectorAll("button[data-do]"), explorer);
   new ResizeObserver(() => explorer.render()).observe(parts.plot);

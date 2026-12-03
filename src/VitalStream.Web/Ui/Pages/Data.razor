@@ -37,7 +37,9 @@ else if (types.Count == 0)
 }
 else
 {
-    <TypeTable Types="types" />
+    <div data-decrypted>
+        <TypeTable Types="types" />
+    </div>
 }
 
 <form method="post" id="show-form" @formname="show" @onsubmit="ShowAsync">
@@ -46,7 +48,7 @@ else
     {
         <h2>Show samples</h2>
         <label for="type">Type</label>
-        <select id="type" name="Type">
+        <select id="type" name="Type" data-decrypted>
             @foreach (var type in types)
             {
                 <option value="@type.Type" selected="@(type.Type == Type)">@type.Type</option>
@@ -63,29 +65,33 @@ else
 @if (shown is not null)
 {
     <section aria-labelledby="result-title">
-        <h2 id="result-title">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples") of <bdi>@Type</bdi></h2>
-        @if (!string.IsNullOrEmpty(Range))
-        {
-            <p>From @SampleTime.Text(shownRange.FromUs) to before @SampleTime.Text(shownRange.BeforeUs) UTC, as selected in the chart.</p>
-        }
-        @if (shown.MoreExist)
-        {
-            <p>Only the newest @SampleBrowser.MaxRows are shown. Pick an earlier last day to see older ones.</p>
-        }
-        <div data-static-chart>
-            @if (SampleChart.For(shown.Samples) is { } chart)
+        <div data-decrypted>
+            <h2 id="result-title">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples") of <bdi>@Type</bdi></h2>
+            @if (!string.IsNullOrEmpty(Range))
             {
-                <ChartView Chart="chart" />
+                <p>From @SampleTime.Text(shownRange.FromUs) to before @SampleTime.Text(shownRange.BeforeUs) UTC, as selected in the chart.</p>
             }
-            else if (shown.Samples.Count > 1)
+            @if (shown.MoreExist)
             {
-                <p class="hint">No chart: it needs at least two numbers in the same unit.</p>
+                <p>Only the newest @SampleBrowser.MaxRows are shown. Pick an earlier last day to see older ones.</p>
             }
+            <div data-static-chart>
+                @if (SampleChart.For(shown.Samples) is { } chart)
+                {
+                    <ChartView Chart="chart" />
+                }
+                else if (shown.Samples.Count > 1)
+                {
+                    <p class="hint">No chart: it needs at least two numbers in the same unit.</p>
+                }
+            </div>
         </div>
         <ChartExplorer Type="@(Type!)" FromUs="shownRange.FromUs" BeforeUs="shownRange.BeforeUs" />
         @if (shown.Samples.Count > 0)
         {
-            <SampleTable Samples="shown.Samples" />
+            <div data-decrypted>
+                <SampleTable Samples="shown.Samples" />
+            </div>
         }
     </section>
 }

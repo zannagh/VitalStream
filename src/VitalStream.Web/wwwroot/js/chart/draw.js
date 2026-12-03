@@ -42,7 +42,7 @@ function overlays(series, view, x, y, height) {
   const result = [];
   const item = series.items[view.cursor];
   if (item !== undefined && overlaps(series, item, view.time)) {
-    const at = x(middle(series, item));
+    const at = x(middle(series, item, view.time[0]));
     result.push(element("path", { class: "chart-cursor", d: `M${at} 0V${height}` }));
     result.push(element("circle", { class: "chart-pointed", cx: at, cy: y(item.value), r: 5 }));
   }
@@ -68,5 +68,5 @@ export function draw(parts, series, view) {
     element("rect", { class: "chart-unloaded", x: x(from), y: 0, width: Math.max(0, x(to) - x(from)), height }));
   const empty = emptyText(series);
   const message = empty === null ? [] : [element("text", { class: "chart-empty", x: width / 2, y: height / 2, "text-anchor": "middle" }, empty)];
-  parts.plot.replaceChildren(...shade, ...grid, ...marks(series, x, y), ...overlays(series, view, x, y, height), ...message);
+  parts.plot.replaceChildren(...shade, ...grid, ...marks(series, x, y, view.time[0]), ...overlays(series, view, x, y, height), ...message);
 }

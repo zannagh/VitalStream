@@ -1,6 +1,7 @@
 // Turns the data page's chart into the interactive one. Without script, or if the first load fails, the page stays as
 // the server drew it.
 import { createExplorer } from "./explorer.js";
+import { guard, wipe } from "./privacy.js";
 import { serverSource } from "./source.js";
 
 const root = document.querySelector("[data-explorer]");
@@ -20,9 +21,11 @@ if (root && token) {
     }
   });
 
-  createExplorer(root, source, {
+  const explorer = createExplorer(root, source, {
     type,
     range: { fromUs: bound(from), beforeUs: bound(before) },
     loaded: () => document.querySelector("[data-static-chart]")?.setAttribute("hidden", ""),
+    refused: () => wipe(document),
   });
+  guard(window, document, explorer);
 }

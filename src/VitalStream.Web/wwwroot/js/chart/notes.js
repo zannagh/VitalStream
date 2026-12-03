@@ -17,11 +17,23 @@ const OMITTED = [
 const samples = (count) => (count === 1 ? "1 sample" : `${count} samples`);
 
 function limitNote(series) {
-  const reason = LIMITS[series.limit] ?? "a limit was reached";
-  const since = series.coveredFromUs === null
-    ? "No sample of this range was read"
-    : `Only samples from ${timeText(series.coveredFromUs)} UTC on were read`;
-  return `Incomplete: ${since}, because ${reason}. Older ones are left out (shaded). Select a shorter range to see them.`;
+  const reason = `because ${LIMITS[series.limit] ?? "a limit was reached"}. Select a shorter range to see them.`;
+  if (series.coveredFromUs === null) {
+    return `Incomplete: No sample of this range was read, ${reason}`;
+  }
+
+  if (series.fromUs !== null && series.coveredFromUs <= series.fromUs) {
+    return `Incomplete: not all samples that started before this range and last into it were read, ${reason}`;
+  }
+
+  const since = timeText(series.coveredFromUs);
+  return `Incomplete: only samples from ${since} UTC on were read; older ones are left out (shaded), also those that last longer, and some that start at that very time may be missing too, ${reason}`;
+}
+
+function runningNote(series) {
+  const one = series.startedBefore === 1;
+  const where = series.bucketed ? "counted in the first step" : `drawn from the start of the view`;
+  return `${samples(series.startedBefore)} started before the loaded range and ${one ? "lasts" : "last"} into it; ${one ? "it is" : "they are"} ${where}.`;
 }
 
 /** Everything a viewer must know about what the chart does and does not show; the most important first. */
@@ -34,6 +46,10 @@ export function notes(series, outside = 0) {
   const left = OMITTED.filter(([key]) => series.omitted[key] > 0).map(([key, why]) => `${series.omitted[key]} ${why}`);
   if (left.length > 0) {
     result.push(`Not drawn, of ${samples(series.rows)} read: ${left.join(", ")}.`);
+  }
+
+  if (series.startedBefore > 0) {
+    result.push(runningNote(series));
   }
 
   if (outside > 0) {

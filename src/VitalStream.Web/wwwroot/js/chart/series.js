@@ -27,6 +27,7 @@ export function toSeries(answer) {
     omitted: answer.omitted,
     limit: answer.limit,
     coveredFromUs: answer.coveredFromUs,
+    startedBefore: answer.startedBefore ?? 0,
     fromUs: answer.fromUs,
     beforeUs: answer.beforeUs,
   };
@@ -51,7 +52,7 @@ export function timeDomain(series) {
   return [low - HOUR / 2, low + HOUR / 2];
 }
 
-export const overlaps = (series, item, [low, high]) => item.at <= high && (series.category || series.bucketed ? item.end : item.at) >= low;
+export const overlaps = (series, item, [low, high]) => item.at <= high && (series.category || series.bucketed ? item.end : middle(series, item, low)) >= low;
 
 /** The value domain that shows everything inside the time domain, with room above and below. */
 export function valueDomain(series, time) {
@@ -83,7 +84,8 @@ export const clipped = (series, time, [low, high]) =>
 /** The items split where samples are missing: a step far longer than the usual one starts a new run. */
 export function runs(series) {
   const { items } = series;
-  const steps = items.slice(1).map((item, i) => item.at - items[i].at).sort((a, b) => a - b);
+  // Samples of one time (two sources, say) are no step: counted, they could make the usual step nothing.
+  const steps = items.slice(1).map((item, i) => item.at - items[i].at).filter((step) => step > 0).sort((a, b) => a - b);
   const usual = steps[Math.floor(steps.length / 2)] ?? 0;
   const longest = series.bucketed ? 1.5 * Math.max(series.bucketUs, usual) : usual > 0 ? 5 * usual : Infinity;
   const result = [];
@@ -97,38 +99,39 @@ export function runs(series) {
   return result;
 }
 
-/** Where an item is drawn on the time axis: a bucket in its middle. */
-export const middle = (series, item) => (series.bucketed ? item.at + series.bucketUs / 2 : item.at);
+/**
+ * Where an item is drawn on the time axis of a view that starts at low: a bucket in its middle, and a sample that
+ * started earlier and still runs there at the view's start.
+ */
+export function middle(series, item, low = series.fromUs) {
+  if (series.bucketed) {
+    return item.at + series.bucketUs / 2;
+  }
+
+  return low !== null && item.at < low && low < item.end ? low : item.at;
+}
 
 // A single sample of a category that lasts over the time: the one that started last.
 function lasting(series, time) {
   return series.category && !series.bucketed ? series.items.findLastIndex((item) => item.at <= time && time <= item.end) : -1;
 }
 
-/** The index of the item at, or drawn closest to, a time; -1 without items. */
-export function nearest(series, time) {
-  const { items } = series;
+/** The index of the item at, or drawn closest to, a time in a view that starts at low; -1 without items. */
+export function nearest(series, time, low = series.fromUs) {
   const covering = lasting(series, time);
   if (covering >= 0) {
     return covering;
   }
 
-  let low = 0;
-  let high = items.length - 1;
-  while (low < high) {
-    const half = (low + high) >> 1;
-    if (middle(series, items[half]) < time) {
-      low = half + 1;
-    } else {
-      high = half;
+  let found = -1;
+  let best = Infinity;
+  series.items.forEach((item, i) => {
+    const distance = Math.abs(middle(series, item, low) - time);
+    if (distance < best) {
+      [found, best] = [i, distance];
     }
-  }
-
-  if (low > 0 && time - middle(series, items[low - 1]) <= middle(series, items[low]) - time) {
-    return low - 1;
-  }
-
-  return items.length === 0 ? -1 : low;
+  });
+  return found;
 }
 
 /** Whether a loaded series already holds every single sample of a range, so zooming into it needs no new read. */
