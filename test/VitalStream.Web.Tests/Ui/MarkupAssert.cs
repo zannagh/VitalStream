@@ -18,12 +18,17 @@ internal static partial class MarkupAssert
         Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>No base element, and every address in the page and every redirect starts at the root.</summary>
+    /// <summary>
+    /// No base element, and every address in the page and every redirect starts at the root. The only ones elsewhere are
+    /// the credits the map's tile policy asks for.
+    /// </summary>
     public static void AddressesFromRoot(string? location, string html)
     {
         Assert.True(location is null || location.StartsWith('/'), "Relative redirect: " + location);
         Assert.DoesNotContain("<base", html, StringComparison.OrdinalIgnoreCase);
-        Assert.All(Address().Matches(html), address => Assert.Matches("^[/#]", address.Groups[1].Value));
+        Assert.All(
+            Address().Matches(html),
+            address => Assert.Matches("^(?:[/#]|https://www\\.openstreetmap\\.org/(?:copyright|fixthemap)$)", address.Groups[1].Value));
     }
 
     [GeneratedRegex("<(?:a|form|link|script|img)\\b[^>]*?\\s(?:href|action|src)=\"([^\"]*)\"", RegexOptions.IgnoreCase)]
