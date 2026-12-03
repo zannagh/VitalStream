@@ -37,7 +37,8 @@ public sealed partial class AnchorFileCheck(
 
     public override Task StartAsync(CancellationToken cancellationToken)
     {
-        if (!anchors.FileExists())
+        // One that exists but holds nothing usable is lost (and marked so), not fresh.
+        if (!anchors.FileExists() || !anchors.IsUsable())
         {
             missingAtStart = true;
             anchors.SetUnconfirmed(true);
@@ -56,7 +57,7 @@ public sealed partial class AnchorFileCheck(
     /// </summary>
     public async Task<bool> IsMissingAsync(CancellationToken cancellationToken)
     {
-        if (!missingAtStart && anchors.FileExists())
+        if (!missingAtStart && anchors.FileExists() && anchors.IsUsable())
         {
             anchors.SetUnconfirmed(false);
             return false;

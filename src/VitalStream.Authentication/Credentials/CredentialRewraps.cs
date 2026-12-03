@@ -18,7 +18,7 @@ namespace VitalStream.Authentication.Credentials;
 /// the anchor outside Postgres lists neither it nor the management key behind it as revoked or leaked; stored wraps prove
 /// nothing. One that fails is skipped and named in a notice; one bad row never stops the rotation.
 /// </summary>
-public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
+public sealed class CredentialRewraps(KeyVault vault, CredentialGuard guard, TimeProvider time)
 {
     /// <summary>Adds the wraps (and notices for skipped credentials) to <paramref name="context"/>; false when the session's keys are not current.</summary>
     public async Task<bool> AddAsync(
@@ -34,6 +34,8 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
         ArgumentNullException.ThrowIfNull(user);
         var now = time.GetUtcNow();
         var previous = groupEpoch - 1;
+
+        await MalformedScopes.EmptyAsync(context, user.Id, cancellationToken);
 
         // Credentials of an earlier key epoch were stopped by a full rotation.
         var live = await context.ApiCredentials.AsNoTracking()
@@ -85,9 +87,7 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
     {
         // Nothing is handed out while the anchor is lost: what it knew of revocations is gone. A row put back after its
         // revocation is authentic, so only the anchor tells it apart.
-        if (anchors.IsLost || anchors.IsCredentialRevoked(credential.UserId, credential.Id)
-            || anchors.IsManagementKeyLeaked(credential.UserId, credential.IssuedBy, credential.PublicKeyFrom)
-            || !integrity.Verify(credential) || !CredentialScopes.AllGroups(credential.Scopes).Contains(group))
+        if (!guard.IsSound(credential) || !CredentialScopes.AllGroups(credential.Scopes).Contains(group))
         {
             return null;
         }

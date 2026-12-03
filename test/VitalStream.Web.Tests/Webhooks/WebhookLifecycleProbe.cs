@@ -13,6 +13,6 @@ internal sealed class WebhookLifecycleProbe(IdentityHost host)
     public async Task<bool> ResumeAsync(Guid userId, Guid id)
     {
         await using var scope = host.Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<WebhookLifecycle>().SetPausedAsync(userId, id, paused: false, CancellationToken.None);
+        return await scope.ServiceProvider.GetRequiredService<WebhookLifecycle>().SetPausedAsync(userId, id, paused: false, CancellationToken.None) == PauseOutcome.Done;
     }
 }
