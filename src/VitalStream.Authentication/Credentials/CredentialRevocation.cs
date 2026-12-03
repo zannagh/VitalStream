@@ -97,7 +97,7 @@ public sealed class CredentialRevocation(
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
-            await MalformedScopes.EmptyAsync(context, userId, cancellationToken);
+            await DamagedRows.MarkAsync(context, userId, cancellationToken);
             var credential = await context.ApiCredentials.SingleOrDefaultAsync(c => c.Id == credentialId, cancellationToken);
             if (credential is null)
             {
