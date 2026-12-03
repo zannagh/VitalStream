@@ -26,13 +26,13 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         List<TypeGroup> held;
         await using (var context = contexts.For(userId))
         {
+            await DamagedRows.MarkAsync(context, userId, cancellationToken);
             webhook = await context.Webhooks.AsNoTracking().SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken);
             if (webhook is null)
             {
                 return (WebhookOutcome.NotFound, null);
             }
 
-            await MalformedScopes.EmptyAsync(context, userId, cancellationToken);
             credential = await context.ApiCredentials.AsNoTracking().SingleAsync(c => c.Id == webhook.CredentialId, cancellationToken);
             held = await GroupsAsync(context, credential, cancellationToken);
         }
@@ -97,13 +97,13 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(gate);
+        await DamagedRows.MarkAsync(context, context.CurrentUserId!.Value, cancellationToken);
         var webhook = await context.Webhooks.AsNoTracking().SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken);
         if (webhook is null)
         {
             return null;
         }
 
-        await MalformedScopes.EmptyAsync(context, webhook.UserId, cancellationToken);
         var credential = await context.ApiCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.Id == webhook.CredentialId, cancellationToken);
         return credential is null ? KeyStanding.Tampered : gate.Check(webhook, credential);
     }

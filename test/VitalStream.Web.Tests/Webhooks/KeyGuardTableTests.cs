@@ -58,6 +58,19 @@ public sealed class KeyGuardTableTests
         Assert.True(wrong.Count == 0, state + "\n" + string.Join('\n', wrong));
     }
 
+    /// <summary>A webhook the key made may have been given more groups, and its rows may be hidden.</summary>
+    [PostgresFact]
+    public async Task ALeakedManagementKey_ChangesEveryGroup()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (manager, _) = await KeyAsync(stage.Browser, ["activity"]);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(stage.Browser, manager, "leaked")).StatusCode);
+
+        await using var context = stage.Host.Contexts.For(stage.UserId);
+        Assert.All(await context.GroupKeys.GroupBy(g => g.Group).Select(g => g.Max(k => k.GroupEpoch)).ToListAsync(), epoch => Assert.Equal(2, epoch));
+    }
+
     private static async Task<HttpStatusCode> CreateAsync(WebhookStage stage, string path, object body)
     {
         using var response = await stage.Browser.PostAsync(path, body);
