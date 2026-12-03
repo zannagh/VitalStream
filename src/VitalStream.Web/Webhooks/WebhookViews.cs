@@ -31,6 +31,7 @@ public static class WebhookViews
             State(r.Webhook, r.Credential, gate, epoch, time.GetUtcNow()),
             r.Webhook.ConsecutiveFailures,
             r.Webhook.CreatedAt,
+            r.Webhook.LastSuccessAt,
             Expiry(r.Credential.ExpiresAt)))];
     }
 

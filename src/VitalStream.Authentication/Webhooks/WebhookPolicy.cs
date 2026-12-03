@@ -43,6 +43,9 @@ public static class WebhookPolicy
     /// <summary>How long a worker holds a webhook; far longer than an attempt, so a crash frees it.</summary>
     public static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
+    /// <summary>A webhook without a successful delivery for this long gets a notice, and again after as long.</summary>
+    public static readonly TimeSpan IdleNotice = TimeSpan.FromDays(90);
+
     /// <summary>The expiry of a webhook that does not expire.</summary>
     public static readonly DateTimeOffset NoExpiry = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
 

@@ -1,0 +1,3 @@
+# Receiver examples: plain code to copy, without this repository's style rules.
+[*.cs]
+generated_code = true
