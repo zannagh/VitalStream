@@ -49,6 +49,13 @@ rejects --set ingress.enabled=true --set ingress.host=other.example.org
 rejects --set env.APNS_PRIVATE_KEY=x
 rejects --set env.ConnectionStrings__VitalStream=x
 rejects --set env.VitalStream__Keys__AnchorFile=/tmp/x
+rejects --set map.tileUrl=http://tiles.example.org
+rejects --set env.VitalStream__Map__TileUrl=x
+
+render "${base[@]}" | grep -q VitalStream__Map__ && fail "the map's tiles are not off by default"
+printf 'map:\n  tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png"\n' > "$OUT/tiles.yaml"
+render "${base[@]}" -f "$OUT/tiles.yaml" | grep -qF 'value: "https://tile.openstreetmap.org/{z}/{x}/{y}.png"' ||
+  fail "the tile address is not passed on"
 
 digest="sha256:$(printf 'a%.0s' {1..64})"
 render "${base[@]}" --set image.digest="$digest" | grep -q "ghcr.io/zannagh/vitalstream@$digest" ||
