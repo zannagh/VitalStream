@@ -146,7 +146,7 @@ public sealed class WebhookDeliveryTests
         var keys = body.GetProperty("keys");
         var (user, credential) = (keys.GetProperty("userId").GetGuid(), keys.GetProperty("credentialId").GetGuid());
         var epoch = keys.GetProperty("keyEpoch").GetInt64();
-        return [.. body.GetProperty("records").EnumerateArray().Where(r => r.GetProperty("change").GetString() == "stored").Select(record =>
+        return [.. body.GetProperty("records").EnumerateArray().Where(r => r.TryGetProperty("ciphertext", out _)).Select(record =>
         {
             var dataKey = keys.GetProperty("dataKeys").EnumerateArray().Single(k => k.GetProperty("id").GetGuid() == record.GetProperty("dataKeyId").GetGuid());
             var (group, groupEpoch) = (dataKey.GetProperty("group").GetString()!, dataKey.GetProperty("groupEpoch").GetInt32());

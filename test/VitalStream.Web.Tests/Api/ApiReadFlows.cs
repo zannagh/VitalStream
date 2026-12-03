@@ -106,7 +106,7 @@ internal static class ApiReadFlows
         do
         {
             var page = await OkAsync(consumer, SamplesPath(type, limit, cursor));
-            all.AddRange(page.GetProperty("samples").EnumerateArray());
+            all.AddRange(page.GetProperty("records").EnumerateArray());
             cursor = page.GetProperty("nextCursor").GetString();
         }
         while (cursor is not null);

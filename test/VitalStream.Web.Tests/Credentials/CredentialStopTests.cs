@@ -8,6 +8,7 @@ using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Ui;
+using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
 using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
@@ -82,12 +83,12 @@ public sealed class CredentialStopTests
         Assert.Contains("Create a replacement", listed.Text, StringComparison.Ordinal);
         var panel = await browser.OpenAsync("/api-access?replace=" + id);
         Assert.Contains("sleep, vitals", panel.Text, StringComparison.Ordinal);
-        var replaced = await browser.SubmitAsync("/api-access?replace=" + id, "replace", ("Credential", id.ToString()), ("Nonce", PageForms.Hidden(panel.Html, "Nonce")));
+        var replaced = await browser.SubmitAsync("/api-access?replace=" + id, "replace", ("Credential", id.ToString()), ("PublicKey", ReceiverKey.PublicText), ("Nonce", PageForms.Hidden(panel.Html, "Nonce")));
 
         var secret = PageForms.Secret(replaced.Html);
         var newId = (await ListedAsync(browser)).EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).Single(g => g != id);
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
-        Assert.Equal(["sleep", "vitals"], await ReadableGroupsAsync(host, userId, newId, secret));
+        Assert.Equal(["sleep", "vitals"], await ReadableGroupsAsync(host, userId, newId));
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, oldSecret));
         Assert.NotNull((await RowAsync(host, userId, id)).RevokedAt);
         Assert.NotEqual(oldSecret, secret);

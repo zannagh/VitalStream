@@ -71,7 +71,15 @@ public static class CredentialEndpoints
             return Results.BadRequest();
         }
 
-        var (outcome, issued) = await issuer.CreateAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, days, cancellationToken);
+        // Reading needs a public key to seal to; a key that only writes has nothing to seal.
+        byte[]? publicKey = null;
+        var reads = CredentialScopes.ReadGroups(scopes).Count > 0;
+        if (reads ? !ClientPublicKey.TryParse(body.PublicKey, out publicKey) : !string.IsNullOrEmpty(body.PublicKey))
+        {
+            return Results.BadRequest();
+        }
+
+        var (outcome, issued) = await issuer.CreateAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, days, cancellationToken);
         return outcome == CreateOutcome.Created
             ? Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt))
             : Results.Conflict();

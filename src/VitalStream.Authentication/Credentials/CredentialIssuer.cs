@@ -15,9 +15,9 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
-/// Makes API credentials from an unlocked session: a random id and 256-bit secret, the verifier, a new access key
-/// wrapped under the secret's KEK and sealed under the root key, and a wrap of every epoch of each granted group's key
-/// (older epochs too, for data sealed before a rotation) under the access key. Other groups' keys, the root key and the
+/// Makes API credentials from an unlocked session: a random id and 256-bit secret, the verifier, and every epoch of each
+/// granted group's key (older epochs too, for data sealed before a rotation) sealed to the client's public key. The secret
+/// only authenticates. Other groups' keys, the root key and the
 /// identity key are never wrapped for it. The save takes the account lock and checks that the wrapped epochs are still
 /// all there are, so a group rotation that committed meanwhile is never missed (it would otherwise leave the credential
 /// unable to read later uploads); the caller then simply asks again. A credential that may write is also recorded in
@@ -26,8 +26,8 @@ namespace VitalStream.Authentication.Credentials;
 public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, CredentialIntegrity integrity, CredentialGuard guard, WriteGrants grants, TimeProvider time)
 {
     public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
-        Guid userId, Guid sessionId, string name, string[] scopes, int lifetimeDays, CancellationToken cancellationToken) =>
-        IssueAsync(userId, sessionId, name, scopes, publicKey: null, TimeSpan.FromDays(lifetimeDays), cancellationToken);
+        Guid userId, Guid sessionId, string name, string[] scopes, byte[]? publicKey, int lifetimeDays, CancellationToken cancellationToken) =>
+        IssueAsync(userId, sessionId, name, scopes, publicKey, TimeSpan.FromDays(lifetimeDays), cancellationToken);
 
     /// <summary>Makes a management key; its group keys are sealed to the agent's public key, so the server cannot open them.</summary>
     public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateManagementAsync(
@@ -120,21 +120,15 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     private static List<KeyWrap> Prepare(ApiCredential credential, byte[] secret, UnlockedKeys keys, IReadOnlyList<TypeGroup> groups)
     {
         credential.Verifier = CredentialWraps.ComputeVerifier(secret, credential.Id);
-        if (credential.PublicKey is not null)
+        if (groups.Count == 0)
         {
-            return [.. keys.AllGroupKeys
-                .Where(entry => groups.Contains(entry.Key.Group))
-                .Select(entry => CredentialKeyRows.ReceiverWrap(credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
+            return [];
         }
 
-        using var access = CredentialAccessKey.Create();
-        var accessWrap = access.WrapWithSecret(CredentialKeyRows.AccessHeader(credential), secret);
-        credential.AccessWrapNonce = accessWrap.Nonce;
-        credential.AccessWrapCiphertext = accessWrap.Ciphertext;
-        credential.SealedAccessKey = access.SealWithRootKey(keys.RootKey, CredentialKeyRows.AccessSlot(credential));
+        // Sealed to the client's public key, whose private key the server never has.
         return [.. keys.AllGroupKeys
             .Where(entry => groups.Contains(entry.Key.Group))
-            .Select(entry => CredentialKeyRows.GroupWrap(access, credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
+            .Select(entry => CredentialKeyRows.ReceiverWrap(credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
     }
 
     // False when the key epoch or the granted groups' epochs changed since the keys were read. Repeat-safe: a repeat

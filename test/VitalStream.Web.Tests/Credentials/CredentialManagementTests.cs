@@ -63,7 +63,7 @@ public sealed class CredentialManagementTests
 
         var (id, credential) = await CreatedAsync(browser, Body(read: [], writes: ["vitals", Glucose], consent: [Glucose]));
         Assert.Equal(new[] { "write:" + Glucose, "write:vitals" }, (await RowAsync(host, userId, id)).Scopes);
-        Assert.Empty(await ReadableGroupsAsync(host, userId, id, credential));
+        Assert.Empty(await ReadableGroupsAsync(host, userId, id));
     }
 
     [PostgresFact]

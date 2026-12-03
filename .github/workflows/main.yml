@@ -116,9 +116,12 @@ jobs:
       # oasdiff v1.41.0, the release binary pinned by the sha256 of its archive (from the release's checksums.txt). It
       # reads two local documents and gets no token. No docker here: the self-hosted runner is a container itself, so a
       # bind mount of its files would not reach the daemon's host.
+      # Override: a pull request with the label api-breaking turns the failure into a notice. Only for a break everyone
+      # agreed on, and set before the run (the labels are those of the event). The changes are still listed in the log.
       - name: Fail on breaking changes
         if: steps.base.outputs.exists == 'true'
         env:
+          ALLOW_BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking') }}
           OASDIFF_VERSION: 1.41.0
           OASDIFF_SHA256_AMD64: 96365453163118e6503eb71742643d9ee67f91aedbaadd1a1ce9c6213e3b71c7
           OASDIFF_SHA256_ARM64: 8d4b8ddd467440885675db918e229ab8db330111c6428eb864e7eb766a7f4071
@@ -134,7 +137,14 @@ jobs:
             "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${archive}"
           echo "$sha  $RUNNER_TEMP/$archive" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/oasdiff" oasdiff
-          "$RUNNER_TEMP/oasdiff/oasdiff" breaking base-openapi.json docs/openapi/v1.json --fail-on ERR
+          status=0
+          "$RUNNER_TEMP/oasdiff/oasdiff" breaking base-openapi.json docs/openapi/v1.json --fail-on ERR || status=$?
+          # oasdiff exits with 1 for breaking changes; anything else is a failure of the check itself.
+          if [ "$status" -eq 1 ] && [ "$ALLOW_BREAKING" = "true" ]; then
+            echo "::notice::Breaking API changes, allowed by the label api-breaking."
+            exit 0
+          fi
+          exit "$status"
 
   image:
     name: Container image

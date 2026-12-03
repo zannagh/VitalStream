@@ -5,6 +5,7 @@ using System.Net;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Api.ApiReadFlows;
 
 namespace VitalStream.Web.Tests.Api;
@@ -28,10 +29,10 @@ public sealed class ApiReadPagingTests
 
         Assert.Equal(first.Concat(second).Order(), all.Select(s => s.GetProperty("uuid").GetGuid()).Order());
         Assert.Equal(all.Select(s => s.GetProperty("startUs").GetInt64()).Order(), all.Select(s => s.GetProperty("startUs").GetInt64()));
-        Assert.All(all, s => Assert.Equal("Ok", s.GetProperty("payloadStatus").GetString()));
+        Assert.All(all, s => Assert.True(s.TryGetProperty("ciphertext", out _)));
         Assert.Equal(
             ["synthetic0", "synthetic0", "synthetic1", "synthetic1", "synthetic2", "synthetic2"],
-            all.Select(s => s.GetProperty("payload").GetString()));
+            WebhookDeliveryTests.Open(await OkAsync(consumer, SamplesPath())));
         Assert.Null((await OkAsync(consumer, SamplesPath(limit: 6))).GetProperty("nextCursor").GetString());
     }
 
@@ -45,9 +46,9 @@ public sealed class ApiReadPagingTests
         var (_, consumer) = await ConsumerAsync(host, browser, "activity");
         using var c = consumer;
 
-        Assert.Equal(new[] { uuids[1] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: 1_000_000, toUs: 2_000_000))).GetProperty("samples")));
-        Assert.Equal(new[] { uuids[1], uuids[2] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: 1_000_499, toUs: 2_000_001))).GetProperty("samples")));
-        Assert.Empty((await OkAsync(consumer, SamplesPath(fromUs: 1_000_500, toUs: 2_000_000))).GetProperty("samples").EnumerateArray());
+        Assert.Equal(new[] { uuids[1] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: 1_000_000, toUs: 2_000_000))).GetProperty("records")));
+        Assert.Equal(new[] { uuids[1], uuids[2] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: 1_000_499, toUs: 2_000_001))).GetProperty("records")));
+        Assert.Empty((await OkAsync(consumer, SamplesPath(fromUs: 1_000_500, toUs: 2_000_000))).GetProperty("records").EnumerateArray());
     }
 
     [PostgresFact]
@@ -118,7 +119,7 @@ public sealed class ApiReadPagingTests
         Assert.True(start.GetProperty("hasMore").GetBoolean());
         var rest = await OkAsync(consumer, ChangesPath(cursor: start.GetProperty("nextCursor").GetString()));
         Assert.False(rest.GetProperty("hasMore").GetBoolean());
-        Assert.Equal(uuids.Order(), Uuids(start.GetProperty("changes")).Concat(Uuids(rest.GetProperty("changes"))).Order());
+        Assert.Equal(uuids.Order(), Uuids(start.GetProperty("records")).Concat(Uuids(rest.GetProperty("records"))).Order());
         var cursor = rest.GetProperty("nextCursor").GetString();
 
         using (var deleted = await phone.SendAsync(HttpMethod.Post, "/sync/v1/deletes", body: new { uuids = new[] { uuids[1] } }))
@@ -127,12 +128,12 @@ public sealed class ApiReadPagingTests
         }
 
         var after = await OkAsync(consumer, ChangesPath(cursor: cursor));
-        var change = Assert.Single(after.GetProperty("changes").EnumerateArray());
+        var change = Assert.Single(after.GetProperty("records").EnumerateArray());
         Assert.Equal(uuids[1], change.GetProperty("uuid").GetGuid());
-        Assert.True(change.GetProperty("deleted").GetBoolean());
-        Assert.Equal(System.Text.Json.JsonValueKind.Null, change.GetProperty("sample").ValueKind);
-        Assert.Empty((await OkAsync(consumer, ChangesPath(cursor: after.GetProperty("nextCursor").GetString()))).GetProperty("changes").EnumerateArray());
+        Assert.Equal("deleted", change.GetProperty("change").GetString());
+        Assert.False(change.TryGetProperty("ciphertext", out _));
+        Assert.Empty((await OkAsync(consumer, ChangesPath(cursor: after.GetProperty("nextCursor").GetString()))).GetProperty("records").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(consumer, "/api/v1/samples/" + uuids[1]));
-        Assert.Equal(new[] { uuids[0], uuids[2] }, Uuids((await OkAsync(consumer, SamplesPath())).GetProperty("samples")));
+        Assert.Equal(new[] { uuids[0], uuids[2] }, Uuids((await OkAsync(consumer, SamplesPath())).GetProperty("records")));
     }
 }
