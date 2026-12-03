@@ -34,7 +34,7 @@ public sealed class ApiChangeCursorTests
 
         var after = await OkAsync(consumer, ChangesPath(cursor: start));
 
-        Assert.Empty(after.GetProperty("changes").EnumerateArray());
+        Assert.Empty(after.GetProperty("records").EnumerateArray());
         long newest;
         await using (var context = host.Contexts.For(userId))
         {
@@ -45,7 +45,7 @@ public sealed class ApiChangeCursorTests
         Assert.True(cursors.TryOpenChanges(id, after.GetProperty("nextCursor").GetString()!, out var position, out _));
         Assert.Equal(newest, position);
         var steps = await UploadAsync(host, userId, phone, 1);
-        Assert.Equal(steps, Uuids((await OkAsync(consumer, ChangesPath(cursor: after.GetProperty("nextCursor").GetString()))).GetProperty("changes")));
+        Assert.Equal(steps, Uuids((await OkAsync(consumer, ChangesPath(cursor: after.GetProperty("nextCursor").GetString()))).GetProperty("records")));
     }
 
     [PostgresFact]
@@ -93,10 +93,10 @@ public sealed class ApiChangeCursorTests
         var cursors = host.Factory.Services.GetRequiredService<ApiCursors>();
         Assert.True(cursors.TryOpenChanges(id, first.GetProperty("nextCursor").GetString()!, out var position, out _));
 
-        Assert.Equal(new[] { uuids[1] }, Uuids(first.GetProperty("changes")));
+        Assert.Equal(new[] { uuids[1] }, Uuids(first.GetProperty("records")));
         Assert.True(position < Forged);
         var later = await UploadAsync(host, userId, phone, 1);
-        Assert.Equal(later, Uuids((await OkAsync(consumer, ChangesPath(cursor: first.GetProperty("nextCursor").GetString()))).GetProperty("changes")));
+        Assert.Equal(later, Uuids((await OkAsync(consumer, ChangesPath(cursor: first.GetProperty("nextCursor").GetString()))).GetProperty("records")));
     }
 
     [PostgresFact]
@@ -119,10 +119,10 @@ public sealed class ApiChangeCursorTests
         var first = await OkAsync(consumer, SamplesPath(limit: 1, fromUs: From));
         var second = await OkAsync(consumer, SamplesPath(limit: 1, fromUs: From, cursor: first.GetProperty("nextCursor").GetString()));
 
-        Assert.Equal([uuids[0], uuids[2]], Uuids(first.GetProperty("samples")).Concat(Uuids(second.GetProperty("samples"))));
+        Assert.Equal([uuids[0], uuids[2]], Uuids(first.GetProperty("records")).Concat(Uuids(second.GetProperty("records"))));
         Assert.Null(second.GetProperty("nextCursor").GetString());
-        Assert.Equal(new[] { uuids[0], uuids[2] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: From, toUs: 3_000_000))).GetProperty("samples")));
-        Assert.Equal(new[] { uuids[0] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: From, toUs: From + 1))).GetProperty("samples")));
-        Assert.Equal(uuids[..2].Order(), Uuids((await OkAsync(consumer, SamplesPath(fromUs: LongAgo, toUs: LongAgo + 1))).GetProperty("samples")).Order());
+        Assert.Equal(new[] { uuids[0], uuids[2] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: From, toUs: 3_000_000))).GetProperty("records")));
+        Assert.Equal(new[] { uuids[0] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: From, toUs: From + 1))).GetProperty("records")));
+        Assert.Equal(uuids[..2].Order(), Uuids((await OkAsync(consumer, SamplesPath(fromUs: LongAgo, toUs: LongAgo + 1))).GetProperty("records")).Order());
     }
 }

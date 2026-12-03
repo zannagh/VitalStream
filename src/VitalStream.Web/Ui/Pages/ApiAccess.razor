@@ -65,6 +65,8 @@
             <AntiforgeryToken />
             <input type="hidden" name="Nonce" value="@Nonce" />
             <input type="hidden" name="Credential" value="@replacing.Id" />
+            <label for="replace-public-key">Public key of the script. Make a new key pair if the private key may have leaked.</label>
+            <input id="replace-public-key" name="PublicKey" maxlength="64" autocomplete="off" spellcheck="false" required />
             @foreach (var restricted in Restricted.Where(r => replaceGroups.Contains(r.Group)))
             {
                 <label class="check"><input type="checkbox" name="@restricted.Field" value="yes" /> I confirm that this credential may read my @restricted.Noun.</label>
@@ -85,6 +87,8 @@
         <input type="hidden" name="Nonce" value="@Nonce" />
         <label for="credential-name">Name, for example the script that uses it</label>
         <input id="credential-name" name="Name" value="@Name" maxlength="64" autocomplete="off" required />
+        <label for="credential-public-key">Public key of the script (docs/api.md shows how to make a key pair). Never paste the private key.</label>
+        <input id="credential-public-key" name="PublicKey" value="@PublicKey" maxlength="64" autocomplete="off" spellcheck="false" required />
         <CredentialChoices Groups="Groups" Chosen="chosen" />
         @foreach (var restricted in Restricted)
         {
@@ -141,6 +145,12 @@
 
     [SupplyParameterFromForm(Name = "Name", FormName = "create")]
     private string? Name { get; set; }
+
+    [SupplyParameterFromForm(Name = "PublicKey", FormName = "create")]
+    private string? PublicKey { get; set; }
+
+    [SupplyParameterFromForm(Name = "PublicKey", FormName = "replace")]
+    private string? ReplacePublicKey { get; set; }
 
     [SupplyParameterFromForm(Name = "Days", FormName = "create")]
     private int? Days { get; set; }
@@ -208,7 +218,7 @@
     private async Task CreateAsync()
     {
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
-        var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays, Confirmed());
+        var request = new CredentialRequest(Name, [.. chosen], null, false, null, Days ?? CredentialPolicy.DefaultLifetimeDays, PublicKey, Confirmed());
         var invalid = chosen.Count == 0 ? "Choose at least one data group it may read." : null;
         invalid ??= Unconfirmed(chosen);
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, CreateNonce))
@@ -235,7 +245,7 @@
         }
 
         var old = replacing;
-        var request = new CredentialRequest(old.Name, [.. replaceGroups], null, false, null, CredentialPolicy.DefaultLifetimeDays, Confirmed());
+        var request = new CredentialRequest(old.Name, [.. replaceGroups], null, false, null, CredentialPolicy.DefaultLifetimeDays, ReplacePublicKey, Confirmed());
         if (!await IssueAsync(request, invalid))
         {
             return;
@@ -250,6 +260,11 @@
 
     private async Task<bool> IssueAsync(CredentialRequest request, string? invalid)
     {
+        if (invalid is null && !ClientPublicKey.TryParse(request.PublicKey, out _))
+        {
+            invalid = "The public key is not valid. Paste the line the key pair command printed as the public key.";
+        }
+
         if (invalid is not null)
         {
             error = invalid;
@@ -261,7 +276,7 @@
             () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
         {
-            (created, chosen, Name) = (view, [], null);
+            (created, chosen, Name, PublicKey) = (view, [], null, null);
             await LoadAsync();
             return true;
         }

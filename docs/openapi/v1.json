@@ -2,7 +2,7 @@
   "openapi": "3.0.4",
   "info": {
     "title": "VitalStream API",
-    "description": "Read access to health samples for an API credential `vs_<id>_<secret>`. The paths under `/api/v1/webhooks` manage webhooks and take a management key `vsm_<id>_<secret>` instead, and seal group keys on the client; neither key works for the other. Times are microseconds since the Unix epoch, UTC.",
+    "description": "Read access to health samples for an API credential `vs_<id>_<secret>`. Records come sealed, with keys that only the private key of the credential's public key opens. The paths under `/api/v1/webhooks` manage webhooks and take a management key `vsm_<id>_<secret>` instead, and seal group keys on the client; neither key works for the other. Times are microseconds since the Unix epoch, UTC.",
     "version": "v1"
   },
   "paths": {
@@ -182,7 +182,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiSample"
+                  "$ref": "#/components/schemas/ApiSealedSample"
                 }
               }
             }
@@ -892,53 +892,22 @@
         },
         "description": "One group key epoch, sealed by an agent to a webhook's receiver (ReceiverWraps)."
       },
-      "ApiChange": {
-        "required": [
-          "uuid",
-          "type",
-          "group",
-          "deleted",
-          "sample"
-        ],
-        "type": "object",
-        "properties": {
-          "uuid": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "type": {
-            "type": "string"
-          },
-          "group": {
-            "type": "string"
-          },
-          "deleted": {
-            "type": "boolean"
-          },
-          "sample": {
-            "type": "object",
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ApiSample"
-              }
-            ],
-            "nullable": true
-          }
-        },
-        "description": "One change: a sample stored, restored or deleted. `sample` is set unless it was deleted."
-      },
       "ApiChangePage": {
         "required": [
-          "changes",
+          "keys",
+          "records",
           "nextCursor",
           "hasMore"
         ],
         "type": "object",
         "properties": {
-          "changes": {
+          "keys": {
+            "$ref": "#/components/schemas/SealedKeys"
+          },
+          "records": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ApiChange"
+              "$ref": "#/components/schemas/SealedRecord"
             }
           },
           "nextCursor": {
@@ -948,7 +917,7 @@
             "type": "boolean"
           }
         },
-        "description": "Changes in the order they were made. Keep `nextCursor` and pass it back later to get what changed\nsince; `hasMore` says whether more are waiting now."
+        "description": "Sealed changes in order; keep the cursor to ask later what changed since."
       },
       "ApiGroupStatus": {
         "required": [
@@ -1004,67 +973,21 @@
         },
         "description": "The group keys a management key may hand out, sealed to the agent's public key. The server cannot open them."
       },
-      "ApiSample": {
-        "required": [
-          "uuid",
-          "type",
-          "group",
-          "startUs",
-          "endUs",
-          "sourceId",
-          "payloadVersion",
-          "payloadStatus",
-          "payload"
-        ],
-        "type": "object",
-        "properties": {
-          "uuid": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "type": {
-            "type": "string"
-          },
-          "group": {
-            "type": "string"
-          },
-          "startUs": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "format": "int64"
-          },
-          "endUs": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "format": "int64"
-          },
-          "sourceId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "payloadVersion": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "format": "int32"
-          },
-          "payloadStatus": {
-            "$ref": "#/components/schemas/PayloadStatus"
-          },
-          "payload": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "description": "One sample. Times are microseconds since the Unix epoch, UTC. `payload` is the decrypted payload text\n(versioned JSON written by the phone), set only when `payloadStatus` is `Ok`."
-      },
       "ApiSamplePage": {
         "required": [
-          "samples",
+          "keys",
+          "records",
           "nextCursor"
         ],
         "type": "object",
         "properties": {
-          "samples": {
+          "keys": {
+            "$ref": "#/components/schemas/SealedKeys"
+          },
+          "records": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ApiSample"
+              "$ref": "#/components/schemas/SealedRecord"
             }
           },
           "nextCursor": {
@@ -1072,7 +995,26 @@
             "nullable": true
           }
         },
-        "description": "A page of samples; pass `nextCursor` back for the next one. Null when there is no more."
+        "description": "A page of sealed records of one type, by start time."
+      },
+      "ApiSealedSample": {
+        "required": [
+          "keys",
+          "records"
+        ],
+        "type": "object",
+        "properties": {
+          "keys": {
+            "$ref": "#/components/schemas/SealedKeys"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SealedRecord"
+            }
+          }
+        },
+        "description": "One sealed record (`records` holds exactly one), in the form of a page."
       },
       "ApiSyncStatus": {
         "required": [
@@ -1343,14 +1285,6 @@
         },
         "description": "A webhook just made or given a new secret. The secret is in this answer only."
       },
-      "PayloadStatus": {
-        "enum": [
-          "Ok",
-          "TooLarge",
-          "Unreadable"
-        ],
-        "description": "Whether a sample's payload could be returned."
-      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -1376,6 +1310,177 @@
             "nullable": true
           }
         }
+      },
+      "SealedGroupKey": {
+        "required": [
+          "wrapId",
+          "group",
+          "groupEpoch",
+          "enc",
+          "ciphertext"
+        ],
+        "type": "object",
+        "properties": {
+          "wrapId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group": {
+            "type": "string"
+          },
+          "groupEpoch": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int32"
+          },
+          "enc": {
+            "type": "string",
+            "format": "byte"
+          },
+          "ciphertext": {
+            "type": "string",
+            "format": "byte"
+          }
+        },
+        "description": "One epoch of a group's key, sealed to the receiver's public key."
+      },
+      "SealedKeys": {
+        "required": [
+          "userId",
+          "credentialId",
+          "keyEpoch",
+          "groups",
+          "dataKeys"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credentialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keyEpoch": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int32"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SealedGroupKey"
+            }
+          },
+          "dataKeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SealedRecordKey"
+            }
+          }
+        },
+        "description": "What opens the records of one answer or message, for the holder of the receiver's private key."
+      },
+      "SealedRecord": {
+        "required": [
+          "change",
+          "seq",
+          "uuid",
+          "type",
+          "group"
+        ],
+        "type": "object",
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "seq": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int64"
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "startUs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int64",
+            "nullable": true
+          },
+          "endUs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int64",
+            "nullable": true
+          },
+          "sourceId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "payloadVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int32",
+            "nullable": true
+          },
+          "dataKeyId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "nonce": {
+            "type": "string",
+            "format": "byte",
+            "nullable": true
+          },
+          "ciphertext": {
+            "type": "string",
+            "format": "byte",
+            "nullable": true
+          }
+        },
+        "description": "One record as stored: sealed. `change` is `stored` or `deleted`. A deleted one carries nothing more than\nits identity. A stored one without `ciphertext` is too large, or its stored keys are damaged."
+      },
+      "SealedRecordKey": {
+        "required": [
+          "id",
+          "group",
+          "groupEpoch",
+          "enc",
+          "wrapped",
+          "commitTag"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group": {
+            "type": "string"
+          },
+          "groupEpoch": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int32"
+          },
+          "enc": {
+            "type": "string",
+            "format": "byte"
+          },
+          "wrapped": {
+            "type": "string",
+            "format": "byte"
+          },
+          "commitTag": {
+            "type": "string",
+            "format": "byte"
+          }
+        },
+        "description": "A data key, sealed to a group key; records name it."
       },
       "WebhookDeliveryView": {
         "required": [

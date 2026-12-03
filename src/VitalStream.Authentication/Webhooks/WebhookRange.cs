@@ -47,13 +47,7 @@ internal static class WebhookRange
     {
         var chosen = await RowsAsync(context, credential, Math.Max(delivery.AfterSeq, webhook.StartSeq), delivery.ThroughSeq, WebhookPolicy.MaxRecords, cancellationToken);
         var rows = await SampleQueries.WithPayloadsAsync(context, chosen, cancellationToken);
-        var keyIds = rows.Where(r => r.Ciphertext is not null).Select(r => r.DataKeyId).Distinct().ToList();
-        var dataKeys = await context.DataKeys.AsNoTracking().Where(k => keyIds.Contains(k.Id)).ToListAsync(cancellationToken);
-        var epochs = dataKeys.Select(k => (k.Group, k.GroupEpoch)).ToHashSet();
-        var wraps = await context.KeyWraps.AsNoTracking()
-            .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credential.Id)
-            .ToListAsync(cancellationToken);
-        return WebhookBody.Records(webhook, delivery, credential, [.. wraps.Where(w => epochs.Contains((w.Group!.Value, w.GroupEpoch!.Value)))], dataKeys, rows);
+        return WebhookBody.Of(webhook, delivery, await SealedEnvelope.LoadAsync(context, credential, rows, cancellationToken));
     }
 
     private static Task<List<ReadRow>> RowsAsync(VitalStreamDbContext context, ApiCredential credential, long after, long through, int take, CancellationToken cancellationToken) =>

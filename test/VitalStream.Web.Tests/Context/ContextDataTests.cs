@@ -250,10 +250,10 @@ public sealed class ContextDataTests
 
         foreach (var group in new[] { "location", "device" })
         {
-            var refused = await browser.PostAsync("/account/credentials", new { name = "Synthetic", readGroups = new[] { group }, readsOwnWrites = false });
+            var refused = await browser.PostAsync("/account/credentials", new { name = "Synthetic", readGroups = new[] { group }, readsOwnWrites = false, publicKey = Webhooks.ReceiverKey.PublicText });
             var confirmed = await browser.PostAsync(
                 "/account/credentials",
-                new { name = "Synthetic", readGroups = new[] { group }, readsOwnWrites = false, confirmedReadGroups = new[] { group } });
+                new { name = "Synthetic", readGroups = new[] { group }, readsOwnWrites = false, publicKey = Webhooks.ReceiverKey.PublicText, confirmedReadGroups = new[] { group } });
 
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
             Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);

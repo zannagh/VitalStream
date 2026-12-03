@@ -58,7 +58,7 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
             await usage.RecordAsync(result.Credential!, CredentialNetwork.Of(http.Connection.RemoteIpAddress), http.RequestAborted);
 
             // A management key reads nothing, whatever its wraps open.
-            IReadOnlyList<string> readable = management ? [] : await keyring.ReadableGroupsAsync(result.Credential!, secret, http.RequestAborted);
+            IReadOnlyList<string> readable = management ? [] : await keyring.ReadableGroupsAsync(result.Credential!, http.RequestAborted);
             caller.Set(result.Credential!, secret, readable);
             await next(http);
         }

@@ -1,39 +1,48 @@
 # Reading your data with the API
 
-An API credential lets a script of yours read your own data from VitalStream without signing in. This page is the
-guide; the [README](../README.md) (API credentials, REST read API) is the reference, and the generated
+An API credential lets a script of yours read your own data from VitalStream without signing in. The data comes
+**encrypted**. Only your script's **private key** opens it, and VitalStream never has that key.
+
+This page is the guide; the [README](../README.md) is the reference, and the generated
 [OpenAPI document](openapi/v1.json) lists every field.
+
+| | Made by | Job |
+| --- | --- | --- |
+| **Private key** | you | Opens the data. Never leaves your machine. |
+| **Credential** (`vs_…`) | VitalStream | Lets the script ask for data. Opens nothing. |
 
 ## Create a credential
 
-1. Sign in, unlock your data, and open **API access** in the menu.
-2. Give it a name (the script that will use it), choose the data groups it may read (none is preselected), and an
-   expiry (90 days by default, at most 365).
-3. Confirm with your passphrase when asked. The page needs it typed within the last 10 minutes, because the server
-   wraps the keys of the chosen groups for the new credential from your unlocked session.
-4. **Copy the credential now.** It looks like `vs_<32 hex>_<43 characters>` and is shown once. The server does not store
-   it and cannot show it again. If you lose it, use **Replace with a new secret** on the list: it makes a new credential
-   for the same groups (with fresh keys, after your confirmation and passphrase) and then revokes the old one. These are
-   two calls, not one transaction: the new secret is shown first, and if revoking the old credential fails the page says
-   so and you revoke it from the list. Until the old one is revoked, scripts that use it keep working.
+1. **Make a key pair** on the machine that runs the script. Take [`receiver.py`](snippets/receiver.py) or
+   [`receiver.mjs`](snippets/receiver.mjs) and run one of these:
 
-Choosing the reproductive, symptoms or routes group needs an extra confirmation each (one tick box per group on the form,
-and again when you replace such a credential). Symptoms are the 39 symptom categories; routes are workout routes (GPS
-locations), which a phone sends only when its owner turned that on in Settings, and which can never be written. A key
-made before these groups existed does not open them: groups added later get their keys through a key rotation.
+   ```sh
+   python3 receiver.py keygen vitalstream.key
+   node receiver.mjs keygen vitalstream.key
+   ```
 
-The page offers read access only. The credential opens the data groups you chose and nothing else: the choice is
-enforced by keys, not only by a setting.
+   It saves the private key in `vitalstream.key` and prints the **public** key.
+2. Sign in, unlock your data, and open **API access** in the menu.
+3. Enter a name, paste the **public** key, choose the data groups (none is preselected) and an expiry (90 days by default,
+   at most 365).
+4. Confirm with your passphrase when asked. It must have been typed within the last 10 minutes: the server locks the keys of
+   the chosen groups to your public key from your unlocked session.
+5. **Copy the credential now.** It looks like `vs_<32 hex>_<43 characters>` and is shown once. If you lose it, use
+   **Replace with a new secret** on the list: it makes a new credential for the same groups and the public key you paste,
+   and then revokes the old one. If revoking fails, the page says so and you revoke it from the list.
 
-The list shows each credential's name, groups, creation and expiry, and when it was last used, never its secret.
-**Revoke** stops it at once. If the secret may have leaked, choose "the secret leaked": the groups it could read also get
-new keys, so data stored afterwards stays out of its reach (data it could already read stays readable to whoever holds
-the secret). That needs your passphrase typed within the last 10 minutes.
+Some groups need an extra confirmation each (a tick box per group): reproductive, symptoms, routes and others the form
+names. Routes can never be written. A credential made before a group existed does not open it.
 
-A full key replacement or recovery of the account stops every credential: their key material is dropped, a notice names
-each, and the list shows them as stopped with **Create a replacement**. Make the replacements, then give the scripts
-the new secrets. Creation,
-revocation and the first use from a new network raise a notice under Overview.
+The page offers read access only. The credential opens the data groups you chose and nothing else: the choice is enforced
+by keys, not only by a setting.
+
+The list shows each credential's name, groups, creation, expiry and last use, never its secret. **Revoke** stops it at once.
+If the private key or the credential may have leaked, choose "the secret leaked": its groups also get new keys, so data
+stored afterwards stays out of reach. Data that could already be read stays readable to whoever holds the private key.
+
+A full key replacement or recovery of the account stops every credential. A notice names each, and the list shows them as
+stopped with **Create a replacement**. Creation, revocation and the first use from a new network raise a notice too.
 
 ## Authenticate
 
@@ -56,11 +65,19 @@ All requests are `GET`. Times are microseconds since the Unix epoch, UTC.
 | `/api/v1/types` | The readable types that have samples, with their earliest start and latest end |
 | `/api/v1/sync-status` | Per readable group: the latest sample end and when it was uploaded |
 | `/api/v1/samples?type=&fromUs=&toUs=&limit=&cursor=` | Samples of one type overlapping `[fromUs, toUs)`, by start time |
-| `/api/v1/samples/{uuid}` | One sample |
+| `/api/v1/samples/{uuid}` | One sample, as a page with one record |
 | `/api/v1/changes?limit=&cursor=` | Stores and deletes since the cursor, oldest first |
 
-Payloads are decrypted on the server with the credential's own keys. A sample whose payload cannot be read has a
-`payloadStatus` of `Unreadable` or `TooLarge` instead of a payload; the page still comes back.
+## What an answer holds
+
+`samples`, `samples/{uuid}` and `changes` answer with `keys` and `records`, in exactly the form of a
+[webhook message](webhooks.md#what-arrives). [How a record is opened](webhooks.md#how-a-record-is-opened) explains the steps,
+and the files below do them for you. The server does not decrypt anything to answer.
+
+A record with `"change": "deleted"` carries only its identity. A stored record without `ciphertext` is too large for the
+API, or its stored keys are damaged; the page still comes back.
+
+## What a payload holds
 
 Blood pressure (`HKCorrelationTypeIdentifierBloodPressure`) and food (`HKCorrelationTypeIdentifierFood`) are one sample
 each, with `"kind":"correlation"` and a `members` array of `{uuid, type, value, unit}` (`quantityText` instead of
@@ -98,44 +115,52 @@ answers 410, and you start again without one.
 
 ## Examples
 
-curl, with the credential in an environment variable that a secret manager or your shell profile fills (not typed on the
-command line, where it ends up in the shell history):
+| Language | Files | Needs |
+| --- | --- | --- |
+| Python | [`fetch.py`](snippets/fetch.py), [`receiver.py`](snippets/receiver.py) | the `cryptography` package |
+| JavaScript (Node) | [`fetch.mjs`](snippets/fetch.mjs), [`receiver.mjs`](snippets/receiver.mjs) | nothing else |
+| C# | [`ApiClient.cs`](snippets/ApiClient.cs), [`WebhookReceiver.cs`](snippets/WebhookReceiver.cs) | the `NSec.Cryptography` package |
+
+The test suite runs all three. Keep the credential in an environment variable that a secret manager fills, and the private
+key in a file only you can read.
+
+Python:
+
+```python
+import os
+from fetch import samples
+
+TOKEN, KEY = os.environ["VITALSTREAM_TOKEN"], open("vitalstream.key").read()
+for record, payload in samples("https://your-server", TOKEN, KEY, "HKQuantityTypeIdentifierStepCount"):
+    ...  # payload is JSON text as bytes, or None
+```
+
+JavaScript:
+
+```js
+import fs from "node:fs";
+import { samples } from "./fetch.mjs";
+
+const key = fs.readFileSync("vitalstream.key", "utf8");
+for await (const { record, payload } of samples("https://your-server", process.env.VITALSTREAM_TOKEN, key, "HKQuantityTypeIdentifierStepCount")) {
+  // payload is JSON text as a Buffer, or null
+}
+```
+
+C#:
+
+```csharp
+var client = new ApiClient(http, "https://your-server", token, File.ReadAllText("vitalstream.key"));
+await foreach (var (record, payload) in client.SamplesAsync("HKQuantityTypeIdentifierStepCount"))
+{
+    // payload is JSON text as bytes, or null
+}
+```
+
+A quick check with curl (the answer is encrypted):
 
 ```sh
 curl -sS -H "Authorization: Bearer $VITALSTREAM_TOKEN" "https://your-server/api/v1/types"
-```
-
-Python, reading all samples of one type with the standard library only:
-
-```python
-import json
-import os
-import urllib.parse
-import urllib.request
-
-BASE = "https://your-server/api/v1"
-TOKEN = os.environ["VITALSTREAM_TOKEN"]  # from your secret manager
-
-
-def get(path, **query):
-    query = {k: v for k, v in query.items() if v is not None}
-    url = f"{BASE}/{path}" + ("?" + urllib.parse.urlencode(query) if query else "")
-    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {TOKEN}"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
-
-
-def samples(sample_type, from_us, to_us):
-    cursor = None
-    while True:
-        page = get("samples", type=sample_type, fromUs=from_us, toUs=to_us, limit=500, cursor=cursor)
-        yield from page["samples"]
-        cursor = page.get("nextCursor")
-        if not cursor:
-            return
-
-
-print(get("me")["readableGroups"])
 ```
 
 On a 429, wait and try again (a retry loop with a growing delay); on a 401 stop and check the credential on the API
@@ -143,13 +168,14 @@ access page.
 
 ## Safety
 
+* **Never paste or send the private key anywhere.** VitalStream only ever asks for the public key.
 * Keep the secret in a secret manager or an environment variable, never in a script, a repository, a chat or a ticket.
   Do not print it in logs or CI output.
 * Give each script its own credential with the fewest groups it needs. Names tell you in the list which one a notice is
   about.
 * Prefer a short expiry and replace the credential before it ends. A credential that is no longer used should be revoked, not left to expire.
-* If the secret may have leaked, revoke it as leaked at once. Rotate whatever stored it.
+* If the secret or the private key may have leaked, revoke it as leaked at once. Rotate whatever stored it.
 * The API is read-only here. Writing samples to your phone needs a credential with a write scope, which this page does not
   make.
-* Do not send it to a third party or paste it into a tool you do not run yourself: whoever holds it can read the chosen
-  groups until you revoke it.
+* Do not send it to a third party or paste it into a tool you do not run yourself: whoever holds it and the private key can
+  read the chosen groups until you revoke it. The server still sees which types and times a script asks for.
