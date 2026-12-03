@@ -19,8 +19,8 @@ public sealed class CredentialGuard(CredentialIntegrity integrity, ManifestAncho
     /// <summary>Whether the row is as this server wrote it, whatever its state. A malformed row is not.</summary>
     public bool IsAuthentic(ApiCredential credential) => integrity.Verify(credential);
 
-    /// <summary>What may be believed about the row. <paramref name="retiring"/>: this very call anchored its revocation; <paramref name="deleting"/>: it anchored its webhook's deletion.</summary>
-    public KeyStanding Check(ApiCredential credential, bool retiring = false, bool deleting = false)
+    /// <summary>What may be believed about the row. <paramref name="retiring"/>: this very call anchored its revocation.</summary>
+    public KeyStanding Check(ApiCredential credential, bool retiring = false)
     {
         ArgumentNullException.ThrowIfNull(credential);
         if (anchors.IsLost)
@@ -35,7 +35,7 @@ public sealed class CredentialGuard(CredentialIntegrity integrity, ManifestAncho
 
         return credential.RevokedAt is not null
             || (!retiring && anchors.IsCredentialRevoked(credential.UserId, credential.Id))
-            || (!deleting && credential.WebhookId is { } webhook && anchors.IsWebhookDeleted(credential.UserId, webhook))
+            || (credential.WebhookId is { } webhook && anchors.IsWebhookDeleted(credential.UserId, webhook))
             || anchors.IsDeleted(credential.UserId)
             ? KeyStanding.Ended
             : anchors.IsManagementKeyLeaked(credential.UserId, credential.IssuedBy, credential.PublicKeyFrom) ? KeyStanding.Leaked

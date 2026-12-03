@@ -37,7 +37,7 @@ public partial class ManagementKeys
     private string? DoneText => Done switch
     {
         "revoked" => "The management key was revoked.",
-        "leaked" => "The management key was revoked, its webhooks were stopped, and their data groups got new keys.",
+        "leaked" => "The management key was revoked, its webhooks were stopped, and all your data groups got new keys.",
         _ => null,
     };
 
