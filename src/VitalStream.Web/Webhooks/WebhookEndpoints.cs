@@ -44,7 +44,7 @@ public static class WebhookEndpoints
     }
 
     internal static async Task<IResult> CreateAsync(
-        HttpContext http, WebhookRequest? body, RequestUser user, WebhookIssuer issuer, CancellationToken cancellationToken)
+        HttpContext http, WebhookRequest? body, RequestUser user, KeyVault vault, WebhookIssuer issuer, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (Spec(body) is not { } spec)
@@ -52,12 +52,12 @@ public static class WebhookEndpoints
             return Results.BadRequest();
         }
 
-        var (outcome, issued) = await issuer.IssueAsync(user.UserId!.Value, user.SessionId!.Value, spec, existing: null, cancellationToken);
+        var (outcome, issued) = await issuer.IssueAsync(user.UserId!.Value, new SessionKeySource(vault, user.SessionId!.Value), spec, existing: null, cancellationToken);
         return Answer(outcome, issued);
     }
 
     internal static async Task<IResult> RotateAsync(
-        HttpContext http, Guid id, WebhookRotation? body, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        HttpContext http, Guid id, WebhookRotation? body, RequestUser user, KeyVault vault, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         byte[]? publicKey = null;
@@ -66,7 +66,7 @@ public static class WebhookEndpoints
             return Results.BadRequest();
         }
 
-        var (outcome, issued) = await webhooks.RotateAsync(user.UserId!.Value, user.SessionId!.Value, id, publicKey, cancellationToken);
+        var (outcome, issued) = await webhooks.RotateAsync(user.UserId!.Value, new SessionKeySource(vault, user.SessionId!.Value), id, publicKey, groups: null, cancellationToken);
         return Answer(outcome, issued);
     }
 
@@ -103,7 +103,7 @@ public static class WebhookEndpoints
         };
     }
 
-    private static WebhookSpec? Spec(WebhookRequest? body)
+    internal static WebhookSpec? Spec(WebhookRequest? body)
     {
         if (body?.Groups is not { Count: > 0 and <= 64 } names || !AccountNames.TryNormalize(body.Name, out var name)
             || body.ExpiresInDays is < 1 or > WebhookPolicy.MaxLifetimeDays || !WebhookUrl.TryNormalize(body.Url, out var url)
@@ -128,6 +128,16 @@ public static class WebhookEndpoints
         return new WebhookSpec(name, url, publicKey, [.. groups], body.ExpiresInDays);
     }
 
+    internal static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued) => outcome switch
+    {
+        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt))),
+        WebhookOutcome.NotFound => Results.NotFound(),
+        WebhookOutcome.TooMany => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
+        WebhookOutcome.TooOften => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+        WebhookOutcome.PortRefused => Results.BadRequest(),
+        _ => Results.Conflict(),
+    };
+
     private static async Task<IResult> SetPausedAsync(Guid id, bool paused, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId)
@@ -142,14 +152,4 @@ public static class WebhookEndpoints
             _ => Results.Conflict(),
         };
     }
-
-    private static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued) => outcome switch
-    {
-        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt))),
-        WebhookOutcome.NotFound => Results.NotFound(),
-        WebhookOutcome.TooMany => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
-        WebhookOutcome.TooOften => Results.StatusCode(StatusCodes.Status429TooManyRequests),
-        WebhookOutcome.PortRefused => Results.BadRequest(),
-        _ => Results.Conflict(),
-    };
 }

@@ -45,6 +45,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<Guid?>("IssuedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issued_by");
+
                     b.Property<int>("KeyEpoch")
                         .HasColumnType("integer")
                         .HasColumnName("key_epoch");
@@ -70,6 +74,10 @@ namespace VitalStream.Core.Migrations
                     b.Property<byte[]>("PublicKey")
                         .HasColumnType("bytea")
                         .HasColumnName("public_key");
+
+                    b.Property<Guid?>("PublicKeyFrom")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_key_from");
 
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1012,6 +1020,10 @@ namespace VitalStream.Core.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
 
                     b.Property<Guid>("CredentialId")
                         .HasColumnType("uuid")

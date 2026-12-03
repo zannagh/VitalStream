@@ -31,7 +31,15 @@ public sealed class WebhookGate(WebhookIntegrity webhooks, CredentialGuard crede
         ArgumentNullException.ThrowIfNull(webhook);
         ArgumentNullException.ThrowIfNull(credential);
         var standing = credentials.Check(credential);
-        return standing == KeyStanding.AnchorLost || IsAuthentic(webhook, credential) ? standing : KeyStanding.Tampered;
+        if (standing != KeyStanding.AnchorLost && !IsAuthentic(webhook, credential))
+        {
+            return KeyStanding.Tampered;
+        }
+
+        // A leaked key chose the address too, so a hook it made is over; a new public key does not help.
+        return standing is KeyStanding.Sound or KeyStanding.Leaked && anchors.IsManagementKeyLeaked(webhook.UserId, webhook.CreatedBy)
+            ? KeyStanding.Ended
+            : standing;
     }
 
     /// <summary>Whether the owner paused it, whatever its row says.</summary>

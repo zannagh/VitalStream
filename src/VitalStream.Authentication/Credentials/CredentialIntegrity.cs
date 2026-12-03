@@ -54,6 +54,12 @@ public sealed class CredentialIntegrity(InstanceKeys instance)
             writer.Add(publicKey).Add(credential.CreatedAt.ToUnixTimeMilliseconds());
         }
 
+        // Only a webhook key has these, and it always has a public key, so they never take its place.
+        if (credential.IssuedBy is not null || credential.PublicKeyFrom is not null)
+        {
+            writer.Add(credential.IssuedBy ?? Guid.Empty).Add(credential.PublicKeyFrom ?? Guid.Empty);
+        }
+
         return (credential.WebhookId is { } webhook ? writer.Add(webhook) : writer).ToArray();
     }
 }

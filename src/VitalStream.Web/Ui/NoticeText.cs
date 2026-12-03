@@ -38,6 +38,8 @@ public static class NoticeText
         [NoticeKind.WebhookStopped] = "A webhook was stopped because the keys were replaced. Create a replacement on the Webhooks page.",
         [NoticeKind.WebhookPaused] = "A webhook was paused because its deliveries kept failing. Resume it on the Webhooks page.",
         [NoticeKind.WebhookIdle] = "A webhook has delivered nothing for 90 days. Delete it on the Webhooks page if you no longer need it.",
+        [NoticeKind.ManagementKeyCreated] = "A management key for webhooks was made.",
+        [NoticeKind.ManagementKeyEnded] = "A management key for webhooks was revoked, or stopped because the keys were replaced.",
         [NoticeKind.AppleLinked] = "An Apple account was linked. It can now be used to sign in.",
         [NoticeKind.SignInMethodsTaggedAtUpgrade] = "An update marked your existing passkeys and Apple link as trusted. Check that you recognise every one of them.",
         [NoticeKind.WriteUnverified] = "A phone reported an API write as done, but the written sample has not come back from the phone for a day.",

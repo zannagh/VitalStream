@@ -21,7 +21,12 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
 {
     private static readonly byte[] NoVerifier = new byte[CredentialWraps.VerifierSize];
 
-    public async Task<CredentialAuthResult> AuthenticateAsync(Guid credentialId, byte[] secret, CancellationToken cancellationToken)
+    /// <summary>Checks an API credential for data and write endpoints; a management key is refused.</summary>
+    public Task<CredentialAuthResult> AuthenticateAsync(Guid credentialId, byte[] secret, CancellationToken cancellationToken) =>
+        AuthenticateAsync(credentialId, secret, management: false, cancellationToken);
+
+    /// <summary>Checks a management key when <paramref name="management"/> is set, else an API credential; never one for the other.</summary>
+    public async Task<CredentialAuthResult> AuthenticateAsync(Guid credentialId, byte[] secret, bool management, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(secret);
         await using var lookup = contexts.For(null);
@@ -48,7 +53,8 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
         var live = time.GetUtcNow() < credential.ExpiresAt && epochHolds;
 
         // A webhook's key material is no API credential (its stored verifier is random too, so nothing matches it).
-        var outcome = matches && live && !CredentialScopes.IsHook(credential.Scopes) && guard.IsSound(credential)
+        var outcome = matches && live && !CredentialScopes.IsHook(credential.Scopes)
+            && CredentialScopes.IsManagement(credential.Scopes) == management && guard.IsSound(credential)
             ? CredentialAuthOutcome.Accepted
             : CredentialAuthOutcome.Refused;
         return new CredentialAuthResult(outcome, credential);

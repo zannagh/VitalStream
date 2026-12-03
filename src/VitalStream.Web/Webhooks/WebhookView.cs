@@ -3,12 +3,15 @@
 
 namespace VitalStream.Web.Webhooks;
 
-/// <summary>One webhook of the list; never its secret or key material. State: active, paused, failing, stopped, expired or tampered.</summary>
+/// <summary>One webhook of the list; never its secret or key material. <see cref="CreatedByKey"/> names the management key
+/// that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.</summary>
 public sealed record WebhookView(
     Guid Id,
     string Name,
     string Url,
+    byte[]? PublicKey,
     IReadOnlyList<string> Groups,
+    string? CreatedByKey,
     string State,
     int ConsecutiveFailures,
     DateTimeOffset CreatedAt,

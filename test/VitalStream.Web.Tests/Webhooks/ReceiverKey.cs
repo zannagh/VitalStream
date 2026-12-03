@@ -23,10 +23,12 @@ internal sealed class ReceiverKey
 
     public string PrivateText => Convert.ToBase64String(key.Export(KeyBlobFormat.RawPrivateKey));
 
+    public byte[] PublicBytes => Convert.FromBase64String(Text);
+
     public Key Open(KeyWrap wrap) => Open(
         new WrapHeader(wrap.UserId, wrap.Id, wrap.KeyEpoch), wrap.CredentialId!.Value, TypeGroupNames.NameOf(wrap.Group!.Value), wrap.GroupEpoch!.Value,
         wrap.Nonce, wrap.Ciphertext);
 
-    public Key Open(WrapHeader header, Guid credentialId, string group, long epoch, byte[] enc, byte[] ciphertext) =>
-        ReceiverWraps.Open(key, header, credentialId, group, epoch, new HpkeSealed(enc, ciphertext));
+    public Key Open(WrapHeader header, Guid credentialId, string group, long epoch, byte[] enc, byte[] ciphertext, bool exportable = false) =>
+        ReceiverWraps.Open(key, header, credentialId, group, epoch, new HpkeSealed(enc, ciphertext), exportable);
 }

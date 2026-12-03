@@ -93,6 +93,7 @@ public static class IdentitySetup
         account.MapCredentials();
         account.MapWebhooks();
         account.MapWebhookDeliveries();
+        account.MapManagementKeys();
         app.MapSeries(limiters);
     }
 }
