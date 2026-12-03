@@ -23,6 +23,7 @@ namespace VitalStream.Core.Migrations
                     credential_id = table.Column<Guid>(type: "uuid", nullable: false),
                     url = table.Column<string>(type: "character varying(2048)", maxLength: 2048, nullable: false),
                     sealed_signing_key = table.Column<byte[]>(type: "bytea", nullable: false),
+                    start_seq = table.Column<long>(type: "bigint", nullable: false),
                     cursor = table.Column<long>(type: "bigint", nullable: false),
                     state = table.Column<string>(type: "text", nullable: false),
                     consecutive_failures = table.Column<int>(type: "integer", nullable: false),
