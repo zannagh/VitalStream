@@ -15,6 +15,9 @@ public enum GuardState
     /// <summary>The webhook's row points at the key it had before its last new secret.</summary>
     Swapped,
 
+    /// <summary>It got a new secret for more groups; that key's row is hidden, and the older key's and webhook's rows are put back.</summary>
+    FewerGroups,
+
     /// <summary>Its key was revoked, then the key's row and the webhook's put back as they were.</summary>
     Revoked,
 

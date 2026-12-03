@@ -17,7 +17,7 @@ public static class WebhookViews
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(gate);
         ArgumentNullException.ThrowIfNull(time);
-        await MalformedScopes.EmptyAsync(context, context.CurrentUserId!.Value, cancellationToken);
+        await DamagedRows.MarkAsync(context, context.CurrentUserId!.Value, cancellationToken);
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
         var rows = await context.Webhooks.AsNoTracking()
             .Join(context.ApiCredentials.AsNoTracking(), h => h.CredentialId, c => c.Id, (h, c) => new
