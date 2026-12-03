@@ -91,6 +91,7 @@ public sealed class WebhookResults(BoundContextFactory contexts, TimeProvider ti
             webhook.Cursor = row.Event == WebhookEvent.Resync ? row.ThroughSeq : Math.Max(webhook.Cursor, row.ThroughSeq);
             webhook.CaughtUpAt = row.Event == WebhookEvent.Resync ? now : webhook.CaughtUpAt;
             webhook.ConsecutiveFailures = 0;
+            webhook.LastSuccessAt = now;
             webhook.NextAttemptAt = null;
             return;
         }

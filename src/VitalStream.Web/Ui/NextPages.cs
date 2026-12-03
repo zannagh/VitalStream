@@ -16,6 +16,7 @@ public static class NextPages
         "security-context" => "/security/context",
         "devices" => "/devices",
         "api-access" => "/api-access",
+        "webhooks" => "/webhooks",
         "security" => "/security",
         "security-keys" => "/security/keys",
         "security-export" => "/security/export",

@@ -13,6 +13,11 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
   </ItemGroup>
 
+  <!-- The C# webhook example of the docs, compiled and run as it stands. -->
+  <ItemGroup>
+    <Compile Include="..\..\docs\snippets\WebhookReceiver.cs" Link="Webhooks\WebhookReceiver.cs" />
+  </ItemGroup>
+
   <!-- The Postgres harness of the data layer tests, shared rather than copied. -->
   <ItemGroup>
     <Compile Include="..\VitalStream.Core.Tests\PostgresTestDatabase.cs" Link="Postgres\PostgresTestDatabase.cs" />
