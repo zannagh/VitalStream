@@ -86,6 +86,7 @@ public static class AuthenticationSetup
         services.AddHostedService<DeletedSamplePurge>();
 
         services.AddSingleton<CredentialIntegrity>();
+        services.AddSingleton<CredentialGuard>();
         services.AddScoped<CredentialIssuer>();
         services.AddScoped<CredentialRevocation>();
         services.AddScoped<CredentialRewraps>();
@@ -105,6 +106,7 @@ public static class AuthenticationSetup
             .ValidateOnStart();
         services.AddSingleton<WebhookWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<WebhookWorker>());
+        services.AddScoped<WebhookDeletion>();
         services.AddVitalStreamApple();
         services.AddVitalStreamPush();
         services.AddSingleton<ApiCursors>();
