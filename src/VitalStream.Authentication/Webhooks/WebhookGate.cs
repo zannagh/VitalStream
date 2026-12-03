@@ -26,11 +26,11 @@ public sealed class WebhookGate(WebhookIntegrity webhooks, CredentialGuard crede
     }
 
     /// <summary>What may be believed about the rows. Anything a hook is given or may do needs <see cref="KeyStanding.Sound"/>.</summary>
-    public KeyStanding Check(Webhook webhook, ApiCredential credential, bool deleting = false)
+    public KeyStanding Check(Webhook webhook, ApiCredential credential)
     {
         ArgumentNullException.ThrowIfNull(webhook);
         ArgumentNullException.ThrowIfNull(credential);
-        var standing = credentials.Check(credential, deleting: deleting);
+        var standing = credentials.Check(credential);
         if (standing != KeyStanding.AnchorLost && !IsAuthentic(webhook, credential))
         {
             return KeyStanding.Tampered;

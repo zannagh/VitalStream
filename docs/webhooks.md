@@ -240,8 +240,8 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
 ### When a management key ends
 
 - **Expired or revoked:** its webhooks keep sending.
-- **Revoked as leaked:** every webhook it made, or gave a new secret or public key, is stopped for good. Their groups get
-  new keys. A new secret from you does not change that while the public key stays the same. A **new public key** from you
+- **Revoked as leaked:** every webhook it made, or gave a new secret or public key, is stopped for good. **All**
+  your data groups get new keys, also if the key could only read logs. A new secret from you does not change that while the public key stays the same. A **new public key** from you
   does, unless the key made the webhook.
 - **Full key replacement or account recovery:** it stops, like every other key.
 
@@ -256,8 +256,9 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
 ## Keys and leaks
 
 - **New secret** retires the old one. You can give a new public key at the same time.
-- **The private key leaked?** Choose **Delete it, its private key leaked**. Its data groups get new keys, so the leaked key
-  cannot open data stored from then on. Data it could already open stays open to whoever has it.
+- **The private key leaked?** Choose **Delete it, its private key leaked**. **All** your data groups get new keys, also the
+  ones this webhook never had: it may have had more groups before, and the database alone cannot prove that it did not.
+  The leaked key cannot open data stored from then on. Data it could already open stays open to whoever has it.
 - **Deleted means deleted.** It is recorded outside the database, so a webhook or key put back from a backup stays dead.
 - **Deleting answers "could not be finished"?** Unlock and try again. If it stays, someone changed the database: replace
   all your keys (a full key replacement), which stops every webhook.
