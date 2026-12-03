@@ -75,7 +75,8 @@ public sealed class CredentialRevocation(
             anchors.MarkManagementKeyLeaked(userId, credential.Id);
 
             // The rows of what it made may be hidden, and may have more groups than it had, so none of them says which ones.
-            everyGroup = true;
+            // A key that only reads logs, by its tag, made nothing.
+            everyGroup |= !integrity.Verify(credential) || credential.Scopes.Contains(CredentialScopes.ManageWebhooks);
         }
 
         foreach (var credential in ended)
