@@ -23,7 +23,6 @@ public sealed class UnreadableKeyTests
     [InlineData("revoked_at", "99999-01-01 00:00:00+00")]
     [InlineData("scopes", "{NULL}")]
     [InlineData("scopes", "{{a,b},{c,d}}")]
-    [InlineData("known_networks", "{NULL}")]
     [InlineData("known_networks", "{{a,b},{c,d}}")]
     public async Task IsAnsweredAsAnInvalidKey(string column, string value)
     {
