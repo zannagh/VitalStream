@@ -1,0 +1,178 @@
+/* The type list of the data page, the day of the location page, the overview's tiles, and text folded away. */
+.fold, .picker {
+    margin: var(--s4) 0;
+    padding: 0 var(--s5);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.fold > summary, .picker > summary { padding: var(--s4) 0; }
+
+.fold[open], .picker[open] { padding-bottom: var(--s5); }
+
+.fold .scroll { border-radius: var(--radius-sm); }
+
+.quiet { margin: var(--s2) 0 0; border-top: 0; }
+
+.quiet > summary { display: inline-block; font-size: var(--fs-sm); color: var(--muted); }
+
+.count { margin-left: var(--s2); color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
+
+.raw { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+
+.picker > summary .meta { margin-left: var(--s3); color: var(--accent); }
+
+.picker-current { font: 700 var(--fs-lg)/1.3 var(--display); }
+
+.picker-search { margin: 0; }
+
+.picker-group { margin: var(--s4) 0 0; padding: 0; background: none; border: 0; min-width: 0; }
+
+.picker-group legend { padding: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+
+.picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
+    gap: var(--s2);
+    margin-top: var(--s2);
+}
+
+.picker-type {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1rem;
+    margin: 0;
+    padding: 0.6rem 0.8rem;
+    font-weight: 400;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+/* The radio covers its tile and stays in the keyboard's order. */
+.picker-type input[type="radio"]:not([type="checkbox"]):not([type="hidden"]) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.picker-type:hover { border-color: var(--accent); }
+
+.picker-type:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
+
+.picker-type:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.picker-name { font-weight: 600; }
+
+.picker-actions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0 var(--s4); }
+
+.picker-actions > button { margin-top: 0; margin-right: 0; }
+
+.fields { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
+
+.result .explorer, .result .chart { padding: 0; border: 0; }
+
+.result .explorer-chart { grid-template-rows: 22rem 2rem; }
+
+.explorer-buttons button, .map-buttons button { min-height: 2.5rem; padding: 0.35rem 0.8rem; font-size: var(--fs-sm); border-color: var(--line); }
+
+.day-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2); }
+
+.day-form button { margin: 0; }
+
+.day-field label { margin-top: 0; }
+
+.timeline { list-style: none; margin: var(--s4) 0 0; padding: 0; }
+
+.timeline li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); }
+
+.timeline-time { padding-top: 0.1rem; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* The line joins the events; the mark repeats the map's shape for the kind. */
+.timeline-what {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 var(--s4) var(--s5);
+    border-left: 2px solid var(--line);
+}
+
+.timeline li:last-child .timeline-what { border-left-color: transparent; padding-bottom: 0; }
+
+.timeline-what::before {
+    content: "";
+    position: absolute;
+    left: -0.44rem;
+    top: 0.45rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    background: var(--accent);
+    border-radius: 50%;
+}
+
+.is-visitArrival .timeline-what::before { border-radius: 0; background: var(--ok-ink); }
+
+.is-visitDeparture .timeline-what::before { border-radius: 0; background: var(--danger); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+
+.is-wifiChange .timeline-what::before { border-radius: 0; transform: rotate(45deg); }
+
+.is-device .timeline-what::before { background: var(--field-line); }
+
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: var(--s3);
+    margin: var(--s4) 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tiles a {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: var(--s4) var(--s5);
+    color: var(--ink);
+    text-decoration: none;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.tiles a:hover { border-color: var(--accent); }
+
+.tiles strong { font: 700 var(--fs-lg)/1.4 var(--display); }
+
+.tiles .tile-action a { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+.tiles .tile-action .meta { color: inherit; }
+
+.links {
+    margin: var(--s4) 0;
+    padding: 0 var(--s5);
+    list-style: none;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+.links li { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+
+.links li:first-child { border-top: 0; }
+
+.links a { font-weight: 600; }
+
+@media (max-width: 48rem) {
+    .fold, .picker, .links { padding-left: var(--s4); padding-right: var(--s4); }
+
+    .picker-actions > button { width: 100%; }
+}

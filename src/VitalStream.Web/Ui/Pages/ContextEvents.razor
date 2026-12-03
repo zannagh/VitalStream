@@ -13,8 +13,7 @@
 
 <PageTitle>Location and device · VitalStream</PageTitle>
 
-<h1>Location and device events</h1>
-<p class="lede">Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
+<h1>Location</h1>
 <Alert Text="@error" />
 
 @if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
@@ -27,13 +26,16 @@
 }
 else
 {
-    <form method="post" @formname="show-context" @onsubmit="ShowAsync">
+    <form method="post" class="day-form" @formname="show-context" @onsubmit="ShowAsync">
         <AntiforgeryToken />
-        <label for="day">Day (UTC)</label>
-        <input id="day" type="date" name="Day" value="@(Day ?? dayText ?? Time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" />
-        <button type="submit" class="primary">Show</button>
+        <div class="day-field">
+            <label for="day">Day (UTC)</label>
+            <input id="day" type="date" name="Day" value="@(dayText ?? Day ?? Time.GetUtcNow().UtcDateTime.ToString(DayFormat, CultureInfo.InvariantCulture))" />
+        </div>
+        <button type="submit" name="Step" value="0" class="primary">Show</button>
+        <button type="submit" name="Step" value="-1">Day before</button>
+        <button type="submit" name="Step" value="1">Day after</button>
     </form>
-    <p><a href="/security/context">Turn this on or off, or delete it</a></p>
 }
 
 @if (nothingYet)
@@ -52,25 +54,10 @@ else if (events is not null)
         {
             <ContextMap Locations="locations" />
         }
-        <div class="scroll" role="region" aria-label="Events" tabindex="0">
-            <table>
-                <thead>
-                    <tr>
-                        <th scope="col">Time (UTC)</th>
-                        <th scope="col">What</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in events)
-                    {
-                        <tr>
-                            <td>@(ContextEventText.TimeOf(item.Payload) is { } exact ? SampleTime.Text(exact) : SampleTime.Text(item.StartUs))</td>
-                            <td><bdi>@(item.Payload is null ? ContextEventText.Unreadable : ContextEventText.Read(item.Payload))</bdi></td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <section aria-labelledby="events-title">
+            <h2 id="events-title">What happened <span class="count">times in UTC</span></h2>
+            <ContextTimeline Events="events" />
+        </section>
     }
     @if (olderBefore is { } before)
     {
@@ -85,7 +72,15 @@ else if (events is not null)
     }
 }
 
+<details class="fold">
+    <summary>About this page and your privacy</summary>
+    <p>Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
+    <p><a href="/security/context">Turn this on or off, or delete it</a></p>
+</details>
+
 @code {
+    private const string DayFormat = "yyyy-MM-dd";
+
     private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
 
     private IReadOnlyList<DecryptedSample>? events;
@@ -101,6 +96,10 @@ else if (events is not null)
     // A POST, so the day, which is health information, stays out of addresses and their logs.
     [SupplyParameterFromForm(Name = "Day", FormName = "show-context")]
     private string? Day { get; set; }
+
+    // Which way to go from that day.
+    [SupplyParameterFromForm(Name = "Step", FormName = "show-context")]
+    private int Step { get; set; }
 
     [SupplyParameterFromForm(Name = "Before", FormName = "more-context")]
     private long? Before { get; set; }
@@ -197,6 +196,12 @@ else if (events is not null)
         }
 
         dayText = string.IsNullOrEmpty(Day) ? Http.Request.Form["Day"].ToString() : Day;
+        if (Step is 1 or -1 && DateOnly.TryParseExact(dayText, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+            && day > DateOnly.MinValue && day < DateOnly.MaxValue)
+        {
+            dayText = day.AddDays(Step).ToString(DayFormat, CultureInfo.InvariantCulture);
+        }
+
         if (!SampleTime.TryRange(dayText, dayText, out var from, out var before) || from == long.MinValue)
         {
             error = "Choose a day.";

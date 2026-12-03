@@ -2,12 +2,6 @@
 @using System.Globalization
 
 <section class="explorer" data-explorer data-type="@Type" data-from="@Bound(FromUs, long.MinValue)" data-before="@Bound(BeforeUs, long.MaxValue)" aria-label="Interactive chart" hidden>
-    <p class="hint" id="explorer-help">
-        Covers every sample that starts in the range or runs into it, in UTC; the table lists only those that start in it. Drag in the chart to select a range, drag along the time or
-        value axis to scale it, double click to reset. With the chart focused: left and right read the samples, Shift
-        with them moves in time, plus and minus zoom time, up and down zoom values, Enter at two samples selects the
-        range between them, 0 resets.
-    </p>
     <div class="explorer-buttons">
         <button type="button" data-do="zoom-in">Zoom in</button>
         <button type="button" data-do="zoom-out">Zoom out</button>
@@ -25,6 +19,15 @@
     </div>
     <p class="explorer-status" role="status" data-part="status"></p>
     <ul class="explorer-notes" data-part="notes"></ul>
+    <details class="quiet">
+    <summary>How to use the chart</summary>
+    <p class="hint" id="explorer-help">
+        Covers every sample that starts in the range or runs into it, in UTC; the table lists only those that start in it. Drag in the chart to select a range, drag along the time or
+        value axis to scale it, double click to reset. With the chart focused: left and right read the samples, Shift
+        with them moves in time, plus and minus zoom time, up and down zoom values, Enter at two samples selects the
+        range between them, 0 resets.
+    </p>
+    </details>
 </section>
 <script type="module" src="/js/chart/main.js"></script>
 

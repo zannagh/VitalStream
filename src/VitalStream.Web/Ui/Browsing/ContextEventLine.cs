@@ -1,0 +1,46 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Globalization;
+using VitalStream.Authentication.Browsing;
+
+namespace VitalStream.Web.Ui.Browsing;
+
+/// <summary>
+/// One event of a day's timeline: when, what, the rest, and a style name of the stylesheet. Text only, shown encoded.
+/// Never prints its values.
+/// </summary>
+public sealed record ContextEventLine(DateTimeOffset At, string Title, string Detail, string Style)
+{
+    public string Time => At.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    public static ContextEventLine Of(DecryptedSample sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        var at = ContextEventText.TimeOf(sample.Payload) ?? SampleTime.From(sample.StartUs);
+        if (ContextEventText.PointOf(sample) is { } point)
+        {
+            var accuracy = point.AccuracyMeters is { } meters
+                ? string.Create(CultureInfo.InvariantCulture, $", within {Math.Round(meters)} m")
+                : string.Empty;
+            var place = string.Create(CultureInfo.InvariantCulture, $"{point.Latitude:0.00000}, {point.Longitude:0.00000}{accuracy}");
+            return new ContextEventLine(at, TitleOf(point.Kind), place, point.Kind);
+        }
+
+        // The event first, then, after the first comma, the network, which may hold commas of its own.
+        var text = ContextEventText.Read(sample.Payload);
+        var comma = text.IndexOf(", ", StringComparison.Ordinal);
+        return new ContextEventLine(at, comma < 0 ? text : text[..comma], comma < 0 ? string.Empty : text[(comma + 2)..], "device");
+    }
+
+    public override string ToString() => nameof(ContextEventLine);
+
+    private static string TitleOf(string kind) => kind switch
+    {
+        "significantChange" => "Moved",
+        "visitArrival" => "Arrived",
+        "visitDeparture" => "Left",
+        "wifiChange" => "Location at a Wi-Fi change",
+        _ => "Location",
+    };
+}

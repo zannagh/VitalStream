@@ -9,7 +9,7 @@
 <PageTitle>Data · VitalStream</PageTitle>
 
 <h1>Your data</h1>
-<p class="lede">What your phones have uploaded, by type. "Up to date" means an upload in the last day, "Behind" within a week.</p>
+<p class="lede">What your phones have uploaded.</p>
 <Alert Text="@error" />
 @if (limited)
 {
@@ -35,38 +35,36 @@ else if (types.Count == 0)
         <a class="button primary" href="/devices">Pair a phone</a>
     </div>
 }
-else
-{
-    <div data-decrypted>
-        <TypeTable Types="types" />
-    </div>
-}
 
-<form method="post" id="show-form" @formname="show" @onsubmit="ShowAsync">
+<form method="post" id="show-form" class="show-form" @formname="show" @onsubmit="ShowAsync">
     <AntiforgeryToken />
     @if (types is { Count: > 0 })
     {
-        <h2>Show samples</h2>
-        <label for="type">Type</label>
-        <select id="type" name="Type" data-decrypted>
-            @foreach (var type in types)
-            {
-                <option value="@type.Type" selected="@(type.Type == Type)">@type.Type</option>
-            }
-        </select>
-        <label for="first-day">First day (UTC, optional)</label>
-        <input id="first-day" type="date" name="FirstDay" value="@FirstDay" />
-        <label for="last-day">Last day (UTC, optional)</label>
-        <input id="last-day" type="date" name="LastDay" value="@LastDay" />
-        <button type="submit" class="primary">Show</button>
+        <TypePicker Types="types" Selected="@(shown is null ? null : Type)" />
+        <div class="picker-actions">
+            <details class="quiet" open="@(!string.IsNullOrEmpty(FirstDay) || !string.IsNullOrEmpty(LastDay))">
+                <summary>Only some days</summary>
+                <div class="fields">
+                    <div>
+                        <label for="first-day">First day (UTC, optional)</label>
+                        <input id="first-day" type="date" name="FirstDay" value="@FirstDay" />
+                    </div>
+                    <div>
+                        <label for="last-day">Last day (UTC, optional)</label>
+                        <input id="last-day" type="date" name="LastDay" value="@LastDay" />
+                    </div>
+                </div>
+            </details>
+            <button type="submit" id="show-button" class="primary">Show</button>
+        </div>
     }
 </form>
 
 @if (shown is not null)
 {
-    <section aria-labelledby="result-title">
+    <section class="result" aria-labelledby="result-title">
         <div data-decrypted>
-            <h2 id="result-title">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples") of <bdi>@Type</bdi></h2>
+            <h2 id="result-title"><bdi>@TypeNames.For(Type!)</bdi> <span class="count">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples")</span></h2>
             @if (!string.IsNullOrEmpty(Range))
             {
                 <p>From @SampleTime.Text(shownRange.FromUs) to before @SampleTime.Text(shownRange.BeforeUs) UTC, as selected in the chart.</p>
@@ -89,11 +87,26 @@ else
         <ChartExplorer Type="@(Type!)" FromUs="shownRange.FromUs" BeforeUs="shownRange.BeforeUs" />
         @if (shown.Samples.Count > 0)
         {
-            <div data-decrypted>
-                <SampleTable Samples="shown.Samples" />
-            </div>
+            <details class="fold" open="@(!string.IsNullOrEmpty(Range))">
+                <summary>Table of these samples</summary>
+                <div data-decrypted>
+                    <SampleTable Samples="shown.Samples" />
+                </div>
+            </details>
         }
     </section>
+}
+
+@if (types is { Count: > 0 })
+{
+    <details class="fold">
+        <summary>All types and their uploads</summary>
+        <p class="hint">"Up to date" means an upload in the last day, "Behind" within a week, "Stale" longer ago.</p>
+        <div data-decrypted>
+            <TypeTable Types="types" />
+        </div>
+    </details>
+    <script type="module" src="/js/picker.js"></script>
 }
 
 @code {

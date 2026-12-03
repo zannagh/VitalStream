@@ -56,8 +56,31 @@
     </section>
 }
 
-<section aria-labelledby="create-title">
-    <h2 id="create-title">New management key</h2>
+<section aria-labelledby="list-title">
+    <h2 id="list-title">Your management keys</h2>
+    @if (keys.Count == 0)
+    {
+        <p class="empty">No management key yet.</p>
+    }
+    <ul class="rows">
+        @foreach (var key in keys)
+        {
+            <li>
+                <p><strong><bdi>@key.Name</bdi></strong> <span class="tag">@key.State</span></p>
+                <p class="meta">
+                    <bdi>@string.Join(", ", key.Scopes)</bdi>. Created <Moment At="key.CreatedAt" />, expires <Moment At="key.ExpiresAt" />.
+                </p>
+                @if (key.State is not "revoked")
+                {
+                    <a class="button danger" href="/webhooks/keys?revoke=@key.Id">Revoke</a>
+                }
+            </li>
+        }
+    </ul>
+</section>
+
+<details class="fold create" open="@(keys.Count == 0 || error is not null || stepUpNeeded)">
+    <summary>New management key</summary>
     <form method="post" @formname="create" @onsubmit="CreateAsync">
         <AntiforgeryToken />
         <input type="hidden" name="Nonce" value="@Nonce" />
@@ -85,27 +108,4 @@
         <p class="meta">Making one needs your passphrase typed within the last 10 minutes.</p>
         <button type="submit" class="primary">Create the management key</button>
     </form>
-</section>
-
-<section aria-labelledby="list-title">
-    <h2 id="list-title">Your management keys</h2>
-    @if (keys.Count == 0)
-    {
-        <p class="empty">No management key yet.</p>
-    }
-    <ul class="rows">
-        @foreach (var key in keys)
-        {
-            <li>
-                <p><strong><bdi>@key.Name</bdi></strong> <span class="tag">@key.State</span></p>
-                <p class="meta">
-                    <bdi>@string.Join(", ", key.Scopes)</bdi>. Created <Moment At="key.CreatedAt" />, expires <Moment At="key.ExpiresAt" />.
-                </p>
-                @if (key.State is not "revoked")
-                {
-                    <a class="button danger" href="/webhooks/keys?revoke=@key.Id">Revoke</a>
-                }
-            </li>
-        }
-    </ul>
-</section>
+</details>
