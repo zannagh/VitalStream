@@ -3,13 +3,14 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>Queues a test ping, or an earlier delivery's range again under a new delivery id.</summary>
-public sealed class WebhookManualDeliveries(BoundContextFactory contexts, TimeProvider time)
+public sealed class WebhookManualDeliveries(BoundContextFactory contexts, WebhookGate gate, TimeProvider time)
 {
     public Task<ManualOutcome> PingAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken) =>
         AddAsync(userId, webhookId, null, cancellationToken);
@@ -30,6 +31,12 @@ public sealed class WebhookManualDeliveries(BoundContextFactory contexts, TimePr
             if ((again is not null && earlier is null) || !await context.Webhooks.AnyAsync(h => h.Id == webhookId, cancellationToken))
             {
                 return ManualOutcome.NotFound;
+            }
+
+            // Nothing is queued for a hook whose rows are not to be believed, not even a ping.
+            if (await WebhookLifecycle.StandingAsync(context, gate, webhookId, cancellationToken) != KeyStanding.Sound)
+            {
+                return ManualOutcome.NotActive;
             }
 
             if (!await WebhookBudget.MayAskAsync(context, time.GetUtcNow(), cancellationToken))

@@ -35,13 +35,27 @@ public sealed class CredentialRevocation(
     WriteGrants grants,
     TimeProvider time)
 {
-    public async Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken)
+    public Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken) =>
+        RevokeAllAsync(userId, sessionId, [credentialId], asLeaked, everyGroup: false, cancellationToken);
+
+    /// <summary>Revokes all of them; as leaked, each group any of them could read is rotated once, or every group there is.</summary>
+    public async Task<RevokeOutcome> RevokeAllAsync(
+        Guid userId, Guid sessionId, IReadOnlyList<Guid> credentialIds, bool asLeaked, bool everyGroup, CancellationToken cancellationToken)
     {
-        // Outside Postgres and before the row is even looked up: a row hidden in the database during the revoke must
-        // not keep its write grant, nor one put back later.
-        grants.Withdraw(credentialId, userId);
-        var (revoked, groups) = await RevokeRowAsync(userId, credentialId, cancellationToken);
-        if (revoked is null)
+        ArgumentNullException.ThrowIfNull(credentialIds);
+        var found = false;
+        var readable = new SortedSet<TypeGroup>();
+        foreach (var credentialId in credentialIds)
+        {
+            // Outside Postgres and before the row is even looked up: a row hidden in the database during the revoke must
+            // not keep its write grant, nor one put back later.
+            grants.Withdraw(credentialId, userId);
+            var (revoked, groups) = await RevokeRowAsync(userId, credentialId, cancellationToken);
+            found |= revoked is not null;
+            readable.UnionWith(groups);
+        }
+
+        if (!found)
         {
             return RevokeOutcome.NotFound;
         }
@@ -52,7 +66,13 @@ public sealed class CredentialRevocation(
             return RevokeOutcome.Revoked;
         }
 
-        foreach (var group in groups)
+        await using var context = contexts.For(userId);
+        if (everyGroup)
+        {
+            readable.UnionWith(await context.GroupKeys.Select(g => g.Group).Distinct().ToListAsync(cancellationToken));
+        }
+
+        foreach (var group in readable)
         {
             if (!await manifests.RotateGroupAsync(userId, sessionId, group, cancellationToken))
             {
@@ -60,8 +80,7 @@ public sealed class CredentialRevocation(
             }
         }
 
-        await using var context = contexts.For(userId);
-        await context.ApiCredentials.Where(c => c.Id == credentialId)
+        await context.ApiCredentials.Where(c => credentialIds.Contains(c.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedForCause, true), cancellationToken);
         return RevokeOutcome.Revoked;
     }
@@ -78,6 +97,7 @@ public sealed class CredentialRevocation(
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
+            await MalformedScopes.EmptyAsync(context, userId, cancellationToken);
             var credential = await context.ApiCredentials.SingleOrDefaultAsync(c => c.Id == credentialId, cancellationToken);
             if (credential is null)
             {
