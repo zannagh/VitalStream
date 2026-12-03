@@ -36,6 +36,18 @@ public static class SampleTime
         return true;
     }
 
+    /// <summary>An exact range as <c>from:before</c> in microseconds. False when it is not two numbers in that order.</summary>
+    public static bool TryExactRange(string text, out long fromUs, out long beforeUs)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        (fromUs, beforeUs) = (0, 0);
+        var parts = text.Split(':');
+        return parts.Length == 2
+            && long.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out fromUs)
+            && long.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out beforeUs)
+            && fromUs < beforeUs;
+    }
+
     private static bool TryDay(string? text, out DateOnly? day)
     {
         day = null;
