@@ -25,6 +25,12 @@ namespace VitalStream.Core.Migrations
                 table: "api_credentials",
                 type: "uuid",
                 nullable: true);
+
+            migrationBuilder.AddColumn<Guid>(
+                name: "public_key_from",
+                table: "api_credentials",
+                type: "uuid",
+                nullable: true);
         }
 
         /// <inheritdoc />
@@ -36,6 +42,10 @@ namespace VitalStream.Core.Migrations
 
             migrationBuilder.DropColumn(
                 name: "issued_by",
+                table: "api_credentials");
+
+            migrationBuilder.DropColumn(
+                name: "public_key_from",
                 table: "api_credentials");
         }
     }

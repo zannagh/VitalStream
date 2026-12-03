@@ -67,6 +67,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("public_key");
 
+                    b.Property<Guid?>("PublicKeyFrom")
+                        .HasColumnType("uuid")
+                        .HasColumnName("public_key_from");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");

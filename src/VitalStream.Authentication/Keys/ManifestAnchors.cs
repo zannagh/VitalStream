@@ -152,6 +152,8 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         DeleteCarryingOut = entry?.DeleteCarryingOut,
         GrantsWithdrawnAt = entry?.GrantsWithdrawnAt,
         RevokedCredentials = new Dictionary<Guid, DateTimeOffset>(entry?.RevokedCredentials ?? []),
+        PausedWebhooks = [.. entry?.PausedWebhooks ?? []],
+        LeakedManagementKeys = [.. entry?.LeakedManagementKeys ?? []],
     };
 
     // Whichever path makes a manifest the committed one (Confirm, or Check finding it stored), a new identity key

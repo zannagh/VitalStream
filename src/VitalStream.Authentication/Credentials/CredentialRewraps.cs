@@ -14,12 +14,11 @@ namespace VitalStream.Authentication.Credentials;
 /// <summary>
 /// Seals a rotated group's new key to the receivers that could read the group until now. Runs inside the rotation's
 /// transaction, after the account row is locked, so a credential saved before it is seen and one saved after it already
-/// has the new epoch. A credential qualifies if it holds a wrap of the previous epoch, its row's integrity tag holds and
-/// the group is among its tagged scopes, so a scope or public key changed in the database earns nothing. One that fails is
-/// skipped and named in a notice; one bad row never stops the rotation. Revoked credentials get nothing; that is what keeps
-/// one revoked as leaked away from data uploaded after the rotation.
+/// has the new epoch. A credential qualifies if its row's integrity tag holds, the group is among its tagged scopes, and
+/// the anchor outside Postgres lists neither it nor the management key behind it as revoked or leaked; stored wraps prove
+/// nothing. One that fails is skipped and named in a notice; one bad row never stops the rotation.
 /// </summary>
-public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integrity, TimeProvider time)
+public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>Adds the wraps (and notices for skipped credentials) to <paramref name="context"/>; false when the session's keys are not current.</summary>
     public async Task<bool> AddAsync(
@@ -37,14 +36,17 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
         var previous = groupEpoch - 1;
 
         // Credentials of an earlier key epoch were stopped by a full rotation.
-        var holders = await context.ApiCredentials.AsNoTracking()
+        var live = await context.ApiCredentials.AsNoTracking()
             .Where(c => c.RevokedAt == null && c.ExpiresAt > now && c.PublicKey != null && c.KeyEpoch == user.KeyEpoch)
-            .Join(
-                context.KeyWraps.AsNoTracking().Where(w => w.Kind == KeyWrapKind.Credential && w.Group == group && w.GroupEpoch == previous),
-                c => c.Id,
-                w => w.CredentialId,
-                (c, w) => new CredentialHolding(c, w))
             .ToListAsync(cancellationToken);
+        var held = (await context.KeyWraps.AsNoTracking()
+            .Where(w => w.Kind == KeyWrapKind.Credential && w.Group == group && w.GroupEpoch == previous && w.CredentialId != null)
+            .Select(w => w.CredentialId!.Value)
+            .ToListAsync(cancellationToken)).ToHashSet();
+
+        // A stored wrap proves nothing by itself: anyone who writes the database can plant one. It only makes a credential
+        // worth a look (and a notice); the tagged scopes decide.
+        var holders = live.Where(c => held.Contains(c.Id) || CredentialScopes.AllGroups(c.Scopes).Contains(group)).ToList();
         if (holders.Count == 0)
         {
             return true;
@@ -55,18 +57,18 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
             return false;
         }
 
-        var result = Wrap(holders, groupEpoch, groupKey);
+        var result = Wrap(holders, group, groupEpoch, groupKey);
         context.KeyWraps.AddRange(result.Wraps);
         context.Notices.AddRange(result.Skipped.Select(id => NoticeRows.New(user.Id, NoticeKind.CredentialKeyUnusable, now, group, credentialId: id)));
         return true;
     }
 
-    private RewrapResult Wrap(List<CredentialHolding> holders, int groupEpoch, Key groupKey)
+    private RewrapResult Wrap(List<ApiCredential> holders, TypeGroup group, int groupEpoch, Key groupKey)
     {
         var result = new RewrapResult();
-        foreach (var (credential, held) in holders)
+        foreach (var credential in holders)
         {
-            if (TryWrap(credential, held.Group!.Value, groupEpoch, groupKey) is { } wrap)
+            if (TryWrap(credential, group, groupEpoch, groupKey) is { } wrap)
             {
                 result.Wraps.Add(wrap);
             }
@@ -79,10 +81,13 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
         return result;
     }
 
-    // Null when the row is not authentic or the group is not in its scopes; the tag covers those and the public key.
     private KeyWrap? TryWrap(ApiCredential credential, TypeGroup group, int groupEpoch, Key groupKey)
     {
-        if (!integrity.Verify(credential) || !CredentialScopes.AllGroups(credential.Scopes).Contains(group))
+        // Nothing is handed out while the anchor is lost: what it knew of revocations is gone. A row put back after its
+        // revocation is authentic, so only the anchor tells it apart.
+        if (anchors.IsLost || anchors.IsCredentialRevoked(credential.UserId, credential.Id)
+            || anchors.IsManagementKeyLeaked(credential.UserId, credential.IssuedBy, credential.PublicKeyFrom)
+            || !integrity.Verify(credential) || !CredentialScopes.AllGroups(credential.Scopes).Contains(group))
         {
             return null;
         }

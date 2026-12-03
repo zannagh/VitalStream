@@ -1023,6 +1023,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("sealed_signing_key");
 
+                    b.Property<long>("StartSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("start_seq");
+
                     b.Property<string>("State")
                         .IsRequired()
                         .HasColumnType("text")

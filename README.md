@@ -709,7 +709,9 @@ revocation and key epoch, under a key derived from the instance pepper (`canon("
 the database or its backups. A row someone made, revived, extended or widened in the database fails the tag and is
 refused; a leaked revoke of such a row rotates every group. Upgrading to the version that added the name to the tag, and replacing the pepper, both invalidate every credential:
 make them again afterwards. Group rotations seal the new key to a credential's public key only if its tag holds, the group is among its tagged scopes,
-and it held the previous epoch; another one is skipped and named in a notice, and the rotation goes on.
+and the anchor file lists neither it nor the management key behind it as revoked or leaked. A stored wrap proves nothing. While
+the anchor is lost, nobody gets a new key. A skipped one is named in a notice, and the rotation goes on. The tag also covers
+the creation time, so the length of an expiry cannot be stretched.
 
 **Scopes.** `read:<group>`; `write:<group>` for exactly the group's standard-tier types (refused for a group that has
 none, such as reproductive); `write:<type>` for one standard type, or for one restricted type (glucose, blood pressure,
