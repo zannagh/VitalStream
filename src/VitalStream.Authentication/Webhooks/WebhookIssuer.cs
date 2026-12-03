@@ -105,6 +105,7 @@ public sealed class WebhookIssuer(
                 CredentialId = credential.Id,
                 Url = spec.Url,
                 SealedSigningKey = WebhookSigningKey.Seal(instance.Pepper, credential.UserId, credential.Id, signing),
+                StartSeq = existing?.StartSeq ?? 0,
                 CreatedAt = existing?.CreatedAt ?? credential.CreatedAt,
             };
             webhook.RowMac = webhooks.Tag(webhook);
@@ -189,7 +190,7 @@ public sealed class WebhookIssuer(
         return WebhookOutcome.Done;
     }
 
-    private static async Task<WebhookOutcome> PutAsync(VitalStreamDbContext context, Webhook webhook, Guid? replaced, CancellationToken cancellationToken)
+    private async Task<WebhookOutcome> PutAsync(VitalStreamDbContext context, Webhook webhook, Guid? replaced, CancellationToken cancellationToken)
     {
         if (replaced is null)
         {
@@ -198,12 +199,13 @@ public sealed class WebhookIssuer(
                 return WebhookOutcome.TooMany;
             }
 
-            // Only what changes from now on is delivered.
+            // Only what changes from now on is delivered; the tag covers where that is.
+            webhook.StartSeq = await SampleQueries.NewestChangeAsync(context, cancellationToken);
             context.Webhooks.Add(new Webhook
             {
                 Id = webhook.Id, UserId = webhook.UserId, CredentialId = webhook.CredentialId, Url = webhook.Url,
-                SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhook.RowMac,
-                Cursor = await SampleQueries.NewestChangeAsync(context, cancellationToken),
+                SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhooks.Tag(webhook),
+                StartSeq = webhook.StartSeq, Cursor = webhook.StartSeq,
             });
             return WebhookOutcome.Done;
         }
