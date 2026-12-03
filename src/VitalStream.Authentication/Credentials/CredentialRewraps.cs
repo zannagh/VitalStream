@@ -35,12 +35,13 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialGuard guard, Tim
         var now = time.GetUtcNow();
         var previous = groupEpoch - 1;
 
-        await MalformedScopes.EmptyAsync(context, user.Id, cancellationToken);
+        await DamagedRows.MarkAsync(context, user.Id, cancellationToken);
 
         // Credentials of an earlier key epoch were stopped by a full rotation.
-        var live = await context.ApiCredentials.AsNoTracking()
-            .Where(c => c.RevokedAt == null && c.ExpiresAt > now && c.PublicKey != null && c.KeyEpoch == user.KeyEpoch)
-            .ToListAsync(cancellationToken);
+        var (live, unreadable) = await ReadableCredentials.LoadAsync(
+            context.ApiCredentials.Where(c => c.RevokedAt == null && c.ExpiresAt > now && c.PublicKey != null && c.KeyEpoch == user.KeyEpoch),
+            cancellationToken);
+        context.Notices.AddRange(unreadable.Select(id => NoticeRows.New(user.Id, NoticeKind.CredentialKeyUnusable, now, group, credentialId: id)));
         var held = (await context.KeyWraps.AsNoTracking()
             .Where(w => w.Kind == KeyWrapKind.Credential && w.Group == group && w.GroupEpoch == previous && w.CredentialId != null)
             .Select(w => w.CredentialId!.Value)
