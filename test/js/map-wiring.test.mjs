@@ -65,7 +65,7 @@ test("after the tap, tiles are asked for once the view rests, each with the orig
   await rested();
   assert.ok(requested.length > 0 && requested.length <= 20);
   assert.ok(requested.every(([url, policy]) => url.startsWith(`https://t.example/${Math.round(map.view.zoom)}/`) && policy === "origin"));
-  assert.equal(root.hidden, false);
+  assert.match(parts.status.textContent, /^Loading map images/);
 });
 
 test("without a tile source nothing is requested, and keys step through the points in time", async () => {
