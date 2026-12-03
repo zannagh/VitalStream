@@ -28,6 +28,20 @@ public sealed class WebhookGate(WebhookIntegrity webhooks, CredentialIntegrity c
             && !anchors.IsDeleted(credential.UserId);
     }
 
+    /// <summary>Whether the owner paused it, whatever its row says.</summary>
+    public bool IsPausedByOwner(Webhook webhook)
+    {
+        ArgumentNullException.ThrowIfNull(webhook);
+        return anchors.IsWebhookPaused(webhook.UserId, webhook.Id);
+    }
+
+    /// <summary>Whether an allowed hook may send records now: active, and not paused by the owner.</summary>
+    public bool IsActive(Webhook webhook)
+    {
+        ArgumentNullException.ThrowIfNull(webhook);
+        return webhook.State == WebhookState.Active && !IsPausedByOwner(webhook);
+    }
+
     /// <summary>Whether the rows are ones this server wrote, whatever their state.</summary>
     public bool IsAuthentic(Webhook webhook, ApiCredential credential)
     {
