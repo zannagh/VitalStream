@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace VitalStream.Core.Migrations
 {
-    /// <summary>Where a webhook started and when it was last caught up, fair turns, and counters of their own.</summary>
+    /// <summary>When a webhook was last caught up, fair turns, and counters of their own.</summary>
     public partial class WebhookHardening : Migration
     {
         /// <inheritdoc />
@@ -26,13 +26,6 @@ namespace VitalStream.Core.Migrations
                 table: "webhooks",
                 type: "timestamp with time zone",
                 nullable: true);
-
-            migrationBuilder.AddColumn<long>(
-                name: "start_seq",
-                table: "webhooks",
-                type: "bigint",
-                nullable: false,
-                defaultValue: 0L);
 
             migrationBuilder.CreateTable(
                 name: "webhook_usage",
@@ -55,7 +48,7 @@ namespace VitalStream.Core.Migrations
                         onDelete: ReferentialAction.Cascade);
                 });
 
-            migrationBuilder.Sql("UPDATE webhooks SET caught_up_at = now(), start_seq = cursor;");
+            migrationBuilder.Sql("UPDATE webhooks SET caught_up_at = now();");
             migrationBuilder.Sql("""
                 CREATE TRIGGER trg_webhook_usage_owner BEFORE UPDATE OF user_id ON webhook_usage
                     FOR EACH ROW WHEN (OLD.user_id IS DISTINCT FROM NEW.user_id)
@@ -75,10 +68,6 @@ namespace VitalStream.Core.Migrations
 
             migrationBuilder.DropColumn(
                 name: "last_turn_at",
-                table: "webhooks");
-
-            migrationBuilder.DropColumn(
-                name: "start_seq",
                 table: "webhooks");
         }
     }
