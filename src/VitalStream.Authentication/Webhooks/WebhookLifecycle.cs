@@ -4,13 +4,14 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>New secret, pause, resume and delete of an existing webhook.</summary>
-public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer issuer, WebhookGate gate, CredentialRevocation revocation)
+public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer issuer, WebhookGate gate, CredentialRevocation revocation, ManifestAnchors anchors)
 {
     /// <summary>
     /// Gives the hook a new secret, and <paramref name="publicKey"/> as its receiver key if there is one, also after a full key change stopped it,
@@ -65,16 +66,34 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         if (outcome == RevokeOutcome.Revoked)
         {
             await RemoveAsync(userId, webhookId, id, cancellationToken);
+            anchors.ResumeWebhook(userId, webhookId);
         }
 
         return outcome;
     }
 
-    /// <summary>Pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped; false when there is no such hook.</summary>
+    /// <summary>
+    /// The owner pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped; false when there is no such hook. The pause
+    /// is anchored outside Postgres, so nobody who can only write the database undoes it.
+    /// </summary>
     public async Task<bool> SetPausedAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
     {
         var state = paused ? WebhookState.Paused : WebhookState.Active;
         await using var context = contexts.For(userId);
+        if (!await context.Webhooks.AnyAsync(h => h.Id == webhookId, cancellationToken))
+        {
+            return false;
+        }
+
+        if (paused)
+        {
+            anchors.PauseWebhook(userId, webhookId);
+        }
+        else
+        {
+            anchors.ResumeWebhook(userId, webhookId);
+        }
+
         var found = await context.Webhooks.Where(h => h.Id == webhookId).ExecuteUpdateAsync(
             u => u.SetProperty(h => h.State, state)
                 .SetProperty(h => h.ConsecutiveFailures, 0)
