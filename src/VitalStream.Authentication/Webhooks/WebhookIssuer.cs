@@ -106,6 +106,7 @@ public sealed class WebhookIssuer(
                 CredentialId = credential.Id,
                 Url = spec.Url,
                 SealedSigningKey = WebhookSigningKey.Seal(instance.Pepper, credential.UserId, credential.Id, signing),
+                StartSeq = existing?.StartSeq ?? 0,
                 CreatedAt = existing?.CreatedAt ?? credential.CreatedAt,
                 CaughtUpAt = credential.CreatedAt,
                 CreatedBy = existing is null ? credential.IssuedBy : existing.CreatedBy,
@@ -225,7 +226,7 @@ public sealed class WebhookIssuer(
         return WebhookOutcome.Done;
     }
 
-    private static async Task<WebhookOutcome> PutAsync(VitalStreamDbContext context, Webhook webhook, Guid? replaced, CancellationToken cancellationToken)
+    private async Task<WebhookOutcome> PutAsync(VitalStreamDbContext context, Webhook webhook, Guid? replaced, CancellationToken cancellationToken)
     {
         if (replaced is null)
         {
@@ -234,13 +235,13 @@ public sealed class WebhookIssuer(
                 return WebhookOutcome.TooMany;
             }
 
-            // Only what changes from now on is delivered.
-            var start = await SampleQueries.NewestChangeAsync(context, cancellationToken);
+            // Only what changes from now on is delivered; the tag covers where that is.
+            webhook.StartSeq = await SampleQueries.NewestChangeAsync(context, cancellationToken);
             context.Webhooks.Add(new Webhook
             {
                 Id = webhook.Id, UserId = webhook.UserId, CredentialId = webhook.CredentialId, Url = webhook.Url,
-                SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhook.RowMac,
-                CreatedBy = webhook.CreatedBy, Cursor = start, StartSeq = start, CaughtUpAt = webhook.CaughtUpAt,
+                SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhooks.Tag(webhook),
+                CreatedBy = webhook.CreatedBy, StartSeq = webhook.StartSeq, Cursor = webhook.StartSeq, CaughtUpAt = webhook.CaughtUpAt,
             });
             return WebhookOutcome.Done;
         }
