@@ -37,7 +37,7 @@ internal static class ReadableCredentials
     private static IQueryable<ApiCredential> Tagged(IQueryable<ApiCredential> query) => query.Select(c => new ApiCredential
     {
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch, PublicKey = c.PublicKey,
-        WebhookId = c.WebhookId, SealedAccessKey = c.SealedAccessKey, CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RevokedAt = c.RevokedAt,
+        WebhookId = c.WebhookId, CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RevokedAt = c.RevokedAt,
         RowMac = c.RowMac, IssuedBy = c.IssuedBy, PublicKeyFrom = c.PublicKeyFrom,
     });
 }

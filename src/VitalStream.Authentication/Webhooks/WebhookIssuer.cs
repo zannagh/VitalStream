@@ -223,7 +223,7 @@ public sealed class WebhookIssuer(
 
         var now = time.GetUtcNow();
         await context.KeyWraps.Where(w => w.CredentialId == replaced).ExecuteDeleteAsync(cancellationToken);
-        (old.RevokedAt, old.AccessWrapNonce, old.AccessWrapCiphertext, old.SealedAccessKey) = (now, null, null, null);
+        old.RevokedAt = now;
         old.RowMac = credentials.Tag(old);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.WebhookRevoked, now, credentialId: replaced));
         return WebhookOutcome.Done;
