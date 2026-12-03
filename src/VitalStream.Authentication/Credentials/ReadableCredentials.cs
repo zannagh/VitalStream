@@ -1,0 +1,43 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.Credentials;
+
+/// <summary>
+/// Loads credentials one by one with only what their tag covers, so that a row nobody can read is left out instead of
+/// failing them all.
+/// </summary>
+internal static class ReadableCredentials
+{
+    public static async Task<(List<ApiCredential> Rows, List<Guid> Unreadable)> LoadAsync(IQueryable<ApiCredential> query, CancellationToken cancellationToken)
+    {
+        var rows = new List<ApiCredential>();
+        var unreadable = new List<Guid>();
+        foreach (var id in await query.AsNoTracking().Select(c => c.Id).ToListAsync(cancellationToken))
+        {
+            try
+            {
+                if (await Tagged(query.AsNoTracking().Where(c => c.Id == id)).SingleOrDefaultAsync(cancellationToken) is { } row)
+                {
+                    rows.Add(row);
+                }
+            }
+            catch (Exception exception) when (exception is InvalidCastException or ArgumentException or OverflowException or InvalidOperationException)
+            {
+                unreadable.Add(id);
+            }
+        }
+
+        return (rows, unreadable);
+    }
+
+    private static IQueryable<ApiCredential> Tagged(IQueryable<ApiCredential> query) => query.Select(c => new ApiCredential
+    {
+        Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch, PublicKey = c.PublicKey,
+        WebhookId = c.WebhookId, SealedAccessKey = c.SealedAccessKey, CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RevokedAt = c.RevokedAt,
+        RowMac = c.RowMac,
+    });
+}

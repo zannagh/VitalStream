@@ -41,22 +41,19 @@ public sealed partial class WriteGrantSweep(
         await using var scope = scopes.CreateAsyncScope();
         await using var context = scope.ServiceProvider.GetRequiredService<BoundContextFactory>().For(null);
         var ids = due.Select(d => d.CredentialId).ToList();
-        var rows = await context.ApiCredentials.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => ids.Contains(c.Id))
-            .Select(c => new
-            {
-                Credential = c,
-                AccountEpoch = context.Users.IgnoreQueryFilters().Where(u => u.Id == c.UserId).Select(u => (int?)u.KeyEpoch).FirstOrDefault(),
-            })
-            .ToDictionaryAsync(r => r.Credential.Id, cancellationToken);
+        var (readable, _) = await ReadableCredentials.LoadAsync(context.ApiCredentials.IgnoreQueryFilters().Where(c => ids.Contains(c.Id)), cancellationToken);
+        var owners = readable.Select(c => c.UserId).Distinct().ToList();
+        var epochs = await context.Users.IgnoreQueryFilters().Where(u => owners.Contains(u.Id))
+            .Select(u => new { u.Id, u.KeyEpoch }).ToDictionaryAsync(u => u.Id, u => u.KeyEpoch, cancellationToken);
+        var rows = readable.ToDictionary(c => c.Id);
         foreach (var (credentialId, userId) in due)
         {
             var live = rows.TryGetValue(credentialId, out var row)
-                && row.Credential.UserId == userId
-                && row.Credential.RevokedAt is null
-                && row.Credential.ExpiresAt > now
-                && row.AccountEpoch == row.Credential.KeyEpoch
-                && integrity.Verify(row.Credential);
+                && row.UserId == userId
+                && row.RevokedAt is null
+                && row.ExpiresAt > now
+                && epochs.TryGetValue(userId, out var epoch) && epoch == row.KeyEpoch
+                && integrity.Verify(row);
             if (!live)
             {
                 grants.Withdraw(credentialId, userId);
