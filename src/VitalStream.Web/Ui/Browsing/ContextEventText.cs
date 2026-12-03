@@ -3,6 +3,8 @@
 
 using System.Globalization;
 using System.Text.Json;
+using VitalStream.Authentication.Browsing;
+using VitalStream.Web.Maps;
 
 namespace VitalStream.Web.Ui.Browsing;
 
@@ -78,15 +80,56 @@ public static class ContextEventText
         return null;
     }
 
+    /// <summary>The position a location record holds, or null when it is none or holds none.</summary>
+    public static LocationPoint? PointOf(DecryptedSample sample)
+    {
+        ArgumentNullException.ThrowIfNull(sample);
+        if (sample.Payload is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(sample.Payload);
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("location", out var location) || location.ValueKind != JsonValueKind.Object
+                || !Position(location, out var latitude, out var longitude))
+            {
+                return null;
+            }
+
+            var at = TimeOf(sample.Payload) is { } exact
+                ? (exact - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond
+                : sample.StartUs;
+            var source = Text(location, "source");
+            var kind = source is "significantChange" or "visitArrival" or "visitDeparture" or "wifiChange" ? source : "other";
+            return new LocationPoint(at, latitude, longitude, Accuracy(location), kind);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool Position(JsonElement location, out double latitude, out double longitude)
+    {
+        longitude = 0;
+        return Number(location, "latitude", out latitude) && Number(location, "longitude", out longitude)
+            && Math.Abs(latitude) <= 90 && Math.Abs(longitude) <= 180;
+    }
+
+    private static double? Accuracy(JsonElement location) =>
+        Number(location, "accuracyMeters", out var meters) && meters >= 0 && meters < 1_000_000 ? meters : null;
+
     private static string Location(JsonElement location)
     {
-        if (!Number(location, "latitude", out var latitude) || !Number(location, "longitude", out var longitude)
-            || Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180)
+        if (!Position(location, out var latitude, out var longitude))
         {
             return Unreadable;
         }
 
-        var accuracy = Number(location, "accuracyMeters", out var meters) && meters >= 0 && meters < 1_000_000
+        var accuracy = Accuracy(location) is { } meters
             ? string.Create(CultureInfo.InvariantCulture, $", within {Math.Round(meters)} m")
             : string.Empty;
         return string.Create(

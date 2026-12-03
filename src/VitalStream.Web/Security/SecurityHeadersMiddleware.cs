@@ -1,16 +1,27 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.AspNetCore.Components.Endpoints;
+using VitalStream.Web.Maps;
+
 namespace VitalStream.Web.Security;
 
-/// <summary>Puts the Content-Security-Policy and related headers on every response, errors included.</summary>
+/// <summary>
+/// Puts the Content-Security-Policy and related headers on every response, errors included. The one difference between
+/// pages: with a tile source set, a page that shows the map may also load images from that one origin.
+/// </summary>
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
     // No 'unsafe-*' anywhere. Blazor UI added later must keep that: use a reconnect dialog with its own stylesheet
     // (the default one injects styles) and no inline import map without a nonce.
-    public const string ContentSecurityPolicy =
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
-        "connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; " +
+    public const string ContentSecurityPolicy = BeforeImages + OwnImages + AfterImages;
+
+    private const string BeforeImages = "default-src 'none'; script-src 'self'; style-src 'self'; ";
+
+    private const string OwnImages = "img-src 'self' data:";
+
+    private const string AfterImages =
+        "; font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; " +
         "frame-ancestors 'none'";
 
     // Passkey features stay available to this origin for sign-in; everything else is off.
@@ -29,11 +40,24 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         return next(context);
     }
 
+    /// <summary>The policy of a map page when tiles come from <paramref name="origin"/>.</summary>
+    public static string PolicyWithTiles(string origin) => BeforeImages + OwnImages + " " + origin + AfterImages;
+
+    private static string PolicyFor(HttpContext context)
+    {
+        var page = context.GetEndpoint()?.Metadata.GetMetadata<ComponentTypeMetadata>()?.Type;
+        return context.Response.StatusCode == StatusCodes.Status200OK
+            && page?.IsDefined(typeof(ShowsMapAttribute), inherit: false) == true
+            && context.RequestServices.GetRequiredService<MapBackground>().Tiles is { } tiles
+                ? PolicyWithTiles(tiles.Origin)
+                : ContentSecurityPolicy;
+    }
+
     private static Task Apply(object state)
     {
         var context = (HttpContext)state;
         var headers = context.Response.Headers;
-        headers.ContentSecurityPolicy = ContentSecurityPolicy;
+        headers.ContentSecurityPolicy = PolicyFor(context);
         headers.XContentTypeOptions = "nosniff";
         headers.XFrameOptions = "DENY";
 

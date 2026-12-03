@@ -40,6 +40,10 @@ migrations do.
 * For access from outside: `ingress.enabled`, `className`, `host`, `tlsSecretName`, `annotations`. `ingress.host`
   must be the host of `publicOrigin`, and the proxy must pass `Host` on.
 
+`map.tileUrl` is empty by default: the location map has no background and no browser asks another host for anything.
+`https://tile.openstreetmap.org/{z}/{x}/{y}.png` turns OpenStreetMap's tiles on (set it in a values file); another
+host also needs `map.attribution`. What the tile host learns: [context data](../../docs/context-data.md#the-map).
+
 Flags: `apple.enabled`, `apns.enabled`, `apns.useSandbox`. `nodeSelector`, `tolerations`, `resources`,
 `podSecurityContext` and `securityContext` can be set; see `values.yaml`.
 
