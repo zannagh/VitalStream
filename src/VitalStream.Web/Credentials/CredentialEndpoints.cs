@@ -39,11 +39,12 @@ public static class CredentialEndpoints
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
+        await MalformedScopes.EmptyAsync(context, user.UserId.Value, cancellationToken);
         var stored = await context.ApiCredentials.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync(cancellationToken);
         var rows = stored.Where(c => !CredentialScopes.IsHook(c.Scopes) && !CredentialScopes.IsManagement(c.Scopes)).Select(c => new CredentialView(
             c.Id,
             c.Name,
-            c.Scopes,
+            [.. c.Scopes.Where(s => s is not null)],
             c.CreatedAt,
             c.ExpiresAt,
             c.LastUsedAt,
