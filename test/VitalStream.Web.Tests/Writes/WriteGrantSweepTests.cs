@@ -44,6 +44,28 @@ public sealed class WriteGrantSweepTests
     }
 
     [PostgresFact]
+    public async Task ARowNobodyCanRead_LosesItsGrant_AndDoesNotStopTheSweep()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await StartAsync(host);
+        var (live, a) = await flows.ConsumerAsync(["body"]);
+        var (damaged, b) = await flows.ConsumerAsync(["body"]);
+        a.Dispose();
+        b.Dispose();
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            await context.Database.ExecuteSqlAsync($"UPDATE api_credentials SET created_at = '99999-01-01 00:00:00+00' WHERE id = {damaged}");
+        }
+
+        var grants = host.Factory.Services.GetRequiredService<WriteGrants>();
+        host.Clock.Now += WriteGrantSweep.Settle + TimeSpan.FromMinutes(1);
+        await host.Factory.Services.GetRequiredService<WriteGrantSweep>().SweepOnceAsync(CancellationToken.None);
+
+        Assert.True(grants.Allows(live, flows.UserId));
+        Assert.False(grants.Allows(damaged, flows.UserId));
+    }
+
+    [PostgresFact]
     public async Task Sweep_WithdrawsGrantsOfMissingRevokedExpiredOrTamperedRows_AndLeavesLiveAndFreshOnes()
     {
         await using var host = IdentityHost.Start();

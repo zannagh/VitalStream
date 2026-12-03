@@ -24,6 +24,8 @@ internal static class AccountRows
         await context.Notices.ExecuteDeleteAsync(cancellationToken);
         await context.KeyWraps.ExecuteDeleteAsync(cancellationToken);
         await context.GroupKeys.ExecuteDeleteAsync(cancellationToken);
+        await context.WebhookDeliveries.ExecuteDeleteAsync(cancellationToken);
+        await context.Webhooks.ExecuteDeleteAsync(cancellationToken);
         await context.ApiCredentials.ExecuteDeleteAsync(cancellationToken);
         await context.Devices.ExecuteDeleteAsync(cancellationToken);
         await context.OneTimeTokens.ExecuteDeleteAsync(cancellationToken);

@@ -19,6 +19,7 @@ using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
+using VitalStream.Authentication.Webhooks;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 
@@ -87,12 +88,18 @@ public static class AuthenticationSetup
         services.AddHostedService<DeletedSamplePurge>();
 
         services.AddSingleton<CredentialIntegrity>();
+        services.AddSingleton<CredentialGuard>();
         services.AddScoped<CredentialIssuer>();
         services.AddScoped<CredentialRevocation>();
         services.AddScoped<CredentialRewraps>();
         services.AddScoped<CredentialAuthenticator>();
         services.AddScoped<CredentialUsage>();
         services.AddScoped<CredentialKeyring>();
+        services.AddSingleton<WebhookIntegrity>();
+        services.AddSingleton<WebhookGate>();
+        services.AddScoped<WebhookIssuer>();
+        services.AddScoped<WebhookLifecycle>();
+        services.AddScoped<WebhookDeletion>();
         services.AddVitalStreamApple();
         services.AddVitalStreamPush();
         services.AddSingleton<ApiCursors>();

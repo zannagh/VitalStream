@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
@@ -96,13 +97,14 @@ public sealed class RotationWriter(
     // stopped credential (stale: its epoch is the old one), and the owner is told about each by name.
     private static async Task StopCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        await DamagedRows.MarkAsync(context, rotation.UserId, cancellationToken);
         var stopped = await context.ApiCredentials.Where(c => c.RevokedAt == null && c.KeyEpoch < rotation.KeyEpoch).ToListAsync(cancellationToken);
         foreach (var credential in stopped)
         {
             (credential.AccessWrapNonce, credential.AccessWrapCiphertext, credential.SealedAccessKey) = (null, null, null);
             if (credential.ExpiresAt > now)
             {
-                context.Notices.Add(NoticeRows.New(rotation.UserId, NoticeKind.CredentialStopped, now, credentialId: credential.Id));
+                context.Notices.Add(NoticeRows.New(rotation.UserId, CredentialScopes.IsHook(credential.Scopes) ? NoticeKind.WebhookStopped : NoticeKind.CredentialStopped, now, credentialId: credential.Id));
             }
         }
 
