@@ -136,6 +136,8 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Apns:Enabled` | `false` | Send phones a silent hint when a write is queued for them (see Write queue). Off, phones poll and the push-token paths do not exist |
 | `VitalStream:Apns:UseSandbox` | `false` | Send hints through Apple's development gateway |
 | `APNS_PRIVATE_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` | none | The APNs token key (PEM of the .p8), its key id, the team id and the app's bundle id. Read from the process environment only, never from configuration files or other providers. Required when APNs is enabled |
+| `VitalStream:Map:TileUrl` | none (off) | Background tiles of the location map, loaded by the viewer's browser; that host learns which areas are viewed. `https://tile.openstreetmap.org/{z}/{x}/{y}.png` turns on OpenStreetMap's. See [context data](docs/context-data.md#the-map) |
+| `VitalStream:Map:Attribution` | none | The map's credit; required for a tile host other than OpenStreetMap's |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
@@ -161,7 +163,8 @@ the health port: when the public port is full, a probe sent there fails and a he
 
 The browser UI is Blazor with static server rendering only: each page is plain HTML and each action a form post with an
 antiforgery token. There is no interactive render mode, so no circuit, WebSocket or framework script, and no account
-data is held between requests. The only script is `wwwroot/js/passkeys.js` on the sign-in page. Every page needs a
+data is held between requests. The scripts are small files of the instance's own: passkeys on the sign-in page, a copy
+button for new credentials, and the interactive chart on the data page (`wwwroot/js/chart`). Every page needs a
 session unless it is marked `[PublicPage]` (only `/signin` is); without one the request is redirected before anything
 of the page runs. A form calls the same handler as the matching JSON route, behind the same per-client limit, so the
 answers and limits below apply to the pages too. The keys for antiforgery tokens live in memory, so a form left open
@@ -176,8 +179,9 @@ redirect starts at the root.
 | `/` | Overview: security notices and cancelling a pending reset or account deletion |
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
-| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large |
+| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large. With JavaScript the chart is [interactive](docs/data-chart.md): drag to select a range or to scale an axis, covering every sample of the range |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
+| `/context` | Location and device events of one day (UTC) as a list and, with JavaScript, the locations on a map. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Needs an unlocked session; the day is sent as a form |
 | `/security` | Passphrase change |
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
 | `/security/recover` | Recovery with the recovery code |
@@ -934,7 +938,8 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
 * **Traces:** only the tags listed in `Telemetry/SpanAllowListProcessor.cs` are kept, and a span with events or
   links is not exported. Review span names and the processor before adding an activity source.
 * **Content-Security-Policy:** no `unsafe-*` and no foreign sources, so pages have no inline script, style element or
-  `style` attribute. Adding an interactive Blazor render mode needs a reconnect dialog with its own stylesheet (the
+  `style` attribute. The one exception to "no foreign sources": with a map tile source set, `/context` alone allows images
+  from that one origin. Adding an interactive Blazor render mode needs a reconnect dialog with its own stylesheet (the
   .NET 10 template's `ReconnectModal`), no inline import map without a nonce, `frame-ancestors` set to `'none'` on
   the render mode, and the framework assets switched on again (`RequiresAspNetWebAssets`).
 * **Text on pages:** names, device models and anything else a client chose, and later every decrypted value, is
@@ -954,7 +959,8 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
 ## CI
 
 The `Main` workflow restores, builds and tests every pull request and every push to `main`, with the version taken
-from [GitVersion](https://gitversion.net/). It also builds the container image and smoke-tests it with a read-only
+from [GitVersion](https://gitversion.net/). The chart script's tests run on Node's own test runner, without packages:
+`node --test "test/js/*.test.mjs"` (Node 22.12 or later). It also builds the container image and smoke-tests it with a read-only
 filesystem. On pull requests, `OpenAPI breaking changes` compares `docs/openapi/v1.json` with the target branch's copy
 using [oasdiff](https://github.com/oasdiff/oasdiff) and fails on breaking changes. oasdiff runs as its release binary,
 pinned by version and the sha256 of its archive, without a token, so the specs are not sent anywhere. The smoke test uses
