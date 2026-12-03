@@ -96,10 +96,10 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
     }
 
     /// <summary>
-    /// The query of a view, newest first with one row to spare: only the needed columns, and the database itself keeps
+    /// The query of a view, newest first, <paramref name="take"/> rows (one to spare by default): only the needed columns, and the database itself keeps
     /// back every ciphertext above <see cref="MaxCiphertextBytes"/>.
     /// </summary>
-    public static IQueryable<SampleRow> Rows(VitalStreamDbContext context, Guid userId, SampleQuery query)
+    public static IQueryable<SampleRow> Rows(VitalStreamDbContext context, Guid userId, SampleQuery query, int take = MaxRows + 1)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);
@@ -107,7 +107,7 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             .Where(s => s.Type == query.Type && s.StartUs >= query.FromUs && s.StartUs < query.BeforeUs)
             .Where(s => query.AfterUuid == null || s.StartUs < query.AfterUs || (s.StartUs == query.AfterUs && s.Uuid.CompareTo(query.AfterUuid.Value) > 0))
             .OrderByDescending(s => s.StartUs).ThenBy(s => s.Uuid)
-            .Take(MaxRows + 1)
+            .Take(take)
             .Select(s => new SampleRow(
                 s.Uuid,
                 s.Type,
