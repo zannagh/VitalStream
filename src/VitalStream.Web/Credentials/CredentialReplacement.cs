@@ -18,12 +18,12 @@ public static class CredentialReplacement
     public static async Task<IReadOnlyList<string>?> GroupsAsync(
         Guid credentialId,
         IDbContextFactory<VitalStreamDbContext> contexts,
-        CredentialIntegrity integrity,
+        CredentialGuard guard,
         CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         var row = await context.ApiCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.Id == credentialId, cancellationToken);
-        if (row is null || row.RevokedAt is not null || !integrity.Verify(row) || !IsReadOnly(row.Scopes))
+        if (row is null || !guard.IsSound(row) || !IsReadOnly(row.Scopes))
         {
             return null;
         }
@@ -44,5 +44,5 @@ public static class CredentialReplacement
     }
 
     public static bool IsReadOnly(IReadOnlyList<string> scopes) =>
-        scopes.Count > 0 && scopes.All(s => s.StartsWith(CredentialScopes.ReadPrefix, StringComparison.Ordinal));
+        scopes.Count > 0 && scopes.All(s => s?.StartsWith(CredentialScopes.ReadPrefix, StringComparison.Ordinal) == true);
 }

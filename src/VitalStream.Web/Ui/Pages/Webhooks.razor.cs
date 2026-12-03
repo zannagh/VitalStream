@@ -138,9 +138,9 @@ public partial class Webhooks
     {
         var reason = Http.Request.Form["Reason"].ToString();
         var leaked = reason == RevokeRequest.Leaked;
-        Task<IResult> Delete() => WebhookEndpoints.DeleteAsync(Field("Webhook"), new RevokeRequest(reason), Viewer, Vault, Lifecycle, Http.RequestAborted);
+        Task<IResult> Delete() => WebhookEndpoints.DeleteAsync(Field("Webhook"), new RevokeRequest(reason), Viewer, Vault, Deletion, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Delete) : await Actions.PostAsync(Http, Delete);
-        Finish(outcome, leaked ? "leaked" : "deleted", "It was stopped, but a data group could not get a new key. Unlock again and delete it again.");
+        Finish(outcome, leaked ? "leaked" : "deleted", "It was stopped, but deleting it could not be finished. Unlock again and delete it again. If that does not help, replace all your keys.");
     }
 
     private async Task ActAsync()

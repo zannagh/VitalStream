@@ -9,7 +9,7 @@ public enum ManualOutcome
 
     NotFound,
 
-    /// <summary>The webhook is paused or stopped.</summary>
+    /// <summary>The webhook may not send this now.</summary>
     NotActive,
 
     /// <summary>The account asked for too many within a minute.</summary>

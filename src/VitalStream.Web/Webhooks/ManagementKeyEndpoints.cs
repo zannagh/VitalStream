@@ -25,7 +25,7 @@ public static class ManagementKeyEndpoints
     }
 
     internal static async Task<IResult> ListAsync(
-        RequestUser user, IDbContextFactory<VitalStreamDbContext> contexts, CredentialIntegrity integrity, TimeProvider time, CancellationToken cancellationToken)
+        RequestUser user, IDbContextFactory<VitalStreamDbContext> contexts, CredentialGuard guard, TimeProvider time, CancellationToken cancellationToken)
     {
         if (user.UserId is null)
         {
@@ -34,10 +34,11 @@ public static class ManagementKeyEndpoints
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
+        await MalformedScopes.EmptyAsync(context, user.UserId.Value, cancellationToken);
         var rows = await context.ApiCredentials.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync(cancellationToken);
         return Results.Ok(rows
             .Where(c => CredentialScopes.IsManagement(c.Scopes))
-            .Select(c => new ManagementKeyView(c.Id, c.Name, c.Scopes, State(c, integrity, epoch, time.GetUtcNow()), c.CreatedAt, c.ExpiresAt, c.LastUsedAt))
+            .Select(c => new ManagementKeyView(c.Id, c.Name, [.. c.Scopes.Where(s => s is not null)], State(c, guard, epoch, time.GetUtcNow()), c.CreatedAt, c.ExpiresAt, c.LastUsedAt))
             .ToList());
     }
 
@@ -59,10 +60,11 @@ public static class ManagementKeyEndpoints
             : Results.Conflict();
     }
 
-    private static string State(ApiCredential credential, CredentialIntegrity integrity, int epoch, DateTimeOffset now) => credential switch
+    private static string State(ApiCredential credential, CredentialGuard guard, int epoch, DateTimeOffset now) => credential switch
     {
-        _ when !integrity.Verify(credential) => "tampered",
-        { RevokedAt: not null } => "revoked",
+        _ when !guard.IsAuthentic(credential) => "tampered",
+        _ when guard.Check(credential) == KeyStanding.Ended => "revoked",
+        _ when !guard.IsAnchorReadable => "stopped",
         _ when credential.KeyEpoch != epoch => "stopped",
         _ when credential.ExpiresAt <= now => "expired",
         _ => "active",

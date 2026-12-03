@@ -107,9 +107,9 @@ public static class ApiWebhookEndpoints
 
     /// <summary>Makes a new signing secret, which the answer holds, once; can change the receiver key and the groups too.</summary>
     private static async Task<IResult> RotateAsync(
-        Guid id, ApiWebhookReissue body, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        Guid id, ApiWebhookReissue body, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
-        if (await RefusalAsync(id, caller, contexts, cancellationToken) is { } refusal)
+        if (await RefusalAsync(id, caller, contexts, gate, cancellationToken) is { } refusal)
         {
             return refusal;
         }
@@ -144,32 +144,32 @@ public static class ApiWebhookEndpoints
     private static AgentKeySource? Source(ApiCaller caller, Guid credentialId, IReadOnlyList<AgentWrap>? wraps) =>
         credentialId != Guid.Empty && wraps is { Count: > 0 and <= AgentKeySource.MaxWraps } ? new AgentKeySource(caller.Credential, credentialId, wraps) : null;
 
-    private static Task<IResult> PauseAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
-        SetPausedAsync(id, true, caller, contexts, webhooks, cancellationToken);
+    private static Task<IResult> PauseAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
+        SetPausedAsync(id, true, caller, contexts, gate, webhooks, cancellationToken);
 
-    private static Task<IResult> ResumeAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
-        SetPausedAsync(id, false, caller, contexts, webhooks, cancellationToken);
+    private static Task<IResult> ResumeAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
+        SetPausedAsync(id, false, caller, contexts, gate, webhooks, cancellationToken);
 
     private static async Task<IResult> SetPausedAsync(
-        Guid id, bool paused, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        Guid id, bool paused, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
-        if (await RefusalAsync(id, caller, contexts, cancellationToken) is { } refusal)
+        if (await RefusalAsync(id, caller, contexts, gate, cancellationToken) is { } refusal)
         {
             return refusal;
         }
 
         return await webhooks.SetPausedByKeyAsync(caller.Credential.UserId, id, paused, cancellationToken) switch
         {
-            KeyPauseOutcome.Done => Results.NoContent(),
-            KeyPauseOutcome.NotFound => Results.NotFound(),
+            PauseOutcome.Done => Results.NoContent(),
+            PauseOutcome.NotFound => Results.NotFound(),
             _ => Results.Conflict(),
         };
     }
 
     private static async Task<IResult> DeleteAsync(
-        Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, WebhookDeletion webhooks, CancellationToken cancellationToken)
     {
-        if (await RefusalAsync(id, caller, contexts, cancellationToken) is { } refusal)
+        if (await RefusalAsync(id, caller, contexts, gate, cancellationToken) is { } refusal)
         {
             return refusal;
         }
@@ -180,16 +180,16 @@ public static class ApiWebhookEndpoints
     }
 
     private static async Task<IResult> PingAsync(
-        Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookManualDeliveries manual, CancellationToken cancellationToken) =>
-        await RefusalAsync(id, caller, contexts, cancellationToken)
+        Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, WebhookManualDeliveries manual, CancellationToken cancellationToken) =>
+        await RefusalAsync(id, caller, contexts, gate, cancellationToken)
             ?? WebhookDeliveryEndpoints.Answer(await manual.PingAsync(caller.Credential.UserId, id, cancellationToken));
 
     private static async Task<IResult> RedeliverAsync(
-        Guid id, Guid deliveryId, ApiCaller caller, BoundContextFactory contexts, WebhookManualDeliveries manual, CancellationToken cancellationToken) =>
-        await RefusalAsync(id, caller, contexts, cancellationToken)
+        Guid id, Guid deliveryId, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, WebhookManualDeliveries manual, CancellationToken cancellationToken) =>
+        await RefusalAsync(id, caller, contexts, gate, cancellationToken)
             ?? WebhookDeliveryEndpoints.Answer(await manual.RedeliverAsync(caller.Credential.UserId, id, deliveryId, cancellationToken));
 
-    private static async Task<IResult> DeliveriesAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
+    private static async Task<IResult> DeliveriesAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, CancellationToken cancellationToken)
     {
         if (!Has(caller, CredentialScopes.ReadDeliveries))
         {
@@ -197,13 +197,13 @@ public static class ApiWebhookEndpoints
         }
 
         await using var context = contexts.For(caller.Credential.UserId);
-        return await IsVisibleAsync(id, caller, context, cancellationToken) && await WebhookDeliveryEndpoints.LogAsync(context, id, cancellationToken) is { } log
+        return await IsVisibleAsync(id, caller, context, gate, cancellationToken) && await WebhookDeliveryEndpoints.LogAsync(context, id, cancellationToken) is { } log
             ? Results.Ok(log)
             : Results.NotFound();
     }
 
     // Null when the key may change this webhook.
-    private static async Task<IResult?> RefusalAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
+    private static async Task<IResult?> RefusalAsync(Guid id, ApiCaller caller, BoundContextFactory contexts, WebhookGate gate, CancellationToken cancellationToken)
     {
         if (!MayManage(caller))
         {
@@ -211,11 +211,16 @@ public static class ApiWebhookEndpoints
         }
 
         await using var context = contexts.For(caller.Credential.UserId);
-        return await IsVisibleAsync(id, caller, context, cancellationToken) ? null : Results.NotFound();
+        return await IsVisibleAsync(id, caller, context, gate, cancellationToken) ? null : Results.NotFound();
     }
 
-    private static async Task<bool> IsVisibleAsync(Guid id, ApiCaller caller, VitalStreamDbContext context, CancellationToken cancellationToken)
+    private static async Task<bool> IsVisibleAsync(Guid id, ApiCaller caller, VitalStreamDbContext context, WebhookGate gate, CancellationToken cancellationToken)
     {
+        if (await WebhookLifecycle.StandingAsync(context, gate, id, cancellationToken) != KeyStanding.Sound)
+        {
+            return false;
+        }
+
         var scopes = await context.Webhooks.Where(h => h.Id == id)
             .Join(context.ApiCredentials, h => h.CredentialId, c => c.Id, (_, c) => c.Scopes)
             .SingleOrDefaultAsync(cancellationToken);
@@ -228,7 +233,16 @@ public static class ApiWebhookEndpoints
         await using var context = contexts.For(caller.Credential.UserId);
         var granted = CredentialScopes.GrantGroups(caller.Credential.Scopes).Select(TypeGroupNames.NameOf).ToHashSet(StringComparer.Ordinal);
         var all = await WebhookViews.ListAsync(context, gate, time, cancellationToken);
-        return [.. all.Where(h => h.Groups.Count > 0 && h.Groups.All(granted.Contains))];
+        var visible = new List<WebhookView>();
+        foreach (var hook in all.Where(h => h.Groups.Count > 0 && h.Groups.All(granted.Contains)))
+        {
+            if (await WebhookLifecycle.StandingAsync(context, gate, hook.Id, cancellationToken) == KeyStanding.Sound)
+            {
+                visible.Add(hook);
+            }
+        }
+
+        return visible;
     }
 
     private static bool MayGrant(ApiCaller caller, IEnumerable<TypeGroup> groups) =>
