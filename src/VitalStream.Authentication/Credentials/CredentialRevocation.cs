@@ -38,7 +38,7 @@ public sealed class CredentialRevocation(
     public Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken) =>
         RevokeAllAsync(userId, sessionId, [credentialId], asLeaked, everyGroup: false, cancellationToken);
 
-    /// <summary>Revokes all of them; as leaked, each group any of them could read is rotated once, or every group there is.</summary>
+    /// <summary>Revokes all of them; as leaked, each group any of them could read is rotated once, or every group there is (always for a webhook's or a management key).</summary>
     public async Task<RevokeOutcome> RevokeAllAsync(
         Guid userId, Guid sessionId, IReadOnlyList<Guid> credentialIds, bool asLeaked, bool everyGroup, CancellationToken cancellationToken)
     {
@@ -73,10 +73,6 @@ public sealed class CredentialRevocation(
         foreach (var credential in ended.Where(c => CredentialScopes.IsManagement(c.Scopes) || !integrity.Verify(c)))
         {
             anchors.MarkManagementKeyLeaked(userId, credential.Id);
-
-            // The rows of what it made may be hidden, and may have more groups than it had, so none of them says which ones.
-            // A key that only reads logs, by its tag, made nothing.
-            everyGroup |= !integrity.Verify(credential) || credential.Scopes.Contains(CredentialScopes.ManageWebhooks);
         }
 
         foreach (var credential in ended)
@@ -85,7 +81,9 @@ public sealed class CredentialRevocation(
         }
 
         await using var context = contexts.For(userId);
-        if (everyGroup)
+
+        // A webhook's key, or a management key: an earlier key, or a webhook it made, whose rows may be hidden, may have had any group.
+        if (everyGroup || ended.Exists(c => CredentialScopes.IsHook(c.Scopes) || CredentialScopes.IsManagement(c.Scopes)))
         {
             readable.UnionWith(await context.GroupKeys.Select(g => g.Group).Distinct().ToListAsync(cancellationToken));
         }
