@@ -11,8 +11,9 @@ namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
 /// Tags and checks what decides where a webhook delivers and with which keys, <c>canon("VS1", "webhook-row", id,
-/// user_id, credential_id, url, sealed_signing_key[, created_by])</c>, under a key derived from the instance pepper. A database writer
-/// cannot point a hook elsewhere or give it other key material. Progress, state and failures stay outside the tag.
+/// user_id, credential_id, url, sealed_signing_key, start_seq[, created_by])</c>, under a key derived from the instance
+/// pepper. A database writer cannot point a hook elsewhere, give it other key material, or make it send changes from before
+/// it was made. Progress, state and failures stay outside the tag; the owner's pause is anchored outside the database.
 /// </summary>
 public sealed class WebhookIntegrity(InstanceKeys instance)
 {
@@ -33,7 +34,8 @@ public sealed class WebhookIntegrity(InstanceKeys instance)
             .Add(webhook.UserId)
             .Add(webhook.CredentialId)
             .Add(webhook.Url)
-            .Add(webhook.SealedSigningKey);
+            .Add(webhook.SealedSigningKey)
+            .Add(webhook.StartSeq);
         return (webhook.CreatedBy is { } creator ? writer.Add(creator) : writer).ToArray();
     }
 }
