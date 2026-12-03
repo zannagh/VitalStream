@@ -30,8 +30,9 @@ public sealed class WebhookDeletion(BoundContextFactory contexts, WebhookGate ga
         anchors.DeleteWebhook(userId, webhookId);
         var found = await FindAsync(userId, webhookId, cancellationToken);
 
+        // As leaked, every group: an earlier key of it, whose rows may be hidden, may have had any.
         // A failed rotation leaves the (stopped) hook listed, so the owner can ask again.
-        var outcome = await revocation.RevokeAllAsync(userId, sessionId, found.Keys, asLeaked, found.EveryGroup, cancellationToken);
+        var outcome = await revocation.RevokeAllAsync(userId, sessionId, found.Keys, asLeaked, everyGroup: true, cancellationToken);
         if (outcome != RevokeOutcome.Revoked)
         {
             return outcome;
@@ -75,10 +76,8 @@ public sealed class WebhookDeletion(BoundContextFactory contexts, WebhookGate ga
             anchors.DeleteWebhook(webhook.UserId, other);
         }
 
-        // Any other key may be an older one, whose rows are genuine but whose groups are not all: then every group counts.
-        var current = whole && gate.Check(webhook!, named!, deleting: true) == KeyStanding.Sound;
         var isKnown = webhook is null || gate.IsOwnRow(webhook) || keys.Any(c => c.WebhookId == webhook.Id && guard.IsAuthentic(c));
-        return new DeletedKeys([.. keys.Select(c => c.Id)], isKnown, !current);
+        return new DeletedKeys([.. keys.Select(c => c.Id)], isKnown);
     }
 
     private async Task RemoveAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken)
