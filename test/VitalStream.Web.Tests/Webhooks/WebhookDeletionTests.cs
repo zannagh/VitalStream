@@ -142,7 +142,10 @@ public sealed class WebhookDeletionTests
 
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         Assert.True(anchors.IsCredentialRevoked(userId, live.Id) && anchors.IsWebhookDeleted(userId, id));
-        Assert.Equal("tampered", await StateAsync(browser, made));
+
+        // Nothing can ever be learned about it, so the row goes: it must not stay listed and use up a place.
+        Assert.Empty((await ListedAsync(browser)).EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await DeleteAsync(browser, made, "leaked")).StatusCode);
     }
 
     [PostgresFact]
