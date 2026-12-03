@@ -127,7 +127,7 @@ public sealed class SeriesLimitTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, server.StatusCode);
     }
 
-    private static IdentityHost Start(SampleRangeLimits limits) =>
+    internal static IdentityHost Start(SampleRangeLimits limits) =>
         IdentityHost.Start(services => services.Replace(ServiceDescriptor.Singleton(limits)));
 
     private static long? Covered(JsonElement view) =>

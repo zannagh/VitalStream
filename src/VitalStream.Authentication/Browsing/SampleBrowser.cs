@@ -49,7 +49,7 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
                 await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
                 await context.Database.ExecuteSqlAsync(
                     $"SELECT set_config('statement_timeout', {(long)TypesTimeout.TotalMilliseconds + "ms"}, true)", cancellationToken);
-                var types = await Live(context, userId)
+                var types = await Live(context.Samples, userId)
                     .GroupBy(s => s.Type)
                     .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(s => s.StartUs), Last = g.Max(s => s.StartUs), Uploaded = g.Max(s => s.UploadedAt) })
                     .OrderBy(t => t.Type)
@@ -96,14 +96,30 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
     }
 
     /// <summary>
-    /// The query of a view, newest first, <paramref name="take"/> rows (one to spare by default): only the needed columns, and the database itself keeps
-    /// back every ciphertext above <see cref="MaxCiphertextBytes"/>.
+    /// The query of a view, newest first, <paramref name="take"/> rows (one to spare by default): only the needed columns,
+    /// and the database itself keeps back every ciphertext above <see cref="MaxCiphertextBytes"/>.
     /// </summary>
     public static IQueryable<SampleRow> Rows(VitalStreamDbContext context, Guid userId, SampleQuery query, int take = MaxRows + 1)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(query);
-        return Live(context, userId)
+        return Newest(Live(context.Samples, userId), query, take);
+    }
+
+    /// <summary>
+    /// Like <see cref="Rows"/>, of only those samples of the query that started before <paramref name="atUs"/> and still
+    /// run at it, found by the span index (it matches the <c>ApiReadIndexes</c> migration), so older history is not walked.
+    /// </summary>
+    public static IQueryable<SampleRow> RunningRows(VitalStreamDbContext context, Guid userId, long atUs, SampleQuery query, int take)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(query);
+        var running = context.Samples.FromSql($"SELECT * FROM samples WHERE numrange(start_us::numeric, end_us::numeric, '()') @> {atUs}::numeric");
+        return Newest(Live(running, userId), query, take);
+    }
+
+    private static IQueryable<SampleRow> Newest(IQueryable<Sample> samples, SampleQuery query, int take) =>
+        samples
             .Where(s => s.Type == query.Type && s.StartUs >= query.FromUs && s.StartUs < query.BeforeUs)
             .Where(s => query.AfterUuid == null || s.StartUs < query.AfterUs || (s.StartUs == query.AfterUs && s.Uuid.CompareTo(query.AfterUuid.Value) > 0))
             .OrderByDescending(s => s.StartUs).ThenBy(s => s.Uuid)
@@ -119,8 +135,7 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
                 s.Nonce,
                 s.Ciphertext!.Length <= MaxCiphertextBytes ? s.Ciphertext : null,
                 s.Ciphertext!.Length > MaxCiphertextBytes));
-    }
 
-    private static IQueryable<Sample> Live(VitalStreamDbContext context, Guid userId) =>
-        context.Samples.AsNoTracking().Where(s => s.UserId == userId && s.DeletedAt == null && s.Ciphertext != null);
+    private static IQueryable<Sample> Live(IQueryable<Sample> samples, Guid userId) =>
+        samples.AsNoTracking().Where(s => s.UserId == userId && s.DeletedAt == null && s.Ciphertext != null);
 }

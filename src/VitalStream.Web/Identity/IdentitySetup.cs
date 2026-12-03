@@ -86,10 +86,10 @@ public static class IdentitySetup
         account.MapReset();
         account.MapDeletion();
         account.MapExport();
-        account.MapSeries();
         account.MapNotices();
         account.MapDevices();
         account.MapDeviceData();
         account.MapCredentials();
+        app.MapSeries(limiters);
     }
 }

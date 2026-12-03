@@ -7,7 +7,9 @@ namespace VitalStream.Web.Series;
 /// The answer of a series read: either every number as a point (<see cref="Mode"/> <see cref="Raw"/>) or, above
 /// <see cref="SeriesBucketing.MaxRawPoints"/> of them, buckets of <see cref="BucketUs"/> (<see cref="Buckets"/>), both
 /// oldest first. <see cref="Limit"/> names the limit that ended the read early (rows, bytes or time): samples older than
-/// <see cref="CoveredFromUs"/>, and possibly some at it, are then missing. Never prints its values.
+/// <see cref="CoveredFromUs"/>, and possibly some at it, are then missing; when that equals <see cref="FromUs"/>, only
+/// samples that started before the range are. <see cref="StartedBefore"/> counts the numbers of samples that started
+/// before the range and run into it; they are in the series, in buckets as at its start. Never prints its values.
 /// </summary>
 public sealed record SeriesView(
     string Mode,
@@ -21,7 +23,8 @@ public sealed record SeriesView(
     long BucketUs,
     SeriesOmitted Omitted,
     string? Limit,
-    long? CoveredFromUs)
+    long? CoveredFromUs,
+    int StartedBefore)
 {
     public const string Raw = "raw";
 
