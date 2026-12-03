@@ -7,8 +7,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Keys;
+using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Series;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Series.SeriesCalls;
@@ -64,7 +66,9 @@ public sealed class SeriesLimitTests
     [PostgresFact]
     public async Task PastTheDeadline_TheServerSaysUnavailable()
     {
-        await using var host = Start(Small with { Deadline = TimeSpan.Zero });
+        await using var host = IdentityHost.Start(services => services
+            .Replace(ServiceDescriptor.Singleton(Small with { Deadline = TimeSpan.Zero }))
+            .ConfigureDbContext<VitalStreamDbContext>(options => options.AddInterceptors(new HeldSnapshots())));
         var (userId, browser, phone) = await PairedAsync(host);
         await UploadAsync(host, userId, phone, 3, Number);
         await browser.UseTokenAsync();
