@@ -107,6 +107,24 @@ public sealed class WebhookDeletionTests
         Assert.All(newest, epoch => Assert.Equal(2, epoch));
     }
 
+    /// <summary>An earlier key of it, whose rows may be hidden, may have had any group.</summary>
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnUntouchedHook_LeakedChangesEveryGroup(bool byItsKey)
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (id, secret) = await CreatedAsync(browser, "sleep");
+
+        using var answer = byItsKey ? await CredentialFlows.RevokeAsync(browser, CredentialId(secret), "leaked") : await DeleteAsync(browser, id, "leaked");
+
+        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
+        await using var after = host.Contexts.For(userId);
+        var newest = await after.GroupKeys.GroupBy(g => g.Group).Select(g => g.Max(k => k.GroupEpoch)).ToListAsync();
+        Assert.All(newest, epoch => Assert.Equal(2, epoch));
+    }
+
     [PostgresFact]
     public async Task ARowUnderAMadeUpId_IsNoSuccess()
     {
