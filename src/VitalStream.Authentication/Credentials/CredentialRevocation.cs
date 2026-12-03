@@ -162,9 +162,6 @@ public sealed class CredentialRevocation(
 
             var authentic = integrity.Verify(credential);
             credential.RevokedAt = now;
-            credential.AccessWrapNonce = null;
-            credential.AccessWrapCiphertext = null;
-            credential.SealedAccessKey = null;
             credential.RowMac = authentic ? integrity.Tag(credential) : null;
             context.Notices.Add(NoticeRows.New(userId, RevokedNotice(credential.Scopes), now, credentialId: credentialId));
             await context.SaveChangesAsync(cancellationToken);

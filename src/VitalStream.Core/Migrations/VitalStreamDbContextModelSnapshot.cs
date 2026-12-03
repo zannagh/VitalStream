@@ -29,14 +29,6 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<byte[]>("AccessWrapCiphertext")
-                        .HasColumnType("bytea")
-                        .HasColumnName("access_wrap_ciphertext");
-
-                    b.Property<byte[]>("AccessWrapNonce")
-                        .HasColumnType("bytea")
-                        .HasColumnName("access_wrap_nonce");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -96,10 +88,6 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("scopes");
 
-                    b.Property<byte[]>("SealedAccessKey")
-                        .HasColumnType("bytea")
-                        .HasColumnName("sealed_access_key");
-
                     b.Property<Guid>("UserId")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid")
@@ -119,8 +107,6 @@ namespace VitalStream.Core.Migrations
                     b.ToTable("api_credentials", null, t =>
                         {
                             t.HasCheckConstraint("ck_api_credentials_cause_revoked", "NOT revoked_for_cause OR revoked_at IS NOT NULL");
-
-                            t.HasCheckConstraint("ck_api_credentials_revoked_keys", "revoked_at IS NULL OR (access_wrap_nonce IS NULL AND access_wrap_ciphertext IS NULL AND sealed_access_key IS NULL)");
                         });
 
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");

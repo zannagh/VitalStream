@@ -36,8 +36,6 @@ public sealed class CredentialKeyTests
         var row = await RowAsync(host, userId, id);
         var secret = Secret(credential);
         Assert.Equal(CredentialWraps.ComputeVerifier(secret, id), row.Verifier);
-        Assert.Null(row.SealedAccessKey);
-        Assert.Null(row.AccessWrapCiphertext);
     }
 
     [PostgresFact]
@@ -191,10 +189,7 @@ public sealed class CredentialKeyTests
             // The database allows the mark only on a revoked row, so the writer marks it revoked too, keeping its wraps.
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, DateTimeOffset.UtcNow)
-                .SetProperty(c => c.RevokedForCause, true)
-                .SetProperty(c => c.AccessWrapNonce, (byte[]?)null)
-                .SetProperty(c => c.AccessWrapCiphertext, (byte[]?)null)
-                .SetProperty(c => c.SealedAccessKey, (byte[]?)null));
+                .SetProperty(c => c.RevokedForCause, true));
         }
 
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id, "leaked")).StatusCode);

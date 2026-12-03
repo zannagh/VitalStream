@@ -183,8 +183,6 @@ public sealed class ManagementApiTests
 
         foreach (var row in new[] { await CredentialFlows.RowAsync(stage.Host, stage.UserId, keyId), (await WebhookFlows.RowsAsync(stage.Host, stage.UserId, id)).Credential })
         {
-            Assert.Null(row.SealedAccessKey);
-            Assert.Null(row.AccessWrapCiphertext);
             Assert.NotNull(row.PublicKey);
         }
     }

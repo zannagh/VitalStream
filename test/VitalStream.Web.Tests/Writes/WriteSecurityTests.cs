@@ -78,10 +78,7 @@ public sealed class WriteSecurityTests
         {
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, before.RevokedAt)
-                .SetProperty(c => c.RowMac, before.RowMac)
-                .SetProperty(c => c.AccessWrapNonce, before.AccessWrapNonce)
-                .SetProperty(c => c.AccessWrapCiphertext, before.AccessWrapCiphertext)
-                .SetProperty(c => c.SealedAccessKey, before.SealedAccessKey));
+                .SetProperty(c => c.RowMac, before.RowMac));
             context.KeyWraps.AddRange(wraps);
             await context.SaveChangesAsync();
         }
