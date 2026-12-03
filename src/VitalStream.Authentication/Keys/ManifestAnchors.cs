@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Manifest;
@@ -136,6 +137,22 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         }
     }
 
+    /// <summary>Whether the anchor file exists and holds what this server writes; a file that does not is marked lost.</summary>
+    public bool IsUsable()
+    {
+        lock (gate)
+        {
+            try
+            {
+                return Load().Count > 0;
+            }
+            catch (Exception exception) when (exception is InvalidDataException or JsonException)
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>Whether the anchor file exists at all; without it every account adopts its stored manifest once.</summary>
     public bool FileExists() => File.Exists(options.Value.AnchorFile);
 
@@ -153,6 +170,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         GrantsWithdrawnAt = entry?.GrantsWithdrawnAt,
         RevokedCredentials = new Dictionary<Guid, DateTimeOffset>(entry?.RevokedCredentials ?? []),
         PausedWebhooks = [.. entry?.PausedWebhooks ?? []],
+        DeletedWebhooks = [.. entry?.DeletedWebhooks ?? []],
     };
 
     // Whichever path makes a manifest the committed one (Confirm, or Check finding it stored), a new identity key
@@ -184,7 +202,25 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         return new ManifestAnchor(manifest.Counter, SHA256.HashData(signedManifest), manifest.KeyEpoch, groups, manifest.IdentityPublicKey);
     }
 
-    private Dictionary<Guid, AnchorEntry> Load() => entries ??= DurableJsonFile.Read<AnchorEntry>(options.Value.AnchorFile);
+    // An existing file that cannot be what was written is a lost one, never a fresh one. It was never written empty.
+    private Dictionary<Guid, AnchorEntry> Load()
+    {
+        if (entries is not null)
+        {
+            return entries;
+        }
+
+        try
+        {
+            var read = DurableJsonFile.Read<AnchorEntry>(options.Value.AnchorFile);
+            return entries = read.Count > 0 || !FileExists() ? read : throw new InvalidDataException("The anchor file holds no entries.");
+        }
+        catch (Exception exception) when (exception is InvalidDataException or JsonException)
+        {
+            MarkLost();
+            throw;
+        }
+    }
 
     // Called under the lock with a fresh entry; a failed write leaves memory as it was.
     private void Store(Guid userId, AnchorEntry entry)

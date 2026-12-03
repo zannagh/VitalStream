@@ -80,10 +80,10 @@ public static class CredentialScopes
     /// The types a credential with <paramref name="scopes"/> may write: each group scope expanded to its standard types
     /// that the allow-list can write, plus each single type scope that is on the allow-list. Sorted.
     /// </summary>
-    public static IReadOnlyList<string> WritableTypes(IEnumerable<string> scopes) =>
+    public static IReadOnlyList<string> WritableTypes(IEnumerable<string?> scopes) =>
         [.. scopes
-            .Where(s => s.StartsWith(WritePrefix, StringComparison.Ordinal))
-            .Select(s => s[WritePrefix.Length..])
+            .Where(s => s?.StartsWith(WritePrefix, StringComparison.Ordinal) == true)
+            .Select(s => s![WritePrefix.Length..])
             .SelectMany(w => TypeGroupNames.TryParse(w, out _) ? GroupTypes(w) : IsWritable(w) ? [w] : [])
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];
@@ -92,20 +92,20 @@ public static class CredentialScopes
     public static IReadOnlyList<string> GroupTypes(string group) => [.. WriteTiers.StandardTypes(group).Where(IsWritable)];
 
     /// <summary>The groups a credential with <paramref name="scopes"/> may read.</summary>
-    public static IReadOnlyList<TypeGroup> ReadGroups(IEnumerable<string> scopes) => Groups(scopes, ReadPrefix);
+    public static IReadOnlyList<TypeGroup> ReadGroups(IEnumerable<string?> scopes) => Groups(scopes, ReadPrefix);
 
-    public static bool IsHook(IEnumerable<string> scopes) => scopes.Any(s => s.StartsWith(HookPrefix, StringComparison.Ordinal));
+    public static bool IsHook(IEnumerable<string?> scopes) => scopes.Any(s => s?.StartsWith(HookPrefix, StringComparison.Ordinal) == true);
 
     /// <summary>The groups a webhook with <paramref name="scopes"/> delivers.</summary>
-    public static IReadOnlyList<TypeGroup> HookGroups(IEnumerable<string> scopes) => Groups(scopes, HookPrefix);
+    public static IReadOnlyList<TypeGroup> HookGroups(IEnumerable<string?> scopes) => Groups(scopes, HookPrefix);
 
     /// <summary>Every group whose keys a credential with <paramref name="scopes"/> is given, of whatever kind it is.</summary>
-    public static IReadOnlyList<TypeGroup> AllGroups(IReadOnlyCollection<string> scopes) => [.. ReadGroups(scopes).Union(HookGroups(scopes))];
+    public static IReadOnlyList<TypeGroup> AllGroups(IReadOnlyCollection<string?> scopes) => [.. ReadGroups(scopes).Union(HookGroups(scopes))];
 
-    private static IReadOnlyList<TypeGroup> Groups(IEnumerable<string> scopes, string prefix) =>
+    private static IReadOnlyList<TypeGroup> Groups(IEnumerable<string?> scopes, string prefix) =>
         [.. scopes
-            .Where(s => s.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(s => TypeGroupNames.TryParse(s[prefix.Length..], out var group) ? group : (TypeGroup?)null)
+            .Where(s => s?.StartsWith(prefix, StringComparison.Ordinal) == true)
+            .Select(s => TypeGroupNames.TryParse(s![prefix.Length..], out var group) ? group : (TypeGroup?)null)
             .OfType<TypeGroup>()
             .Distinct()];
 
