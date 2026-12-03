@@ -105,6 +105,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("verifier");
 
+                    b.Property<Guid?>("WebhookId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("webhook_id");
+
                     b.HasKey("Id");
 
                     b.ToTable("api_credentials", null, t =>

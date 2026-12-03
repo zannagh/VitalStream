@@ -31,6 +31,9 @@ public sealed class ApiCredential
     /// </summary>
     public byte[]? PublicKey { get; set; }
 
+    /// <summary>Gets or sets the webhook this is a key of, under the tag; null for an API key. The webhook's row may be gone.</summary>
+    public Guid? WebhookId { get; set; }
+
     /// <summary>Gets or sets the nonce of the access key wrapped under the secret's KEK; null once revoked.</summary>
     public byte[]? AccessWrapNonce { get; set; }
 

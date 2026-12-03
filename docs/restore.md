@@ -52,7 +52,8 @@ server can no longer revoke those grants.
 
 ## Lost files volume
 
-With manifests in the database and no anchor file, the host stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`) and
+With manifests in the database and no anchor file, or one that exists but is empty or damaged (`null`, `{}`), the host
+stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`) and
 writes `<anchor file>.lost`. Restore the volume if you can. Otherwise check each account's keys, with the app stopped,
 before you set that option to `false` or remove the marker (README, Devices). While the marker exists, resets are not
 carried out, and recoveries and pairing are refused. Grants are not rebuilt: **pair phones again** (until then they
@@ -69,6 +70,10 @@ Use the same instance key file and the same public origin (passkeys are bound to
 
 These come from the app README. Which apply depends on the version you come from. Tell users before the upgrade, and
 back up both parts first. This runbook has no downgrade of the schema: to go back, restore the backup taken before.
+
+**Never start an older version on a newer anchor file.** An older version does not know the lists of paused and deleted
+webhooks and leaked management keys, and drops them the first time it writes the file. Going back loses them: check or
+delete every webhook afterwards, and change the keys of the groups they had.
 
 - **Sessions end** and **unused invite and pairing codes are voided** when moving to the version with tagged, keyed
   session and code rows: sign in again and issue new codes.
