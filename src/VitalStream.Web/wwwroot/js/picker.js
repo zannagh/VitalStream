@@ -36,10 +36,9 @@ export function start(root) {
 
   // A press with the pointer shows the type at once. Arrow keys only move between types: detail is 0 for them.
   root.addEventListener("click", (event) => {
-    const type = event.target.closest?.(".picker-type");
-    if (type && event.detail > 0 && event.target.tagName !== "INPUT") {
-      type.querySelector("input").checked = true;
-      type.closest("form").requestSubmit(document.getElementById("show-button"));
+    const choice = event.target;
+    if (choice.name === "Type" && event.detail > 0) {
+      choice.form.requestSubmit(document.getElementById("show-button"));
     }
   });
 }
