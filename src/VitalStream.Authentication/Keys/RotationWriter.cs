@@ -97,7 +97,7 @@ public sealed class RotationWriter(
     // stopped credential (stale: its epoch is the old one), and the owner is told about each by name.
     private static async Task StopCredentialsAsync(VitalStreamDbContext context, PreparedRotation rotation, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        await MalformedScopes.EmptyAsync(context, rotation.UserId, cancellationToken);
+        await DamagedRows.MarkAsync(context, rotation.UserId, cancellationToken);
         var stopped = await context.ApiCredentials.Where(c => c.RevokedAt == null && c.KeyEpoch < rotation.KeyEpoch).ToListAsync(cancellationToken);
         foreach (var credential in stopped)
         {
