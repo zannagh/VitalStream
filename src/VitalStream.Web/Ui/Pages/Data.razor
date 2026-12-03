@@ -40,7 +40,7 @@ else
     <TypeTable Types="types" />
 }
 
-<form method="post" @formname="show" @onsubmit="ShowAsync">
+<form method="post" id="show-form" @formname="show" @onsubmit="ShowAsync">
     <AntiforgeryToken />
     @if (types is { Count: > 0 })
     {
@@ -64,18 +64,25 @@ else
 {
     <section aria-labelledby="result-title">
         <h2 id="result-title">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples") of <bdi>@Type</bdi></h2>
+        @if (!string.IsNullOrEmpty(Range))
+        {
+            <p>From @SampleTime.Text(shownRange.FromUs) to before @SampleTime.Text(shownRange.BeforeUs) UTC, as selected in the chart.</p>
+        }
         @if (shown.MoreExist)
         {
             <p>Only the newest @SampleBrowser.MaxRows are shown. Pick an earlier last day to see older ones.</p>
         }
-        @if (SampleChart.For(shown.Samples) is { } chart)
-        {
-            <ChartView Chart="chart" />
-        }
-        else if (shown.Samples.Count > 1)
-        {
-            <p class="hint">No chart: it needs at least two numbers in the same unit.</p>
-        }
+        <div data-static-chart>
+            @if (SampleChart.For(shown.Samples) is { } chart)
+            {
+                <ChartView Chart="chart" />
+            }
+            else if (shown.Samples.Count > 1)
+            {
+                <p class="hint">No chart: it needs at least two numbers in the same unit.</p>
+            }
+        </div>
+        <ChartExplorer Type="@(Type!)" FromUs="shownRange.FromUs" BeforeUs="shownRange.BeforeUs" />
         @if (shown.Samples.Count > 0)
         {
             <SampleTable Samples="shown.Samples" />
@@ -87,6 +94,7 @@ else
     private IReadOnlyList<SampleTypeSummary>? types;
     private bool tooSlow;
     private DecryptedSamples? shown;
+    private (long FromUs, long BeforeUs) shownRange;
     private string? error;
     private bool limited;
 
@@ -102,6 +110,10 @@ else
 
     [SupplyParameterFromForm(Name = "LastDay", FormName = "show")]
     private string? LastDay { get; set; }
+
+    // Set by the chart's table button: an exact range, which then counts instead of the days.
+    [SupplyParameterFromForm(Name = "Range", FormName = "show")]
+    private string? Range { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
@@ -139,7 +151,12 @@ else
             return;
         }
 
-        if (string.IsNullOrEmpty(Type) || !SampleTime.TryRange(FirstDay, LastDay, out var from, out var before))
+        long from;
+        long before;
+        var ranged = string.IsNullOrEmpty(Range)
+            ? SampleTime.TryRange(FirstDay, LastDay, out from, out before)
+            : SampleTime.TryExactRange(Range, out from, out before);
+        if (string.IsNullOrEmpty(Type) || !ranged)
         {
             error = "Choose a type, and dates where the first day is not after the last.";
             return;
@@ -150,6 +167,7 @@ else
                 ? Results.Ok(samples)
                 : Results.StatusCode(StatusCodes.Status403Forbidden));
         shown = outcome.Value as DecryptedSamples;
+        shownRange = (from, before);
         if (shown is null)
         {
             error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);

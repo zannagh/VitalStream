@@ -72,7 +72,7 @@ public sealed class DataPageTests
         var shown = await ShowAsync(browser);
 
         Assert.DoesNotContain("<img", shown.Html, StringComparison.Ordinal);
-        Assert.DoesNotContain("<script", shown.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script>", shown.Html, StringComparison.Ordinal);
         Assert.Contains(Hostile, shown.Text, StringComparison.Ordinal);
         MarkupAssert.NothingInline(shown.Html);
     }
@@ -92,6 +92,25 @@ public sealed class DataPageTests
         Assert.Contains("3 samples", inside.Text, StringComparison.Ordinal);
         Assert.Contains("No chart", inside.Text, StringComparison.Ordinal);
         Assert.Contains("not after the last", backwards.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task AnExactRangeFromTheChart_CountsInsteadOfTheDays_AndTheChartGetsItsFrame()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => "synthetic" + i);
+
+        var ranged = await ShowAsync(browser, ("Range", "1000000:2000001"), ("FirstDay", "1971-01-01"));
+        var bad = await ShowAsync(browser, ("Range", "2:1"));
+
+        Assert.Contains("2 samples", ranged.Text, StringComparison.Ordinal);
+        Assert.Contains("as selected in the chart", ranged.Text, StringComparison.Ordinal);
+        Assert.Contains("data-from=\"1000000\" data-before=\"2000001\"", ranged.Html, StringComparison.Ordinal);
+        Assert.Contains("src=\"/js/chart/main.js\"", ranged.Html, StringComparison.Ordinal);
+        MarkupAssert.NothingInline(ranged.Html);
+        Assert.Contains("not after the last", bad.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-explorer", bad.Html, StringComparison.Ordinal);
     }
 
     [PostgresFact]

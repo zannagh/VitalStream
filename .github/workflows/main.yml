@@ -50,6 +50,16 @@ jobs:
         with:
           global-json-file: "global.json"
 
+      # Only for the test runner of the data page's chart script; there is no package to install.
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Test the chart script
+        run: node --test "test/js/*.test.mjs"
+
       - name: Setup GitVersion
         uses: gittools/actions/gitversion/setup@d0139503a9321f76b4a417dfdc8aebcec24decdd # v4.2.0
         with:
