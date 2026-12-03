@@ -54,6 +54,13 @@ apns:
   # A secret with APNS_PRIVATE_KEY, APNS_KEY_ID, APNS_TEAM_ID, APNS_TOPIC.
   secretName: vitalstream-apns
 
+# The background of the location map on /context. "" (default) = off: points on a plain surface, nothing leaves the
+# instance. "https://tile.openstreetmap.org/{z}/{x}/{y}.png" turns on OpenStreetMap's tiles: viewers' browsers load
+# them, so that host learns which areas are viewed. Read docs/context-data.md (The map) first.
+map:
+  tileUrl: ""
+  attribution: ""  # required for any other tile host
+
 # Further plain settings from the app's README, such as VitalStream__SignUp__PublicEnabled or
 # VitalStream__Keys__AllowUnlockedMemory. Never secrets. Settings the chart sets itself are rejected.
 env: {}

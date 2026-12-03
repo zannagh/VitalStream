@@ -47,8 +47,41 @@ tick box (with a confirmation, like workout routes) to read each of them.
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).
 - Existing accounts get the two group keys when the owner turns context data on (or by key rotation); phones skip a
   group without a key. Deploy the server before a phone build that sends these types.
-- `/context` lists points and events for one day (UTC) in time order, in an unlocked session only. No map and no
-  third-party tiles; the day is sent as a form post so it stays out of addresses and logs.
+- `/context` lists points and events for one day (UTC) in time order, in an unlocked session only; the day is sent as a
+  form post so it stays out of addresses and logs. With JavaScript it also draws the day's locations on a map.
+
+## The map
+
+The line joins the day's location points in time order; arrivals, departures, Wi-Fi changes and significant changes
+have their own marks, and each point's accuracy is a circle around it. Pointing at or tapping a point reads its time
+and accuracy. Drag, wheel, pinch, double click, the buttons or the keyboard (arrows, `+`, `-`, `N` and `P` for the next
+and previous point, `0` for all) move it. It draws up to 2,000 location records of the day, the newest, and says when
+there are more or when some could not be read. The list below it stays, and is all there is without JavaScript.
+
+**The background is off by default**: points are drawn on a plain surface, and the browser asks nobody for anything.
+The operator may set a tile source. Even then no image is requested until the viewer taps "Load map images", on each
+page view anew, with a line beside the button saying what that tells the tile host. The setting:
+
+| Setting | Chart value | |
+| --- | --- | --- |
+| `VitalStream:Map:TileUrl` | `map.tileUrl` | Empty (default): off. `https://tile.openstreetmap.org/{z}/{x}/{y}.png` turns on OpenStreetMap's tiles. Any other https address of one host with `{z}`, `{x}` and `{y}` once each in its path works too. Anything else stops the start |
+| `VitalStream:Map:Attribution` | `map.attribution` | The credit shown on the map. Required for a host other than OpenStreetMap's; for that one the map shows its credit and a link to report a map issue |
+
+With a source set, only `/context` gets that one origin added to `img-src`; the rest of the policy, and every other
+page, stay as they are.
+
+**Using OpenStreetMap's servers** is subject to their
+[tile usage policy](https://operations.osmfoundation.org/policies/tiles/): best effort without any guarantee, access
+may be blocked at any time, and no bulk or offline use. The map keeps to it as follows: attribution on the map, the
+standard address, tiles loaded by the viewer's browser (no proxy, its caching as the server's headers say), only the
+tiles on screen, only after the viewer's tap and only once the view rests (no prefetch), and this site's origin as the `Referer` of tile requests
+(`referrerpolicy="origin"` on those images only; pages keep `same-origin`). The policy also asks not to send personal
+data to their services: whether the areas you look at are acceptable to send is the operator's decision. Read the
+current text before turning it on, or use a tile server you run.
+
+The viewer is a small script of the instance's own (`wwwroot/js/map`, a canvas) rather than a library: the map needs
+one tile layer, a line and some marks; this adds no third-party code to a page that holds locations, needs nothing from
+the content security policy beyond the tile images, and decides itself what is requested, when, and with which referrer.
 
 ## SECURITY
 
@@ -58,6 +91,15 @@ fixed size: every context event is padded to the same length before sealing. It 
 names or whether a Wi-Fi event is a connect or disconnect; those are inside the sealed payload. The type tells it that
 a Wi-Fi or charging event happened, and timing leaks routine (when a phone leaves Wi-Fi). While the web session is
 unlocked the server holds the plaintext for the pages and API reads that decrypt, as with health data (design D2).
+
+**What the tile server sees** (only when the operator sets a tile source, off by default, and the viewer taps "Load map
+images"): for each such viewing of the
+map, the viewer's IP address, browser identification, this instance's origin (as `Referer`), the time, and which tiles
+are fetched, that is which areas at which zoom levels. The map first shows the area of the day's points, so this tells
+the tile server roughly where the account was, and zooming in narrows it to some tens of metres: **it learns locations,
+approximately**. It is not sent coordinates, accuracy, the points' times, the line, or anything naming the account, and
+nothing goes through the VitalStream server. Any cookies the browser itself holds for that host travel as the browser's
+rules allow. The tile server's own privacy policy and logs apply.
 
 **Retention.** On the phone: unsent events stay for 21 days (inside the 23 days a deletion's tombstone lasts at least: 30 days, minus the undo window deletion skips, so nothing
 is resent after its tombstone is gone) or until 5,000 newer ones push them out; sent ones are dropped; erased at once when the feature is turned off or the phone is unpaired. On the

@@ -29,7 +29,8 @@ internal static class SyntheticBatch
         string group = "activity",
         string type = StepType,
         Func<int, string>? payload = null,
-        (long StartUs, long EndUs)? span = null)
+        (long StartUs, long EndUs)? span = null,
+        long firstUs = 0)
     {
         await using var context = host.Contexts.For(userId);
         var keyEpoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync();
@@ -39,7 +40,7 @@ internal static class SyntheticBatch
         var (dataKey, sealedKey) = DataKeySealer.Create(recipient, new DataKeyContext(userId, group, groupKey.GroupEpoch));
         var samples = uuids.Select((uuid, i) =>
         {
-            var (start, end) = span ?? (1_000_000 * i, (1_000_000 * i) + 500);
+            var (start, end) = span ?? (firstUs + (1_000_000 * i), firstUs + (1_000_000 * i) + 500);
             var aad = new SampleAad(userId, uuid, type, start, end, Guid.Empty, 1);
             var box = SamplePayloadCipher.Seal(dataKey, aad, Encoding.UTF8.GetBytes(payload?.Invoke(i) ?? payloadMarker + i));
             return new SampleUpload(uuid, type, aad.StartUs, aad.EndUs, aad.SourceId, 1, box[..SamplePayloadCipher.NonceSize], box[SamplePayloadCipher.NonceSize..]);
