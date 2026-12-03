@@ -18,7 +18,16 @@ class LocationMap {
     this.parts = parts;
     this.points = points;
     this.world = projectAll(points);
-    this.layer = template === "" ? null : createLayer(template, tileUrl, () => this.draw(false));
+    this.template = template;
+    this.layer = null;
+  }
+
+  // Only on the viewer's own tap, anew on every page view: until then no other server hears of the map.
+  loadImages() {
+    if (this.template !== "" && this.layer === null) {
+      this.layer = createLayer(this.template, tileUrl, () => this.draw(false));
+      this.moved();
+    }
   }
 
   resize() {
@@ -104,6 +113,10 @@ export function createMap(root) {
   root.hidden = false;
   map.resize();
   listen(parts.canvas, root.querySelectorAll("button[data-do]"), map);
+  find("load")?.addEventListener("click", () => {
+    map.loadImages();
+    find("consent").hidden = true;
+  });
   new ResizeObserver(() => map.resize()).observe(parts.canvas);
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => map.draw(false));
   parts.readout.textContent = points.length === 1 ? describe(points, 0) : `${points.length} points. Point at one to read it.`;

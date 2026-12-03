@@ -31,6 +31,11 @@ function frame(tiles, count) {
     children: Array.from({ length: count }, (_, i) => ({ dataset: { latitude: "0", longitude: String(-30 + i), accuracy: "20", kind: "wifiChange", time: `t${i}` } })),
   };
   const button = Object.assign(new Element(), { dataset: { do: "zoom-in" } });
+  if (tiles !== "") {
+    parts.load = new Element();
+    parts.consent = Object.assign(new Element(), { hidden: false });
+  }
+
   const root = Object.assign(new Element(), { dataset: { tiles } });
   root.querySelector = (selector) => parts[selector.match(/data-part="(\w+)"/)[1]];
   root.querySelectorAll = () => [button];
@@ -39,9 +44,21 @@ function frame(tiles, count) {
 
 const rested = () => new Promise((resolve) => setTimeout(resolve, 250));
 
-test("tiles are asked for only after the view rests, each with the origin referrer", async () => {
-  const { root, button } = frame("https://t.example/{z}/{x}/{y}.png", 2);
+test("no tile is asked for before the viewer taps to load them, whatever they do with the map", async () => {
+  const { root, parts, button } = frame("https://t.example/{z}/{x}/{y}.png", 2);
+  createMap(root);
+  button.fire("click");
+  parts.canvas.fire("keydown", { key: "n" });
+  parts.canvas.fire("wheel", { deltaY: -100, deltaMode: 0, clientX: 5, clientY: 5 });
+  await rested();
+  assert.equal(requested.length, 0);
+});
+
+test("after the tap, tiles are asked for once the view rests, each with the origin referrer", async () => {
+  const { root, parts, button } = frame("https://t.example/{z}/{x}/{y}.png", 2);
   const map = createMap(root);
+  parts.load.fire("click");
+  assert.equal(parts.consent.hidden, true);
   button.fire("click");
   button.fire("click");
   assert.equal(requested.length, 0);
