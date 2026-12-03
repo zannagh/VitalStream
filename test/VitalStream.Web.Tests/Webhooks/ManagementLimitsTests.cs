@@ -148,7 +148,7 @@ public sealed class ManagementLimitsTests
     }
 
     [PostgresFact]
-    public async Task AKeyThatOnlyReadsLogs_HoldsNoGroupKeys_AlsoAfterAKeyChange()
+    public async Task AKeyThatOnlyReadsLogs_HoldsNoGroupKeys_AlsoAfterAKeyChange_AndItsLeakChangesEveryGroup()
     {
         await using var stage = await WebhookStage.StartAsync();
         var (hook, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
@@ -160,7 +160,8 @@ public sealed class ManagementLimitsTests
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(reader, HttpMethod.Get, $"{ApiPath}/{hook}/deliveries")).Status);
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(stage.Browser, id, "leaked")).StatusCode);
         await using var context = stage.Host.Contexts.For(stage.UserId);
-        Assert.Equal(2, await context.GroupKeys.Where(g => g.Group == TypeGroup.Activity).MaxAsync(g => g.GroupEpoch));
+        Assert.Equal(3, await context.GroupKeys.Where(g => g.Group == TypeGroup.Activity).MaxAsync(g => g.GroupEpoch));
+        Assert.Equal(2, await context.GroupKeys.Where(g => g.Group == TypeGroup.Vitals).MaxAsync(g => g.GroupEpoch));
     }
 
     private static async Task SetKeyAsync(SyntheticConsumer agent, Guid hook, ReceiverKey receiver)

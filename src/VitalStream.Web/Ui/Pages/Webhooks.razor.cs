@@ -59,7 +59,7 @@ public partial class Webhooks
     private string? DoneText => Done switch
     {
         "deleted" => "The webhook was deleted.",
-        "leaked" => "The webhook was deleted, and its data groups got new keys.",
+        "leaked" => "The webhook was deleted, and all your data groups got new keys.",
         "pause" => "The webhook is paused.",
         "resume" => "The webhook sends again, from where it stopped.",
         "ping" => "A test ping was queued. Look at the deliveries in a few seconds.",
