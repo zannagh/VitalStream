@@ -1,8 +1,36 @@
-# Series for the data page's chart
+# The interactive chart of the data page
 
-The data page's table and its server-drawn chart hold the newest 200 samples of a range. This endpoint gives the numbers
-of **every** sample starting in a range, for a chart in the browser. Above 3,000 numbers the server sums them up in at
-most 600 steps of time (count, minimum, maximum, mean). What is not in the answer is counted or named in it.
+`/data` draws a chart on the server from the newest 200 samples of the chosen type and days, and lists them in a table.
+With JavaScript, the chart is replaced by an interactive one that covers **every** sample starting in the range. Without
+it, or if the first load fails, the page stays as the server drew it.
+
+## Using it
+
+| Do | Result |
+| --- | --- |
+| Drag inside the chart | Selects a time range and loads it |
+| Drag along the time axis | Scales time around the point grabbed (forward zooms in), then loads the new range |
+| Drag along the value axis | Scales values (up zooms in); nothing is loaded |
+| Point at, or tap, the chart | Shows the nearest value and its time |
+| Double click the chart or the time axis, or "Reset" | Back to the range of the form, both scales fitted |
+| Double click the value axis | Fits the value scale again |
+| "Show this range in the table" | Posts the form with the exact range, so the table and the page follow it |
+
+With the chart focused: left and right read the samples one by one, Shift with them moves in time, `+` and `-` zoom
+time, up and down zoom values, Enter at two samples selects the range between them, Escape drops a mark, `0` resets. The
+buttons do the zooming and moving without keys or dragging. On touch screens a vertical swipe on the chart still scrolls
+the page; the value axis takes vertical drags itself.
+
+Times are UTC. A sample belongs to a range when it **starts** in it. The line breaks where samples are missing for far
+longer than usual. Category types (such as sleep) are drawn as bars from start to end at their code; sleep codes are
+named. The table, which holds the newest 200 samples of the range, remains the accessible form of the data.
+
+Above 3,000 numbers, the server sums them up in at most 600 steps of time, drawn as the mean with a band from minimum
+to maximum (categories: a bar over the codes). Zooming in far enough gives the single samples again.
+
+The chart never shows a partial range without saying so. Below it stand how many samples read carry no number, are in
+another unit than the newest, could not be read or are too large, whether values lie outside a hand-scaled value axis,
+and whether a limit ended the read early. In that case the part not read is shaded.
 
 ## The endpoint
 
@@ -37,3 +65,11 @@ locked during the read). Refusals are bare statuses. A request the browser aband
 
 Type and range travel in the body, never in an address, and are not logged. Responses are `no-store`. Samples are opened
 the same way as for the page's table, held only while the answer is built, and no plaintext or summary is stored.
+
+## The script
+
+`wwwroot/js/chart` is plain ES modules, loaded from the instance itself under the unchanged Content-Security-Policy; no
+library and no build step. The chart gets its data from a *source*, a function `(range, signal) => answer`
+(`source.js` asks the server). Decryption in the browser would be another source with the same answers. `test/js` tests its
+pure parts, and the wiring of loading, dragging and keys against a stand-in page. Layout, looks and touch behaviour in a
+real browser are not covered by automated tests.

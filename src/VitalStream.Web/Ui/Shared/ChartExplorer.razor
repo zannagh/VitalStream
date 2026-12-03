@@ -1,0 +1,44 @@
+@* The interactive chart's frame, hidden until the script fills it. Without script the page stays as drawn on the server. *@
+@using System.Globalization
+
+<section class="explorer" data-explorer data-type="@Type" data-from="@Bound(FromUs, long.MinValue)" data-before="@Bound(BeforeUs, long.MaxValue)" aria-label="Interactive chart" hidden>
+    <p class="hint" id="explorer-help">
+        Covers every sample that starts in the range, in UTC. Drag in the chart to select a range, drag along the time or
+        value axis to scale it, double click to reset. With the chart focused: left and right read the samples, Shift
+        with them moves in time, plus and minus zoom time, up and down zoom values, Enter at two samples selects the
+        range between them, 0 resets.
+    </p>
+    <div class="explorer-buttons">
+        <button type="button" data-do="zoom-in">Zoom in</button>
+        <button type="button" data-do="zoom-out">Zoom out</button>
+        <button type="button" data-do="earlier">Earlier</button>
+        <button type="button" data-do="later">Later</button>
+        <button type="button" data-do="reset">Reset</button>
+        <button type="submit" form="show-form" name="Range" value="" data-part="table">Show this range in the table</button>
+    </div>
+    <p class="meta" data-part="shown"></p>
+    <p class="explorer-readout" data-part="readout"></p>
+    <div class="explorer-chart" data-part="chart" hidden>
+        <svg class="explorer-y" data-part="yAxis" aria-hidden="true" focusable="false"></svg>
+        <svg class="explorer-plot" data-part="plot" tabindex="0" role="application" aria-label="Chart of the samples over time" aria-describedby="explorer-help"></svg>
+        <svg class="explorer-x" data-part="xAxis" aria-hidden="true" focusable="false"></svg>
+    </div>
+    <p class="explorer-status" role="status" data-part="status"></p>
+    <ul class="explorer-notes" data-part="notes"></ul>
+</section>
+<script type="module" src="/js/chart/main.js"></script>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>The range's start in microseconds, <see cref="long.MinValue"/> when open.</summary>
+    [Parameter, EditorRequired]
+    public long FromUs { get; set; }
+
+    /// <summary>The range's end (excluded) in microseconds, <see cref="long.MaxValue"/> when open.</summary>
+    [Parameter, EditorRequired]
+    public long BeforeUs { get; set; }
+
+    private static string Bound(long value, long open) => value == open ? string.Empty : value.ToString(CultureInfo.InvariantCulture);
+}

@@ -161,7 +161,8 @@ the health port: when the public port is full, a probe sent there fails and a he
 
 The browser UI is Blazor with static server rendering only: each page is plain HTML and each action a form post with an
 antiforgery token. There is no interactive render mode, so no circuit, WebSocket or framework script, and no account
-data is held between requests. The only script is `wwwroot/js/passkeys.js` on the sign-in page. Every page needs a
+data is held between requests. The scripts are small files of the instance's own: passkeys on the sign-in page, a copy
+button for new credentials, and the interactive chart on the data page (`wwwroot/js/chart`). Every page needs a
 session unless it is marked `[PublicPage]` (only `/signin` is); without one the request is redirected before anything
 of the page runs. A form calls the same handler as the matching JSON route, behind the same per-client limit, so the
 answers and limits below apply to the pages too. The keys for antiforgery tokens live in memory, so a form left open
@@ -176,7 +177,7 @@ redirect starts at the root.
 | `/` | Overview: security notices and cancelling a pending reset or account deletion |
 | `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
-| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large |
+| `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large. With JavaScript the chart is [interactive](docs/data-chart.md): drag to select a range or to scale an axis, covering every sample of the range |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
 | `/security` | Passphrase change |
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
@@ -954,7 +955,8 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
 ## CI
 
 The `Main` workflow restores, builds and tests every pull request and every push to `main`, with the version taken
-from [GitVersion](https://gitversion.net/). It also builds the container image and smoke-tests it with a read-only
+from [GitVersion](https://gitversion.net/). The chart script's tests run on Node's own test runner, without packages:
+`node --test "test/js/*.test.mjs"` (Node 22.12 or later). It also builds the container image and smoke-tests it with a read-only
 filesystem. On pull requests, `OpenAPI breaking changes` compares `docs/openapi/v1.json` with the target branch's copy
 using [oasdiff](https://github.com/oasdiff/oasdiff) and fails on breaking changes. oasdiff runs as its release binary,
 pinned by version and the sha256 of its archive, without a token, so the specs are not sent anywhere. The smoke test uses
