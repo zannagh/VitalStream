@@ -22,8 +22,6 @@ public sealed class GuardTableTests
 
     private static readonly string[] Takes = ["pause", "delete", "delete-leaked", "agent-pause", "agent-delete", "revoke-key", "revoke-key-leaked"];
 
-    private static readonly string[] Background = ["deliver", "key-change"];
-
     // What is right although the state is not Healthy, with why.
     private static readonly Dictionary<(GuardState, string), bool> Allowed = new()
     {
@@ -51,20 +49,22 @@ public sealed class GuardTableTests
     [MemberData(nameof(States))]
     public async Task EveryOperation_InThisState(GuardState state)
     {
+        // What must be refused changes nothing, so those operations share a host, and so does waiting for a delivery.
+        var refused = Gives.Where(o => !IsAllowed(state, o)).ToArray();
+        var groups = new List<string[]> { refused.Length > 0 ? ["deliver", .. refused] : ["deliver"] };
+        groups.AddRange(Gives.Except(refused).Concat(Takes).Append("key-change").Select(o => new[] { o }));
         var wrong = new List<string>();
-        foreach (var operation in Gives.Concat(Takes).Concat(Background))
+        foreach (var operations in groups)
         {
-            if (await RunAsync(state, operation) is { } problem)
-            {
-                wrong.Add($"{operation}: {problem}");
-            }
+            wrong.AddRange(await RunAsync(state, operations));
         }
 
         Assert.True(wrong.Count == 0, state + "\n" + string.Join('\n', wrong));
     }
 
-    // Null when the cell holds.
-    private static async Task<string?> RunAsync(GuardState state, string operation)
+    private static bool IsAllowed(GuardState state, string operation) => state == GuardState.Healthy || Allowed.GetValueOrDefault((state, operation));
+
+    private static async Task<List<string>> RunAsync(GuardState state, string[] operations)
     {
         await using var stage = await WebhookStage.StartAsync();
         using var agent = new SyntheticConsumer(stage.Host, (await KeyAsync(stage.Browser, ["activity"])).Key);
@@ -73,19 +73,34 @@ public sealed class GuardTableTests
 
         // The agent keeps a body sealed while everything was fine, since a lost anchor refuses it the keys too.
         var agentBody = await ReissueAsync(agent, ["activity"]);
-        var subject = await GuardCase.MakeAsync(stage, state, agent, leakable, leakableAgent);
+        var subject = await GuardCase.MakeAsync(stage, state, leakable, leakableAgent);
         if (state is not (GuardState.LostAnchor or GuardState.Healthy))
         {
             agentBody = await ReissueAsync(agent, ["activity"]);
         }
 
         var delivered = await SeedDeliveryAsync(stage, subject);
+        var wrong = new List<string>();
+        foreach (var operation in operations)
+        {
+            if (await CellAsync(stage, agent, subject, state, operation, delivered, agentBody) is { } problem)
+            {
+                wrong.Add($"{operation}: {problem}");
+            }
+        }
+
+        return wrong;
+    }
+
+    // Null when the cell holds.
+    private static async Task<string?> CellAsync(
+        WebhookStage stage, SyntheticConsumer agent, GuardCase subject, GuardState state, string operation, Guid delivered, object agentBody)
+    {
         stage.Sender.Messages.Clear();
         var before = await WrapsAsync(stage, subject);
         var status = await AskAsync(stage, agent, subject, operation, delivered, agentBody);
         await stage.RunAsync();
-
-        var allowed = state == GuardState.Healthy || Allowed.GetValueOrDefault((state, operation));
+        var allowed = IsAllowed(state, operation);
         var ok = (int)status is >= 200 and < 300;
         if (Gives.Contains(operation) && ok != allowed)
         {
@@ -93,19 +108,18 @@ public sealed class GuardTableTests
         }
 
         var sent = stage.Sender.Messages.Any(m => m.Event == "records");
-        var mayReceive = state == GuardState.Healthy || (allowed && operation is "resume" or "roll-new-key" && state != GuardState.Paused) || (state == GuardState.Paused && operation == "resume");
+        var mayReceive = state == GuardState.Healthy || (state == GuardState.Leaked && operation == "roll-new-key") || (state == GuardState.Paused && operation == "resume");
         if (sent && !mayReceive)
         {
             return "records were sent";
         }
 
-        if (state == GuardState.Healthy && operation is "deliver" && !sent)
+        if (state == GuardState.Healthy && operation == "deliver" && !sent)
         {
             return "nothing was sent";
         }
 
-        var gained = (await WrapsAsync(stage, subject)).Except(before).Any();
-        if (gained && !allowed)
+        if ((await WrapsAsync(stage, subject)).Except(before).Any() && !allowed)
         {
             return "a group key was sealed to it";
         }
