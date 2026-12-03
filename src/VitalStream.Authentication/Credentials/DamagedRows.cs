@@ -7,8 +7,8 @@ using VitalStream.Core.Data;
 namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
-/// Values nobody can even read (a year past 9999 or before 1, an array of arrays) would fail every query that loads the
-/// row. Only a database writer makes them. Such a key or webhook loses its tag, so it is refused and shown as tampered, and
+/// Values nobody can even read (a year past 9999 or before 1, an array of arrays, a webhook state that does not exist) would
+/// fail every query that loads the row. Only a database writer makes them. Such a key or webhook loses its tag, so it is refused and shown as tampered, and
 /// gets a readable value in their place; call before rows are loaded. Whatever is made up here only takes rights away.
 /// </summary>
 public static class DamagedRows
@@ -42,6 +42,7 @@ public static class DamagedRows
             $"""
             UPDATE webhooks SET
                 row_mac = NULL,
+                state = CASE WHEN state IN ('Active', 'Paused', 'Failing', 'Stopped') THEN state ELSE 'Stopped' END,
                 created_at = CASE WHEN created_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN created_at ELSE now() END,
                 next_attempt_at = CASE WHEN next_attempt_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN next_attempt_at END,
                 caught_up_at = CASE WHEN caught_up_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN caught_up_at ELSE now() END,
@@ -50,7 +51,8 @@ public static class DamagedRows
                 idle_notified_at = CASE WHEN idle_notified_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN idle_notified_at END,
                 leased_until = CASE WHEN leased_until BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN leased_until END
             WHERE user_id = {userId} AND (
-                created_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
+                state NOT IN ('Active', 'Paused', 'Failing', 'Stopped')
+                OR created_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
                 OR next_attempt_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
                 OR caught_up_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
                 OR last_turn_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'

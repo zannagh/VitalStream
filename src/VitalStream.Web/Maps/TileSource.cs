@@ -19,12 +19,13 @@ public sealed partial record TileSource(string Template, string Origin, string H
 
     /// <summary>
     /// False unless the address is https, names one plain host (no wildcard, subdomain pattern or user name) and holds
-    /// <c>{z}</c>, <c>{x}</c> and <c>{y}</c> once each after the host, and no other braces.
+    /// <c>{z}</c>, <c>{x}</c> and <c>{y}</c> once each in its path, and no other braces.
     /// </summary>
     public static bool TryParse(string? template, out TileSource? source)
     {
         source = null;
-        if (template is null || !Printable().IsMatch(template) || Placeholders.Any(p => Count(template, p) != 1))
+        if (template is null || !Printable().IsMatch(template)
+            || Placeholders.Any(p => Count(template, p) != 1 || Count(template.Split('?')[0], p) != 1))
         {
             return false;
         }
@@ -53,9 +54,9 @@ public sealed partial record TileSource(string Template, string Origin, string H
     private static int Count(string text, string part) => (text.Length - text.Replace(part, string.Empty, StringComparison.Ordinal).Length) / part.Length;
 
     // Printable ASCII without space, quote, backslash or semicolon: nothing that could end a header value or a source.
-    [GeneratedRegex("^[!#-:<-\\[\\]-~]{1,500}$")]
+    [GeneratedRegex("^[!#-:<-\\[\\]-~]{1,500}\\z")]
     private static partial Regex Printable();
 
-    [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$")]
+    [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\z")]
     private static partial Regex HostName();
 }

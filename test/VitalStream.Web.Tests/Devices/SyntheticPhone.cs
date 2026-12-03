@@ -83,7 +83,8 @@ internal sealed class SyntheticPhone : IDisposable
         string path,
         string? credential = null,
         byte[]? propose = null,
-        object? body = null)
+        object? body = null,
+        CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + (credential ?? Credential));
@@ -92,7 +93,7 @@ internal sealed class SyntheticPhone : IDisposable
             request.Headers.Add(SyncPaths.NextSecretHeader, Base64Url.EncodeToString(DeviceCredential.Hash(propose)));
         }
 
-        return await client.SendAsync(request);
+        return await client.SendAsync(request, cancellationToken);
     }
 
     public Task<HttpResponseMessage> GetAsync(string path, byte[]? propose = null) => SendAsync(HttpMethod.Get, path, propose: propose);
