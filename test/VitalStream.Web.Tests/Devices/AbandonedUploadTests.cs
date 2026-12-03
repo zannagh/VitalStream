@@ -30,19 +30,22 @@ public sealed class AbandonedUploadTests
         await holder.Database.ExecuteSqlRawAsync("LOCK TABLE upload_batches IN ACCESS EXCLUSIVE MODE");
         using var givingUp = new CancellationTokenSource();
         var upload = phone.SendAsync(HttpMethod.Post, "/sync/v1/batches", body: batch, cancellationToken: givingUp.Token);
-        await UntilAsync(async () => await WaitingAsync(host, userId) > 0);
+        await UntilAsync(async () => await WaitingAsync(host, userId) > 0, TimeSpan.FromSeconds(20));
 
         await givingUp.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
 
-        await UntilAsync(() => Task.FromResult(IsFree(gate, phone.DeviceId)));
+        // Well before the held statement times out by itself, which would end the request and free its place anyway.
+        await UntilAsync(() => Task.FromResult(IsFree(gate, phone.DeviceId)), TimeSpan.FromSeconds(10));
         Assert.Equal(1, await WaitingAsync(host, userId));
         await transaction.RollbackAsync();
+
+        // The test server answers the caller only once the request has ended, and then with the cancellation or the reply.
+        await Record.ExceptionAsync(() => upload);
         await UntilAsync(async () =>
         {
             await using var context = host.Contexts.For(userId);
             return await context.Samples.CountAsync() == 1;
-        });
+        }, TimeSpan.FromSeconds(30));
     }
 
     // Both places can be taken (and are given back at once).
@@ -61,12 +64,12 @@ public sealed class AbandonedUploadTests
             .ToListAsync()).Single();
     }
 
-    private static async Task UntilAsync(Func<Task<bool>> holds)
+    private static async Task UntilAsync(Func<Task<bool>> holds, TimeSpan limit)
     {
         var waited = Stopwatch.StartNew();
         while (!await holds())
         {
-            Assert.True(waited.Elapsed < TimeSpan.FromSeconds(30), "it did not happen");
+            Assert.True(waited.Elapsed < limit, "it did not happen");
             await Task.Delay(50);
         }
     }
