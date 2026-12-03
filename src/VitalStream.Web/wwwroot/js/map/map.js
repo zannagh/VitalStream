@@ -1,0 +1,124 @@
+// The map's state: the view and the point being read. Tiles are asked for only once the view has rested a moment, so
+// zooming through levels does not fetch every level on the way.
+import { listen } from "./input.js";
+import { createLayer } from "./layer.js";
+import { colours, paint } from "./paint.js";
+import { describe, hit, readPoints } from "./points.js";
+import { fit, pan, projectAll, tileUrl, toScreen, zoomAt } from "./tiles.js";
+
+const REST = 200;
+
+class LocationMap {
+  view = null;
+  selected = -1;
+  size = [1, 1];
+  timer = null;
+
+  constructor(parts, points, template) {
+    this.parts = parts;
+    this.points = points;
+    this.world = projectAll(points);
+    this.template = template;
+    this.layer = null;
+  }
+
+  // Only on the viewer's own tap, anew on every page view: until then no other server hears of the map.
+  loadImages() {
+    if (this.template !== "" && this.layer === null) {
+      this.layer = createLayer(this.template, tileUrl, () => this.draw(false));
+      this.moved();
+    }
+  }
+
+  resize() {
+    const { canvas } = this.parts;
+    const box = canvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    this.size = [Math.max(1, box.width), Math.max(1, box.height)];
+    [canvas.width, canvas.height] = this.size.map((length) => Math.round(length * ratio));
+    canvas.getContext("2d").setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.view ??= fit(this.points, this.size);
+    this.moved();
+  }
+
+  moved() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.draw(true), REST);
+    this.draw(false);
+  }
+
+  screen() {
+    return this.world.map((position) => toScreen(this.view, this.size, position));
+  }
+
+  // ask: whether tiles missing in this view may be requested now.
+  draw(ask) {
+    const { canvas, status } = this.parts;
+    paint(canvas.getContext("2d"), {
+      size: this.size, view: this.view, layer: this.layer, ask, colour: colours(canvas, this.layer !== null),
+      points: this.points, screen: this.screen(), selected: this.selected,
+    });
+    status.textContent = this.layer !== null && this.layer.failed() > 0 ? "Some of the background could not be loaded." : "";
+  }
+
+  pan(dx, dy) {
+    this.view = pan(this.view, dx, dy);
+    this.moved();
+  }
+
+  zoom(steps, at = [this.size[0] / 2, this.size[1] / 2]) {
+    this.view = zoomAt(this.view, this.size, at, steps);
+    this.moved();
+  }
+
+  fit() {
+    this.view = fit(this.points, this.size);
+    this.moved();
+  }
+
+  select(index) {
+    this.selected = index;
+    this.parts.readout.textContent = describe(this.points, index);
+    this.draw(false);
+  }
+
+  // A tap or the mouse over the map: read the point there, if there is one. Hovering away keeps the last one.
+  point(at) {
+    const found = hit(this.screen(), at);
+    if (found >= 0 && found !== this.selected) {
+      this.select(found);
+    }
+  }
+
+  // The next or previous point in time, brought into view.
+  step(direction) {
+    const first = direction > 0 ? 0 : this.points.length - 1;
+    const next = this.selected < 0 ? first : Math.min(this.points.length - 1, Math.max(0, this.selected + direction));
+    const [x, y] = toScreen(this.view, this.size, this.world[next]);
+    const outside = x < 24 || y < 24 || x > this.size[0] - 24 || y > this.size[1] - 24;
+    this.select(next);
+    if (outside) {
+      this.view = { ...this.view, x: this.world[next][0], y: this.world[next][1] };
+      this.moved();
+    }
+  }
+}
+
+/** Starts the map in root, a section that lists its points and names its tile source (data-tiles, empty for none). */
+export function createMap(root) {
+  const find = (name) => root.querySelector(`[data-part="${name}"]`);
+  const points = readPoints(find("points").children);
+  const parts = { canvas: find("canvas"), readout: find("readout"), status: find("status") };
+  const map = new LocationMap(parts, points, root.dataset.tiles ?? "");
+  root.hidden = false;
+  map.resize();
+  listen(parts.canvas, root.querySelectorAll("button[data-do]"), map);
+  find("load")?.addEventListener("click", () => {
+    map.loadImages();
+    find("consent").hidden = true;
+  });
+  new ResizeObserver(() => map.resize()).observe(parts.canvas);
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => map.draw(false));
+  parts.readout.textContent = points.length === 1 ? describe(points, 0) : `${points.length} points. Point at one to read it.`;
+  return map;
+}

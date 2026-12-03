@@ -13,6 +13,7 @@ using VitalStream.Web.Credentials;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Series;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Webhooks;
 
@@ -33,6 +34,7 @@ public static class IdentitySetup
 
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
         builder.Services.AddSingleton<OpenSignUpLimiter>();
+        builder.Services.AddSingleton<SeriesGate>();
         builder.Services.AddScoped<SetupStartChecks>();
         builder.Services.AddScoped<DeviceCaller>();
         builder.Services.AddScoped<ApiCaller>();
@@ -92,5 +94,6 @@ public static class IdentitySetup
         account.MapWebhooks();
         account.MapWebhookDeliveries();
         account.MapManagementKeys();
+        app.MapSeries(limiters);
     }
 }
