@@ -148,6 +148,8 @@ public static class WebhookEndpoints
         WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt))),
         WebhookOutcome.NotFound => Results.NotFound(),
         WebhookOutcome.TooMany => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
+        WebhookOutcome.TooOften => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+        WebhookOutcome.PortRefused => Results.BadRequest(),
         _ => Results.Conflict(),
     };
 }

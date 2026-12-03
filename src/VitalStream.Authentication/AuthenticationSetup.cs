@@ -103,7 +103,9 @@ public static class AuthenticationSetup
         services.AddScoped<WebhookResults>();
         services.AddScoped<WebhookDispatcher>();
         services.AddSingleton<IWebhookSender, WebhookSender>();
-        services.AddOptions<WebhookOptions>().BindConfiguration(WebhookOptions.SectionName);
+        services.AddOptions<WebhookOptions>().BindConfiguration(WebhookOptions.SectionName)
+            .Validate(o => o.IsValid(), "VitalStream:Webhooks:AllowedPorts must be ports and BlockedNetworks must be CIDR networks.")
+            .ValidateOnStart();
         services.AddSingleton<WebhookWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<WebhookWorker>());
         services.AddScoped<WebhookDeletion>();

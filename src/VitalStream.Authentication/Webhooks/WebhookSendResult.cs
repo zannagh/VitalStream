@@ -16,6 +16,8 @@ public sealed record WebhookSendResult(int? HttpStatus, string? Failure)
 
     public const string Status = "status";
 
+    public const string Cancelled = "cancelled";
+
     public bool Succeeded => Failure is null;
 
     public static WebhookSendResult FromStatus(int status)

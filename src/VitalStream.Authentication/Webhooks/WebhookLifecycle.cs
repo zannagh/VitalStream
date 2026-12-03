@@ -47,7 +47,7 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
     }
 
     /// <summary>
-    /// The owner pauses the hook or lets it deliver again, from where it stopped. A pause only takes away, so it is never
+    /// The owner pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped. A pause only takes away, so it is never
     /// refused; running again is, unless the rows are to be believed. The pause
     /// is anchored outside Postgres, so nobody who can only write the database undoes it.
     /// </summary>
@@ -78,8 +78,13 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
             u => u.SetProperty(h => h.State, state)
                 .SetProperty(h => h.ConsecutiveFailures, 0)
                 .SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
-            cancellationToken);
-        return found > 0 ? PauseOutcome.Done : PauseOutcome.NotFound;
+            cancellationToken) > 0;
+        if (found && paused)
+        {
+            await WebhookResults.CancelAsync(context, webhookId, manualOnly: true, cancellationToken);
+        }
+
+        return found ? PauseOutcome.Done : PauseOutcome.NotFound;
     }
 
     /// <summary>What may be believed about the hook's rows; null when there is no such hook.</summary>

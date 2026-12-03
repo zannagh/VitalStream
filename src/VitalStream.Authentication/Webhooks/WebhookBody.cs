@@ -16,13 +16,16 @@ internal static class WebhookBody
 {
     public const int Version = 1;
 
-    public static byte[] Ping(Webhook webhook, WebhookDelivery delivery) => Write(json => Head(json, webhook, delivery, "ping"));
+    /// <summary>A body without records: a ping or a resync.</summary>
+    public static byte[] Bare(Webhook webhook, WebhookDelivery delivery) => Write(json => Head(json, webhook, delivery));
+
+    public static string NameOf(WebhookEvent value) => value.ToString().ToLowerInvariant();
 
     public static byte[] Records(
         Webhook webhook, WebhookDelivery delivery, ApiCredential credential, IReadOnlyList<KeyWrap> wraps, IReadOnlyList<DataKey> dataKeys, IReadOnlyList<ReadRow> rows) =>
         Write(json =>
         {
-            Head(json, webhook, delivery, "records");
+            Head(json, webhook, delivery);
             json.WriteStartObject("keys");
             json.WriteString("userId", credential.UserId);
             json.WriteString("credentialId", credential.Id);
@@ -46,10 +49,10 @@ internal static class WebhookBody
         return buffer.ToArray();
     }
 
-    private static void Head(Utf8JsonWriter json, Webhook webhook, WebhookDelivery delivery, string name)
+    private static void Head(Utf8JsonWriter json, Webhook webhook, WebhookDelivery delivery)
     {
         json.WriteNumber("version", Version);
-        json.WriteString("event", name);
+        json.WriteString("event", NameOf(delivery.Event));
         json.WriteString("webhookId", webhook.Id);
         json.WriteString("deliveryId", delivery.Id);
     }

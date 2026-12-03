@@ -4,13 +4,14 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Credentials;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>Queues a test ping, or an earlier delivery's range again under a new delivery id.</summary>
-public sealed class WebhookManualDeliveries(BoundContextFactory contexts, WebhookGate gate, TimeProvider time)
+public sealed class WebhookManualDeliveries(BoundContextFactory contexts, WebhookGate gate, ManifestAnchors anchors, TimeProvider time)
 {
     public Task<ManualOutcome> PingAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken) =>
         AddAsync(userId, webhookId, null, cancellationToken);
@@ -27,8 +28,10 @@ public sealed class WebhookManualDeliveries(BoundContextFactory contexts, Webhoo
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
             var earlier = again is null ? null : await context.WebhookDeliveries.AsNoTracking()
-                .SingleOrDefaultAsync(d => d.Id == again && d.WebhookId == webhookId && d.Status != WebhookDeliveryStatus.Pending, cancellationToken);
-            if ((again is not null && earlier is null) || !await context.Webhooks.AnyAsync(h => h.Id == webhookId, cancellationToken))
+                .SingleOrDefaultAsync(
+                    d => d.Id == again && d.WebhookId == webhookId && d.Status != WebhookDeliveryStatus.Pending && d.Event != WebhookEvent.Resync, cancellationToken);
+            var state = await context.Webhooks.Where(h => h.Id == webhookId).Select(h => (WebhookState?)h.State).SingleOrDefaultAsync(cancellationToken);
+            if (state is null || (again is not null && earlier is null))
             {
                 return ManualOutcome.NotFound;
             }
@@ -39,7 +42,13 @@ public sealed class WebhookManualDeliveries(BoundContextFactory contexts, Webhoo
                 return ManualOutcome.NotActive;
             }
 
-            if (!await WebhookBudget.MayAskAsync(context, time.GetUtcNow(), cancellationToken))
+            // A ping carries no records, so a paused hook may be tested.
+            if (state == WebhookState.Stopped || ((state != WebhookState.Active || anchors.IsWebhookPaused(userId, webhookId)) && again is not null && earlier!.Event != WebhookEvent.Ping))
+            {
+                return ManualOutcome.NotActive;
+            }
+
+            if (!await WebhookBudget.TryAskAsync(context, userId, time.GetUtcNow(), cancellationToken))
             {
                 return ManualOutcome.TooMany;
             }

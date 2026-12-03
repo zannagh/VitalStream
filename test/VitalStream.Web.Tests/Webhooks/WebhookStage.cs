@@ -43,6 +43,13 @@ internal sealed class WebhookStage : IAsyncDisposable
 
     public Task<int> RunAsync() => Host.Factory.Services.GetRequiredService<WebhookWorker>().RunOnceAsync(CancellationToken.None);
 
+    /// <summary>One attempt for one hook, as a second worker would make it.</summary>
+    public async Task<bool> DispatchAsync(Guid webhookId)
+    {
+        await using var scope = Host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<WebhookDispatcher>().RunAsync(UserId, webhookId, CancellationToken.None);
+    }
+
     public Task<Guid[]> UploadAsync(int count, string group = "activity", string type = ApiReadFlows.StepType, string marker = "synthetic") =>
         ApiReadFlows.UploadAsync(Host, UserId, Phone, count, group, type, marker);
 

@@ -20,6 +20,8 @@ public sealed class WebhookSenderTests : IDisposable
 
     public WebhookSenderTests() => listener.Start();
 
+    private WebhookOptions Ports => new() { AllowedPorts = [((IPEndPoint)listener.LocalEndpoint).Port] };
+
     private string Url => $"https://hooks.example.test:{((IPEndPoint)listener.LocalEndpoint).Port}/in";
 
     [Fact]
@@ -79,7 +81,7 @@ public sealed class WebhookSenderTests : IDisposable
     public async Task WithoutATrustedCertificate_NothingIsSent()
     {
         var served = ServeAsync("HTTP/1.1 200 OK\r\n\r\n");
-        using var sender = new WebhookSender(Loopback(), new SslClientAuthenticationOptions());
+        using var sender = new WebhookSender(Loopback(), new SslClientAuthenticationOptions(), Ports);
 
         Assert.Equal(WebhookSendResult.Connection, (await sender.SendAsync(Message(), CancellationToken.None)).Failure);
         Assert.Equal(string.Empty, await served);
@@ -88,7 +90,7 @@ public sealed class WebhookSenderTests : IDisposable
     [Fact]
     public async Task TheProductionRules_NeverConnectToLoopback()
     {
-        using var sender = new WebhookSender();
+        using var sender = new WebhookSender(Microsoft.Extensions.Options.Options.Create(Ports));
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         foreach (var host in new[] { "127.0.0.1", "localhost", "[::1]" })
         {
@@ -96,6 +98,15 @@ public sealed class WebhookSenderTests : IDisposable
             Assert.Equal(WebhookSendResult.Address, result.Failure);
         }
 
+        Assert.False(listener.Pending());
+    }
+
+    [Fact]
+    public async Task APortThatIsNotAllowed_IsRefused()
+    {
+        using var sender = new WebhookSender(Loopback(), new SslClientAuthenticationOptions(), new WebhookOptions());
+
+        Assert.Equal(WebhookSendResult.Address, (await sender.SendAsync(Message(), CancellationToken.None)).Failure);
         Assert.False(listener.Pending());
     }
 
@@ -117,7 +128,7 @@ public sealed class WebhookSenderTests : IDisposable
 
     private WebhookMessage Message() => new(Url, Guid.NewGuid(), "ping", "1", "v1=synthetic", "{}"u8.ToArray());
 
-    private WebhookSender Reaching() => new(Loopback(), new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = (_, _, _, _) => true });
+    private WebhookSender Reaching() => new(Loopback(), new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = (_, _, _, _) => true }, Ports);
 
     // Answers one connection and returns what it received; empty when the handshake failed.
     private async Task<string> ServeAsync(string answer)

@@ -91,6 +91,8 @@ public sealed class MalformedRowTests
     [PostgresTheory]
     [InlineData("created_at")]
     [InlineData("next_attempt_at")]
+    [InlineData("caught_up_at")]
+    [InlineData("last_turn_at")]
     [InlineData("leased_until")]
     public async Task AHookRowNobodyCanRead_IsListedAsTampered_AndCanBeDeleted(string column)
     {

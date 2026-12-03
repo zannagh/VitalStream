@@ -12,4 +12,7 @@ public enum WebhookState
 
     /// <summary>Paused by the server after too many failed attempts in a row.</summary>
     Failing,
+
+    /// <summary>Found not to be allowed to deliver (keys replaced, expired, or a row that failed its tag).</summary>
+    Stopped,
 }

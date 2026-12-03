@@ -44,10 +44,14 @@ public static class DamagedRows
                 row_mac = NULL,
                 created_at = CASE WHEN created_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN created_at ELSE now() END,
                 next_attempt_at = CASE WHEN next_attempt_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN next_attempt_at END,
+                caught_up_at = CASE WHEN caught_up_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN caught_up_at ELSE now() END,
+                last_turn_at = CASE WHEN last_turn_at BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN last_turn_at END,
                 leased_until = CASE WHEN leased_until BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00' THEN leased_until END
             WHERE user_id = {userId} AND (
                 created_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
                 OR next_attempt_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
+                OR caught_up_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
+                OR last_turn_at NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00'
                 OR leased_until NOT BETWEEN '0001-01-02 00:00:00+00' AND '9999-12-30 00:00:00+00')
             """,
             cancellationToken);
