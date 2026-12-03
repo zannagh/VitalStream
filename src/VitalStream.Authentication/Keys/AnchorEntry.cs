@@ -51,6 +51,12 @@ public sealed class AnchorEntry
     public Dictionary<Guid, DateTimeOffset> RevokedCredentials { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets the webhooks the owner paused. Kept outside Postgres, so a pause holds whatever the webhook's row says
+    /// (see <see cref="ManifestAnchors.IsWebhookPaused"/>).
+    /// </summary>
+    public HashSet<Guid> PausedWebhooks { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets when the account was deleted, on a tombstone only: an entry kept under a key derived from the account
     /// id (<see cref="ManifestAnchors.TombstoneKey"/>) that holds nothing else.
     /// </summary>
