@@ -52,6 +52,12 @@ spec:
             - {name: VitalStream__Apple__Enabled, value: {{ .Values.apple.enabled | quote }}}
             - {name: VitalStream__Apns__Enabled, value: {{ .Values.apns.enabled | quote }}}
             - {name: VitalStream__Apns__UseSandbox, value: {{ .Values.apns.useSandbox | quote }}}
+            {{- with .Values.map.tileUrl }}
+            - {name: VitalStream__Map__TileUrl, value: {{ . | quote }}}
+            {{- end }}
+            {{- with .Values.map.attribution }}
+            - {name: VitalStream__Map__Attribution, value: {{ . | quote }}}
+            {{- end }}
             {{- range $name, $value := .Values.env }}
             - {name: {{ $name }}, value: {{ $value | toString | quote }}}
             {{- end }}
