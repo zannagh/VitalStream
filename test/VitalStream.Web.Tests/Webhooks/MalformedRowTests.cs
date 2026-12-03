@@ -46,6 +46,81 @@ public sealed class MalformedRowTests
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, hook, "leaked")).StatusCode);
     }
 
+    [PostgresTheory]
+    [InlineData("created_at", "99999-01-01 00:00:00+00")]
+    [InlineData("expires_at", "99999-01-01 00:00:00+00")]
+    [InlineData("last_used_at", "99999-01-01 00:00:00+00")]
+    [InlineData("muted_at", "99999-01-01 00:00:00+00")]
+    [InlineData("created_at", "0044-03-15 00:00:00+00 BC")]
+    [InlineData("known_networks", "{{a,b},{c,d}}")]
+    [InlineData("scopes", "{{a,b},{c,d}}")]
+    public async Task AColumnNobodyCanRead_StopsNoKeyChangeListOrExport(string column, string value)
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (hook, secret) = await CreatedAsync(browser, "sleep");
+        var (api, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
+        var (other, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["activity"]));
+        Guid[] bad = [CredentialId(secret), api];
+        await DamageAsync(host, userId, "api_credentials", column, value, bad);
+
+        (await browser.PostAsync("/account/groups/sleep/rotate")).EnsureSuccessStatusCode();
+        await DamageAsync(host, userId, "api_credentials", column, value, bad);
+        Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, other, "leaked")).StatusCode);
+        Assert.Equal(2, await EpochAsync(host, userId, TypeGroup.Activity));
+        Assert.DoesNotContain(await CredentialFlows.WrapsAsync(host, userId, bad[0]), w => w.GroupEpoch == 2);
+        Assert.DoesNotContain(await CredentialFlows.WrapsAsync(host, userId, bad[1]), w => w.GroupEpoch == 2);
+
+        await DamageAsync(host, userId, "api_credentials", column, value, bad);
+        Assert.Equal("tampered", await StateAsync(browser, hook));
+        var listed = (await CredentialFlows.ListedAsync(browser)).EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == api);
+        Assert.True(listed.GetProperty("tampered").GetBoolean());
+        await using (var context = host.Contexts.For(userId))
+        {
+            Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.CredentialKeyUnusable && n.CredentialId == bad[0]));
+        }
+
+        await DamageAsync(host, userId, "api_credentials", column, value, bad);
+        (await browser.PostAsync("/account/export")).EnsureSuccessStatusCode();
+        await DamageAsync(host, userId, "api_credentials", column, value, bad);
+        Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, api, "leaked")).StatusCode);
+        await DamageAsync(host, userId, "api_credentials", column, value, bad[..1]);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, hook, "leaked")).StatusCode);
+    }
+
+    [PostgresTheory]
+    [InlineData("created_at")]
+    [InlineData("next_attempt_at")]
+    [InlineData("caught_up_at")]
+    [InlineData("last_turn_at")]
+    [InlineData("leased_until")]
+    public async Task AHookRowNobodyCanRead_IsListedAsTampered_AndCanBeDeleted(string column)
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (hook, _) = await CreatedAsync(browser, "sleep");
+        var (fine, _) = await CreatedAsync(browser, "sleep");
+        await DamageAsync(host, userId, "webhooks", column, "99999-01-01 00:00:00+00", [hook]);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync($"/account/webhooks/{hook}/rotate", new { })).StatusCode);
+        await DamageAsync(host, userId, "webhooks", column, "99999-01-01 00:00:00+00", [hook]);
+        Assert.Equal("tampered", await StateAsync(browser, hook));
+        Assert.Equal("active", await StateAsync(browser, fine));
+        await DamageAsync(host, userId, "webhooks", column, "99999-01-01 00:00:00+00", [hook]);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, hook)).StatusCode);
+    }
+
+    private static async Task DamageAsync(IdentityHost host, Guid userId, string table, string column, string value, Guid[] ids)
+    {
+        var type = value.StartsWith('{') ? "text[]" : "timestamptz";
+        await using var context = host.Contexts.For(userId);
+        var sql = "UPDATE " + table + " SET " + column + " = CAST({0} AS " + type + ") WHERE id = ANY({1})";
+#pragma warning disable EF1002, EF1003 // The names are this test's own.
+        var changed = await context.Database.ExecuteSqlRawAsync(sql, value, ids);
+#pragma warning restore EF1002, EF1003
+        Assert.Equal(ids.Length, changed);
+    }
+
     private static async Task<int> EpochAsync(IdentityHost host, Guid userId, TypeGroup group)
     {
         await using var context = host.Contexts.For(userId);
