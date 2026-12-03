@@ -5,6 +5,7 @@ using VitalStream.Web.Api;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Logging;
+using VitalStream.Web.Maps;
 using VitalStream.Web.Security;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Telemetry;
@@ -24,6 +25,7 @@ builder.AddVitalStreamHosting();
 builder.AddVitalStreamTelemetry();
 builder.AddVitalStreamIdentity();
 builder.AddVitalStreamUi();
+builder.AddVitalStreamMap();
 builder.Services.AddVitalStreamApiDocument();
 
 var app = builder.Build();

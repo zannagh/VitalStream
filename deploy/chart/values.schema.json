@@ -9,12 +9,20 @@
       "type": "object",
       "properties": { "digest": { "type": "string", "pattern": "^$|^sha256:[0-9a-f]{64}$" } }
     },
+    "map": {
+      "type": "object",
+      "properties": {
+        "tileUrl": { "type": "string", "pattern": "^$|^https://" },
+        "attribution": { "type": "string", "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
     "env": {
       "type": "object",
       "propertyNames": {
         "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
         "not": {
-          "pattern": "^(ConnectionStrings__|APPLE_SIGNIN_|APNS_|VitalStream__Hosting__(PublicOrigin|Replicas|TrustedProxies)|VitalStream__Keys__(File|AnchorFile|DeviceGrantFile|WriteGrantFile)$|VitalStream__Setup__TokenFile$|VitalStream__Apple__(Enabled|KeyRingDirectory)$|VitalStream__Apns__(Enabled|UseSandbox)$)"
+          "pattern": "^(ConnectionStrings__|APPLE_SIGNIN_|APNS_|VitalStream__Hosting__(PublicOrigin|Replicas|TrustedProxies)|VitalStream__Keys__(File|AnchorFile|DeviceGrantFile|WriteGrantFile)$|VitalStream__Setup__TokenFile$|VitalStream__Apple__(Enabled|KeyRingDirectory)$|VitalStream__Apns__(Enabled|UseSandbox)$|VitalStream__Map__(TileUrl|Attribution)$)"
         }
       }
     }

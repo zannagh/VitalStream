@@ -55,6 +55,9 @@ internal sealed class Browser(HttpClient client) : IDisposable
         return SendAsync(request);
     }
 
+    public Task<HttpResponseMessage> PostContentAsync(string path, HttpContent content) =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Post, path) { Content = content });
+
     public Task<HttpResponseMessage> GetAsync(string path) => SendAsync(new HttpRequestMessage(HttpMethod.Get, path));
 
     public Task<HttpResponseMessage> DeleteAsync(string path) => SendAsync(new HttpRequestMessage(HttpMethod.Delete, path));
