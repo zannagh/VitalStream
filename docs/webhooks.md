@@ -152,6 +152,10 @@ Locked keys use HPKE (RFC 9180): X25519, HKDF-SHA256, ChaCha20-Poly1305.
 - The next try comes after 30 seconds, then twice as long each time, at most one hour.
 - After 10 failures in a row the webhook pauses and you get a notice. **Resume** continues where it stopped.
 - Deletions are kept 30 days. A webhook that was behind for 29 days sends a `resync` first.
+- Your pause holds until **you** resume it. It is also recorded outside the database, so nobody who can only edit the
+  database undoes it.
+- Nothing from before the webhook was made is ever sent, even if someone edits the database. Such a person could still make
+  it send records **again** that came after that. They are encrypted for the same receiver.
 - A paused webhook sends no records, and what you asked to send again is cancelled. A test ping still works.
 - Redirects are never followed. The address must be public: private, local and cloud-internal addresses are refused at
   every try.
