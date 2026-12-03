@@ -16,12 +16,13 @@ internal static class WebhookRange
     public static async Task<(long Through, bool HasRecords)> NextAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, CancellationToken cancellationToken)
     {
         var newest = await SampleQueries.NewestChangeAsync(context, cancellationToken);
-        if (newest <= webhook.Cursor)
+        var from = From(webhook);
+        if (newest <= from)
         {
-            return (webhook.Cursor, false);
+            return (from, false);
         }
 
-        var rows = await RowsAsync(context, credential, webhook.Cursor, newest, WebhookPolicy.MaxRecords + 1, cancellationToken);
+        var rows = await RowsAsync(context, credential, from, newest, WebhookPolicy.MaxRecords + 1, cancellationToken);
         var fitting = 0;
         var bytes = 0L;
         foreach (var row in rows.Take(WebhookPolicy.MaxRecords))
@@ -38,10 +39,13 @@ internal static class WebhookRange
         return (fitting < rows.Count ? rows[fitting - 1].ChangeSeq : newest, rows.Count > 0);
     }
 
+    /// <summary>Where the next delivery starts: the cursor, but never before the (tagged) start, whatever the database says.</summary>
+    public static long From(Webhook webhook) => Math.Max(webhook.Cursor, webhook.StartSeq);
+
     /// <summary>The body of a delivery, read again for every attempt; nothing of it is kept.</summary>
     public static async Task<byte[]> BodyAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, WebhookDelivery delivery, CancellationToken cancellationToken)
     {
-        var chosen = await RowsAsync(context, credential, delivery.AfterSeq, delivery.ThroughSeq, WebhookPolicy.MaxRecords, cancellationToken);
+        var chosen = await RowsAsync(context, credential, Math.Max(delivery.AfterSeq, webhook.StartSeq), delivery.ThroughSeq, WebhookPolicy.MaxRecords, cancellationToken);
         var rows = await SampleQueries.WithPayloadsAsync(context, chosen, cancellationToken);
         var keyIds = rows.Where(r => r.Ciphertext is not null).Select(r => r.DataKeyId).Distinct().ToList();
         var dataKeys = await context.DataKeys.AsNoTracking().Where(k => keyIds.Contains(k.Id)).ToListAsync(cancellationToken);
