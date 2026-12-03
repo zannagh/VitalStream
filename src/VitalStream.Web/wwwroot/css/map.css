@@ -1,0 +1,52 @@
+/* The location map of the context page. */
+.map-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+}
+
+.map-buttons button { margin: 0; }
+
+/* A fixed line, so the map does not jump while points are read. */
+.map-readout {
+    min-height: 3.2em;
+    margin: var(--s2) 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.map-frame {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.map-frame canvas {
+    display: block;
+    width: 100%;
+    height: 24rem;
+    cursor: grab;
+    touch-action: none;
+}
+
+.map-frame canvas:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: -3px;
+}
+
+/* The credit lies on the map, bottom right, and is never hidden. */
+.map-credit {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: 0.15rem 0.5rem;
+    background: var(--surface);
+    font-size: 0.75rem;
+}
+
+.map-status:empty { display: none; }
+
+.map-status { font-weight: 600; }

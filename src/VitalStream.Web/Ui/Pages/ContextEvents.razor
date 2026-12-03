@@ -1,15 +1,18 @@
 @page "/context"
+@attribute [ShowsMap]
 @using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Maps
 @using VitalStream.Web.Ui.Browsing
 @inject RequestUser Viewer
 @inject SampleBrowser Browser
 @inject KeyVault Vault
 @inject PageActions Actions
+@inject MapBackground Background
 
 <PageTitle>Location and device · VitalStream</PageTitle>
 
 <h1>Location and device events</h1>
-<p class="lede">Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only; no map is drawn and nothing is sent to a third party.</p>
+<p class="lede">Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}." : "Nothing is sent to a third party.")</p>
 <Alert Text="@error" />
 
 @if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
@@ -39,6 +42,10 @@ else
     }
     else
     {
+        @if (locations is not null)
+        {
+            <ContextMap Locations="locations" />
+        }
         <div class="scroll" role="region" aria-label="Events" tabindex="0">
             <table>
                 <thead>
@@ -76,6 +83,7 @@ else
     private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
 
     private IReadOnlyList<DecryptedSample>? events;
+    private DayLocations? locations;
     private (long Us, Guid Uuid)? olderBefore;
     private string? dayText;
     private string? error;
@@ -99,6 +107,36 @@ else
             ? b.Us.CompareTo(a.Us)
             : a.Uuid.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(b.Uuid.ToByteArray(bigEndian: true));
 
+    // A page of the day's events of every type, and all of its locations for the map. The range is the query's; its type is replaced.
+    private async Task<IResult> ReadDayAsync(Guid userId, Guid sessionId, SampleQuery range)
+    {
+        var all = new List<DecryptedSample>();
+        (long Us, Guid Uuid)? cutoff = null;
+        foreach (var type in Types)
+        {
+            if (await Browser.ReadAsync(userId, sessionId, range with { Type = type }, Http.RequestAborted) is not { } read)
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            all.AddRange(read.Samples);
+            // A type with more than a page: rows after its last shown one may be missing for it, so a page ends
+            // at the earliest such place in the order, and the next one starts right after it.
+            if (read.MoreExist && read.Samples.Count > 0)
+            {
+                var oldest = read.Samples.Select(x => (x.StartUs, x.Uuid)).OrderBy(x => x, Comparer<(long, Guid)>.Create((x, y) => Position(x, y))).Last();
+                cutoff = cutoff is { } c && Position(c, oldest) <= 0 ? c : oldest;
+            }
+        }
+
+        olderBefore = cutoff;
+        var shown = all.Where(x => cutoff is not { } c || Position((x.StartUs, x.Uuid), c) <= 0)
+            .OrderBy(x => ContextEventText.TimeOf(x.Payload)?.ToUnixTimeMilliseconds() * 1000 ?? x.StartUs).ToList();
+        return await DayLocationReader.ReadAsync(Browser, userId, sessionId, range.FromUs, range.BeforeUs, Http.RequestAborted) is { } day
+            ? Results.Ok((Events: shown, Day: day))
+            : Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+
     private async Task ShowAsync()
     {
         if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
@@ -114,33 +152,10 @@ else
         }
 
         var (afterUs, afterUuid) = Before is { } us && BeforeId is { } uuid ? (us, (Guid?)uuid) : (0L, null);
-        var outcome = await Actions.PostAsync(Http, async () =>
-        {
-            var all = new List<DecryptedSample>();
-            (long Us, Guid Uuid)? cutoff = null;
-            foreach (var type in Types)
-            {
-                if (await Browser.ReadAsync(userId, sessionId, new SampleQuery(type, from, before, afterUs, afterUuid), Http.RequestAborted) is not { } read)
-                {
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                }
-
-                all.AddRange(read.Samples);
-                // A type with more than a page: rows after its last shown one may be missing for it, so a page ends
-                // at the earliest such place in the order, and the next one starts right after it.
-                if (read.MoreExist && read.Samples.Count > 0)
-                {
-                    var oldest = read.Samples.Select(x => (x.StartUs, x.Uuid)).OrderBy(x => x, Comparer<(long, Guid)>.Create((x, y) => Position(x, y))).Last();
-                    cutoff = cutoff is { } c && Position(c, oldest) <= 0 ? c : oldest;
-                }
-            }
-
-            olderBefore = cutoff;
-            var shown = all.Where(x => cutoff is not { } c || Position((x.StartUs, x.Uuid), c) <= 0)
-                .OrderBy(x => ContextEventText.TimeOf(x.Payload)?.ToUnixTimeMilliseconds() * 1000 ?? x.StartUs).ToList();
-            return Results.Ok(shown);
-        });
-        events = outcome.Value as IReadOnlyList<DecryptedSample>;
+        var outcome = await Actions.PostAsync(Http, () => ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before, afterUs, afterUuid)));
+        var result = outcome.Value as (List<DecryptedSample> Events, DayLocations Day)?;
+        events = result?.Events;
+        locations = result?.Day;
         if (events is null)
         {
             error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);

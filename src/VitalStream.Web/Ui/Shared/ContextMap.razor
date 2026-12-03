@@ -1,0 +1,85 @@
+@* The map of a day's locations, hidden until the script draws it. The table below it holds the same positions and is the form without script. *@
+@using System.Globalization
+@using VitalStream.Web.Maps
+@using VitalStream.Web.Ui.Browsing
+@using Microsoft.AspNetCore.Components.Web
+@inject MapBackground Background
+
+@if (Locations.Points.Count == 0)
+{
+    <p class="hint">@(Locations.Unreadable == 0 ? "No location points on this day, so there is no map." : "No readable location points on this day, so there is no map.")</p>
+}
+else
+{
+    <HeadContent>
+        <link rel="stylesheet" href="/css/map.css" />
+    </HeadContent>
+    <section class="map" data-map data-tiles="@Background.Tiles?.Template" aria-labelledby="map-title" hidden>
+        <h2 id="map-title">Map of the day</h2>
+        <p class="hint" id="map-help">
+            The line joins the points in time order, oldest first. Drag to move; zoom with the wheel, two fingers, a double
+            click or the buttons. Point at or tap a point to read it. With the map focused: arrows move, plus and minus
+            zoom, N and P go to the next and previous point, 0 shows all.
+        </p>
+        <div class="map-buttons">
+            <button type="button" data-do="zoom-in">Zoom in</button>
+            <button type="button" data-do="zoom-out">Zoom out</button>
+            <button type="button" data-do="fit">Show all</button>
+            <button type="button" data-do="previous">Previous point</button>
+            <button type="button" data-do="next">Next point</button>
+        </div>
+        <p class="map-readout" aria-live="polite" data-part="readout"></p>
+        <div class="map-frame">
+            <canvas data-part="canvas" tabindex="0" role="application" aria-label="Map of the day's location points" aria-describedby="map-help"></canvas>
+            @if (Background.Tiles is { IsOpenStreetMap: true })
+            {
+                <p class="map-credit">© <a href="@CopyrightPage" rel="noreferrer">OpenStreetMap contributors</a> · <a href="@FixPage" rel="noreferrer">Report a map issue</a></p>
+            }
+            else if (Background.Tiles is not null)
+            {
+                <p class="map-credit">@Background.Attribution</p>
+            }
+        </div>
+        <p class="map-status" role="status" data-part="status"></p>
+        <p class="meta">● significant change · ■ arrived · ▲ left · ◆ Wi-Fi changed · • other. A circle shows how exact a point is.</p>
+        @if (Background.Tiles is { } tiles)
+        {
+            <p class="meta">
+                Your browser loads the background from <strong>@tiles.Host</strong>. That server sees your IP address, your
+                browser's name, the address of this site, and which map areas and zoom levels you view, which shows roughly
+                where these points are, up close to within some tens of metres. The points themselves, their times and your
+                account are not sent to it.
+            </p>
+        }
+        else
+        {
+            <p class="meta">No background map is set up on this server: the points are drawn on a plain surface, and nothing leaves it.</p>
+        }
+        @if (Locations.Unreadable > 0)
+        {
+            <p>@Locations.Unreadable location @(Locations.Unreadable == 1 ? "record" : "records") could not be read and @(Locations.Unreadable == 1 ? "is" : "are") not on the map.</p>
+        }
+        @if (Locations.More)
+        {
+            <p>Incomplete: only the newest @DayLocationReader.MaxRecords location records of this day are on the map.</p>
+        }
+        <ol data-part="points" hidden>
+            @foreach (var point in Locations.Points)
+            {
+                <li data-latitude="@Number(point.Latitude)" data-longitude="@Number(point.Longitude)" data-accuracy="@(point.AccuracyMeters is { } meters ? Number(meters) : string.Empty)" data-kind="@point.Kind" data-time="@SampleTime.Text(point.AtUs)"></li>
+            }
+        </ol>
+    </section>
+    <script type="module" src="/js/map/main.js"></script>
+}
+
+@code {
+    private const string CopyrightPage = "https://www.openstreetmap.org/copyright";
+
+    private const string FixPage = "https://www.openstreetmap.org/fixthemap";
+
+    [Parameter, EditorRequired]
+    public DayLocations Locations { get; set; } = null!;
+
+    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+}
