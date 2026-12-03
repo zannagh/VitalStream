@@ -27,12 +27,19 @@ internal sealed class GuardCase
 
     public ReceiverKey Receiver { get; }
 
-    public static async Task<GuardCase> MakeAsync(WebhookStage stage, GuardState state, Guid leakable, SyntheticConsumer leakableAgent)
+    public static async Task<GuardCase> MakeAsync(WebhookStage stage, GuardState state, SyntheticConsumer agent, Guid leakable, SyntheticConsumer leakableAgent)
     {
         var receiver = ReceiverKey.Shared;
         var (hook, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
         var former = (await WebhookFlows.RowsAsync(stage.Host, stage.UserId, hook)).Credential.Id;
-        if (state == GuardState.Leaked)
+        var oldHook = (await WebhookFlows.RowsAsync(stage.Host, stage.UserId, hook)).Webhook;
+        var oldKey = await RestoredRows.CopyAsync(stage.Host, stage.UserId, former);
+        if (state == GuardState.FewerGroups)
+        {
+            var body = await ReissueAsync(agent, ["activity", "vitals"], change: true);
+            Assert.Equal(System.Net.HttpStatusCode.OK, (await SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{hook}/rotate", body)).Status);
+        }
+        else if (state == GuardState.Leaked)
         {
             receiver = new ReceiverKey();
             var (credentialId, wraps) = await SealAsync(leakableAgent, receiver, "activity");
@@ -46,6 +53,13 @@ internal sealed class GuardCase
 
         var (row, credential) = await WebhookFlows.RowsAsync(stage.Host, stage.UserId, hook);
         var made = new GuardCase(stage, hook, row, await RestoredRows.CopyAsync(stage.Host, stage.UserId, credential.Id), receiver);
+        if (state == GuardState.FewerGroups)
+        {
+            await made.HideAsync();
+            await oldKey.PutBackAsync(stage.Host);
+            await made.AddHookAsync(oldHook);
+        }
+
         await made.SpoilAsync(state, former, leakable);
         return made;
     }
@@ -55,13 +69,7 @@ internal sealed class GuardCase
     {
         await HideAsync();
         await Key.PutBackAsync(stage.Host);
-        await using var context = stage.Host.Contexts.For(stage.UserId);
-        context.Webhooks.Add(new Webhook
-        {
-            Id = Row.Id, UserId = Row.UserId, CredentialId = Row.CredentialId, Url = Row.Url, SealedSigningKey = Row.SealedSigningKey, StartSeq = Row.StartSeq,
-            Cursor = Row.Cursor, CaughtUpAt = Row.CaughtUpAt, CreatedAt = Row.CreatedAt, CreatedBy = Row.CreatedBy, RowMac = Row.RowMac,
-        });
-        await context.SaveChangesAsync();
+        await AddHookAsync(Row);
     }
 
     public async Task HideAsync()
@@ -73,6 +81,17 @@ internal sealed class GuardCase
         await context.Notices.Where(n => n.CredentialId == id).ExecuteUpdateAsync(u => u.SetProperty(n => n.CredentialId, (Guid?)null));
         await context.KeyWraps.Where(k => k.CredentialId == id).ExecuteDeleteAsync();
         await context.ApiCredentials.Where(c => c.Id == id).ExecuteDeleteAsync();
+    }
+
+    private async Task AddHookAsync(Webhook row)
+    {
+        await using var context = stage.Host.Contexts.For(stage.UserId);
+        context.Webhooks.Add(new Webhook
+        {
+            Id = row.Id, UserId = row.UserId, CredentialId = row.CredentialId, Url = row.Url, SealedSigningKey = row.SealedSigningKey, StartSeq = row.StartSeq,
+            Cursor = row.Cursor, CaughtUpAt = row.CaughtUpAt, CreatedAt = row.CreatedAt, CreatedBy = row.CreatedBy, RowMac = row.RowMac,
+        });
+        await context.SaveChangesAsync();
     }
 
     private async Task SpoilAsync(GuardState state, Guid former, Guid leakable)

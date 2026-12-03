@@ -67,13 +67,13 @@ public sealed class GuardTableTests
     private static async Task<List<string>> RunAsync(GuardState state, string[] operations)
     {
         await using var stage = await WebhookStage.StartAsync();
-        using var agent = new SyntheticConsumer(stage.Host, (await KeyAsync(stage.Browser, ["activity"])).Key);
+        using var agent = new SyntheticConsumer(stage.Host, (await KeyAsync(stage.Browser, ["activity", "vitals"])).Key);
         var (leakable, leakableKey) = await KeyAsync(stage.Browser, ["activity"]);
         using var leakableAgent = new SyntheticConsumer(stage.Host, leakableKey);
 
         // The agent keeps a body sealed while everything was fine, since a lost anchor refuses it the keys too.
         var agentBody = await ReissueAsync(agent, ["activity"]);
-        var subject = await GuardCase.MakeAsync(stage, state, leakable, leakableAgent);
+        var subject = await GuardCase.MakeAsync(stage, state, agent, leakable, leakableAgent);
         if (state is not (GuardState.LostAnchor or GuardState.Healthy))
         {
             agentBody = await ReissueAsync(agent, ["activity"]);
@@ -98,6 +98,7 @@ public sealed class GuardTableTests
     {
         stage.Sender.Messages.Clear();
         var before = await WrapsAsync(stage, subject);
+        var epochs = await EpochsAsync(stage);
         var status = await AskAsync(stage, agent, subject, operation, delivered, agentBody);
         await stage.RunAsync();
         var allowed = IsAllowed(state, operation);
@@ -122,6 +123,17 @@ public sealed class GuardTableTests
         if ((await WrapsAsync(stage, subject)).Except(before).Any() && !allowed)
         {
             return "a group key was sealed to it";
+        }
+
+        // Every group a key of this webhook ever had is changed once it is deleted as leaked.
+        TypeGroup[] had = state == GuardState.FewerGroups ? [TypeGroup.Activity, TypeGroup.Vitals] : [TypeGroup.Activity];
+        if (operation == "delete-leaked" && ok)
+        {
+            var after = await EpochsAsync(stage);
+            if (had.Any(g => after[g] <= epochs[g]))
+            {
+                return "deleted as leaked, but a group kept its key";
+            }
         }
 
         return Takes.Contains(operation) && ok && operation is not ("pause" or "agent-pause") ? await ReviveAsync(stage, subject) : null;
@@ -217,6 +229,12 @@ public sealed class GuardTableTests
 
         await stage.UploadAsync(1);
         return id;
+    }
+
+    private static async Task<Dictionary<TypeGroup, int>> EpochsAsync(WebhookStage stage)
+    {
+        await using var context = stage.Host.Contexts.For(stage.UserId);
+        return await context.GroupKeys.GroupBy(g => g.Group).Select(g => new { g.Key, Epoch = g.Max(k => k.GroupEpoch) }).ToDictionaryAsync(g => g.Key, g => g.Epoch);
     }
 
     // The wraps of any credential that the webhook's (former) receiver can open.

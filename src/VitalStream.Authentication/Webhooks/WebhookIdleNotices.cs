@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -25,6 +26,7 @@ internal static class WebhookIdleNotices
         foreach (var userId in owners)
         {
             await using var context = contexts.For(userId);
+            await DamagedRows.MarkAsync(context, userId, cancellationToken);
             var idle = await context.Webhooks
                 .Where(h => (h.LastSuccessAt ?? h.CreatedAt) <= before && (h.IdleNotifiedAt == null || h.IdleNotifiedAt <= before))
                 .ToListAsync(cancellationToken);

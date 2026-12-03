@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto;
@@ -44,6 +45,7 @@ public sealed class AccountExport(BoundContextFactory contexts, IOptions<ExportO
         deadline.CancelAfter(options.Value.Deadline);
         var cancellationToken = deadline.Token;
         await using var outer = contexts.For(userId);
+        await DamagedRows.MarkAsync(outer, userId, cancellationToken);
         var attempts = 0;
         await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
