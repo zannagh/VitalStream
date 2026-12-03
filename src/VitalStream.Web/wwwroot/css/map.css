@@ -7,6 +7,11 @@
 
 .map-buttons button { margin: 0; }
 
+.map-consent button { margin: var(--s2) var(--s2) 0 0; }
+
+/* A rule with display would beat the hidden attribute. */
+.map-consent[hidden] { display: none; }
+
 /* A fixed line, so the map does not jump while points are read. */
 .map-readout {
     min-height: 3.2em;

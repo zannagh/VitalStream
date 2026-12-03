@@ -29,6 +29,13 @@ else
             <button type="button" data-do="next">Next point</button>
         </div>
         <p class="map-readout" aria-live="polite" data-part="readout"></p>
+        @if (Background.Tiles is { } source)
+        {
+            <p class="map-consent" data-part="consent">
+                <button type="button" data-part="load">Load map images</button>
+                <span class="meta">Loading them lets <strong>@source.Host</strong> see your IP address and which areas you view, which shows roughly where you were.</span>
+            </p>
+        }
         <div class="map-frame">
             <canvas data-part="canvas" tabindex="0" role="application" aria-label="Map of the day's location points" aria-describedby="map-help"></canvas>
             @if (Background.Tiles is { IsOpenStreetMap: true })
@@ -45,7 +52,7 @@ else
         @if (Background.Tiles is { } tiles)
         {
             <p class="meta">
-                Your browser loads the background from <strong>@tiles.Host</strong>. That server sees your IP address, your
+                Once you load them, your browser fetches the background from <strong>@tiles.Host</strong>. That server sees your IP address, your
                 browser's name, the address of this site, and which map areas and zoom levels you view, which shows roughly
                 where these points are, up close to within some tens of metres. The points themselves, their times and your
                 account are not sent to it.

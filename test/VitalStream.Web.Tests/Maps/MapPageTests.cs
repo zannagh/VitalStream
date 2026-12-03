@@ -37,6 +37,7 @@ public sealed class MapPageTests
         Assert.DoesNotContain("data-tiles", page.Html, StringComparison.Ordinal);
         Assert.DoesNotContain("openstreetmap", page.Html, StringComparison.Ordinal);
         Assert.Contains("nothing leaves it", page.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-part=\"load\"", page.Html, StringComparison.Ordinal);
         MarkupAssert.NothingInline(page.Html);
         Assert.DoesNotContain(Latitude, host.Logs.Text, StringComparison.Ordinal);
     }
@@ -73,6 +74,8 @@ public sealed class MapPageTests
         Assert.Contains($"data-tiles=\"{Tiles}\"", page.Html, StringComparison.Ordinal);
         Assert.Contains("href=\"https://www.openstreetmap.org/copyright\"", page.Html, StringComparison.Ordinal);
         Assert.Contains("sees your IP address", page.Text, StringComparison.Ordinal);
+        Assert.Contains("data-part=\"load\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("see your IP address and which areas you view", page.Text, StringComparison.Ordinal);
     }
 
     [PostgresTheory]

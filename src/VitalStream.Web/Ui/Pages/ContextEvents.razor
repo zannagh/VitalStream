@@ -12,7 +12,7 @@
 <PageTitle>Location and device · VitalStream</PageTitle>
 
 <h1>Location and device events</h1>
-<p class="lede">Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}." : "Nothing is sent to a third party.")</p>
+<p class="lede">Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
 <Alert Text="@error" />
 
 @if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))

@@ -59,7 +59,8 @@ and previous point, `0` for all) move it. It draws up to 2,000 location records 
 there are more or when some could not be read. The list below it stays, and is all there is without JavaScript.
 
 **The background is off by default**: points are drawn on a plain surface, and the browser asks nobody for anything.
-The operator may set a tile source:
+The operator may set a tile source. Even then no image is requested until the viewer taps "Load map images", on each
+page view anew, with a line beside the button saying what that tells the tile host. The setting:
 
 | Setting | Chart value | |
 | --- | --- | --- |
@@ -73,7 +74,7 @@ page, stay as they are.
 [tile usage policy](https://operations.osmfoundation.org/policies/tiles/): best effort without any guarantee, access
 may be blocked at any time, and no bulk or offline use. The map keeps to it as follows: attribution on the map, the
 standard address, tiles loaded by the viewer's browser (no proxy, its caching as the server's headers say), only the
-tiles on screen and only once the view rests (no prefetch), and this site's origin as the `Referer` of tile requests
+tiles on screen, only after the viewer's tap and only once the view rests (no prefetch), and this site's origin as the `Referer` of tile requests
 (`referrerpolicy="origin"` on those images only; pages keep `same-origin`). The policy also asks not to send personal
 data to their services: whether the areas you look at are acceptable to send is the operator's decision. Read the
 current text before turning it on, or use a tile server you run.
@@ -91,7 +92,8 @@ names or whether a Wi-Fi event is a connect or disconnect; those are inside the 
 a Wi-Fi or charging event happened, and timing leaks routine (when a phone leaves Wi-Fi). While the web session is
 unlocked the server holds the plaintext for the pages and API reads that decrypt, as with health data (design D2).
 
-**What the tile server sees** (only when the operator sets a tile source, off by default): for each viewing of the
+**What the tile server sees** (only when the operator sets a tile source, off by default, and the viewer taps "Load map
+images"): for each such viewing of the
 map, the viewer's IP address, browser identification, this instance's origin (as `Referer`), the time, and which tiles
 are fetched, that is which areas at which zoom levels. The map first shows the area of the day's points, so this tells
 the tile server roughly where the account was, and zooming in narrows it to some tens of metres: **it learns locations,
