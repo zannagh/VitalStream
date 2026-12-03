@@ -109,7 +109,7 @@ public sealed class SeriesAccessTests
         await browser.UseTokenAsync();
         var status = HttpStatusCode.OK;
 
-        for (var call = 0; call <= IdentityLimiters.AuthRequestsPerMinute && status == HttpStatusCode.OK; call++)
+        for (var call = 0; call <= IdentityLimiters.SeriesRequestsPerMinute && status == HttpStatusCode.OK; call++)
         {
             using var response = await browser.SeriesAsync();
             status = response.StatusCode;

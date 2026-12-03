@@ -4,7 +4,7 @@
 namespace VitalStream.Authentication.Browsing;
 
 /// <summary>
-/// What a read of a range collected. It goes newest first, so when <see cref="Stop"/> is not
+/// What a read of a range collected. It goes newest first, ending with the samples that started before the range, so when <see cref="Stop"/> is not
 /// <see cref="SampleRangeStop.None"/>, the samples older than <see cref="OldestReadUs"/> were left out, and possibly
 /// some that start at that very time. Never prints its values.
 /// </summary>

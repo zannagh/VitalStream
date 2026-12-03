@@ -7,13 +7,15 @@ using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Web.Hosting;
+using VitalStream.Web.Limits;
 
 namespace VitalStream.Web.Series;
 
 /// <summary>
 /// <c>POST /account/data/series</c>: the numbers of one type over a range, for the chart on the data page. It reads the
 /// session cookie, so besides the origin check it wants the page's antiforgery token (401, 400), a body of at most
-/// <see cref="MaxBodyBytes"/> (413) and an unlocked session (403). The per-client limit of <c>/account</c> applies, and
+/// <see cref="MaxBodyBytes"/> (413) and an unlocked session (403). It has limits of its own, per client and per account
+/// (429), so charts never use up the budget of sign-in, unlock and lock, and
 /// <see cref="SeriesGate"/> bounds how many run at once (429 for the account, 503 for the server; 503 also past the
 /// deadline). Refusals are bare statuses.
 /// </summary>
@@ -25,19 +27,28 @@ public static class SeriesEndpoints
 
     private const string CategoryPrefix = "HKCategoryTypeIdentifier";
 
-    public static void MapSeries(this RouteGroupBuilder account) => account.MapPost("/data/series", ReadAsync);
+    public static void MapSeries(this WebApplication app, IdentityLimiters limiters) =>
+        app.MapGroup("/account/data")
+            .AddEndpointFilter(new ClientBudgetFilter(limiters.SeriesClients, exemptSignedInReads: false))
+            .MapPost("/series", ReadAsync);
 
     private static async Task<IResult> ReadAsync(
         HttpContext http,
         RequestUser user,
         IAntiforgery antiforgery,
         KeyVault vault,
+        IdentityLimiters limits,
         SeriesGate gate,
         SampleRangeReader reader)
     {
         if (user is not { UserId: { } userId, SessionId: { } sessionId })
         {
             return Results.Unauthorized();
+        }
+
+        if (!limits.SeriesAccounts.TryAcquire(IdentityLimiters.AccountKey(userId)))
+        {
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
         if (!RequestBodyLimit.TryApply(http, MaxBodyBytes))
@@ -73,6 +84,7 @@ public static class SeriesEndpoints
         }
     }
 
+    // InvalidOperationException is what a charset the server does not know throws.
     private static async Task<SeriesRequest?> BodyAsync(HttpContext http)
     {
         if (!http.Request.HasJsonContentType())
@@ -84,7 +96,7 @@ public static class SeriesEndpoints
         {
             return await http.Request.ReadFromJsonAsync<SeriesRequest>(http.RequestAborted);
         }
-        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException or InvalidOperationException)
         {
             return null;
         }
@@ -115,7 +127,8 @@ public static class SeriesEndpoints
     {
         var points = read.Collected.OldestFirst();
         var bucketed = points.Count > SeriesBucketing.MaxRawPoints;
-        var width = bucketed ? SeriesBucketing.Width(points) : 0;
+        var floor = request.FromUs ?? long.MinValue;
+        var width = bucketed ? SeriesBucketing.Width(points, floor) : 0;
         var stopped = read.Stop != SampleRangeStop.None;
         return new SeriesView(
             bucketed ? SeriesView.Bucketed : SeriesView.Raw,
@@ -125,10 +138,11 @@ public static class SeriesEndpoints
             request.Type!.StartsWith(CategoryPrefix, StringComparison.Ordinal),
             read.Rows,
             bucketed ? [] : points,
-            bucketed ? SeriesBucketing.Of(points, width) : [],
+            bucketed ? SeriesBucketing.Of(points, width, floor) : [],
             width,
             read.Collected.Omitted,
             stopped ? read.Stop.ToString().ToLowerInvariant() : null,
-            stopped ? read.OldestReadUs : null);
+            stopped ? read.OldestReadUs : null,
+            points.Count(p => p.StartUs < floor));
     }
 }
