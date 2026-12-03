@@ -22,6 +22,7 @@ public static class CredentialReplacement
         CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        await DamagedRows.MarkAsync(context, context.CurrentUserId!.Value, cancellationToken);
         var row = await context.ApiCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.Id == credentialId, cancellationToken);
         if (row is null || !guard.IsSound(row) || !IsReadOnly(row.Scopes))
         {
