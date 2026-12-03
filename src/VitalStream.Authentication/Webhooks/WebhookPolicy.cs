@@ -13,6 +13,36 @@ public static class WebhookPolicy
 
     public const int MaxUrlLength = 2048;
 
+    /// <summary>The most records one delivery carries.</summary>
+    public const int MaxRecords = 200;
+
+    /// <summary>A delivery stops taking records at this much ciphertext; one record always fits.</summary>
+    public const int MaxBodyCiphertext = 1024 * 1024;
+
+    /// <summary>The most attempts of all an account's webhooks together within a minute.</summary>
+    public const int AccountAttemptsPerMinute = 60;
+
+    /// <summary>The most body bytes of all an account's webhooks together within a day.</summary>
+    public const long AccountDailyBytes = 1024L * 1024 * 1024;
+
+    /// <summary>The most pings and redeliveries an account may ask for within a minute.</summary>
+    public const int AccountManualPerMinute = 10;
+
+    /// <summary>This many failed attempts in a row pause the webhook.</summary>
+    public const int MaxConsecutiveFailures = 10;
+
+    /// <summary>The longest one attempt may take, from looking up the name to the answer's headers.</summary>
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a worker holds a webhook; far longer than an attempt, so a crash frees it.</summary>
+    public static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
+
     /// <summary>The expiry of a webhook that does not expire.</summary>
     public static readonly DateTimeOffset NoExpiry = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    public static readonly TimeSpan LogRetention = TimeSpan.FromDays(7);
+
+    /// <summary>The wait after the given number of failed attempts in a row: 30 s, doubling, at most an hour.</summary>
+    public static TimeSpan Backoff(int failures) =>
+        TimeSpan.FromSeconds(Math.Min(3600, 30 * Math.Pow(2, Math.Clamp(failures - 1, 0, 10))));
 }
