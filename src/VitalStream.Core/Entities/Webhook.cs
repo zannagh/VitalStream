@@ -1,0 +1,43 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+namespace VitalStream.Core.Entities;
+
+/// <summary>
+/// A webhook: where to deliver, and how far it got. Its key material is the API credential <see cref="CredentialId"/>,
+/// whose scopes are all <c>hook:&lt;group&gt;</c>; that credential never authenticates a request.
+/// </summary>
+public sealed class Webhook
+{
+    public Guid Id { get; set; }
+
+    public Guid UserId { get; set; }
+
+    /// <summary>Gets or sets the credential that holds the hook's group key wraps; replaced when the secret is rotated.</summary>
+    public Guid CredentialId { get; set; }
+
+    public required string Url { get; set; }
+
+    /// <summary>Gets or sets the signing key, sealed under a key derived from the instance pepper.</summary>
+    public required byte[] SealedSigningKey { get; set; }
+
+    /// <summary>Gets or sets the change number the hook started at; nothing at or before it is ever sent. Under the tag.</summary>
+    public long StartSeq { get; set; }
+
+    /// <summary>Gets or sets the change number up to which everything was delivered.</summary>
+    public long Cursor { get; set; }
+
+    public WebhookState State { get; set; }
+
+    public int ConsecutiveFailures { get; set; }
+
+    public DateTimeOffset? NextAttemptAt { get; set; }
+
+    /// <summary>Gets or sets until when a worker holds the hook, so it has one delivery at a time.</summary>
+    public DateTimeOffset? LeasedUntil { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Gets or sets the integrity tag over owner, credential, address and signing key, keyed outside the database.</summary>
+    public byte[]? RowMac { get; set; }
+}

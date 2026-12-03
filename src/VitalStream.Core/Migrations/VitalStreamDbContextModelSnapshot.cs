@@ -67,6 +67,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<byte[]>("PublicKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
@@ -97,6 +101,10 @@ namespace VitalStream.Core.Migrations
                         .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("verifier");
+
+                    b.Property<Guid?>("WebhookId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("webhook_id");
 
                     b.HasKey("Id");
 
@@ -986,6 +994,146 @@ namespace VitalStream.Core.Migrations
                     b.HasAnnotation("VitalStream:OwnerProperty", "Id");
                 });
 
+            modelBuilder.Entity("VitalStream.Core.Entities.Webhook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("ConsecutiveFailures")
+                        .HasColumnType("integer")
+                        .HasColumnName("consecutive_failures");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CredentialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credential_id");
+
+                    b.Property<long>("Cursor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cursor");
+
+                    b.Property<DateTimeOffset?>("LeasedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("leased_until");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<byte[]>("RowMac")
+                        .HasColumnType("bytea")
+                        .HasColumnName("row_mac");
+
+                    b.Property<byte[]>("SealedSigningKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_signing_key");
+
+                    b.Property<long>("StartSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("start_seq");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("state");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("url");
+
+                    b.Property<Guid>("UserId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CredentialId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CredentialId");
+
+                    b.ToTable("webhooks", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.WebhookDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("AfterSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("after_seq");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int?>("DurationMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_ms");
+
+                    b.Property<string>("Event")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("event");
+
+                    b.Property<string>("Failure")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("failure");
+
+                    b.Property<int?>("HttpStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("http_status");
+
+                    b.Property<DateTimeOffset?>("LastAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_attempt_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<long>("ThroughSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("through_seq");
+
+                    b.Property<Guid>("UserId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("WebhookId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("webhook_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "WebhookId", "CreatedAt");
+
+                    b.ToTable("webhook_deliveries", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
             modelBuilder.Entity("VitalStream.Core.Entities.ApiCredential", b =>
                 {
                     b.HasOne("VitalStream.Core.Entities.User", null)
@@ -1205,6 +1353,38 @@ namespace VitalStream.Core.Migrations
                     b.HasOne("VitalStream.Core.Entities.Device", null)
                         .WithMany()
                         .HasForeignKey("UserId", "DeviceId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.Webhook", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VitalStream.Core.Entities.ApiCredential", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "CredentialId")
+                        .HasPrincipalKey("UserId", "Id")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.WebhookDelivery", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VitalStream.Core.Entities.Webhook", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "WebhookId")
                         .HasPrincipalKey("UserId", "Id")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();

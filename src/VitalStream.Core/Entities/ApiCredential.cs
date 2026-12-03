@@ -25,6 +25,15 @@ public sealed class ApiCredential
     /// <summary>Gets or sets the key epoch of the account when the credential was made; part of its wraps' AAD.</summary>
     public int KeyEpoch { get; set; }
 
+    /// <summary>
+    /// Gets or sets the receiver's X25519 public key, which group keys are sealed to; the server never has the private
+    /// key. Null on keys of the former kind, whose access key the secret opens.
+    /// </summary>
+    public byte[]? PublicKey { get; set; }
+
+    /// <summary>Gets or sets the webhook this is a key of, under the tag; null for an API key. The webhook's row may be gone.</summary>
+    public Guid? WebhookId { get; set; }
+
     /// <summary>Gets or sets the nonce of the access key wrapped under the secret's KEK; null once revoked.</summary>
     public byte[]? AccessWrapNonce { get; set; }
 

@@ -10,7 +10,7 @@ internal static class TestKeyFile
 {
     private static readonly Lazy<string> File = new(Write);
 
-    private static readonly Lazy<string> Anchors = new(() => WriteLines("{}"));
+    private static readonly Lazy<string> Anchors = new(() => WriteLines($"{{\"{Guid.NewGuid()}\":{{}}}}"));
 
     private static readonly Lazy<string> DeviceGrants = new(() => WriteLines("{}"));
 
@@ -24,7 +24,7 @@ internal static class TestKeyFile
     /// <summary>Gets a data protection key ring directory (created by the host) shared by the test hosts of one run.</summary>
     public static string DataProtectionPath => DataProtection.Value;
 
-    /// <summary>Gets an empty anchor file for hosts without a database, which never write it.</summary>
+    /// <summary>Gets an anchor file with one empty entry (one without any counts as lost) for hosts without a database, which never write it.</summary>
     public static string AnchorPath => Anchors.Value;
 
     /// <summary>Gets an empty device grant file for hosts without a database.</summary>

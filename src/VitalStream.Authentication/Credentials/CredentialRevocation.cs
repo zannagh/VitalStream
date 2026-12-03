@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Webhooks;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -34,13 +35,30 @@ public sealed class CredentialRevocation(
     WriteGrants grants,
     TimeProvider time)
 {
-    public async Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken)
+    public Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken) =>
+        RevokeAllAsync(userId, sessionId, [credentialId], asLeaked, everyGroup: false, cancellationToken);
+
+    /// <summary>Revokes all of them; as leaked, each group any of them could read is rotated once, or every group there is (always for a webhook's key).</summary>
+    public async Task<RevokeOutcome> RevokeAllAsync(
+        Guid userId, Guid sessionId, IReadOnlyList<Guid> credentialIds, bool asLeaked, bool everyGroup, CancellationToken cancellationToken)
     {
-        // Outside Postgres and before the row is even looked up: a row hidden in the database during the revoke must
-        // not keep its write grant, nor one put back later.
-        grants.Withdraw(credentialId, userId);
-        var (revoked, groups) = await RevokeRowAsync(userId, credentialId, cancellationToken);
-        if (revoked is null)
+        ArgumentNullException.ThrowIfNull(credentialIds);
+        var found = false;
+        var readable = new SortedSet<TypeGroup>();
+        foreach (var credentialId in credentialIds)
+        {
+            // Outside Postgres and before the row is even looked up: a row hidden in the database during the revoke must
+            // not keep its write grant, nor one put back later.
+            grants.Withdraw(credentialId, userId);
+            var (revoked, groups) = await RevokeRowAsync(userId, credentialId, cancellationToken);
+            found |= revoked is not null;
+
+            // A webhook's key: an earlier one of the same webhook may have had any group.
+            everyGroup |= revoked is not null && CredentialScopes.IsHook(revoked.Scopes);
+            readable.UnionWith(groups);
+        }
+
+        if (!found)
         {
             return RevokeOutcome.NotFound;
         }
@@ -51,7 +69,13 @@ public sealed class CredentialRevocation(
             return RevokeOutcome.Revoked;
         }
 
-        foreach (var group in groups)
+        await using var context = contexts.For(userId);
+        if (everyGroup)
+        {
+            readable.UnionWith(await context.GroupKeys.Select(g => g.Group).Distinct().ToListAsync(cancellationToken));
+        }
+
+        foreach (var group in readable)
         {
             if (!await manifests.RotateGroupAsync(userId, sessionId, group, cancellationToken))
             {
@@ -59,8 +83,7 @@ public sealed class CredentialRevocation(
             }
         }
 
-        await using var context = contexts.For(userId);
-        await context.ApiCredentials.Where(c => c.Id == credentialId)
+        await context.ApiCredentials.Where(c => credentialIds.Contains(c.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedForCause, true), cancellationToken);
         return RevokeOutcome.Revoked;
     }
@@ -77,6 +100,7 @@ public sealed class CredentialRevocation(
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await AccountLock.TakeAsync(context, userId, cancellationToken);
+            await DamagedRows.MarkAsync(context, userId, cancellationToken);
             var credential = await context.ApiCredentials.SingleOrDefaultAsync(c => c.Id == credentialId, cancellationToken);
             if (credential is null)
             {
@@ -88,9 +112,9 @@ public sealed class CredentialRevocation(
             // Outside Postgres and before the row changes: if this write fails nothing is revoked and the owner asks
             // again; if the commit fails after it, the credential stays refused and a repeat finishes the revoke.
             // The expiry of a row that fails its tag is not trusted (a database writer may have set it in the past so the
-            // entry would be forgotten at once): such a row is anchored for the longest lifetime a credential can have.
+            // entry would be forgotten at once): such a row is anchored for good, since it may have been a webhook, which can live for good.
             var now = time.GetUtcNow();
-            var anchoredUntil = integrity.Verify(credential) ? credential.ExpiresAt : now.AddDays(CredentialPolicy.MaxLifetimeDays);
+            var anchoredUntil = integrity.Verify(credential) && !CredentialScopes.IsHook(credential.Scopes) ? credential.ExpiresAt : WebhookPolicy.NoExpiry;
             anchors.RevokeCredential(userId, credentialId, anchoredUntil, now);
             await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)
@@ -105,7 +129,7 @@ public sealed class CredentialRevocation(
             credential.AccessWrapCiphertext = null;
             credential.SealedAccessKey = null;
             credential.RowMac = authentic ? integrity.Tag(credential) : null;
-            context.Notices.Add(NoticeRows.New(userId, NoticeKind.CredentialRevoked, now, credentialId: credentialId));
+            context.Notices.Add(NoticeRows.New(userId, CredentialScopes.IsHook(credential.Scopes) ? NoticeKind.WebhookRevoked : NoticeKind.CredentialRevoked, now, credentialId: credentialId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return (credential, groups);
@@ -125,6 +149,6 @@ public sealed class CredentialRevocation(
             .Select(w => w.Group!.Value)
             .Distinct()
             .ToListAsync(cancellationToken);
-        return [.. wrapped.Union(CredentialScopes.ReadGroups(credential.Scopes)).Order()];
+        return [.. wrapped.Union(CredentialScopes.AllGroups(credential.Scopes)).Order()];
     }
 }
