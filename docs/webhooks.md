@@ -154,8 +154,9 @@ Locked keys use HPKE (RFC 9180): X25519, HKDF-SHA256, ChaCha20-Poly1305.
 - Deletions are kept 30 days. A webhook that was behind for 29 days sends a `resync` first.
 - Your pause holds until **you** resume it. It is also recorded outside the database, so nobody who can only edit the
   database undoes it.
-- Nothing from before the webhook was made is ever sent, even if someone edits the database. Such a person could still make
-  it send records **again** that came after that. They are encrypted for the same receiver.
+- A webhook starts with what changes after it was made. Someone who can edit the database could still make it send older
+  records: a record that is deleted and put back counts as a new change. They could also make it send records again. Both
+  only ever go to the same receiver, locked to its key, and only for the groups it may have.
 - A paused webhook sends no records, and what you asked to send again is cancelled. A test ping still works.
 - Redirects are never followed. The address must be public: private, local and cloud-internal addresses are refused at
   every try.
@@ -176,6 +177,12 @@ Locked keys use HPKE (RFC 9180): X25519, HKDF-SHA256, ChaCha20-Poly1305.
 - **New secret** retires the old one. You can give a new public key at the same time.
 - **The private key leaked?** Choose **Delete it, its private key leaked**. Its data groups get new keys, so the leaked key
   cannot open data stored from then on. Data it could already open stays open to whoever has it.
+- **Deleted means deleted.** It is recorded outside the database, so a webhook or key put back from a backup stays dead.
+- **Deleting answers "could not be finished"?** Unlock and try again. If it stays, someone changed the database: replace
+  all your keys (a full key replacement), which stops every webhook.
+- **The server's record file is lost or damaged?** Then nothing is sent, made, renewed or resumed until it is repaired.
+- **Never go back to an older version of VitalStream** without reading the [restore guide](restore.md): it forgets pauses,
+  deletions and leaked management keys.
 - **Only the signing secret leaked?** Make a new secret. No data is exposed, but someone could fake messages to you.
 - **You lost the private key?** VitalStream cannot help: make a new key pair and a new secret. Old messages stay closed.
 - A full key replacement or account recovery stops every webhook. **Create a replacement secret** starts it again.
