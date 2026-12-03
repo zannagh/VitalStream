@@ -28,6 +28,7 @@ public sealed class WebhookIssuer(
     KeyVault vault,
     InstanceKeys instance,
     CredentialIntegrity credentials,
+    CredentialGuard guard,
     WebhookIntegrity webhooks,
     ManifestAnchors anchors,
     IOptions<WebhookOptions> options,
@@ -53,7 +54,7 @@ public sealed class WebhookIssuer(
             user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         }
 
-        var credential = NewCredential(user, spec);
+        var credential = NewCredential(user, spec, existing);
         var secret = RandomNumberGenerator.GetBytes(WebhookToken.SecretBytes);
         try
         {
@@ -82,7 +83,7 @@ public sealed class WebhookIssuer(
             .Where(entry => groups.Contains(entry.Key.Group))
             .Select(entry => CredentialKeyRows.ReceiverWrap(credential, entry.Key.Group, entry.Key.Epoch, entry.Value))];
 
-    private ApiCredential NewCredential(User user, WebhookSpec spec)
+    private ApiCredential NewCredential(User user, WebhookSpec spec, Webhook? existing)
     {
         // Whole milliseconds, as the database and the tag keep it.
         var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
@@ -92,6 +93,7 @@ public sealed class WebhookIssuer(
             UserId = user.Id,
             Name = spec.Name,
             PublicKey = spec.PublicKey,
+            WebhookId = existing?.Id ?? Guid.NewGuid(),
             Scopes = [.. spec.Groups.Select(g => CredentialScopes.HookPrefix + TypeGroupNames.NameOf(g)).Order(StringComparer.Ordinal)],
             KeyEpoch = user.KeyEpoch,
             CreatedAt = now,
@@ -107,7 +109,7 @@ public sealed class WebhookIssuer(
         {
             var webhook = new Webhook
             {
-                Id = existing?.Id ?? Guid.NewGuid(),
+                Id = credential.WebhookId!.Value,
                 UserId = credential.UserId,
                 CredentialId = credential.Id,
                 Url = spec.Url,
@@ -137,7 +139,7 @@ public sealed class WebhookIssuer(
         {
             await using var context = contexts.For(credential.UserId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch)
+            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch || !guard.IsAnchorReadable)
             {
                 return WebhookOutcome.KeysChanged;
             }
@@ -190,7 +192,7 @@ public sealed class WebhookIssuer(
     private async Task<WebhookOutcome> RetireAsync(VitalStreamDbContext context, Guid userId, Guid replaced, bool anchored, CancellationToken cancellationToken)
     {
         var old = await context.ApiCredentials.SingleAsync(c => c.Id == replaced, cancellationToken);
-        if (old.RevokedAt is not null || !credentials.Verify(old) || (!anchored && anchors.IsCredentialRevoked(userId, replaced)))
+        if (guard.Check(old, retiring: anchored) != KeyStanding.Sound)
         {
             return WebhookOutcome.Tampered;
         }

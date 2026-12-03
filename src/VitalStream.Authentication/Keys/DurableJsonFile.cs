@@ -14,8 +14,18 @@ namespace VitalStream.Authentication.Keys;
 /// </summary>
 internal static class DurableJsonFile
 {
-    public static Dictionary<Guid, T> Read<T>(string path) =>
-        File.Exists(path) ? JsonSerializer.Deserialize<Dictionary<Guid, T>>(File.ReadAllBytes(path)) ?? [] : [];
+    /// <summary>The file's entries; none when there is no file.</summary>
+    /// <exception cref="InvalidDataException">The file exists but holds null, or an entry that is null: not what was written.</exception>
+    public static Dictionary<Guid, T> Read<T>(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        var read = JsonSerializer.Deserialize<Dictionary<Guid, T>>(File.ReadAllBytes(path));
+        return read is not null && read.Values.All(v => v is not null) ? read : throw new InvalidDataException("A state file holds no entries.");
+    }
 
     /// <exception cref="IOException">The file or its directory could not be written or flushed.</exception>
     public static void Write<T>(string path, Dictionary<Guid, T> entries)
