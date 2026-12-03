@@ -28,7 +28,8 @@ internal sealed class SeriesCollector
 
     public void Add(DecryptedSample sample)
     {
-        if (sample.TooLarge)
+        // A payload cut for length cannot be parsed any more, so it was too large to read, not without a number.
+        if (sample.TooLarge || sample.Shortened)
         {
             tooLarge++;
         }

@@ -1,7 +1,7 @@
 # The interactive chart of the data page
 
 `/data` draws a chart on the server from the newest 200 samples of the chosen type and days, and lists them in a table.
-With JavaScript, the chart is replaced by an interactive one that covers **every** sample starting in the range. Without
+With JavaScript, the chart is replaced by an interactive one that covers **every** sample starting in the range or running into it. Without
 it, or if the first load fails, the page stays as the server drew it.
 
 ## Using it
@@ -21,7 +21,9 @@ time, up and down zoom values, Enter at two samples selects the range between th
 buttons do the zooming and moving without keys or dragging. On touch screens a vertical swipe on the chart still scrolls
 the page; the value axis takes vertical drags itself.
 
-Times are UTC. A sample belongs to a range when it **starts** in it. The line breaks where samples are missing for far
+Times are UTC. The chart holds the samples that **start** in its range and those that started earlier and still run into
+it, such as a night's sleep seen from midnight; the latter are said below the chart. The table lists only the samples
+that start in the range. The line breaks where samples are missing for far
 longer than usual. Category types (such as sleep) are drawn as bars from start to end at their code; sleep codes are
 named. The table, which holds the newest 200 samples of the range, remains the accessible form of the data.
 
@@ -31,6 +33,10 @@ to maximum (categories: a bar over the codes). Zooming in far enough gives the s
 The chart never shows a partial range without saying so. Below it stand how many samples read carry no number, are in
 another unit than the newest, could not be read or are too large, whether values lie outside a hand-scaled value axis,
 and whether a limit ended the read early. In that case the part not read is shaded.
+
+When the server answers that the session ended or is locked, the chart, its values and the page's tables are emptied.
+The same happens when the page is left (the way from here to locking or signing out) and if it comes back from the
+browser's back/forward cache. A lock in another tab is noticed at the next load.
 
 ## The endpoint
 
@@ -43,9 +49,12 @@ REST API.
 ```
 
 `fromUs` (included) and `beforeUs` (excluded) are microseconds since the Unix epoch, UTC; either may be left out. The
+series holds the samples that start in the range and those that started before `fromUs` and still run at it (a night's
+sleep seen from midnight); `startedBefore` counts the latter, each of which appears once, in buckets as at `fromUs`. The
 answer holds `mode` (`raw` with `points`, or `buckets` with `buckets` and `bucketUs`), `unit`, `category`, `rows` (samples
 read), `omitted` (counts by reason), and `limit` (`rows`, `bytes`, `time` or null) with `coveredFromUs`. The read goes
-newest first, so when a limit ends it, samples older than `coveredFromUs`, and possibly some at that time, are missing.
+newest first, the samples running into the range last, so when a limit ends it, samples older than `coveredFromUs`, and
+possibly some at that time, are missing; `coveredFromUs` equal to `fromUs` means only samples running into the range are.
 
 | Bound | Value | Past it |
 | --- | --- | --- |
@@ -55,8 +64,9 @@ newest first, so when a limit ends it, samples older than `coveredFromUs`, and p
 | Reading time | 8 s | `limit: "time"` |
 | Whole request, and each query | 15 s, 5 s | 503 |
 | One sample's ciphertext | 8 KiB | counted as too large, never loaded |
+| One sample's payload | 4,096 characters | counted as too large |
 | Reads at once | 2 per account, 3 in all | 429, 503 |
-| Requests | the per-client limit of `/account` (30 per minute, shared with sign-in) | 429 |
+| Requests | 60 per minute per client and per account, counted apart from sign-in, unlock and lock | 429 |
 
 Other refusals: 401 without a session, 400 for a missing token or a bad body, 403 when locked (also if the session is
 locked during the read). Refusals are bare statuses. A request the browser abandons stops the read.

@@ -10,14 +10,14 @@ using VitalStream.Core.Data;
 namespace VitalStream.Authentication.Browsing;
 
 /// <summary>
-/// Reads every sample of a range for its owner, newest first and a chunk at a time, in one read-only snapshot and within
+/// Reads every sample of a range for its owner (those starting in it, then those running into it), newest first and a chunk at a time, in one read-only snapshot and within
 /// <see cref="SampleRangeLimits"/>. Samples are opened as <see cref="SampleBrowser"/> opens them and handed to the
 /// caller one by one; nothing of them is stored. Cancelling the token stops the read.
 /// </summary>
 public sealed class SampleRangeReader(BoundContextFactory contexts, KeyVault vault, SampleRangeLimits limits, TimeProvider time)
 {
     /// <summary>
-    /// Collects the samples of <paramref name="query"/>, or null when the session is locked, also if it became locked
+    /// Collects the samples that start in the range of <paramref name="query"/> or run into it, or null when the session is locked, also if it became locked
     /// during the read. <paramref name="start"/> makes an empty collection (again, if a transient database error repeats
     /// the read). Throws <see cref="TimeoutException"/> past the deadline or the statement timeout.
     /// </summary>
@@ -47,7 +47,7 @@ public sealed class SampleRangeReader(BoundContextFactory contexts, KeyVault vau
             return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 var collected = start();
-                var progress = new SampleRangeProgress(limits);
+                var progress = new SampleRangeProgress(limits, time);
                 var open = await WalkAsync(userId, sessionId, query, sample => add(collected, sample), progress, deadline.Token);
                 return open ? new SampleRangeRead<T>(collected, progress.Rows, progress.Stop, progress.OldestReadUs) : null;
             });
@@ -59,7 +59,7 @@ public sealed class SampleRangeReader(BoundContextFactory contexts, KeyVault vau
         }
     }
 
-    // False when the keys are gone.
+    // Those starting in the range first, then those that started before it and run into it. False when the keys are gone.
     private async Task<bool> WalkAsync(
         Guid userId,
         Guid sessionId,
@@ -68,21 +68,50 @@ public sealed class SampleRangeReader(BoundContextFactory contexts, KeyVault vau
         SampleRangeProgress progress,
         CancellationToken cancellationToken)
     {
-        var started = time.GetTimestamp();
         await using var context = contexts.For(userId);
         await using var transaction = await BeginSnapshotAsync(context, cancellationToken);
+        Task<bool> OpenChunk(List<SampleRow> rows) => OpenAsync(context, userId, sessionId, rows, add, cancellationToken);
+        IQueryable<SampleRow> Inside(SampleQuery page) => SampleBrowser.Rows(context, userId, page, limits.ChunkRows);
+        if (!await PagesAsync(query, Inside, OpenChunk, progress, cancellationToken))
+        {
+            return false;
+        }
+
+        if (progress.Stop != SampleRangeStop.None || query.FromUs == long.MinValue)
+        {
+            return true;
+        }
+
+        IQueryable<SampleRow> Running(SampleQuery page) => SampleBrowser.RunningRows(context, userId, query.FromUs, page, limits.ChunkRows);
+        var earlier = query with { FromUs = long.MinValue, BeforeUs = query.FromUs };
+        var open = await PagesAsync(earlier, Running, OpenChunk, progress, cancellationToken);
+        if (progress.Stop != SampleRangeStop.None)
+        {
+            progress.CompleteFrom(query.FromUs);
+        }
+
+        return open;
+    }
+
+    private async Task<bool> PagesAsync(
+        SampleQuery query,
+        Func<SampleQuery, IQueryable<SampleRow>> read,
+        Func<List<SampleRow>, Task<bool>> openChunk,
+        SampleRangeProgress progress,
+        CancellationToken cancellationToken)
+    {
         var page = query;
         while (true)
         {
-            var rows = await SampleBrowser.Rows(context, userId, page, limits.ChunkRows).ToListAsync(cancellationToken);
-            if (rows.Count > 0 && progress.Rows > 0 && time.GetElapsedTime(started) >= limits.ReadTime)
+            var rows = await read(page).ToListAsync(cancellationToken);
+            if (rows.Count > 0 && progress.OutOfTime)
             {
                 progress.Stop = SampleRangeStop.Time;
                 return true;
             }
 
             var taken = progress.Take(rows);
-            if (!await OpenAsync(context, userId, sessionId, rows.GetRange(0, taken), add, cancellationToken))
+            if (!await openChunk(rows.GetRange(0, taken)))
             {
                 return false;
             }
