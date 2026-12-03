@@ -9,6 +9,6 @@ public enum PauseOutcome
 
     NotFound,
 
-    /// <summary>The webhook's rows are not to be believed, so it does not run again.</summary>
+    /// <summary>It does not run again: its rows are not to be believed, or the owner paused it and a management key asked.</summary>
     Refused,
 }

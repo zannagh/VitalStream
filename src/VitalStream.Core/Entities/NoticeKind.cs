@@ -140,4 +140,10 @@ public enum NoticeKind
 
     /// <summary>A webhook has delivered nothing for 90 days; it may no longer be needed.</summary>
     WebhookIdle,
+
+    /// <summary>A management key for webhooks was made.</summary>
+    ManagementKeyCreated,
+
+    /// <summary>A management key for webhooks was revoked, or stopped by a key change.</summary>
+    ManagementKeyEnded,
 }

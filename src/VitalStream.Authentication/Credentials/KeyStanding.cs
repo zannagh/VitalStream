@@ -17,4 +17,7 @@ public enum KeyStanding
 
     /// <summary>It was revoked, its webhook was deleted, or its account was, whatever its row says.</summary>
     Ended,
+
+    /// <summary>It came from a management key revoked as leaked: nothing is sealed to its public key again.</summary>
+    Leaked,
 }

@@ -38,6 +38,7 @@ public sealed class CredentialGuard(CredentialIntegrity integrity, ManifestAncho
             || (credential.WebhookId is { } webhook && anchors.IsWebhookDeleted(credential.UserId, webhook))
             || anchors.IsDeleted(credential.UserId)
             ? KeyStanding.Ended
+            : anchors.IsManagementKeyLeaked(credential.UserId, credential.IssuedBy, credential.PublicKeyFrom) ? KeyStanding.Leaked
             : KeyStanding.Sound;
     }
 

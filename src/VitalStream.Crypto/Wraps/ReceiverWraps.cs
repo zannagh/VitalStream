@@ -51,11 +51,12 @@ public static class ReceiverWraps
     }
 
     /// <summary>What the receiver does. The server holds no private key, so only tests call it.</summary>
-    internal static Key Open(Key privateKey, WrapHeader header, Guid credentialId, string group, long groupEpoch, HpkeSealed wrap)
+    internal static Key Open(Key privateKey, WrapHeader header, Guid credentialId, string group, long groupEpoch, HpkeSealed wrap, bool exportable = false)
     {
         var raw = new byte[WrapAead.KeySize];
         Vs1Hpke.Open(privateKey, wrap.EncapsulatedKey, Info(header, credentialId, group, groupEpoch), [], wrap.Ciphertext, raw);
-        return Key.Import(KeyAgreementAlgorithm.X25519, raw, KeyBlobFormat.RawPrivateKey);
+        var parameters = new KeyCreationParameters { ExportPolicy = exportable ? KeyExportPolicies.AllowPlaintextExport : KeyExportPolicies.None };
+        return Key.Import(KeyAgreementAlgorithm.X25519, raw, KeyBlobFormat.RawPrivateKey, in parameters);
     }
 
     private static byte[] Info(WrapHeader header, Guid credentialId, string group, long groupEpoch)

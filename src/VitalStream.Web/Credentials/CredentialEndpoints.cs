@@ -41,7 +41,7 @@ public static class CredentialEndpoints
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
         await DamagedRows.MarkAsync(context, user.UserId.Value, cancellationToken);
         var stored = await context.ApiCredentials.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync(cancellationToken);
-        var rows = stored.Where(c => !CredentialScopes.IsHook(c.Scopes)).Select(c => new CredentialView(
+        var rows = stored.Where(c => !CredentialScopes.IsHook(c.Scopes) && !CredentialScopes.IsManagement(c.Scopes)).Select(c => new CredentialView(
             c.Id,
             c.Name,
             [.. c.Scopes.Where(s => s is not null)],

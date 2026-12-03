@@ -18,5 +18,10 @@ public static class ApiPaths
     /// <summary>The body limit of every API request until an endpoint takes larger bodies.</summary>
     public const long BodyLimit = 64 * 1024;
 
+    /// <summary>The webhook management API; only management keys are accepted below it, and nowhere else.</summary>
+    public const string Webhooks = Version + "/webhooks";
+
+    public static bool IsManagement(PathString path) => path.StartsWithSegments(Webhooks, StringComparison.OrdinalIgnoreCase);
+
     public static bool IsApi(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);
 }
