@@ -98,7 +98,8 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
     {
         // Nothing is handed out while the anchor is lost: what it knew of revocations is gone. A row put back after its
         // revocation is authentic, so only the anchor tells it apart.
-        if (anchors.IsLost || anchors.IsCredentialRevoked(credential.UserId, credential.Id) || !integrity.Verify(credential))
+        if (anchors.IsLost || anchors.IsCredentialRevoked(credential.UserId, credential.Id)
+            || anchors.IsManagementKeyLeaked(credential.UserId, credential.IssuedBy, credential.PublicKeyFrom) || !integrity.Verify(credential))
         {
             return null;
         }

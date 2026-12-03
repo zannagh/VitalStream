@@ -25,6 +25,7 @@ public sealed class WebhookGate(WebhookIntegrity webhooks, CredentialIntegrity c
             && anchors.AnchoredKeyEpoch(credential.UserId) == accountEpoch
             && !anchors.IsLost
             && !anchors.IsCredentialRevoked(credential.UserId, credential.Id)
+            && !anchors.IsManagementKeyLeaked(credential.UserId, credential.IssuedBy, credential.PublicKeyFrom, webhook.CreatedBy)
             && !anchors.IsDeleted(credential.UserId);
     }
 
