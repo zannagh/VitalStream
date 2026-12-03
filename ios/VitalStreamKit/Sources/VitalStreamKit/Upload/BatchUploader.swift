@@ -17,27 +17,35 @@ struct BatchUploader: Sendable {
     let wait: @Sendable (Duration) async throws -> Void
     let now: @Sendable () -> Date
 
-    func upload(_ batch: UploadBatch) async throws {
-        try await post("sync/v1/batches", body: try JSONEncoder().encode(batch))
+    /// `mayGo` is asked before every attempt, retries too: false drops the batch (the result is then false), and it
+    /// throws when this sync may send nothing any more.
+    func upload(_ batch: UploadBatch, mayGo: () throws -> Bool) async throws -> Bool {
+        try await post("sync/v1/batches", body: try JSONEncoder().encode(batch), mayGo: mayGo)
     }
 
     /// Tombstones deleted samples; the server ignores those this phone never uploaded.
-    func delete(_ uuids: [UUID]) async throws {
+    func delete(_ uuids: [UUID], mayGo: () throws -> Bool) async throws {
         for start in stride(from: 0, to: uuids.count, by: Self.maxDeletes) {
             let chunk = Array(uuids[start..<min(start + Self.maxDeletes, uuids.count)])
-            try await post("sync/v1/deletes", body: try JSONEncoder().encode(["uuids": chunk]))
+            guard try await post("sync/v1/deletes", body: try JSONEncoder().encode(["uuids": chunk]), mayGo: mayGo) else {
+                return
+            }
         }
     }
 
-    private func post(_ path: String, body: Data) async throws {
+    private func post(_ path: String, body: Data, mayGo: () throws -> Bool) async throws -> Bool {
         var failures = 0
         var refusals = 0
         var busyWaited = 0
         while true {
             SyncProgress.report()
+            // Last before the request: nothing awaits between this and the send.
+            guard try mayGo() else {
+                return false
+            }
             do {
                 _ = try await device.send(path, method: "POST", body: body)
-                return
+                return true
             } catch {
                 let delay: Int?
                 if case APIError.retryLater(let after) = error {
