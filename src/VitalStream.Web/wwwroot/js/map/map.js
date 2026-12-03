@@ -4,6 +4,7 @@ import { listen } from "./input.js";
 import { createLayer } from "./layer.js";
 import { colours, paint } from "./paint.js";
 import { describe, hit, readPoints } from "./points.js";
+import { imageStatus } from "./status.js";
 import { fit, pan, projectAll, tileUrl, toScreen, zoomAt } from "./tiles.js";
 
 const REST = 200;
@@ -19,6 +20,7 @@ class LocationMap {
     this.points = points;
     this.world = projectAll(points);
     this.template = template;
+    this.host = template === "" ? "" : new URL(template).host;
     this.layer = null;
   }
 
@@ -58,7 +60,10 @@ class LocationMap {
       size: this.size, view: this.view, layer: this.layer, ask, colour: colours(canvas, this.layer !== null),
       points: this.points, screen: this.screen(), selected: this.selected,
     });
-    status.textContent = this.layer !== null && this.layer.failed() > 0 ? "Some of the background could not be loaded." : "";
+    const text = imageStatus(this.layer, this.host);
+    if (status.textContent !== text) {
+      status.textContent = text;
+    }
   }
 
   pan(dx, dy) {
@@ -110,7 +115,6 @@ export function createMap(root) {
   const points = readPoints(find("points").children);
   const parts = { canvas: find("canvas"), readout: find("readout"), status: find("status") };
   const map = new LocationMap(parts, points, root.dataset.tiles ?? "");
-  root.hidden = false;
   map.resize();
   listen(parts.canvas, root.querySelectorAll("button[data-do]"), map);
   find("load")?.addEventListener("click", () => {
