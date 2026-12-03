@@ -25,13 +25,13 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         List<TypeGroup> groups;
         await using (var context = contexts.For(userId))
         {
+            await DamagedRows.MarkAsync(context, userId, cancellationToken);
             webhook = await context.Webhooks.AsNoTracking().SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken);
             if (webhook is null)
             {
                 return (WebhookOutcome.NotFound, null);
             }
 
-            await MalformedScopes.EmptyAsync(context, userId, cancellationToken);
             credential = await context.ApiCredentials.AsNoTracking().SingleAsync(c => c.Id == webhook.CredentialId, cancellationToken);
             groups = await GroupsAsync(context, credential, cancellationToken);
         }
@@ -90,13 +90,13 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
     /// <summary>What may be believed about the hook's rows; null when there is no such hook.</summary>
     internal static async Task<KeyStanding?> StandingAsync(VitalStreamDbContext context, WebhookGate gate, Guid webhookId, CancellationToken cancellationToken)
     {
+        await DamagedRows.MarkAsync(context, context.CurrentUserId!.Value, cancellationToken);
         var webhook = await context.Webhooks.AsNoTracking().SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken);
         if (webhook is null)
         {
             return null;
         }
 
-        await MalformedScopes.EmptyAsync(context, webhook.UserId, cancellationToken);
         var credential = await context.ApiCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.Id == webhook.CredentialId, cancellationToken);
         return credential is null ? KeyStanding.Tampered : gate.Check(webhook, credential);
     }
