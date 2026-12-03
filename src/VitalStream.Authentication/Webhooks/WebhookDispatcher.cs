@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -32,6 +33,7 @@ public sealed class WebhookDispatcher(
         var now = time.GetUtcNow();
         var until = now + WebhookPolicy.Lease;
         await using var context = contexts.For(userId);
+        await DamagedRows.MarkAsync(context, userId, cancellationToken);
         var leased = await context.Webhooks
             .Where(h => h.Id == webhookId && (h.LeasedUntil == null || h.LeasedUntil <= now))
             .ExecuteUpdateAsync(u => u.SetProperty(h => h.LeasedUntil, until), cancellationToken);
