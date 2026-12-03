@@ -88,7 +88,7 @@ public sealed class WebhookDispatcher(
             return waiting;
         }
 
-        if (webhook.State != WebhookState.Active || webhook.NextAttemptAt > now)
+        if (!gate.IsActive(webhook) || webhook.NextAttemptAt > now)
         {
             return null;
         }
@@ -113,7 +113,7 @@ public sealed class WebhookDispatcher(
         var delivery = new WebhookDelivery
         {
             Id = Guid.NewGuid(), UserId = webhook.UserId, WebhookId = webhook.Id, Event = WebhookEvent.Records,
-            AfterSeq = webhook.Cursor, ThroughSeq = through, CreatedAt = now,
+            AfterSeq = WebhookRange.From(webhook), ThroughSeq = through, CreatedAt = now,
         };
         context.WebhookDeliveries.Add(delivery);
         await context.SaveChangesAsync(cancellationToken);
