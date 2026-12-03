@@ -27,7 +27,7 @@ internal sealed class GuardCase
 
     public ReceiverKey Receiver { get; }
 
-    public static async Task<GuardCase> MakeAsync(WebhookStage stage, GuardState state, SyntheticConsumer agent, Guid leakable, SyntheticConsumer leakableAgent)
+    public static async Task<GuardCase> MakeAsync(WebhookStage stage, GuardState state, Guid leakable, SyntheticConsumer leakableAgent)
     {
         var receiver = ReceiverKey.Shared;
         var (hook, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
