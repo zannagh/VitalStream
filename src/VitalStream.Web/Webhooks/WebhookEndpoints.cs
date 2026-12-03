@@ -77,7 +77,7 @@ public static class WebhookEndpoints
         SetPausedAsync(id, false, user, webhooks, cancellationToken);
 
     internal static async Task<IResult> DeleteAsync(
-        Guid id, RevokeRequest? body, RequestUser user, KeyVault vault, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        Guid id, RevokeRequest? body, RequestUser user, KeyVault vault, WebhookDeletion webhooks, CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
@@ -145,6 +145,11 @@ public static class WebhookEndpoints
             return Results.Unauthorized();
         }
 
-        return await webhooks.SetPausedAsync(userId, id, paused, cancellationToken) ? Results.NoContent() : Results.NotFound();
+        return await webhooks.SetPausedAsync(userId, id, paused, cancellationToken) switch
+        {
+            PauseOutcome.Done => Results.NoContent(),
+            PauseOutcome.NotFound => Results.NotFound(),
+            _ => Results.Conflict(),
+        };
     }
 }

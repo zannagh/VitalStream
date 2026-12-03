@@ -14,6 +14,12 @@ namespace VitalStream.Core.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<Guid>(
+                name: "webhook_id",
+                table: "api_credentials",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "webhooks",
                 columns: table => new
@@ -112,6 +118,10 @@ namespace VitalStream.Core.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropColumn(
+                name: "webhook_id",
+                table: "api_credentials");
+
             migrationBuilder.DropTable(
                 name: "webhook_deliveries");
 

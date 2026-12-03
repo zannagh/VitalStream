@@ -3,12 +3,12 @@
 
 namespace VitalStream.Authentication.Webhooks;
 
-public enum KeyPauseOutcome
+public enum PauseOutcome
 {
     Done,
 
     NotFound,
 
-    /// <summary>The owner paused it, so only the owner resumes it.</summary>
-    PausedByOwner,
+    /// <summary>It does not run again: its rows are not to be believed, or the owner paused it and a management key asked.</summary>
+    Refused,
 }

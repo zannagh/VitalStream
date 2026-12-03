@@ -10,7 +10,7 @@ public sealed partial class ManifestAnchors
     public void PauseWebhook(Guid userId, Guid webhookId) =>
         ChangeOrAdd(userId, entry => !entry.PausedWebhooks.Contains(webhookId), entry => entry.PausedWebhooks.Add(webhookId));
 
-    /// <summary>Forgets a pause, because the owner resumed the webhook or it is gone.</summary>
+    /// <summary>Forgets a pause, because the owner resumed the webhook.</summary>
     public void ResumeWebhook(Guid userId, Guid webhookId) =>
         ChangeOrAdd(userId, entry => entry.PausedWebhooks.Contains(webhookId), entry => entry.PausedWebhooks.Remove(webhookId));
 
@@ -42,6 +42,19 @@ public sealed partial class ManifestAnchors
             }
 
             return false;
+        }
+    }
+
+    /// <summary>Records that the owner deletes the webhook. Call before its rows are looked up.</summary>
+    public void DeleteWebhook(Guid userId, Guid webhookId) =>
+        ChangeOrAdd(userId, entry => !entry.DeletedWebhooks.Contains(webhookId), entry => entry.DeletedWebhooks.Add(webhookId));
+
+    /// <summary>Whether the owner deleted the webhook, so no key of it is believed again.</summary>
+    public bool IsWebhookDeleted(Guid userId, Guid webhookId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId)?.DeletedWebhooks.Contains(webhookId) == true;
         }
     }
 }

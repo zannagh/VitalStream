@@ -56,6 +56,9 @@ public sealed class AnchorEntry
     /// </summary>
     public HashSet<Guid> PausedWebhooks { get; set; } = [];
 
+    /// <summary>Gets or sets the webhooks the owner deleted, for good (see <see cref="ManifestAnchors.IsWebhookDeleted"/>).</summary>
+    public HashSet<Guid> DeletedWebhooks { get; set; } = [];
+
     /// <summary>
     /// Gets or sets the management keys revoked as leaked, for good. Webhook keys they issued, or whose public key they chose,
     /// are refused even when their rows were hidden during that revoke.
