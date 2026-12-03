@@ -57,7 +57,7 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
 
             if (!await usage.RecordAsync(result.Credential!, CredentialNetwork.Of(http.Connection.RemoteIpAddress), http.RequestAborted))
             {
-                http.Response.StatusCode = Unauthorized(http, limiters.CredentialFailures.TryAcquire(IdentityLimiters.CredentialAtClientKey(credentialId, client)));
+                http.Response.StatusCode = RefusedKey(http, credentialId, client);
                 return;
             }
 
@@ -78,6 +78,10 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
         return withinLimit ? StatusCodes.Status401Unauthorized : StatusCodes.Status429TooManyRequests;
     }
 
+    // A key that exists and is not valid: charged against that key at this client.
+    private int RefusedKey(HttpContext http, Guid credentialId, IReadOnlyList<string> client) =>
+        Unauthorized(http, limiters.CredentialFailures.TryAcquire(IdentityLimiters.CredentialAtClientKey(credentialId, client)));
+
     // Null when the request may go on.
     private int? Refusal(HttpContext http, CredentialAuthResult result, Guid credentialId, IReadOnlyList<string> client)
     {
@@ -88,7 +92,7 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
                     ? null
                     : StatusCodes.Status429TooManyRequests;
             case CredentialAuthOutcome.Refused:
-                return Unauthorized(http, limiters.CredentialFailures.TryAcquire(IdentityLimiters.CredentialAtClientKey(credentialId, client)));
+                return RefusedKey(http, credentialId, client);
             default:
                 return Unauthorized(http, limiters.UnknownCredentials.TryAcquire(client));
         }

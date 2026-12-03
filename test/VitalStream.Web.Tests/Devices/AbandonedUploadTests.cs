@@ -4,7 +4,6 @@
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Tests.Identity;
