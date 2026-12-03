@@ -54,6 +54,11 @@ public static class WebhookViews
             return "expired";
         }
 
-        return gate.Allows(webhook, credential, epoch) ? webhook.State.ToString().ToLowerInvariant() : "stopped";
+        if (!gate.Allows(webhook, credential, epoch))
+        {
+            return "stopped";
+        }
+
+        return gate.IsPausedByOwner(webhook) ? "paused" : webhook.State.ToString().ToLowerInvariant();
     }
 }
