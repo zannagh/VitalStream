@@ -53,7 +53,7 @@ public sealed class WebhookIssuer(
             user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         }
 
-        var credential = NewCredential(user, spec, source);
+        var credential = NewCredential(user, spec, source, existing);
         var secret = RandomNumberGenerator.GetBytes(WebhookToken.SecretBytes);
         try
         {
@@ -75,7 +75,7 @@ public sealed class WebhookIssuer(
         }
     }
 
-    private ApiCredential NewCredential(User user, WebhookSpec spec, IWebhookKeySource source)
+    private ApiCredential NewCredential(User user, WebhookSpec spec, IWebhookKeySource source, Webhook? existing)
     {
         // Whole milliseconds, as the database and the tag keep it.
         var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
@@ -83,7 +83,7 @@ public sealed class WebhookIssuer(
         {
             Id = source.CredentialId,
             IssuedBy = source.IssuedBy,
-            PublicKeyFrom = spec.PublicKeyFrom,
+            PublicKeyFrom = existing is null ? source.IssuedBy : spec.PublicKeyFrom,
             UserId = user.Id,
             Name = spec.Name,
             PublicKey = spec.PublicKey,

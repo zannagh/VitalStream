@@ -52,6 +52,12 @@ public sealed class CredentialRevocation(
             return RevokeOutcome.Revoked;
         }
 
+        // Outside Postgres and before its webhooks are looked up. Also for a row that fails its tag, whose scopes say nothing.
+        if (CredentialScopes.IsManagement(revoked.Scopes) || !integrity.Verify(revoked))
+        {
+            anchors.MarkManagementKeyLeaked(userId, credentialId);
+        }
+
         groups = [.. groups.Union(await RevokeIssuedAsync(userId, credentialId, cancellationToken)).Order()];
         foreach (var group in groups)
         {
