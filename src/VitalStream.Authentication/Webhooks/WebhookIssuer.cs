@@ -27,6 +27,7 @@ public sealed class WebhookIssuer(
     BoundContextFactory contexts,
     InstanceKeys instance,
     CredentialIntegrity credentials,
+    CredentialGuard guard,
     WebhookIntegrity webhooks,
     ManifestAnchors anchors,
     IOptions<WebhookOptions> options,
@@ -87,6 +88,7 @@ public sealed class WebhookIssuer(
             UserId = user.Id,
             Name = spec.Name,
             PublicKey = spec.PublicKey,
+            WebhookId = existing?.Id ?? Guid.NewGuid(),
             Scopes = [.. spec.Groups.Select(g => CredentialScopes.HookPrefix + TypeGroupNames.NameOf(g)).Order(StringComparer.Ordinal)],
             KeyEpoch = user.KeyEpoch,
             CreatedAt = now,
@@ -102,7 +104,7 @@ public sealed class WebhookIssuer(
         {
             var webhook = new Webhook
             {
-                Id = existing?.Id ?? Guid.NewGuid(),
+                Id = credential.WebhookId!.Value,
                 UserId = credential.UserId,
                 CredentialId = credential.Id,
                 Url = spec.Url,
@@ -133,7 +135,7 @@ public sealed class WebhookIssuer(
         {
             await using var context = contexts.For(credential.UserId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch)
+            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch || !guard.IsAnchorReadable)
             {
                 return WebhookOutcome.KeysChanged;
             }
@@ -165,7 +167,7 @@ public sealed class WebhookIssuer(
             var outcome = await PutAsync(context, webhook, replaced, cancellationToken);
             if (outcome == WebhookOutcome.Done && replaced is { } old)
             {
-                outcome = await RetireAsync(context, webhook.UserId, old, anchored, cancellationToken);
+                outcome = await RetireAsync(context, webhook.UserId, old, anchored, credential is { IssuedBy: null, PublicKeyFrom: null }, cancellationToken);
             }
 
             if (outcome != WebhookOutcome.Done)
@@ -205,16 +207,16 @@ public sealed class WebhookIssuer(
     private async Task<bool> IsLiveAsync(VitalStreamDbContext context, Guid userId, Guid managementKeyId, CancellationToken cancellationToken)
     {
         var manager = await context.ApiCredentials.AsNoTracking().SingleOrDefaultAsync(c => c.Id == managementKeyId, cancellationToken);
-        return manager is { RevokedAt: null } && credentials.Verify(manager) && manager.ExpiresAt > time.GetUtcNow()
-            && !anchors.IsLost && !anchors.IsCredentialRevoked(userId, managementKeyId);
+        return manager is not null && guard.IsSound(manager) && manager.ExpiresAt > time.GetUtcNow();
     }
 
     // Takes the replaced key material away. Refused when it was revoked meanwhile (a deletion as leaked, say) or is not
     // authentic: a new secret must not bring such a hook back.
-    private async Task<WebhookOutcome> RetireAsync(VitalStreamDbContext context, Guid userId, Guid replaced, bool anchored, CancellationToken cancellationToken)
+    private async Task<WebhookOutcome> RetireAsync(VitalStreamDbContext context, Guid userId, Guid replaced, bool anchored, bool ownersKey, CancellationToken cancellationToken)
     {
         var old = await context.ApiCredentials.SingleAsync(c => c.Id == replaced, cancellationToken);
-        if (old.RevokedAt is not null || !credentials.Verify(old) || (!anchored && anchors.IsCredentialRevoked(userId, replaced)))
+        var standing = guard.Check(old, retiring: anchored);
+        if (standing != KeyStanding.Sound && !(standing == KeyStanding.Leaked && ownersKey))
         {
             return WebhookOutcome.Tampered;
         }

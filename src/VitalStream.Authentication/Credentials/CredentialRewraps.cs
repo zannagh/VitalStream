@@ -24,7 +24,7 @@ namespace VitalStream.Authentication.Credentials;
 /// one bad row never stops the rotation. Revoked credentials hold no access key and get nothing; that is what keeps a
 /// credential revoked as leaked away from data uploaded after the rotation.
 /// </summary>
-public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
+public sealed class CredentialRewraps(KeyVault vault, CredentialGuard guard, TimeProvider time)
 {
     /// <summary>Adds the wraps (and notices for skipped credentials) to <paramref name="context"/>; false when the session's keys are not current.</summary>
     public async Task<bool> AddAsync(
@@ -40,6 +40,8 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
         ArgumentNullException.ThrowIfNull(user);
         var now = time.GetUtcNow();
         var previous = groupEpoch - 1;
+
+        await MalformedScopes.EmptyAsync(context, user.Id, cancellationToken);
 
         // Credentials made before a full rotation hold an access key sealed under the previous root key; see the README.
         var live = await context.ApiCredentials.AsNoTracking()
@@ -98,8 +100,7 @@ public sealed class CredentialRewraps(KeyVault vault, CredentialIntegrity integr
     {
         // Nothing is handed out while the anchor is lost: what it knew of revocations is gone. A row put back after its
         // revocation is authentic, so only the anchor tells it apart.
-        if (anchors.IsLost || anchors.IsCredentialRevoked(credential.UserId, credential.Id)
-            || anchors.IsManagementKeyLeaked(credential.UserId, credential.IssuedBy, credential.PublicKeyFrom) || !integrity.Verify(credential))
+        if (!guard.IsSound(credential))
         {
             return null;
         }

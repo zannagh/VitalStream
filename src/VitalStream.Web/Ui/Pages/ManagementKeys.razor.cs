@@ -45,7 +45,7 @@ public partial class ManagementKeys
 
     private async Task LoadAsync()
     {
-        var listed = await ManagementKeyEndpoints.ListAsync(Viewer, Contexts, Integrity, Time, Http.RequestAborted);
+        var listed = await ManagementKeyEndpoints.ListAsync(Viewer, Contexts, Guard, Time, Http.RequestAborted);
         keys = PageOutcome.From(listed).Value as IReadOnlyList<ManagementKeyView> ?? [];
     }
 

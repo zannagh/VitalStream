@@ -23,7 +23,7 @@ namespace VitalStream.Authentication.Credentials;
 /// unable to read later uploads); the caller then simply asks again. A credential that may write is also recorded in
 /// <see cref="WriteGrants"/>, outside Postgres, before its row commits.
 /// </summary>
-public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, CredentialIntegrity integrity, WriteGrants grants, TimeProvider time)
+public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vault, CredentialIntegrity integrity, CredentialGuard guard, WriteGrants grants, TimeProvider time)
 {
     public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
         Guid userId, Guid sessionId, string name, string[] scopes, byte[]? publicKey, int lifetimeDays, CancellationToken cancellationToken) =>
@@ -51,6 +51,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
         AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
         CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac, PublicKey = c.PublicKey, IssuedBy = c.IssuedBy, PublicKeyFrom = c.PublicKeyFrom,
+        WebhookId = c.WebhookId,
     };
 
     internal static KeyWrap Copy(KeyWrap w) => new()
@@ -139,7 +140,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         {
             await using var context = contexts.For(credential.UserId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch)
+            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch || !guard.IsAnchorReadable)
             {
                 return false;
             }

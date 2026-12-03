@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Credentials;
 /// and one with a wrong secret are all refused (not unknown), and their failures count against that credential. An
 /// unknown id still costs one HKDF, so the answer takes about as long either way.
 /// </summary>
-public sealed class CredentialAuthenticator(BoundContextFactory contexts, CredentialIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
+public sealed class CredentialAuthenticator(BoundContextFactory contexts, CredentialGuard guard, ManifestAnchors anchors, TimeProvider time)
 {
     private static readonly byte[] NoVerifier = new byte[CredentialWraps.VerifierSize];
 
@@ -50,15 +50,11 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
         // The account's epoch must also be the anchored one, so a users row put back from a backup (an older epoch) does
         // not bring credentials stopped by a key change back to life.
         var epochHolds = found.AccountEpoch == credential.KeyEpoch && (anchors.AnchoredKeyEpoch(credential.UserId) ?? credential.KeyEpoch) == credential.KeyEpoch;
-        var live = credential.RevokedAt is null && time.GetUtcNow() < credential.ExpiresAt && epochHolds;
-
-        // A deleted account's rows put back from a backup authenticate nothing (its tombstone in the anchor).
-        // Refused too when the anchor file is lost (what it knows of revocations is gone) or lists the credential as revoked.
-        var anchored = !anchors.IsLost && !anchors.IsCredentialRevoked(credential.UserId, credential.Id);
+        var live = time.GetUtcNow() < credential.ExpiresAt && epochHolds;
 
         // A webhook's key material is no API credential (its stored verifier is random too, so nothing matches it).
         var outcome = matches && live && !CredentialScopes.IsHook(credential.Scopes)
-            && CredentialScopes.IsManagement(credential.Scopes) == management && anchored && integrity.Verify(credential) && !anchors.IsDeleted(credential.UserId)
+            && CredentialScopes.IsManagement(credential.Scopes) == management && guard.IsSound(credential)
             ? CredentialAuthOutcome.Accepted
             : CredentialAuthOutcome.Refused;
         return new CredentialAuthResult(outcome, credential);

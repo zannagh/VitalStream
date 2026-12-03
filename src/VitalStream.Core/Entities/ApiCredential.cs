@@ -40,6 +40,9 @@ public sealed class ApiCredential
     /// <summary>Gets or sets the management key that made this webhook key; null when the owner did.</summary>
     public Guid? IssuedBy { get; set; }
 
+    /// <summary>Gets or sets the webhook this is a key of, under the tag; null for an API key. The webhook's row may be gone.</summary>
+    public Guid? WebhookId { get; set; }
+
     /// <summary>Gets or sets the nonce of the access key wrapped under the secret's KEK; null once revoked.</summary>
     public byte[]? AccessWrapNonce { get; set; }
 

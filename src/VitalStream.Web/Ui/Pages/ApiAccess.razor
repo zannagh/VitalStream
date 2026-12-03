@@ -10,6 +10,7 @@
 @inject CredentialRevocation Revocation
 @inject KeyVault Vault
 @inject CredentialIntegrity Integrity
+@inject CredentialGuard Guard
 @inject FormNonces Nonces
 @inject IOptions<HostingOptions> Hosting
 @inject PageActions Actions
@@ -201,7 +202,7 @@
     private async Task ShowReplacementAsync(Guid? id)
     {
         replacing = credentials.FirstOrDefault(c => c.Id == id && c.RevokedAt is null);
-        replaceGroups = replacing is null ? null : await CredentialReplacement.GroupsAsync(replacing.Id, Contexts, Integrity, Http.RequestAborted);
+        replaceGroups = replacing is null ? null : await CredentialReplacement.GroupsAsync(replacing.Id, Contexts, Guard, Http.RequestAborted);
         if (replaceGroups is null)
         {
             replacing = null;
