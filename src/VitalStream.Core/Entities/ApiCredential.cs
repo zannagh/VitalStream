@@ -31,6 +31,12 @@ public sealed class ApiCredential
     /// </summary>
     public byte[]? PublicKey { get; set; }
 
+    /// <summary>
+    /// Gets or sets the management key that chose <see cref="PublicKey"/> of a webhook; null when the owner did. A new secret
+    /// for the same public key keeps it, so rolling the secret does not hide where the public key came from.
+    /// </summary>
+    public Guid? PublicKeyFrom { get; set; }
+
     /// <summary>Gets or sets the management key that made this webhook key; null when the owner did.</summary>
     public Guid? IssuedBy { get; set; }
 

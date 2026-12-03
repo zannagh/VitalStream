@@ -115,9 +115,10 @@ public static class CredentialScopes
     public static bool IsManagement(IEnumerable<string> scopes) =>
         scopes.Any(s => s.StartsWith(GrantPrefix, StringComparison.Ordinal) || s is ManageWebhooks or ReadDeliveries);
 
-    /// <summary>Every group whose keys a credential with <paramref name="scopes"/> is given, of whatever kind it is.</summary>
+    /// <summary>Every group whose keys a credential with <paramref name="scopes"/> is given, of whatever kind it is. A management key
+    /// that only reads logs is given none: its groups say which webhooks it sees.</summary>
     public static IReadOnlyList<TypeGroup> AllGroups(IReadOnlyCollection<string> scopes) =>
-        [.. ReadGroups(scopes).Union(HookGroups(scopes)).Union(GrantGroups(scopes))];
+        [.. ReadGroups(scopes).Union(HookGroups(scopes)).Union(scopes.Contains(ManageWebhooks) ? GrantGroups(scopes) : [])];
 
     private static IReadOnlyList<TypeGroup> Groups(IEnumerable<string> scopes, string prefix) =>
         [.. scopes

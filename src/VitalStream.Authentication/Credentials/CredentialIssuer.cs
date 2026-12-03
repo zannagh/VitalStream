@@ -50,7 +50,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     {
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
         AccessWrapNonce = c.AccessWrapNonce, AccessWrapCiphertext = c.AccessWrapCiphertext, SealedAccessKey = c.SealedAccessKey,
-        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac, PublicKey = c.PublicKey, IssuedBy = c.IssuedBy,
+        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac, PublicKey = c.PublicKey, IssuedBy = c.IssuedBy, PublicKeyFrom = c.PublicKeyFrom,
     };
 
     internal static KeyWrap Copy(KeyWrap w) => new()
@@ -74,7 +74,8 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
             user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         }
 
-        var now = time.GetUtcNow();
+        // Whole milliseconds, as the tag keeps it.
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
         var credential = new ApiCredential
         {
             Id = Guid.NewGuid(),

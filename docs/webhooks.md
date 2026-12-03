@@ -178,7 +178,9 @@ neither.
 The key **cannot** make other keys, change your account or delete data, and no data request accepts it. It sees only
 webhooks whose groups are all on its list. The exact formats are in [`openapi/v1.json`](openapi/v1.json).
 
-**Be aware:** the agent holds the group keys you give it, so it could open records of those groups if it also got hold of
+A key that only reads delivery logs gets no group keys.
+
+**Be aware:** an agent that makes webhooks holds the group keys you give it, so it could open records of those groups if it also got hold of
 the encrypted records. Give it only the groups it needs.
 
 | Request | Does |
@@ -187,7 +189,7 @@ the encrypted records. Give it only the groups it needs.
 | `GET /api/v1/webhooks` and `/{id}` | List, show one |
 | `POST /api/v1/webhooks` | Create. **The answer holds the signing secret, once.** |
 | `POST /api/v1/webhooks/{id}/rotate` | New signing secret. Can change the receiver's public key and the groups too. |
-| `POST /api/v1/webhooks/{id}/pause` and `/resume` | Pause and resume |
+| `POST /api/v1/webhooks/{id}/pause` and `/resume` | Pause and resume. 409 when you paused it yourself: only you can resume it. |
 | `POST /api/v1/webhooks/{id}/ping` | Test ping |
 | `DELETE /api/v1/webhooks/{id}` | Delete |
 | `GET /api/v1/webhooks/{id}/deliveries` | Delivery log of the last 7 days |
@@ -237,7 +239,9 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
 ### When a management key ends
 
 - **Expired or revoked:** its webhooks keep sending.
-- **Revoked as leaked:** every webhook it made, or gave a new secret, is stopped for good. Their groups get new keys.
+- **Revoked as leaked:** every webhook it made, or gave a new secret or public key, is stopped for good. Their groups get
+  new keys. A new secret from you does not change that while the public key stays the same. A **new public key** from you
+  does, unless the key made the webhook.
 - **Full key replacement or account recovery:** it stops, like every other key.
 
 ## Settings for the operator
