@@ -1,0 +1,133 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Net;
+using VitalStream.Core.Tests;
+using VitalStream.Web.Security;
+using VitalStream.Web.Tests.Devices;
+using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Ui;
+using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
+
+namespace VitalStream.Web.Tests.Maps;
+
+/// <summary>The map on the context page: who gets its points, and what its policy allows. Positions are made up, in the open sea.</summary>
+[Trait("Db", "Postgres")]
+public sealed class MapPageTests
+{
+    private const string Tiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+    private const string Latitude = "0.1234567";
+
+    private static readonly (string, string) On = ("VitalStream:Map:TileUrl", Tiles);
+
+    [PostgresFact]
+    public async Task TheOwnerUnlocked_GetsThePointsAndAPlainMap_NoTileSourceByDefault()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+
+        var page = await ShowAsync(browser);
+
+        Assert.Contains($"data-latitude=\"{Latitude}\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("data-kind=\"visitArrival\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("data-kind=\"other\"", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("made-up-source", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-tiles", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("openstreetmap", page.Html, StringComparison.Ordinal);
+        Assert.Contains("nothing leaves it", page.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-part=\"load\"", page.Html, StringComparison.Ordinal);
+        MarkupAssert.NothingInline(page.Html);
+        Assert.DoesNotContain(Latitude, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task ALockedSession_AndAnotherAccount_GetNoPoints()
+    {
+        await using var host = IdentityHost.Start(On);
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+        var (_, other, _) = await PairedAsync(host);
+
+        var foreign = await ShowAsync(other);
+        await browser.SubmitAsync("/unlock", "lock");
+        var locked = await browser.OpenAsync("/context");
+
+        Assert.Contains("Nothing was recorded", foreign.Text, StringComparison.Ordinal);
+        Assert.All([foreign, locked], page =>
+        {
+            Assert.DoesNotContain(Latitude, page.Html, StringComparison.Ordinal);
+            Assert.DoesNotContain("data-map", page.Html, StringComparison.Ordinal);
+        });
+    }
+
+    [PostgresFact]
+    public async Task WithTiles_TheMapCreditsAndSaysWhatTheServerSees()
+    {
+        await using var host = IdentityHost.Start(On);
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+
+        var page = await ShowAsync(browser);
+
+        Assert.Contains($"data-tiles=\"{Tiles}\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("href=\"https://www.openstreetmap.org/copyright\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("sees your IP address", page.Text, StringComparison.Ordinal);
+        Assert.Contains("data-part=\"load\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("see your IP address and which areas you view", page.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OnlyTheContextPage_AndOnlyWithTilesOn_AllowsTheTileHost(bool on)
+    {
+        await using var host = IdentityHost.Start(on ? [On] : []);
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        using var stranger = host.NewBrowser();
+
+        foreach (var path in new[] { "/context", "/", "/devices", "/css/map.css", "/js/map/main.js" })
+        {
+            using var response = await browser.GetAsync(path);
+            var expected = on && path == "/context"
+                ? SecurityHeadersMiddleware.PolicyWithTiles("https://tile.openstreetmap.org")
+                : SecurityHeadersMiddleware.ContentSecurityPolicy;
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(expected, Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+            Assert.Equal("same-origin", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
+        }
+
+        using var redirected = await stranger.GetAsync("/context");
+        Assert.Equal(SecurityHeadersMiddleware.ContentSecurityPolicy, Assert.Single(redirected.Headers.GetValues("Content-Security-Policy")));
+    }
+
+    [Fact]
+    public void ThePolicyWithTiles_AddsOneImageHost_AndNothingElse()
+    {
+        var policy = SecurityHeadersMiddleware.PolicyWithTiles("https://tiles.example.org");
+
+        Assert.Contains("img-src 'self' data: https://tiles.example.org;", policy, StringComparison.Ordinal);
+        Assert.Equal(SecurityHeadersMiddleware.ContentSecurityPolicy, policy.Replace(" https://tiles.example.org", string.Empty, StringComparison.Ordinal));
+    }
+
+    private static async Task<PageResult> ShowAsync(Browser browser) => await browser.SubmitAsync("/context", "show-context", ("Day", "1970-01-01"));
+
+    private static async Task UploadAsync(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone)
+    {
+        using var enabled = await browser.PostAsync("/account/context/enable");
+        enabled.EnsureSuccessStatusCode();
+        string[] sources = ["visitArrival", "made-up-source"];
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(
+            host,
+            userId,
+            [Guid.NewGuid(), Guid.NewGuid()],
+            group: "location",
+            type: "VitalStreamContextLocation",
+            payload: i => $$$"""{"location":{"latitude":{{{Latitude}}},"longitude":-30.5,"accuracyMeters":25,"source":"{{{sources[i]}}}"}}""");
+        using var owned = dataKey;
+        await UploadTests.UploadAsync(phone, batch);
+    }
+}
