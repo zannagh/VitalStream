@@ -34,6 +34,11 @@ enum PhoneManifestSigningError: Error, Equatable {
     /// The phone's slot key cannot be read now, for example before the first unlock after a restart. Try again later: the
     /// slot is not lost.
     case slotKeyUnavailable
+    /// The slot folder cannot be used now, for example before the first unlock. Try again later: nothing changed.
+    case slotStoreUnavailable
+    /// The new slot or key file is in place, but the folder could not be flushed to the drive. Signing again returns the
+    /// stored bytes; nothing must be signed anew.
+    case writtenNotFlushed
     /// The signing state cannot be opened: another phone's key, a restored copy, or changed bytes. It counts as lost, never
     /// as a new account; only the recovery code helps.
     case slotUnreadable

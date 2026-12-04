@@ -16,7 +16,7 @@ final class PhoneSlotStoreContractTests {
         var accounts: [UUID: PhoneManifestSlot] = [:]
         for slot in Self.slots() {
             let user = UUID()
-            try writing.createNewAccount(try #require(NoServerManifest(userId: user, manifestStatus: 409)))
+            try SlotFolder.startNewAccount(writing, user)
             try writing.update(user) { $0 = slot }
             accounts[user] = slot
         }

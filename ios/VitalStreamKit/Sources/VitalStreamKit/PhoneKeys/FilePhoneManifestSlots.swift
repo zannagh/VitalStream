@@ -16,13 +16,17 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var marked = folder
-        try marked.setResourceValues(values)
+        do {
+            try marked.setResourceValues(values)
+        } catch {
+            throw PhoneManifestSigningError.slotStoreUnavailable
+        }
         try SlotFiles.sweep(folder)
         self.folder = folder
         self.sealer = sealer
     }
 
-    /// Starts the signing state of a new account, which the server says has no manifest.
+    /// Starts the signing state of a new account, which the server says has no manifest. Nothing can build that proof yet.
     func createNewAccount(_ proof: NoServerManifest) throws {
         try start(proof.userId, base: .newAccount)
     }

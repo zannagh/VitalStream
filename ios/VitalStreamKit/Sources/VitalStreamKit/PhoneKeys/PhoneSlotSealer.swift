@@ -25,13 +25,15 @@ struct PhoneSlotSealer: Sendable {
 
     /// The phone's Secure Enclave key, kept as its wrapped form in `keyFile`, which only this phone's Secure Enclave can
     /// use. Made only when the file does not exist, under the file's lock, so two processes end up with one key; no
-    /// Keychain item and no prompt. A file that cannot be read now throws `slotKeyUnavailable`, never a new key.
+    /// Keychain item and no prompt. A file or key that cannot be used now throws `slotKeyUnavailable`, never a new key.
     static func secureEnclave(keyFile: URL) throws -> PhoneSlotSealer {
         let wrapped = try PhoneSlotKeyFile.loadOrCreate(keyFile) {
             try SecureEnclave.P256.KeyAgreement.PrivateKey().dataRepresentation
         }
+        // A blob this Secure Enclave cannot open may be another phone's, or the Secure Enclave is not ready: the slots
+        // say which when they do not open, so this is only "try again later".
         guard let key = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: wrapped) else {
-            throw PhoneManifestSigningError.slotUnreadable
+            throw PhoneManifestSigningError.slotKeyUnavailable
         }
         return PhoneSlotSealer(publicKey: key.publicKey) { try key.sharedSecretFromKeyAgreement(with: $0) }
     }
