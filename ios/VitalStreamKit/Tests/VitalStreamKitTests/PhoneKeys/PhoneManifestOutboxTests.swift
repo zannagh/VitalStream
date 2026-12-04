@@ -69,6 +69,14 @@ struct PhoneManifestOutboxTests {
         #expect(try after(2) == run)
     }
 
+    /// The server lost a confirmed manifest while the phone's clock fell back more than a day: it gets it again at once,
+    /// as it took it once under its own clock.
+    @Test func confirmedManifestsGoAgainWhateverThePhoneClock() throws {
+        let first = try account.confirmed(account.genesis())
+        let second = try account.confirmed(account.next(first))
+        #expect(try after(1, SignerHarness.today.addingTimeInterval(-3 * SignerHarness.day)) == [second])
+    }
+
     private func waiting(_ now: Date = SignerHarness.today) throws -> [Data] {
         try PhoneManifestOutbox.waiting(userId: account.user, slots: account.slots, now: now)
     }

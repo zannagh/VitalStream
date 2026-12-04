@@ -3,8 +3,8 @@ import Foundation
 /// The signed bytes the server should have, read from the slot. Nothing here signs, so after a crash or a lost upload the
 /// app sends the very same manifests again instead of building new ones.
 ///
-/// A future-dated manifest goes only together with its correction: the lists stop before the first one that has none
-/// after it, by the phone's clock `now`.
+/// A waiting future-dated manifest goes only together with its correction: the waiting ones stop before the first that
+/// has none after it, by the phone's clock `now`. Confirmed ones the server took once, so they always go.
 enum PhoneManifestOutbox {
     /// Everything signed and not yet confirmed that can be sent, oldest first. Send these after a crash between storing
     /// and sending.
@@ -23,7 +23,9 @@ enum PhoneManifestOutbox {
             if counter + 1 < firstKept, let confirmedCounter, counter < confirmedCounter {
                 throw PhoneManifestSigningError.cannotResend
             }
-            return try sendable(zip(kept, counters).filter { $0.1 > counter }.map(\.0), now: now)
+            let confirmed = zip(slot.sent, counters).filter { $0.1 > counter }.map(\.0)
+            let waiting = zip(slot.unconfirmed, counters.dropFirst(slot.sent.count)).filter { $0.1 > counter }.map(\.0)
+            return try confirmed + sendable(waiting, now: now)
         }
     }
 

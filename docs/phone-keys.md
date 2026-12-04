@@ -128,6 +128,33 @@ one locked slot per account:
 The slot store keeps all of this as one piece, the count of future-dated manifests too. Losing that count would let a
 phone without a server time sign more future-dated manifests than one correction may repair.
 
+**The slot store.** One file per account, in a folder excluded from backups:
+
+- **Sealed to this phone.** The file is sealed to a Secure Enclave key: `ephemeral P-256 public key (65) ‖ ChaCha20-Poly1305`,
+  the key HKDF-SHA256 of the shared secret, salted with both public keys. The associated data names the account. The
+  Secure Enclave key is kept only in its wrapped form, in the same folder: no Keychain item, no prompt. That key file is
+  written once, only when it does not exist, under its own file lock, and never replaced.
+- **Lost, never new.** A copy on another phone, a backup restored to another phone, a file moved to another account or
+  changed bytes do not open. The slot then counts as lost; only the recovery code helps. A missing file is lost too.
+- **A new account needs the server's word.** A slot for a new account starts only with proof that the server holds no
+  manifest for the account (`NoServerManifest`). No HTTP status is that proof: 409 also answers a device-secret conflict,
+  and the server answers "no manifest" before its anchor check. The server will later send a signed "no manifest" answer
+  that also checks its anchors; only that answer, verified, will make the proof. Until then nothing can start a new
+  account's slot. The verifier also refuses a second genesis against a pin (shared vector "second genesis against a
+  pin"). The recovery path for a lost slot comes later.
+- **Retry, not lost.** A key file or Secure Enclave key that cannot be used now (before the first unlock after a
+  restart) throws `slotKeyUnavailable`, a folder that cannot be used now `slotStoreUnavailable`, and a key agreement that
+  fails its own error. None of them makes a new key or counts as lost. If only the folder's flush fails after a write,
+  `writtenNotFlushed` says the new file is in place: signing again returns the stored bytes, after flushing the folder.
+- **Never back to new.** No change of a slot makes it a new account's again (`newAccountUnproven`).
+- **One caller at a time.** Each change holds an exclusive file lock, also against an app extension in another process.
+- **Whole writes.** The new slot is written to a temporary file, flushed to the drive (`F_FULLFSYNC`), and renamed over the
+  old one, then the folder is flushed, so a crash leaves the old slot or the new one. Temporary files a crash left are
+  removed when the store opens, each under its owner's lock. An unchanged slot is not written.
+- **Every field.** The file holds every field of the slot in canonical fields, lists as a count and their items. A test
+  counts the fields of each stored type, so a new field cannot be left out unnoticed. Reading encodes the slot again and
+  refuses bytes that differ (`malformedEncoding`).
+
 **No way back.** Code that holds a new pin never reads the old format.
 
 ### Wrong clocks
@@ -190,6 +217,21 @@ instead of signing a correction no device would accept.
 
 
 ### Known limits
+
+- **A key file this Secure Enclave can never open** (a changed byte, another phone's file) gives `slotKeyUnavailable`
+  every time, so the app keeps retrying and never reaches "lost". It fails safe; the recovery work must end the loop.
+- **A key file kept outside the slot folder** relies on its own folder's flush. If that flush fails, the key is taken as
+  written, so after a power cut the key could be gone while slots sealed to it remain. Keep the key file in the slot
+  folder, whose next slot write flushes it; the recovery work must settle this.
+
+- **After an account reset, the old slot stays.** The server forgets the account's manifest, but the phone's slot for it
+  remains (`slotExists`), and nothing removes it yet. The phone cannot sign for that account until the recovery path
+  exists.
+
+- **An older copy of the slot on the same phone opens.** The seal binds the phone and the account, not a version. A copy
+  written back on the same phone loads, and the phone could sign a waiting counter again with other bytes. Only the
+  server's counter and hash checks stop that, by the verifier rules (shared vector "same counter, other content"). The
+  server does not accept phone manifests yet; the endpoint that will must apply them.
 
 - **A server that never confirms stops the phone after 16 waiting manifests.** It can stop the service anyway.
 
