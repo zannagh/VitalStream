@@ -25,7 +25,7 @@ public static class PhoneManifestVerifier
         var fingerprint = SigningKeys.Fingerprint(SigningKeys.PhoneIdentityRole, manifest.IdentityPublicKey);
         Require(fingerprint.AsSpan().SequenceEqual(firstUse.IdentityFingerprint), PhoneManifestRefusal.FingerprintMismatch);
         Require(manifest.KeyEpoch >= firstUse.MinKeyEpoch && manifest.Counter >= firstUse.MinCounter, PhoneManifestRefusal.Rollback);
-        return Checked(manifest, signed, [], ManifestOutcome.Accepted);
+        return Checked(manifest, signed, KeyHistory.Empty, ManifestOutcome.Accepted);
     }
 
     /// <summary>Checks a manifest against the pin of the last accepted one.</summary>
@@ -48,7 +48,7 @@ public static class PhoneManifestVerifier
             _ => false,
         };
         Require(follows, PhoneManifestRefusal.BrokenChain);
-        return Checked(manifest, signed, pin.Groups, OutcomeOf(manifest.Change));
+        return Checked(manifest, signed, KeyHistory.Of(pin), OutcomeOf(manifest.Change));
     }
 
     /// <summary>
@@ -69,10 +69,9 @@ public static class PhoneManifestVerifier
         var old = ParseOld(oldSigned);
         RequireNext(manifest, oldPin.Counter, oldPin.ManifestHash);
         Require(
-            manifest.Change == KeyChange.Handover && ChangesFrom(manifest, oldPin.IdentityPublicKey, oldPin.KeyEpoch)
-            && !UsesKey(manifest, old.QueueSigningPublicKey),
+            manifest.Change == KeyChange.Handover && ChangesFrom(manifest, oldPin.IdentityPublicKey, oldPin.KeyEpoch),
             PhoneManifestRefusal.BrokenChain);
-        return Checked(manifest, signed, old.Groups, ManifestOutcome.NeedsConfirmation);
+        return Checked(manifest, signed, KeyHistory.Of(old), ManifestOutcome.NeedsConfirmation);
     }
 
     internal static bool HasValidCrossSignature(PhoneManifest manifest) =>
@@ -102,10 +101,6 @@ public static class PhoneManifestVerifier
     private static bool ChangesFrom(PhoneManifest manifest, byte[] identity, long keyEpoch) =>
         manifest.PreviousIdentityPublicKey.AsSpan().SequenceEqual(identity) && manifest.KeyEpoch - 1 == keyEpoch;
 
-    private static bool UsesKey(PhoneManifest manifest, byte[] key) =>
-        manifest.IdentityPublicKey.AsSpan().SequenceEqual(key)
-        || manifest.Phones.Any(p => p.UploadPublicKey.AsSpan().SequenceEqual(key));
-
     private static KeyManifest ParseOld(byte[] oldSigned)
     {
         try
@@ -125,9 +120,9 @@ public static class PhoneManifestVerifier
         _ => ManifestOutcome.NeedsConfirmation,
     };
 
-    private static PhoneManifestCheck Checked(PhoneManifest manifest, byte[] signed, IReadOnlyList<ManifestGroupKey> marks, ManifestOutcome outcome)
+    private static PhoneManifestCheck Checked(PhoneManifest manifest, byte[] signed, KeyHistory known, ManifestOutcome outcome)
     {
-        var groups = GroupKeyMarks.Advance(marks, manifest.Groups, manifest.ChangesIdentity);
+        var history = known.Advance(manifest);
         var pin = new PhoneManifestPin(
             manifest.UserId,
             manifest.IdentityPublicKey,
@@ -135,7 +130,9 @@ public static class PhoneManifestVerifier
             manifest.Counter,
             manifest.SignedAtMs,
             SHA256.HashData(signed),
-            groups);
+            manifest.Phones[0],
+            history.Groups,
+            history.UsedKeys);
         return new PhoneManifestCheck(manifest, pin, outcome);
     }
 

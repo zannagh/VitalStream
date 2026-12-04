@@ -12,7 +12,7 @@ public enum PhoneManifestVerifier {
         let fingerprint = try Fingerprint.of(manifest.identityKey, role: .phoneIdentity)
         try require(ConstantTime.equals(fingerprint, firstUse.identityFingerprint), .fingerprintMismatch)
         try require(manifest.keyEpoch >= firstUse.minKeyEpoch && manifest.counter >= firstUse.minCounter, .rollback)
-        return try checked(manifest, signed, marks: [], outcome: .accepted)
+        return try checked(manifest, signed, known: .empty, outcome: .accepted)
     }
 
     public static func verify(_ signed: Data, against pin: PhoneManifestPin, now: Date) throws -> PhoneManifestCheck {
@@ -30,7 +30,7 @@ public enum PhoneManifestVerifier {
         case .genesis, .handover:
             throw PhoneManifestRefusal.brokenChain
         }
-        return try checked(manifest, signed, marks: pin.groups, outcome: outcome(of: manifest.change))
+        return try checked(manifest, signed, known: KeyHistory(of: pin), outcome: outcome(of: manifest.change))
     }
 
     /// Checks the one step from server keys to phone keys. The server held the old identity key, so its signature alone
@@ -43,11 +43,10 @@ public enum PhoneManifestVerifier {
         }
         try requireNext(manifest, counter: oldPin.counter, hash: oldPin.manifestHash)
         try require(
-            manifest.change == .handover && changes(manifest, from: oldPin.identityKey, keyEpoch: oldPin.keyEpoch)
-                && !uses(manifest, key: old.queueSigningKey),
+            manifest.change == .handover && changes(manifest, from: oldPin.identityKey, keyEpoch: oldPin.keyEpoch),
             .brokenChain
         )
-        return try checked(manifest, signed, marks: old.groups, outcome: .needsConfirmation)
+        return try checked(manifest, signed, known: KeyHistory(of: old), outcome: .needsConfirmation)
     }
 
     static func hasValidCrossSignature(_ manifest: PhoneManifest) throws -> Bool {
@@ -80,10 +79,6 @@ public enum PhoneManifestVerifier {
         manifest.previousIdentityKey == identity && manifest.keyEpoch - 1 == keyEpoch
     }
 
-    private static func uses(_ manifest: PhoneManifest, key: Data) -> Bool {
-        manifest.identityKey == key || manifest.phones.contains { $0.uploadKey == key }
-    }
-
     private static func outcome(of change: KeyChangeKind) -> ManifestOutcome {
         switch change {
         case .none: .accepted
@@ -93,12 +88,13 @@ public enum PhoneManifestVerifier {
     }
 
     private static func checked(
-        _ manifest: PhoneManifest, _ signed: Data, marks: [ManifestGroupKey], outcome: ManifestOutcome
+        _ manifest: PhoneManifest, _ signed: Data, known: KeyHistory, outcome: ManifestOutcome
     ) throws -> PhoneManifestCheck {
-        let groups = try GroupKeyMarks.advance(marks, with: manifest.groups, mustBeNew: manifest.changesIdentity)
+        let history = try known.advance(with: manifest)
         let pin = PhoneManifestPin(userId: manifest.userId, identityKey: manifest.identityKey, keyEpoch: manifest.keyEpoch,
                                    counter: manifest.counter, signedAtMs: manifest.signedAtMs,
-                                   manifestHash: hash(signed), groups: groups)
+                                   manifestHash: hash(signed), phone: manifest.phones[0],
+                                   groups: history.groups, usedKeys: history.usedKeys)
         return PhoneManifestCheck(manifest: manifest, outcome: outcome, pin: pin)
     }
 
