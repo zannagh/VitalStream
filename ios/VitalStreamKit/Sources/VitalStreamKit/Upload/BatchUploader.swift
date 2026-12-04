@@ -17,35 +17,45 @@ struct BatchUploader: Sendable {
     let wait: @Sendable (Duration) async throws -> Void
     let now: @Sendable () -> Date
 
-    /// `mayGo` is asked before every attempt, retries too: false drops the batch (the result is then false), and it
-    /// throws when this sync may send nothing any more.
-    func upload(_ batch: UploadBatch, mayGo: () throws -> Bool) async throws -> Bool {
-        try await post("sync/v1/batches", body: try JSONEncoder().encode(batch), mayGo: mayGo)
+    /// Before every attempt, retries too, `ready` is awaited, and `mayGo` is asked when the request's turn came: false
+    /// drops the batch (the result is then false), and either throws when this sync may not send now.
+    func upload(
+        _ batch: UploadBatch, ready: () async throws -> Void, mayGo: @escaping @Sendable () throws -> Bool
+    ) async throws -> Bool {
+        try await post("sync/v1/batches", body: try JSONEncoder().encode(batch), ready: ready, mayGo: mayGo)
     }
 
     /// Tombstones deleted samples; the server ignores those this phone never uploaded.
-    func delete(_ uuids: [UUID], mayGo: () throws -> Bool) async throws {
+    func delete(
+        _ uuids: [UUID], ready: () async throws -> Void, mayGo: @escaping @Sendable () throws -> Bool
+    ) async throws {
         for start in stride(from: 0, to: uuids.count, by: Self.maxDeletes) {
             let chunk = Array(uuids[start..<min(start + Self.maxDeletes, uuids.count)])
-            guard try await post("sync/v1/deletes", body: try JSONEncoder().encode(["uuids": chunk]), mayGo: mayGo) else {
+            let body = try JSONEncoder().encode(["uuids": chunk])
+            guard try await post("sync/v1/deletes", body: body, ready: ready, mayGo: mayGo) else {
                 return
             }
         }
     }
 
-    private func post(_ path: String, body: Data, mayGo: () throws -> Bool) async throws -> Bool {
+    private func post(
+        _ path: String, body: Data, ready: () async throws -> Void, mayGo: @escaping @Sendable () throws -> Bool
+    ) async throws -> Bool {
         var failures = 0
         var refusals = 0
         var busyWaited = 0
         while true {
             SyncProgress.report()
-            // Last before the request: nothing awaits between this and the send.
-            guard try mayGo() else {
-                return false
-            }
+            try await ready()
             do {
-                _ = try await device.send(path, method: "POST", body: body)
+                _ = try await device.send(path, method: "POST", body: body) {
+                    guard try mayGo() else {
+                        throw DeviceSessionError.withdrawn
+                    }
+                }
                 return true
+            } catch DeviceSessionError.withdrawn {
+                return false
             } catch {
                 let delay: Int?
                 if case APIError.retryLater(let after) = error {

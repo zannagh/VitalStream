@@ -125,8 +125,9 @@ extension SyncEngine {
         let deleted = types.flatMap { pages[$0]?.deleted ?? [] }
         if !deleted.isEmpty {
             try await requirePermission(history: !recent)
-            try await uploader.delete(deleted) {
-                try requireSamePairing(run)
+            let current = run
+            try await uploader.delete(deleted, ready: { try await requirePermission(history: !recent) }) {
+                try requireSamePairing(current)
                 return true
             }
             run.report.deleted += deleted.count

@@ -6,20 +6,35 @@ public final class ContextSwitchReport: @unchecked Sendable {
     public let allowed: Bool
     private let lease: RunLease
     private let token: UUID
+    private let isPaired: @Sendable () -> Bool
     /// Read and written only under the lease's lock.
     private var isClosed = false
 
-    init(allowed: Bool, lease: RunLease, token: UUID) {
+    init(allowed: Bool, lease: RunLease, token: UUID, isPaired: @escaping @Sendable () -> Bool) {
         self.allowed = allowed
         self.lease = lease
         self.token = token
+        self.isPaired = isPaired
     }
 
-    /// Runs `change` only while the reporting run is the current one and still waits for this report. No newer run can
-    /// begin while it runs; it must not call back into the sync.
+    /// Applies the report in two steps. An "off" is taken in at once, on the calling thread (`storeOff`), so a busy
+    /// main thread cannot make it miss the run's wait; `onMain` then does what needs the main actor.
+    public func apply(
+        storeOff: () -> Void, onMain: @escaping @MainActor @Sendable (_ allowed: Bool) -> Void
+    ) async {
+        if !allowed {
+            apply(storeOff)
+        }
+        await MainActor.run {
+            apply { onMain(allowed) }
+        }
+    }
+
+    /// Runs `change` only while the reporting run is the current one, still waits for this report and its pairing is
+    /// still the stored one. No newer run can begin while it runs; it must not call back into the sync.
     public func apply(_ change: () -> Void) {
         lease.ifHolding(token) {
-            if !isClosed {
+            if !isClosed, isPaired() {
                 change()
             }
         }
