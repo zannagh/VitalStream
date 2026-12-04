@@ -45,6 +45,17 @@ tick box (with a confirmation, like workout routes) to read each of them.
   sync and a batch is refused with 409 instead, the phone fetches the manifest again, sees the groups gone and pauses
   them the same way. On either refusal the phone fetches the manifest at once, so recording stops without waiting for
   the next sync. Whether a batch may still go is asked when its turn on the device session comes, retries too.
+- One check (`ContextSwitch`) serves uploads, webhooks and API reads. **On** takes the flag and the anchored manifest
+  listing both groups; **off** is the flag off or an anchored manifest without them; a flag that is on without a
+  manifest the server vouches for is **not known**.
+- Webhooks send stored location and device records only while it is on. The dispatcher reads the newest change, then
+  the switch, when it chooses a range, and asks again before every attempt, so a switch turned off in between still
+  holds them back and a record stored after it came on again is never passed over. What it passes over while off is
+  passed over for good (`webhooks.context_skipped_through`, under the row tag), so turning it on again, a retry or a
+  resync never sends it. While not known, a hook that carries those groups waits and passes nothing over. Deletions
+  (tombstones without data) still go. See [webhooks](webhooks.md#what-arrives).
+- API reads: unless it is on, a page or a single sample of either group answers **423**, and the change feed leaves out
+  their stored rows but keeps their deletions. The feed marks nothing: a page read gets the data once it is on.
 - The owner turns it on or off on `/security/context`; every change needs the passphrase typed in the last 10 minutes.
   Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).

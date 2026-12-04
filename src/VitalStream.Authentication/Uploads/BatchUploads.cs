@@ -81,7 +81,7 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         }
 
         var account = await context.Users.Select(u => new { u.Manifest, u.ContextDataEnabled }).SingleAsync(cancellationToken);
-        if (!account.ContextDataEnabled && ContextData.IsContextGroup(batch.Group))
+        if (ContextData.IsContextGroup(batch.Group) && ContextSwitch.Of(anchors, userId, account.ContextDataEnabled, account.Manifest) == ContextSwitchState.Off)
         {
             return new UploadResult(UploadOutcome.ContextOff);
         }

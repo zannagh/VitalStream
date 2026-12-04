@@ -68,7 +68,8 @@ migrations needs `CREATE` on the database, not superuser). Managed hosts may all
 Database for PostgreSQL add `btree_gist` to the server parameter `azure.extensions` first; check your provider's list
 otherwise.
 
-The `ApiReadIndexes` migration builds two indexes on `samples` with a plain `CREATE INDEX`, which blocks writes to the
+The `ApiReadIndexes` migration builds two indexes on `samples` with a plain `CREATE INDEX`, and `ContextTombstoneIndex`
+one more (the deleted rows by user, group and change, for feeds without stored context rows); that blocks writes to the
 table until it is done: uploads and deletes wait for it (or time out), reads go on. The time grows with the number
 of samples, so on a large database apply it at a quiet time.
 
@@ -934,6 +935,11 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
   identifiers, type names or counts to it; `RequestLogTests` checks a query and a body stay out.
 * **Key ring:** the data protection keys live only in `VitalStream:Keys:DataProtectionDirectory`, encrypted under a
   key derived from the instance pepper (`DataProtectionSetup`); never in the database or the image.
+* **Context data:** every way location or device data leaves or enters asks `ContextSwitch` (flag and anchored
+  manifest) when it happens: uploads answer 423, API pages and single samples of those groups answer 423, the change
+  feed and webhooks keep only their deletions, and webhooks pass over stored records for good (a marker under the
+  row tag). A flag that is on without a vouched manifest is not known: webhooks that carry those groups wait. A new
+  way out needs the same check.
 * **Canary:** `LogCanaryTests` plants a marker and fails if it shows up in a log, a trace or a response. Add every
   new way of getting data in to it.
 * **Traces:** only the tags listed in `Telemetry/SpanAllowListProcessor.cs` are kept, and a span with events or
