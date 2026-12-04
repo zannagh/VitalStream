@@ -1003,6 +1003,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("consecutive_failures");
 
+                    b.Property<long>("ContextSkippedThrough")
+                        .HasColumnType("bigint")
+                        .HasColumnName("context_skipped_through");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");

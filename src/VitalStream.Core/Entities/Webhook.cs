@@ -27,6 +27,12 @@ public sealed class Webhook
     /// <summary>Gets or sets the change number up to which everything was delivered.</summary>
     public long Cursor { get; set; }
 
+    /// <summary>
+    /// Gets or sets the change number up to which stored location and device records were passed over while context data
+    /// was off. They are never sent, not after it is on again and not after a resync; their deletions still go.
+    /// </summary>
+    public long ContextSkippedThrough { get; set; }
+
     /// <summary>Gets or sets when the hook last had nothing left to deliver.</summary>
     public DateTimeOffset CaughtUpAt { get; set; }
 

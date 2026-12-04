@@ -86,7 +86,7 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
         return await ApiReadScope.RunAsync(contexts, access.Credential.UserId, async (context, token) =>
         {
             var newest = await SampleQueries.NewestChangeAsync(context, token);
-            var rows = await SampleQueries.ChangesAsync(context, groups, after, newest, limit + 1, token);
+            var rows = await SampleQueries.ChangesAsync(context, groups, after, newest, limit + 1, storedAfter: null, token);
             var page = await SampleQueries.WithPayloadsAsync(context, SampleQueries.Fit(rows, limit), token);
             var envelope = await SealedEnvelope.LoadAsync(context, access.Credential, page, token);
             var hasMore = page.Count < rows.Count;
