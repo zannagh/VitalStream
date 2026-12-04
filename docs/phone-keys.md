@@ -136,12 +136,16 @@ phone without a server time sign more future-dated manifests than one correction
   written once, only when it does not exist, under its own file lock, and never replaced.
 - **Lost, never new.** A copy on another phone, a backup restored to another phone, a file moved to another account or
   changed bytes do not open. The slot then counts as lost; only the recovery code helps. A missing file is lost too.
-- **A new account needs the server's word.** A slot for a new account starts only with the server's answer that it holds
-  no manifest for the account (`NoServerManifest`). A phone that lost its folder gets the account's manifest instead, so it
-  cannot sign a second genesis. The verifier also refuses a second genesis against a pin (shared vector "second genesis
-  against a pin"). The recovery path for a lost slot comes later.
-- **Retry, not lost.** A key file that cannot be read now (before the first unlock after a restart) throws
-  `slotKeyUnavailable`, and a key agreement that fails throws its own error. Neither makes a new key or counts as lost.
+- **A new account needs the server's word.** A slot for a new account starts only with proof that the server holds no
+  manifest for the account (`NoServerManifest`). No HTTP status is that proof: 409 also answers a device-secret conflict,
+  and the server answers "no manifest" before its anchor check. The server will later send a signed "no manifest" answer
+  that also checks its anchors; only that answer, verified, will make the proof. Until then nothing can start a new
+  account's slot. The verifier also refuses a second genesis against a pin (shared vector "second genesis against a
+  pin"). The recovery path for a lost slot comes later.
+- **Retry, not lost.** A key file or Secure Enclave key that cannot be used now (before the first unlock after a
+  restart) throws `slotKeyUnavailable`, a folder that cannot be used now `slotStoreUnavailable`, and a key agreement that
+  fails its own error. None of them makes a new key or counts as lost. If only the folder's flush fails after a write,
+  `writtenNotFlushed` says the new file is in place: signing again returns the stored bytes.
 - **One caller at a time.** Each change holds an exclusive file lock, also against an app extension in another process.
 - **Whole writes.** The new slot is written to a temporary file, flushed to the drive (`F_FULLFSYNC`), and renamed over the
   old one, then the folder is flushed, so a crash leaves the old slot or the new one. Temporary files a crash left are
@@ -212,6 +216,10 @@ instead of signing a correction no device would accept.
 
 
 ### Known limits
+
+- **After an account reset, the old slot stays.** The server forgets the account's manifest, but the phone's slot for it
+  remains (`slotExists`), and nothing removes it yet. The phone cannot sign for that account until the recovery path
+  exists.
 
 - **An older copy of the slot on the same phone opens.** The seal binds the phone and the account, not a version. A copy
   written back on the same phone loads, and the phone could sign a waiting counter again with other bytes. Only the

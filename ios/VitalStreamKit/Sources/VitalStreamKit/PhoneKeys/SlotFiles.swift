@@ -6,10 +6,12 @@ import Foundation
 /// removed while its owner's lock is held.
 enum SlotFiles {
     /// Runs `body` while holding an exclusive `flock` on `name`'s lock file; another process waits.
+    /// A lock file that cannot be opened, as in a folder still locked before the first unlock, throws
+    /// `slotStoreUnavailable`.
     static func locked<Result>(_ folder: URL, _ name: String, _ body: () throws -> Result) throws -> Result {
         let descriptor = open(folder.appendingPathComponent("\(name).lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else {
-            throw posixError()
+            throw PhoneManifestSigningError.slotStoreUnavailable
         }
         defer {
             close(descriptor)
@@ -26,8 +28,11 @@ enum SlotFiles {
     }
 
     /// Writes `data` to a temporary file, flushes it to the drive, then moves it to `name`: replacing the file, or, when
-    /// `exclusive`, only if there is none (else `EEXIST`, and the old bytes stay). Then flushes the folder.
-    static func write(_ data: Data, _ folder: URL, _ name: String, exclusive: Bool) throws {
+    /// `exclusive`, only if there is none (else `EEXIST`, and the old bytes stay). Then flushes the folder; if only that
+    /// fails, the file is in place and `writtenNotFlushed` says so. Call it under `name`'s lock.
+    static func write(
+        _ data: Data, _ folder: URL, _ name: String, exclusive: Bool, syncFolder: (URL) throws -> Void = SlotFiles.syncFolder
+    ) throws {
         let temporary = folder.appendingPathComponent(".\(name)~\(UUID().uuidString).tmp")
         defer {
             unlink(temporary.path)
@@ -46,12 +51,19 @@ enum SlotFiles {
         guard (exclusive ? link(temporary.path, target) : rename(temporary.path, target)) == 0 else {
             throw posixError()
         }
-        try syncFolder(folder)
+        do {
+            try syncFolder(folder)
+        } catch {
+            throw PhoneManifestSigningError.writtenNotFlushed
+        }
     }
 
     /// Removes temporary files a crash left, each under its owner's lock.
     static func sweep(_ folder: URL) throws {
-        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name.hasPrefix(".") && name.hasSuffix(".tmp") {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
+            throw PhoneManifestSigningError.slotStoreUnavailable
+        }
+        for name in names where name.hasPrefix(".") && name.hasSuffix(".tmp") {
             guard let owner = name.dropFirst().split(separator: "~").first, !owner.isEmpty else {
                 continue
             }
@@ -98,7 +110,7 @@ enum SlotFiles {
         }
     }
 
-    private static func syncFolder(_ folder: URL) throws {
+    static func syncFolder(_ folder: URL) throws {
         let descriptor = open(folder.path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else {
             throw posixError()

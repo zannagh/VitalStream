@@ -21,8 +21,8 @@ final class PhoneSlotKeyFileTests {
 
     @Test func theKeyFileIsWrittenOnceAndNeverReplaced() throws {
         _ = try folder.store()
-        try PhoneSlotKeyFile.writeNew(Data([1, 2, 3]), to: keyFile)
-        #expect(throws: POSIXError(.EEXIST)) { try PhoneSlotKeyFile.writeNew(Data([4]), to: self.keyFile) }
+        #expect(try PhoneSlotKeyFile.loadOrCreate(keyFile) { Data([1, 2, 3]) } == Data([1, 2, 3]))
+        #expect(throws: POSIXError(.EEXIST)) { try SlotFiles.write(Data([4]), self.folder.url, "slot.key", exclusive: true) }
         #expect(try Data(contentsOf: keyFile) == Data([1, 2, 3]))
         #expect(try PhoneSlotKeyFile.loadOrCreate(keyFile) { Data([9]) } == Data([1, 2, 3]))
     }
@@ -30,7 +30,7 @@ final class PhoneSlotKeyFileTests {
     /// A key file that cannot be read now, as before the first unlock: an error to retry, no new key, the file unchanged.
     @Test func anUnreadableKeyFileIsNotAMissingOne() throws {
         _ = try folder.store()
-        try PhoneSlotKeyFile.writeNew(Data([1, 2, 3]), to: keyFile)
+        _ = try PhoneSlotKeyFile.loadOrCreate(keyFile) { Data([1, 2, 3]) }
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: keyFile.path)
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path)
@@ -69,10 +69,33 @@ final class PhoneSlotKeyFileTests {
         for name in names {
             try Data([0]).write(to: folder.url.appendingPathComponent(name))
         }
-        try PhoneSlotKeyFile.writeNew(Data([1]), to: keyFile)
+        _ = try PhoneSlotKeyFile.loadOrCreate(keyFile) { Data([1]) }
         _ = try folder.store()
         let left = try FileManager.default.contentsOfDirectory(atPath: folder.url.path)
         #expect(left.allSatisfy { !$0.hasSuffix(".tmp") })
         #expect(left.contains("slot.key"))
+    }
+
+    /// Only the folder's flush failed: the new file is in place, and the error says so instead of "not written".
+    @Test func aFailedFolderFlushIsNotAFailedWrite() throws {
+        _ = try folder.store()
+        let failing: (URL) throws -> Void = { _ in throw POSIXError(.EIO) }
+        #expect(throws: PhoneManifestSigningError.writtenNotFlushed) {
+            try SlotFiles.write(Data([7]), self.folder.url, "slot.key", exclusive: true, syncFolder: failing)
+        }
+        #expect(try Data(contentsOf: keyFile) == Data([7]))
+    }
+
+    /// A folder that cannot be used now, as before the first unlock: a typed error to retry, nothing removed.
+    @Test func aFolderThatCannotBeUsedNowIsATypedError() throws {
+        _ = try folder.store()
+        let stray = folder.url.appendingPathComponent(".x~1.tmp")
+        try Data([0]).write(to: stray)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.url.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.url.path)
+        }
+        #expect(throws: PhoneManifestSigningError.slotStoreUnavailable) { try self.folder.store() }
+        #expect(FileManager.default.fileExists(atPath: stray.path))
     }
 }
