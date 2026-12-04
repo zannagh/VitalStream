@@ -110,11 +110,20 @@ the old IK, so its signature alone proves little.
 **First use.** The account, the IK fingerprint, and the lowest allowed key epoch and counter come from the phone or the
 recovery kit, never from the server.
 
-**Signing.** Apple's signatures differ each time, so signing twice would make two manifests with one counter. The phone
-stores the signed bytes before it sends them, returns those when asked again, and refuses any other manifest that does not
-follow from them.
+**Signing.** Apple's signatures differ each time, so signing twice would make two manifests with one counter. The phone has
+one locked slot per account:
+
+1. It checks the new manifest against its own pin, with the same rules as every other device.
+2. It stores the signed bytes, then sends them.
+3. Until the server confirms, it returns the same bytes and signs nothing else. Confirming moves its pin on.
 
 **No way back.** Code that holds a new pin never reads the old format.
+
+### Known limits
+
+- **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The endpoint that
+  will accept manifests must limit how often it does.
+- **A stolen IK can move the account.** With change 3 it can name another phone, and the owner is only told, not asked.
 
 ## Locked keys
 
