@@ -32,6 +32,21 @@ test("a choice the search hides is not submitted; one it still shows stays chose
   assert.equal(groups[0].types[0].input.checked, false);
 });
 
+test("clearing the search brings the hidden choice back, unless another was chosen meanwhile", () => {
+  const groups = [group(type("Heart rate", true)), group(type("Steps"))];
+  const [heart, steps] = groups.map((g) => g.types[0].input);
+  filter(groups, "st");
+  filter(groups, "ste");
+  filter(groups, "");
+  assert.deepEqual([heart.checked, steps.checked], [true, false]);
+  assert.equal(groups[0].open, true);
+
+  filter(groups, "st");
+  steps.checked = true;
+  filter(groups, "");
+  assert.deepEqual([heart.checked, steps.checked], [false, true]);
+});
+
 test("pressing a type only says what is chosen; nothing is submitted without Show", () => {
   const listeners = {};
   const heart = { textContent: "Heart rate" };

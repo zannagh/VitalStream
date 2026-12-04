@@ -5,6 +5,7 @@
 @inject SampleBrowser Browser
 @inject KeyVault Vault
 @inject PageActions Actions
+@inject ILogger<Data> Logger
 
 <PageTitle>Data · VitalStream</PageTitle>
 
@@ -110,6 +111,11 @@ else if (types.Count == 0)
 }
 
 @code {
+    private const string LockedMessage = "The session is locked. Unlock, then try again.";
+
+    private static readonly Action<ILogger, Exception?> LogUnread =
+        LoggerMessage.Define(LogLevel.Error, new EventId(1), "The data page's first graph could not be read");
+
     private IReadOnlyList<SampleTypeSummary>? types;
     private bool tooSlow;
     private DecryptedSamples? shown;
@@ -154,9 +160,7 @@ else if (types.Count == 0)
             // Opening the page shows one graph at once, within the same charge. A form post names its own type.
             if (HttpMethods.IsGet(Http.Request.Method) && types is { Count: > 0 })
             {
-                shownType = TypeNames.FirstToShow(types);
-                shownRange = (long.MinValue, long.MaxValue);
-                shown = await Browser.ReadAsync(userId, sessionId, new SampleQuery(shownType, long.MinValue, long.MaxValue), Http.RequestAborted);
+                await ReadFirstAsync(userId, sessionId, TypeNames.FirstToShow(types));
             }
         }
         catch (TimeoutException)
@@ -169,6 +173,29 @@ else if (types.Count == 0)
         if (limited)
         {
             error = CommonMessages.For(outcome.Status);
+        }
+    }
+
+    // Nobody asked for this graph, so one that cannot be read must not take the page with it.
+    private async Task ReadFirstAsync(Guid userId, Guid sessionId, string type)
+    {
+        try
+        {
+            shown = await Browser.ReadAsync(userId, sessionId, new SampleQuery(type), Http.RequestAborted);
+            (shownType, shownRange) = (type, (long.MinValue, long.MaxValue));
+        }
+        catch (Exception exception) when (!Http.RequestAborted.IsCancellationRequested)
+        {
+            LogUnread(Logger, exception);
+            error = "The graph could not be read. Choose a type below, or reload the page.";
+            return;
+        }
+
+        if (shown is null)
+        {
+            // Locked since the list was read: which types exist is health information too.
+            types = null;
+            error = LockedMessage;
         }
     }
 
@@ -199,7 +226,7 @@ else if (types.Count == 0)
         shownRange = (from, before);
         if (shown is null)
         {
-            error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
+            error = outcome.Status == StatusCodes.Status403Forbidden ? LockedMessage : CommonMessages.For(outcome.Status);
         }
     }
 }

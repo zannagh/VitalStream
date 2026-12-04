@@ -11,6 +11,11 @@
 
 .map-images button { margin: 0; }
 
+/* Two lines whatever it says, so the map does not jump while images load. */
+.map-images .map-status { flex: 1 1 100%; min-height: 3.1em; margin: 0; }
+
+.map-images [aria-disabled="true"] { color: var(--muted); border-color: var(--line); cursor: default; }
+
 .map-images .meta { flex: 1 1 18rem; }
 
 /* Without script the map never comes; the page says that beside it. */

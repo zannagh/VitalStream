@@ -16,6 +16,8 @@ public sealed record ContextEventLine(DateTimeOffset At, string Title, string De
 
     public string Time => At.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
 
+    public string ExactTime => At.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+
     /// <summary>Gets a value indicating whether the detail is a position, which pages show only on request.</summary>
     public bool IsPlace => Style != DeviceStyle;
 
