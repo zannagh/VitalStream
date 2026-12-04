@@ -6,96 +6,71 @@ import Testing
 /// `test/vectors/vs1/key-seal.json`, shared with the server.
 struct PhoneKeySealVectorTests {
     private let vector: JSON
-    private let rootKey: SymmetricKey
 
     init() throws {
         vector = try VectorFile.load("vs1/key-seal.json")
-        rootKey = SymmetricKey(data: try vector["root_key"].hex)
     }
 
-    @Test func privateKeysSealAndOpenAsPublished() throws {
-        for entry in try vector["keys"].array {
+    @Test func acceptedSealAndOpenAsPublished() throws {
+        let entries = try vector["accepted"].array
+        #expect(entries.count == 3)
+        for entry in entries {
             let context = try context(entry)
-            let raw = try entry["private_key"].hex
+            let plain = try entry["plain"].hex
+            let sealed = try entry["sealed"].hex
             #expect(context.encoded == (try entry["aad"].hex))
-            #expect(try PhoneKeySeal.seal(raw, under: rootKey, context: context, salt: try entry["salt"].hex) == (try entry["sealed"].hex))
-            #expect(try open(entry, sealed: try entry["sealed"].hex) == raw)
+            #expect(try PhoneKeySeal.seal(plain, under: try secret(entry), context: context, salt: try entry["salt"].hex) == sealed)
+            #expect(try PhoneKeySeal.open(sealed, under: try secret(entry), context: context) == plain)
         }
     }
 
-    @Test func aPrivateKeyThatDoesNotMatchItsPublicKeyIsRefused() throws {
-        for entry in try vector["keys"].array {
-            let wrong = try entry["sealed_wrong_private"].hex
-            #expect(throws: VS1Error.authenticationFailed) { try open(entry, sealed: wrong) }
+    @Test func refusedDoNotOpen() throws {
+        let entries = try vector["refused"].array
+        #expect(entries.count == 21)
+        for entry in entries {
+            let name = try entry["name"].string
+            let context = try context(entry)
+            let sealed = try entry["sealed"].hex
+            let secret = try secret(entry)
+            #expect(throws: VS1Error.self, "\(name)") { try PhoneKeySeal.open(sealed, under: secret, context: context) }
         }
     }
 
-    @Test func aSealOpensOnlyInItsOwnSlot() throws {
-        let entries = try vector["keys"].array
-        let sealed = try entries[1]["sealed"].hex
-        let user = try entries[1]["user_id"].uuid
-        let key = try entries[1]["public_key"].hex
-        let others = [
-            try KeySealContext.key(userId: UUID(), keyEpoch: 3, target: "sleep", groupEpoch: 7, publicKey: key),
-            try KeySealContext.key(userId: user, keyEpoch: 4, target: "sleep", groupEpoch: 7, publicKey: key),
-            try KeySealContext.key(userId: user, keyEpoch: 3, target: "vitals", groupEpoch: 7, publicKey: key),
-            try KeySealContext.key(userId: user, keyEpoch: 3, target: "sleep", groupEpoch: 8, publicKey: key),
-            try KeySealContext.key(userId: user, keyEpoch: 3, target: "sleep", groupEpoch: 7,
-                                   publicKey: try entries[0]["public_key"].hex),
-        ]
-        for other in others {
-            #expect(throws: VS1Error.authenticationFailed) { try PhoneKeySeal.open(sealed, under: rootKey, context: other) }
+    @Test func whatDoesNotBelongInASlotIsNotSealed() throws {
+        let wrong = try vector["wrong_private_key"].hex
+        for entry in try vector["accepted"].array {
+            let context = try context(entry)
+            let secret = try secret(entry)
+            let plain = try entry["plain"].hex
+            let isKey = try entry["kind"].string == "key"
+            if isKey {
+                #expect(throws: VS1Error.self) { try PhoneKeySeal.seal(wrong, under: secret, context: context) }
+            }
+            let otherLength = SymmetricKey(data: Data(count: isKey ? 20 : 32))
+            #expect(throws: VS1Error.self) { try PhoneKeySeal.seal(plain, under: otherLength, context: context) }
+            #expect(throws: VS1Error.self) { try PhoneKeySeal.seal(plain.dropLast(), under: secret, context: context) }
         }
-    }
-
-    @Test func damagedSealsAreRefused() throws {
-        let entry = try vector["keys"].array[0]
-        let context = try context(entry)
-        let whole = try entry["sealed"].hex
-        var damaged = [Data(whole.dropLast()), whole + Data([0])]
-        for index in stride(from: 0, to: whole.count, by: 13) {
-            var copy = whole
-            copy[index] ^= 1
-            damaged.append(copy)
-        }
-        for sealed in damaged {
-            #expect(throws: VS1Error.authenticationFailed) { try PhoneKeySeal.open(sealed, under: rootKey, context: context) }
-        }
-    }
-
-    @Test func theRecoverySealOpensWithTheCodeOnly() throws {
-        let entry = vector["recovery"]
-        let code = try RecoveryCode(bytes: try vector["recovery_code"].hex)
-        let context = try KeySealContext.recovery(
-            userId: try entry["user_id"].uuid, recoveryId: try entry["recovery_id"].uuid,
-            keyEpoch: try entry["key_epoch"].int64, identityKey: try entry["identity_public_key"].hex)
-        let root = try vector["root_key"].hex
-        let sealed = try entry["sealed"].hex
-        #expect(context.encoded == (try entry["aad"].hex))
-        #expect(try PhoneKeySeal.seal(root, under: code.key, context: context, salt: try entry["salt"].hex) == sealed)
-        #expect(try PhoneKeySeal.open(sealed, under: code.key, context: context) == root)
-        let wrong = try RecoveryCode(bytes: Data(count: RecoveryCode.size))
-        #expect(throws: VS1Error.authenticationFailed) { try PhoneKeySeal.open(sealed, under: wrong.key, context: context) }
     }
 
     @Test func twoSealsOfOneKeyDiffer() throws {
-        let context = try context(try vector["keys"].array[0])
-        let secret = try vector["root_key"].hex
-        let first = try PhoneKeySeal.seal(secret, under: rootKey, context: context)
-        #expect(try PhoneKeySeal.seal(secret, under: rootKey, context: context) != first)
+        let entry = try vector["accepted"].array[0]
+        let context = try context(entry)
+        let first = try PhoneKeySeal.seal(try entry["plain"].hex, under: try secret(entry), context: context)
+        #expect(try PhoneKeySeal.seal(try entry["plain"].hex, under: try secret(entry), context: context) != first)
+    }
+
+    private func secret(_ entry: JSON) throws -> SymmetricKey {
+        SymmetricKey(data: try entry["secret"].hex)
     }
 
     private func context(_ entry: JSON) throws -> KeySealContext {
-        try .key(userId: try entry["user_id"].uuid, keyEpoch: try entry["key_epoch"].int64, target: try entry["target"].string,
-                 groupEpoch: try entry["group_epoch"].int64, publicKey: try entry["public_key"].hex)
-    }
-
-    private func open(_ entry: JSON, sealed: Data) throws -> Data {
-        let publicKey = try entry["public_key"].hex
-        let context = try context(entry)
-        if try entry["target"].string == KeySealContext.identityTarget {
-            return try PhoneKeySeal.openIdentityKey(sealed, rootKey: rootKey, context: context, publicKey: publicKey).rawRepresentation
+        let user = try entry["user_id"].uuid
+        let epoch = try entry["key_epoch"].int64
+        let key = try entry["public_key"].hex
+        if try entry["kind"].string == "key" {
+            return try .key(userId: user, keyEpoch: epoch, target: try entry["target"].string,
+                            groupEpoch: try entry["group_epoch"].int64, publicKey: key)
         }
-        return try PhoneKeySeal.openGroupKey(sealed, rootKey: rootKey, context: context, publicKey: publicKey).rawRepresentation
+        return try .recovery(userId: user, recoveryId: try entry["recovery_id"].uuid, keyEpoch: epoch, identityKey: key)
     }
 }
