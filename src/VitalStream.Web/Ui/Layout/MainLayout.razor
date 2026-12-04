@@ -5,7 +5,7 @@
 @inject AccountDeletion Deletion
 
 <a class="skip" href="#main">Skip to content</a>
-<header class="@(unlocked ? "top is-unlocked" : "top")">
+<header class="@(unlocked ? "top is-unlocked" : "top")" data-lock="@(unlocked ? "open" : "closed")">
     <div class="wrap">
         <span class="brand">VitalStream</span>
         @if (Viewer.UserId is not null)
