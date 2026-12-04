@@ -47,7 +47,9 @@ extension SyncEngine {
             try Task.checkCancellation()
             try await requirePermission(history: history)
             // Asked before every attempt: context data the owner turned off since it was read is dropped, never sent.
-            let uploaded = try await uploader.upload(batch, ready: { try await requirePermission(history: history) }) {
+            let uploaded = try await uploader.upload(batch) {
+                // The one wait comes first: nothing awaits between the checks below and the send.
+                try await requirePermission(history: history)
                 guard batch.samples.allSatisfy({ source.mayUpload(type: $0.type) }) else {
                     return false
                 }

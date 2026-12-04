@@ -28,15 +28,23 @@ struct WriteDescription {
     }
 
     var valueText: String? {
-        guard case .create(let value, let unit, _, _) = write.action else {
+        guard case .create(let value, let unit, _, _, _) = write.action else {
             return nil
         }
         let number = value.formatted(.number.precision(.fractionLength(0...3)))
         return unit.map { "\(number) \($0)" } ?? "Value \(number)"
     }
 
+    /// For menstrual flow: the owner confirms this too, it changes the cycles Health shows.
+    var cycleText: String? {
+        guard case .create(_, _, _, _, let cycleStart?) = write.action else {
+            return nil
+        }
+        return cycleStart ? "Starts a new cycle" : "Does not start a cycle"
+    }
+
     var timeText: String? {
-        guard case .create(_, _, let start, let end) = write.action else {
+        guard case .create(_, _, let start, let end, _) = write.action else {
             return nil
         }
         let style = Date.FormatStyle(date: .abbreviated, time: .shortened)

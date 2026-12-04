@@ -84,12 +84,52 @@ import Testing
         let engine = engine { report in
             await report.apply(
                 storeOff: { steps.withLock { $0.append("stored off") } },
-                onMain: { allowed in steps.withLock { $0.append("main \(allowed)") } })
+                storeOn: { steps.withLock { $0.append("stored on") } },
+                matchStored: { steps.withLock { $0.append("matched") } })
         }
 
         _ = try await engine.run()
 
-        #expect(steps.withLock { $0 } == (listed ? ["main true"] : ["stored off", "main false"]))
+        #expect(steps.withLock { $0 } == [listed ? "stored on" : "stored off", "matched"])
+    }
+
+    /// The main thread got to it only after the run had gone on: nothing is stored any more, what records still follows.
+    @Test func aLateStepStillBringsRecordingInLine() async throws {
+        let late = Locked<ContextSwitchReport?>(nil)
+        let engine = engine { report in late.withLock { $0 = report } }
+        _ = try await engine.run()
+        let steps = Locked<[String]>([])
+        let report = try #require(late.withLock { $0 })
+
+        await report.apply(
+            storeOff: { steps.withLock { $0.append("stored off") } },
+            storeOn: { steps.withLock { $0.append("stored on") } },
+            matchStored: { steps.withLock { $0.append("matched") } })
+
+        #expect(steps.withLock { $0 } == ["matched"])
+    }
+
+    /// A point that passed its check just before the "off" was stored, saved after the first erase.
+    @Test(arguments: [true, false]) func aPointSavedBehindTheOffIsErasedWhenRecordingIsBroughtInLine(listed: Bool) async throws {
+        if listed {
+            fixture.change { $0.keys.groups["location"] = .init(); $0.keys.groups["device"] = .init() }
+        }
+        let log = MemoryContextLog()
+        let allows = Locked(true)
+        let engine = engine { report in
+            await report.apply(
+                storeOff: {
+                    allows.withLock { $0 = false }
+                    log.wipe()
+                    log.record(ContextTests.place())
+                },
+                storeOn: { log.record(ContextTests.place()) },
+                matchStored: { log.wipeUnlessAllowed(allows.withLock { $0 }) })
+        }
+
+        _ = try await engine.run()
+
+        #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).count == (listed ? 1 : 0))
     }
 
     @Test(.timeLimit(.minutes(1))) func aReportDelayedPastTheBoundAppliesNothing() async throws {

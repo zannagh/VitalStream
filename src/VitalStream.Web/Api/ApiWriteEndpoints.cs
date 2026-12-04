@@ -66,7 +66,7 @@ public static class ApiWriteEndpoints
             return Problem(StatusCodes.Status422UnprocessableEntity, "A field is missing or malformed.");
         }
 
-        var result = await queue.EnqueueAsync(caller.Credential, new WriteRequest(body.IdempotencyKey!, body.Type, start, end, value, body.Unit), cancellationToken);
+        var result = await queue.EnqueueAsync(caller.Credential, new WriteRequest(body.IdempotencyKey!, body.Type, start, end, value, body.Unit, body.CycleStart), cancellationToken);
         return ToResult(result);
     }
 
@@ -102,7 +102,7 @@ public static class ApiWriteEndpoints
         {
             WriteOutcome.Queued => Results.Json(View(result.Write!), statusCode: StatusCodes.Status202Accepted),
             WriteOutcome.Repeated => Results.Ok(View(result.Write!)),
-            WriteOutcome.Invalid => Problem(StatusCodes.Status422UnprocessableEntity, "The type cannot be written, or the value, unit or times are out of range."),
+            WriteOutcome.Invalid => Problem(StatusCodes.Status422UnprocessableEntity, "The type cannot be written, or the value, unit, times or cycleStart are not what it takes."),
             WriteOutcome.KeyReused => Problem(StatusCodes.Status409Conflict, "The idempotency key was used for a different write."),
             WriteOutcome.NoDevice => Problem(StatusCodes.Status409Conflict, "No paired phone can apply writes."),
             WriteOutcome.OverBudget or WriteOutcome.TooManyPending => Results.StatusCode(StatusCodes.Status429TooManyRequests),

@@ -57,7 +57,15 @@ public static class WritableTypes
                 entry.GetProperty("max").GetDouble(),
                 [],
                 duration),
-            "category" => new WritableType(true, null, 0, 0, [.. entry.GetProperty("values").EnumerateArray().Select(v => v.GetInt32())], duration),
+            "category" => new WritableType(
+                true,
+                null,
+                0,
+                0,
+                [.. entry.GetProperty("values").EnumerateArray().Select(v => v.GetInt32())],
+                duration,
+                entry.TryGetProperty("needsCycleStart", out var cycleStart) && cycleStart.GetBoolean(),
+                entry.TryGetProperty("neverStartsCycle", out var never) ? [.. never.EnumerateArray().Select(v => v.GetInt32())] : null),
             _ => throw new InvalidOperationException("A writable type has an unknown kind."),
         };
     }

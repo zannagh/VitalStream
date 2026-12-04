@@ -79,9 +79,12 @@ final class AppServices {
                         ContextSettings.accountAllows = false
                         contextLog.wipe()
                     },
-                    onMain: { allowed in
-                        ContextSettings.accountAllows = allowed
-                        allowed ? AppServices.shared.context.apply() : AppServices.shared.context.accountTurnedOff()
+                    storeOn: { ContextSettings.accountAllows = true },
+                    // Starts or stops location and device recording by the stored switches, also when this runs late.
+                    matchStored: {
+                        // This is the thread that records: nothing slips in behind this second erase.
+                        contextLog.wipeUnlessAllowed(ContextSettings.accountAllows)
+                        AppServices.shared.context.apply()
                     })
             },
             permission: { await conditions.permission(setting: MobileDataStore.setting) },

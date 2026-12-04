@@ -31,6 +31,12 @@ public static class WritePayload
             {
                 writer.WriteString("unit", request.Unit);
             }
+
+            if (request.CycleStart is { } cycleStart)
+            {
+                // 0 or 1: "true" and "false" differ in length, which the padded size could give away.
+                writer.WriteNumber("cycleStart", cycleStart ? 1 : 0);
+            }
         });
     }
 

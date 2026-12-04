@@ -1,7 +1,7 @@
 {
-  "description": "VS1 writable types: the server's allow-list for API writes, with the one unit each type takes (HealthKit unit syntax), the accepted value range (inclusive) and the longest span from start to end in seconds (0: start must equal end). Category types list their accepted raw values. Every type not listed here, read-only or unsupported, is refused (422). The tier is the server's; the iOS app mirrors this file and keeps its own tier table, which wins. Blocked types (insulin delivery, medication) never appear.",
+  "description": "VS1 writable types: the server's allow-list for API writes, with the one unit each type takes (HealthKit unit syntax), the accepted value range (inclusive) and the longest span from start to end in seconds (0: start must equal end). Category types list their accepted raw values. A type with needsCycleStart takes cycleStart (HealthKit's menstrual cycle start; sealed to the phone as 0 or 1), which must be false for the values in neverStartsCycle; no other type takes one. Every type not listed here, read-only or unsupported, is refused (422). The tier is the server's; the iOS app mirrors this file and keeps its own tier table, which wins. Blocked types (insulin delivery, medication) never appear.",
   "types": {
-    "HKCategoryTypeIdentifierMenstrualFlow": {"kind": "category", "values": [1, 2, 3, 4, 5], "maxDurationSeconds": 86400},
+    "HKCategoryTypeIdentifierMenstrualFlow": {"kind": "category", "values": [1, 2, 3, 4, 5], "maxDurationSeconds": 86400, "needsCycleStart": true, "neverStartsCycle": [5]},
     "HKCategoryTypeIdentifierMindfulSession": {"kind": "category", "values": [0], "maxDurationSeconds": 86400},
     "HKCategoryTypeIdentifierSexualActivity": {"kind": "category", "values": [0], "maxDurationSeconds": 86400},
     "HKCategoryTypeIdentifierSleepAnalysis": {"kind": "category", "values": [0, 1, 2, 3, 4, 5], "maxDurationSeconds": 86400},

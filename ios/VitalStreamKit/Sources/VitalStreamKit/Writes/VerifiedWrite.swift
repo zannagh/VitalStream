@@ -3,8 +3,8 @@ import Foundation
 /// An item that passed every check of `WriteVerifier`: what the owner is shown and what is written to HealthKit.
 public struct VerifiedWrite: Equatable, Identifiable, Sendable {
     public enum Action: Equatable, Sendable {
-        /// Save one sample.
-        case create(value: Double, unit: String?, start: Date, end: Date)
+        /// Save one sample. `cycleStart` is set for menstrual flow only: whether the sample begins a cycle.
+        case create(value: Double, unit: String?, start: Date, end: Date, cycleStart: Bool?)
         /// Delete the sample `target`, written earlier by this credential through this app.
         case delete(target: UUID)
     }

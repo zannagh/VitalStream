@@ -29,15 +29,15 @@ public actor DeviceSession {
 
     @discardableResult
     public func send(
-        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () throws -> Void
+        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
     ) async throws -> Data {
         try Task.checkCancellation()
         let previous = tail
         let task = Task {
             await previous?.value
             try Task.checkCancellation()
-            try atItsTurn()
-            return try await self.perform(DeviceRequest(path: path, method: method, body: body))
+            try await atItsTurn()
+            return try await self.perform(DeviceRequest(path: path, method: method, body: body), atItsTurn: atItsTurn)
         }
         tail = Task { _ = await task.result }
         // The request runs in a task of its own so that requests queue; a cancelled caller cancels it, so a request
@@ -49,7 +49,9 @@ public actor DeviceSession {
         }
     }
 
-    private func perform(_ request: DeviceRequest) async throws -> Data {
+    private func perform(
+        _ request: DeviceRequest, atItsTurn: @Sendable () async throws -> Void
+    ) async throws -> Data {
         guard let record = try store.read(.pairing).map({ try JSONDecoder().decode(PairingRecord.self, from: $0) }),
               let current = try secret(.deviceSecret)
         else {
@@ -64,6 +66,8 @@ public actor DeviceSession {
                 try promote(pending)
                 return data
             }
+            // The refused attempt took time: whether the request may still go is asked again.
+            try await atItsTurn()
         }
         return try await propose(request, with: current, record: record)
     }
