@@ -3,7 +3,7 @@
 @using VitalStream.Web.Ui.Browsing
 
 <ol class="timeline" role="list">
-    @foreach (var line in Events.Select(ContextEventLine.Of))
+    @foreach (var line in Events.Select(e => ContextEventLine.Of(e, Zone)))
     {
         <li class="@("is-" + line.Style)">
             <span class="timeline-time">@line.Time</span>
@@ -31,4 +31,7 @@
 @code {
     [Parameter, EditorRequired]
     public IReadOnlyList<DecryptedSample> Events { get; set; } = [];
+
+    [Parameter]
+    public DayZone Zone { get; set; } = DayZone.Utc;
 }

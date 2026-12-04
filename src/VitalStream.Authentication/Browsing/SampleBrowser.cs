@@ -40,27 +40,19 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             return null;
         }
 
-        await using var outer = contexts.For(userId);
-        try
-        {
-            return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await TimedAsync(
+            userId,
+            async context =>
             {
-                await using var context = contexts.For(userId);
-                await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-                await context.Database.ExecuteSqlAsync(
-                    $"SELECT set_config('statement_timeout', {(long)TypesTimeout.TotalMilliseconds + "ms"}, true)", cancellationToken);
                 var types = await Live(context.Samples, userId)
                     .GroupBy(s => s.Type)
                     .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(s => s.StartUs), Last = g.Max(s => s.StartUs), Uploaded = g.Max(s => s.UploadedAt) })
                     .OrderBy(t => t.Type)
                     .ToListAsync(cancellationToken);
                 return (IReadOnlyList<SampleTypeSummary>)[.. types.Select(t => new SampleTypeSummary(t.Type, t.Count, t.First, t.Last, t.Uploaded))];
-            });
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && PostgresErrors.Is(exception, PostgresErrors.QueryCanceled))
-        {
-            throw new TimeoutException("The list of sample types took too long.", exception);
-        }
+            },
+            "The list of sample types took too long.",
+            cancellationToken);
     }
 
     /// <summary>The newest <see cref="MaxRows"/> matching samples, or null when the session is locked.</summary>
@@ -79,20 +71,38 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         await using var context = contexts.For(userId);
         var rows = await Rows(context, userId, query).ToListAsync(cancellationToken);
         var shown = rows.Take(MaxRows).Reverse().ToList();
-        var keyIds = shown.Where(s => !s.TooLarge).Select(s => s.DataKeyId).Distinct().ToList();
-        var dataKeys = await context.DataKeys.AsNoTracking()
-            .Where(k => k.UserId == userId && keyIds.Contains(k.Id))
-            .ToDictionaryAsync(k => k.Id, cancellationToken);
-        var open = vault.TryUse(
-            sessionId,
+        return await OpenAsync(context, userId, sessionId, shown, cancellationToken) is { } samples
+            ? new DecryptedSamples(samples, rows.Count > MaxRows)
+            : null;
+    }
+
+    /// <summary>
+    /// The newest live sample of each of <paramref name="types"/> that has one, by type, or null when the session is
+    /// locked, also when it was locked meanwhile. One index lookup per type, in one query, which still steps over deleted
+    /// rows, so it too may take at most <see cref="TypesTimeout"/> (<see cref="TimeoutException"/> after that).
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, DecryptedSample>?> NewestOfEachAsync(
+        Guid userId,
+        Guid sessionId,
+        IReadOnlyCollection<string> types,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(types);
+        if (!vault.IsUnlocked(sessionId, userId))
+        {
+            return null;
+        }
+
+        string[] wanted = [.. types];
+        var rows = await TimedAsync(
             userId,
-            keys =>
-            {
-                using var decryption = new SampleDecryption(userId, keys, dataKeys);
-                return shown.Select(decryption.Read).ToList();
-            },
-            out var samples);
-        return open ? new DecryptedSamples(samples!, rows.Count > MaxRows) : null;
+            timed => NewestRows(timed, userId, wanted).ToListAsync(cancellationToken),
+            "The newest sample of each type took too long.",
+            cancellationToken);
+        await using var context = contexts.For(userId);
+        return await OpenAsync(context, userId, sessionId, rows, cancellationToken) is { } samples
+            ? rows.Zip(samples).ToDictionary(p => p.First.Type, p => p.Second, StringComparer.Ordinal)
+            : null;
     }
 
     /// <summary>
@@ -138,23 +148,86 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         return Newest(Live(running, userId), query, take);
     }
 
+    // A read in a transaction of its own that the database ends after TypesTimeout.
+    private async Task<T> TimedAsync<T>(
+        Guid userId,
+        Func<VitalStreamDbContext, Task<T>> read,
+        string tooSlow,
+        CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        try
+        {
+            return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var context = contexts.For(userId);
+                await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+                await context.Database.ExecuteSqlAsync(
+                    $"SELECT set_config('statement_timeout', {(long)TypesTimeout.TotalMilliseconds + "ms"}, true)", cancellationToken);
+                return await read(context);
+            });
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && PostgresErrors.Is(exception, PostgresErrors.QueryCanceled))
+        {
+            throw new TimeoutException(tooSlow, exception);
+        }
+    }
+
+    // The rows opened with the session's keys, in their order; null when the session is locked by now.
+    private async Task<IReadOnlyList<DecryptedSample>?> OpenAsync(
+        VitalStreamDbContext context,
+        Guid userId,
+        Guid sessionId,
+        IReadOnlyList<SampleRow> shown,
+        CancellationToken cancellationToken)
+    {
+        var keyIds = shown.Where(s => !s.TooLarge).Select(s => s.DataKeyId).Distinct().ToList();
+        var dataKeys = await context.DataKeys.AsNoTracking()
+            .Where(k => k.UserId == userId && keyIds.Contains(k.Id))
+            .ToDictionaryAsync(k => k.Id, cancellationToken);
+        var open = vault.TryUse(
+            sessionId,
+            userId,
+            keys =>
+            {
+                using var decryption = new SampleDecryption(userId, keys, dataKeys);
+                return shown.Select(decryption.Read).ToList();
+            },
+            out var samples);
+        return open ? samples : null;
+    }
+
+    private static IQueryable<SampleRow> NewestRows(VitalStreamDbContext context, Guid userId, string[] types)
+    {
+        var newest = context.Samples.FromSql(
+            $"""
+            SELECT newest.* FROM unnest({types}) AS wanted(name) CROSS JOIN LATERAL (
+                SELECT * FROM samples
+                WHERE user_id = {userId} AND type = wanted.name AND deleted_at IS NULL AND ciphertext IS NOT NULL
+                ORDER BY start_us DESC LIMIT 1) AS newest
+            """);
+        return Columns(Live(newest, userId));
+    }
+
     private static IQueryable<SampleRow> Newest(IQueryable<Sample> samples, SampleQuery query, int take) =>
-        samples
+        Columns(samples
             .Where(s => s.Type == query.Type && s.StartUs >= query.FromUs && s.StartUs < query.BeforeUs)
             .Where(s => query.AfterUuid == null || s.StartUs < query.AfterUs || (s.StartUs == query.AfterUs && s.Uuid.CompareTo(query.AfterUuid.Value) > 0))
             .OrderByDescending(s => s.StartUs).ThenBy(s => s.Uuid)
-            .Take(take)
-            .Select(s => new SampleRow(
-                s.Uuid,
-                s.Type,
-                s.StartUs,
-                s.EndUs,
-                s.SourceId,
-                s.PayloadVersion,
-                s.DataKeyId,
-                s.Nonce,
-                s.Ciphertext!.Length <= MaxCiphertextBytes ? s.Ciphertext : null,
-                s.Ciphertext!.Length > MaxCiphertextBytes));
+            .Take(take));
+
+    private static IQueryable<SampleRow> Columns(IQueryable<Sample> samples) =>
+        samples.Select(s => new SampleRow(
+            s.Uuid,
+            s.Type,
+            s.StartUs,
+            s.EndUs,
+            s.SourceId,
+            s.PayloadVersion,
+            s.DataKeyId,
+            s.Nonce,
+            s.Ciphertext!.Length <= MaxCiphertextBytes ? s.Ciphertext : null,
+            s.Ciphertext!.Length > MaxCiphertextBytes));
 
     private static IQueryable<Sample> Live(IQueryable<Sample> samples, Guid userId) =>
         samples.AsNoTracking().Where(s => s.UserId == userId && s.DeletedAt == null && s.Ciphertext != null);

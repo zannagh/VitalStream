@@ -11,6 +11,7 @@ on:
       - "test/vectors/**"
       - "src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json"
       - "src/VitalStream.Authentication/Passphrases/eff-large-wordlist.txt"
+      - "src/VitalStream.Authentication/Writes/vs1-writable-types.json"
       - ".github/workflows/ios.yml"
   push:
     branches:
@@ -20,6 +21,7 @@ on:
       - "test/vectors/**"
       - "src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json"
       - "src/VitalStream.Authentication/Passphrases/eff-large-wordlist.txt"
+      - "src/VitalStream.Authentication/Writes/vs1-writable-types.json"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
