@@ -45,6 +45,11 @@ tick box (with a confirmation, like workout routes) to read each of them.
   sync and a batch is refused with 409 instead, the phone fetches the manifest again, sees the groups gone and pauses
   them the same way. On either refusal the phone fetches the manifest at once, so recording stops without waiting for
   the next sync. Whether a batch may still go is asked when its turn on the device session comes, retries too.
+- Webhooks send stored location and device records only while it is on, which takes the flag and the anchored
+  manifest listing both groups. The dispatcher asks when it chooses a range and again before every attempt, so a switch
+  turned off in between still holds them back. What it passes over while off is passed over for good
+  (`webhooks.context_skipped_through`), so turning it on again, a retry or a resync never sends it. Deletions (tombstones
+  without data) still go. See [webhooks](webhooks.md#what-arrives).
 - The owner turns it on or off on `/security/context`; every change needs the passphrase typed in the last 10 minutes.
   Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).

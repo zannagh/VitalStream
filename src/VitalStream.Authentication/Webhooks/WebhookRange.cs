@@ -13,7 +13,12 @@ namespace VitalStream.Authentication.Webhooks;
 internal static class WebhookRange
 {
     /// <summary>The last change number of the next delivery after the cursor, and whether the range holds any record.</summary>
-    public static async Task<(long Through, bool HasRecords)> NextAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, CancellationToken cancellationToken)
+    public static async Task<(long Through, bool HasRecords)> NextAsync(
+        VitalStreamDbContext context,
+        Webhook webhook,
+        ApiCredential credential,
+        WebhookContextCut cut,
+        CancellationToken cancellationToken)
     {
         var newest = await SampleQueries.NewestChangeAsync(context, cancellationToken);
         var from = From(webhook);
@@ -22,7 +27,7 @@ internal static class WebhookRange
             return (from, false);
         }
 
-        var rows = await RowsAsync(context, credential, from, newest, WebhookPolicy.MaxRecords + 1, cancellationToken);
+        var rows = await RowsAsync(context, credential, cut, from, newest, WebhookPolicy.MaxRecords + 1, cancellationToken);
         var fitting = 0;
         var bytes = 0L;
         foreach (var row in rows.Take(WebhookPolicy.MaxRecords))
@@ -42,14 +47,31 @@ internal static class WebhookRange
     /// <summary>Where the next delivery starts: the cursor, but never before the (tagged) start, whatever the database says.</summary>
     public static long From(Webhook webhook) => Math.Max(webhook.Cursor, webhook.StartSeq);
 
-    /// <summary>The body of a delivery, read again for every attempt; nothing of it is kept.</summary>
-    public static async Task<byte[]> BodyAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, WebhookDelivery delivery, CancellationToken cancellationToken)
+    /// <summary>
+    /// The body of a delivery, read again for every attempt; nothing of it is kept. The cut is never wider than the one the
+    /// range was chosen under, so the records still fit the range's limits.
+    /// </summary>
+    public static async Task<byte[]> BodyAsync(
+        VitalStreamDbContext context,
+        Webhook webhook,
+        ApiCredential credential,
+        WebhookDelivery delivery,
+        WebhookContextCut cut,
+        CancellationToken cancellationToken)
     {
-        var chosen = await RowsAsync(context, credential, Math.Max(delivery.AfterSeq, webhook.StartSeq), delivery.ThroughSeq, WebhookPolicy.MaxRecords, cancellationToken);
+        var after = Math.Max(delivery.AfterSeq, webhook.StartSeq);
+        var chosen = await RowsAsync(context, credential, cut, after, delivery.ThroughSeq, WebhookPolicy.MaxRecords, cancellationToken);
         var rows = await SampleQueries.WithPayloadsAsync(context, chosen, cancellationToken);
         return WebhookBody.Of(webhook, delivery, await SealedEnvelope.LoadAsync(context, credential, rows, cancellationToken));
     }
 
-    private static Task<List<ReadRow>> RowsAsync(VitalStreamDbContext context, ApiCredential credential, long after, long through, int take, CancellationToken cancellationToken) =>
-        SampleQueries.ChangesAsync(context, [.. CredentialScopes.HookGroups(credential.Scopes)], after, through, take, cancellationToken);
+    private static Task<List<ReadRow>> RowsAsync(
+        VitalStreamDbContext context,
+        ApiCredential credential,
+        WebhookContextCut cut,
+        long after,
+        long through,
+        int take,
+        CancellationToken cancellationToken) =>
+        SampleQueries.ChangesAsync(context, [.. CredentialScopes.HookGroups(credential.Scopes)], after, through, take, cut.StoredAfter, cancellationToken);
 }

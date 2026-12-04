@@ -934,6 +934,9 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
   identifiers, type names or counts to it; `RequestLogTests` checks a query and a body stay out.
 * **Key ring:** the data protection keys live only in `VitalStream:Keys:DataProtectionDirectory`, encrypted under a
   key derived from the instance pepper (`DataProtectionSetup`); never in the database or the image.
+* **Context data:** uploads of location and device data ask the account's switch (423 while off), and so does every
+  webhook attempt (flag and anchored manifest): while off, stored records are passed over for good and only their
+  deletions go. A new way for that data to leave the server needs the same check, asked when it leaves.
 * **Canary:** `LogCanaryTests` plants a marker and fails if it shows up in a log, a trace or a response. Add every
   new way of getting data in to it.
 * **Traces:** only the tags listed in `Telemetry/SpanAllowListProcessor.cs` are kept, and a span with events or

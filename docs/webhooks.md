@@ -64,6 +64,9 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
 - A message holds at most 200 records. Messages of a webhook come one at a time and in order.
 - `deleted` means: remove the record with that `uuid`. A record you have never seen can be deleted too.
 - **The same record can arrive twice** (after a retry or a resend). Use `uuid` and keep the highest `seq`.
+- `location` and `device` records are sent only while the account has context data on. While it is off, the webhook
+  passes over those that are stored, also in a message that waits for a retry, and never sends them later: not when it
+  is turned on again and not after a `resync`. Their deletions still arrive. Health records are not affected.
 
 ## Check the signature first
 
