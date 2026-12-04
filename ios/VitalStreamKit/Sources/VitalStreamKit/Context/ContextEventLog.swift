@@ -12,3 +12,13 @@ public protocol ContextEventLog: Sendable {
     /// Forgets every event (the feature was turned off, or the pairing was removed). Numbers are never reused.
     func wipe()
 }
+
+extension ContextEventLog {
+    /// Erases the log unless the account allows context data. Asked again on the thread that records, after an "off"
+    /// was stored elsewhere: an event that passed its check just before may have been saved after the first erase.
+    public func wipeUnlessAllowed(_ accountAllows: Bool) {
+        if !accountAllows {
+            wipe()
+        }
+    }
+}

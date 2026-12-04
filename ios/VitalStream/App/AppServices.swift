@@ -81,7 +81,11 @@ final class AppServices {
                     },
                     storeOn: { ContextSettings.accountAllows = true },
                     // Starts or stops location and device recording by the stored switches, also when this runs late.
-                    matchStored: { AppServices.shared.context.apply() })
+                    matchStored: {
+                        // This is the thread that records: nothing slips in behind this second erase.
+                        contextLog.wipeUnlessAllowed(ContextSettings.accountAllows)
+                        AppServices.shared.context.apply()
+                    })
             },
             permission: { await conditions.permission(setting: MobileDataStore.setting) },
             // The one sync also looks at the write queue; there is no second loop.
