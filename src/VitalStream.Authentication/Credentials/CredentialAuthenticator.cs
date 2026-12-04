@@ -17,7 +17,8 @@ namespace VitalStream.Authentication.Credentials;
 /// and one with a wrong secret are all refused (not unknown), and their failures count against that credential. An
 /// unknown id still costs one HKDF, so the answer takes about as long either way.
 /// </summary>
-public sealed class CredentialAuthenticator(BoundContextFactory contexts, CredentialGuard guard, ManifestAnchors anchors, TimeProvider time)
+public sealed class CredentialAuthenticator(
+    BoundContextFactory contexts, CredentialGuard guard, ManifestAnchors anchors, TimeProvider time, UnreadableKeyLog unreadable)
 {
     private static readonly byte[] NoVerifier = new byte[CredentialWraps.VerifierSize];
 
@@ -36,6 +37,7 @@ public sealed class CredentialAuthenticator(BoundContextFactory contexts, Creden
         }
         catch (Exception exception) when (ReadableCredentials.IsUnreadable(exception))
         {
+            unreadable.Refused(credentialId, exception);
             CredentialWraps.VerifierMatches(secret, credentialId, NoVerifier);
             return CredentialAuthResult.Unreadable;
         }

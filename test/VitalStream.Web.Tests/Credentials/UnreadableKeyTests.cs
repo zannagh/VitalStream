@@ -35,6 +35,7 @@ public sealed class UnreadableKeyTests
         using var answer = await consumer.MeAsync();
 
         Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
+        Assert.DoesNotContain(key[^20..], host.Logs.Text, StringComparison.Ordinal);
     }
 
     /// <summary>The row can be damaged between the check of the secret and the note of the use.</summary>
@@ -52,7 +53,8 @@ public sealed class UnreadableKeyTests
         await using var scope = host.Factory.Services.CreateAsyncScope();
         var usage = scope.ServiceProvider.GetRequiredService<CredentialUsage>();
 
-        await usage.RecordAsync(seen, "192.0.2.0/24", CancellationToken.None);
+        Assert.False(await usage.RecordAsync(seen, "192.0.2.0/24", CancellationToken.None));
+        Assert.Contains($"\"KeyId\":\"{id}\"", host.Logs.Text, StringComparison.Ordinal);
     }
 
     private static async Task DamageAsync(IdentityHost host, Guid userId, Guid id, string column, string value)
