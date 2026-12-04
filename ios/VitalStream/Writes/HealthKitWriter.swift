@@ -4,9 +4,6 @@ import VitalStreamKit
 /// Writes confirmed items to HealthKit. Write permission is asked for one type at a time, when an item of that type
 /// has just been confirmed, and never for a type no confirmed item needs.
 struct HealthKitWriter: WriteApplying {
-    static let consumerKey = "VitalStreamConsumer"
-    static let credentialKey = "VitalStreamCredential"
-
     let store: HKHealthStore
 
     func apply(_ write: VerifiedWrite, wasApplied: @Sendable (UUID) -> Bool) async throws -> UUID {
@@ -18,8 +15,10 @@ struct HealthKitWriter: WriteApplying {
         }
         try await requireShareAccess(to: type)
         switch write.action {
-        case .create(let value, let unit, let start, let end):
-            let sample = try Self.sample(of: type, write: write, value: value, unit: unit, start: start, end: end)
+        case .create(let value, let unit, let start, let end, let cycleStart):
+            let sample = try Self.sample(
+                of: type, metadata: WriteSampleMetadata.make(for: write, cycleStart: cycleStart),
+                value: value, unit: unit, start: start, end: end)
             do {
                 try await store.save(sample)
             } catch {
@@ -48,14 +47,8 @@ struct HealthKitWriter: WriteApplying {
     }
 
     private static func sample(
-        of type: HKSampleType, write: VerifiedWrite, value: Double, unit: String?, start: Date, end: Date
+        of type: HKSampleType, metadata: [String: Any], value: Double, unit: String?, start: Date, end: Date
     ) throws -> HKSample {
-        let metadata: [String: Any] = [
-            HKMetadataKeySyncIdentifier: write.id.uuidString,
-            HKMetadataKeySyncVersion: 1,
-            consumerKey: write.consumer,
-            credentialKey: write.credentialId.uuidString,
-        ]
         if let type = type as? HKQuantityType, let unit {
             guard let unit = HealthUnits.unit(unit, for: type) else {
                 throw WriteRejection.failed
@@ -75,7 +68,7 @@ struct HealthKitWriter: WriteApplying {
     ) async throws -> UUID {
         let samples = try await store.samples(of: type, uuid: target)
         guard let sample = samples.first,
-              sample.metadata?[Self.credentialKey] as? String == write.credentialId.uuidString,
+              sample.metadata?[WriteSampleMetadata.credentialKey] as? String == write.credentialId.uuidString,
               let sync = (sample.metadata?[HKMetadataKeySyncIdentifier] as? String).flatMap(UUID.init(uuidString:)),
               wasApplied(sync)
         else {

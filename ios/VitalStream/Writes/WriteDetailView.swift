@@ -16,6 +16,9 @@ struct WriteDetailView: View {
                 if let value = description.valueText {
                     LabeledContent("Value", value: value)
                 }
+                if let cycle = description.cycleText {
+                    LabeledContent("Cycle", value: cycle)
+                }
                 if let time = description.timeText {
                     LabeledContent("Time", value: time)
                 }

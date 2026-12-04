@@ -11,9 +11,6 @@ public struct WriteVerifier: Sendable {
     static let startsAtLatest: TimeInterval = 86400
     /// 14 days and five minutes of clock skew, in milliseconds.
     static let longestLife: Int64 = 14 * 86_400_000 + 300_000
-    /// Types the phone cannot write correctly yet. Menstrual flow needs `HKMetadataKeyMenstrualCycleStart`, which the
-    /// payload does not carry; a wrong cycle start would corrupt the owner's cycle data, so it is refused.
-    static let unsupported: Set<String> = ["HKCategoryTypeIdentifierMenstrualFlow"]
 
     private let deviceKey: @Sendable () -> Curve25519.KeyAgreement.PrivateKey?
     private let now: @Sendable () -> Date
@@ -94,7 +91,7 @@ public struct WriteVerifier: Sendable {
     /// tier than the phone's table.
     private func localTier(of item: QueuedWrite) throws(WriteRejection) -> WriteTier {
         let local = WriteTier.of(item.type)
-        guard local != .blocked, !Self.unsupported.contains(item.type), WritableTypes.entry(for: item.type) != nil,
+        guard local != .blocked, WritableTypes.entry(for: item.type) != nil,
               let signed = WriteTier(wire: item.tier), signed >= local
         else {
             throw .notAllowed
@@ -119,7 +116,9 @@ public struct WriteVerifier: Sendable {
     private func create(_ payload: WritePayload) throws(WriteRejection) -> VerifiedWrite.Action {
         guard let entry = WritableTypes.entry(for: payload.type), let value = payload.value,
               let startUs = payload.startUs, let endUs = payload.endUs,
-              entry.accepts(value: value, unit: payload.unit, startUs: startUs, endUs: endUs)
+              entry.accepts(value: value, unit: payload.unit, startUs: startUs, endUs: endUs),
+              // Never guessed: a wrong cycle start would corrupt the owner's cycle data.
+              (entry.needsCycleStart ?? false) == (payload.cycleStart != nil)
         else {
             throw .notAllowed
         }
@@ -131,6 +130,6 @@ public struct WriteVerifier: Sendable {
             throw .notAllowed
         }
         return .create(value: value, unit: payload.unit, start: start,
-                       end: Date(timeIntervalSince1970: Double(endUs) / 1_000_000))
+                       end: Date(timeIntervalSince1970: Double(endUs) / 1_000_000), cycleStart: payload.cycleStart)
     }
 }

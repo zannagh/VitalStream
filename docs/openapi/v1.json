@@ -1248,9 +1248,13 @@
           "unit": {
             "type": "string",
             "nullable": true
+          },
+          "cycleStart": {
+            "type": "boolean",
+            "nullable": true
           }
         },
-        "description": "A request to write one sample through the owner's phone. Times are microseconds since the Unix epoch, UTC.\n`unit` is the type's one accepted unit (HealthKit syntax) for a quantity and absent for a category, whose\n`value` is its raw value. `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`) makes a retry return\nthe same write."
+        "description": "A request to write one sample through the owner's phone. Times are microseconds since the Unix epoch, UTC.\n`unit` is the type's one accepted unit (HealthKit syntax) for a quantity and absent for a category, whose\n`value` is its raw value. `cycleStart` says whether a menstrual-flow sample begins a cycle: required for that\ntype, refused for every other. `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`) makes a retry return\nthe same write."
       },
       "ApiWriteStatus": {
         "enum": [
