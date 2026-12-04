@@ -2,8 +2,10 @@ import Foundation
 
 /// Why the phone will not sign or confirm a manifest.
 enum PhoneManifestSigningError: Error, Equatable {
-    /// Another signed manifest still waits for the server's confirmation.
+    /// A different manifest with this counter already waits for the server's confirmation.
     case awaitingConfirmation
+    /// 16 manifests already wait for the server's confirmation.
+    case tooManyWaiting
     /// The owner must say whether this date is right. Show the question, then sign again with the answer.
     case askOwner(TimeQuestion)
     /// The last manifest is future-dated: only a time correction may be signed.
@@ -16,6 +18,8 @@ enum PhoneManifestSigningError: Error, Equatable {
     case tooManyFuture
     /// The server confirmed a manifest this phone does not have waiting.
     case notWaiting
+    /// The server lost more confirmed manifests than the phone keeps. Only a new phone set-up can go on.
+    case cannotResend
     /// There is no signing state for the account.
     case noSlot
 }
