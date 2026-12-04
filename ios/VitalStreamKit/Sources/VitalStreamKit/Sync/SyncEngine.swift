@@ -23,7 +23,8 @@ public struct SyncEngine: SyncRunning {
     let progressLog = TypeProgressLog()
     let now: @Sendable () -> Date
     private let onRotation: @Sendable () async -> Void
-    private let onContextAllowed: @Sendable (Bool) async -> Void
+    let onContextAllowed: @Sendable (ContextSwitchReport) async -> Void
+    let contextWait: Deadline.Wait
     let permission: @Sendable () async -> UploadPermission
     private let writes: (any WriteQueuePolling)?
     private let breadcrumb: CrashBreadcrumb?
@@ -35,7 +36,8 @@ public struct SyncEngine: SyncRunning {
         states: any SyncStateStore,
         now: @escaping @Sendable () -> Date = { Date() },
         onRotation: @escaping @Sendable () async -> Void = {},
-        onContextAllowed: @escaping @Sendable (Bool) async -> Void = { _ in },
+        onContextAllowed: @escaping @Sendable (ContextSwitchReport) async -> Void = { _ in },
+        contextWait: @escaping Deadline.Wait = { try await Task.sleep(for: $0) },
         permission: @escaping @Sendable () async -> UploadPermission = { .everything },
         writes: (any WriteQueuePolling)? = nil,
         breadcrumb: CrashBreadcrumb? = nil,
@@ -47,15 +49,12 @@ public struct SyncEngine: SyncRunning {
         self.now = now
         self.onRotation = onRotation
         self.onContextAllowed = onContextAllowed
+        self.contextWait = contextWait
         self.permission = permission
         self.writes = writes
         self.breadcrumb = breadcrumb
         gate = ManifestGate(store: store, device: device, now: now)
         uploader = BatchUploader(device: device, wait: wait, now: now)
-    }
-
-    static func listsContextGroups(_ manifest: KeyManifest) -> Bool {
-        manifest.groupKey(for: "location") != nil && manifest.groupKey(for: "device") != nil
     }
 
     /// The stored pairing.
@@ -100,9 +99,10 @@ public struct SyncEngine: SyncRunning {
         savedState()?.deferredSeries.count ?? 0
     }
 
+    /// Also while a sync runs: what that run saves from now on no longer holds the context pause it had read.
     public func clearPause() {
         // A run may be saving: its anchors must not be replaced by older ones.
-        lease.exclusively {
+        lease.clearingPauses {
             guard let record = try? pairing(), var state = try? states.load(), state.deviceId == record.deviceId,
                   state.pausedUntil != nil || state.contextPausedUntil != nil
             else {
@@ -138,8 +138,11 @@ public struct SyncEngine: SyncRunning {
         }
         // Before anything is read, sealed or sent.
         let manifest = try await step(.manifest, token) { try await verifiedManifest(for: record) }
-        try await noteContextSwitch(manifest, lease: token)
-        var run = SyncRun(record: record, manifest: manifest, state: try loadState(for: record, lease: token), lease: token)
+        try await noteContextSwitch(manifest, for: record, lease: token)
+        // Counted before the state is read, so a "Sync now" in between is not missed.
+        let clears = lease.pauseClears
+        let state = try loadState(for: record, lease: token)
+        var run = SyncRun(record: record, manifest: manifest, state: state, lease: token, pauseClears: clears)
         if let until = run.state.pausedUntil, until > now() {
             throw SyncStop.limitReached(until: until)
         }
@@ -194,14 +197,6 @@ public struct SyncEngine: SyncRunning {
         return check.manifest
     }
 
-    /// The signed manifest lists the location and device keys only while the owner has context data on for the
-    /// account: the phone records and sends nothing of it otherwise. A run that was given up on says nothing.
-    private func noteContextSwitch(_ manifest: KeyManifest, lease token: UUID) async throws {
-        try lease.holding(token) {}
-        let allowed = Self.listsContextGroups(manifest)
-        await Deadline.atMost(Self.notifyLimit) { [onContextAllowed] in await onContextAllowed(allowed) }
-    }
-
     private func loadState(for record: PairingRecord, lease token: UUID) throws -> SyncState {
         let saved: SyncState?
         do {
@@ -237,7 +232,13 @@ public struct SyncEngine: SyncRunning {
 
     /// Saves unless a newer run began.
     func save(_ run: SyncRun) throws {
-        try lease.holding(run.lease) { try persist(run.state, for: run.record) }
+        try lease.holding(run.lease, pausesClearedSince: run.pauseClears) { cleared in
+            var state = run.state
+            if cleared {
+                state.contextPausedUntil = nil
+            }
+            try persist(state, for: run.record)
+        }
     }
 
     /// A pairing wiped while the sync ran must not get its state file back. The wipe removes the pairing before the
