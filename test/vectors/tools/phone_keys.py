@@ -139,6 +139,24 @@ bad("rotation back to an earlier identity key", "key_reuse",
                 phones=[(PHONE, xpub(0x9A), pub(ed(0x7A)))])), pin=PIN3)
 bad("handover uses an old group key as the sealing key", "key_reuse",
     make(**PH | {"phones": [(PHONE, OLD_GROUPS[0][2], pub(UPLOAD))]}), v1_pin=V1PIN)
+# Keys remembered although no accepted manifest of this pin listed them as its own.
+bad("group listed for the first time with an old key of another group", "key_reuse",
+    make(**P2B, groups=[*B, ("workouts", 1, A[1][2])]), pin=PIN2)
+check("first use of a rotation", "ok", m3, first_use=first(IK2, 2, 3))
+bad("rotation back to the previous identity key of the first use", "key_reuse",
+    make(**step(m3, counter=4, at=P3["at"], change=ROTATION, epoch=3, old=IK2, ik=IK1, groups=groups(0x60, 9),
+                phones=[(PHONE, xpub(0x9A), pub(ed(0x7A)))])), pin=chain(m3))
+V1R = V1["manifests"][2]
+OLD2 = bytes.fromhex(V1R["signed"])
+OLD2_GROUPS = [(g["group"], int(g["group_epoch"]), bytes.fromhex(g["public_key"])) for g in V1R["groups"]]
+QSK2 = bytes.fromhex(V1["keys"][V1R["queue_signing"]]["public_key"])
+MEMORY2 = start(OLD2_GROUPS, [sha(k) for k in [pub(ed(0x20)), pub(OLD_IK), QSK2] + [g[2] for g in OLD2_GROUPS]], 2)
+V1PIN2 = {"user_id": str(USER), "identity_public_key": pub(ed(0x20)).hex(), "key_epoch": "2", "counter": "3",
+          "manifest_hash": sha(OLD2).hex(), "signed": OLD2.hex()}
+PH2 = dict(prev=sha(OLD2), counter=4, change=HANDOVER, epoch=3, old=ed(0x20), groups=groups(0x60, 9))
+check("handover after an old-format rotation", "confirm", make(**PH2), MEMORY2, v1_pin=V1PIN2)
+bad("handover uses the identity key before the last", "key_reuse",
+    make(**PH2, phones=[(PHONE, SEALING, pub(OLD_IK))]), v1_pin=V1PIN2)
 # Order, duplicates, lists.
 g0, g1 = BASE["groups"][0], BASE["groups"][1]
 for label, rows in {"groups out of order": [g1, g0], "duplicate group": [g0, g0], "unknown group": [("zzz", 1, g0[2])],

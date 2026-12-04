@@ -63,7 +63,7 @@ public sealed class PhoneManifestVectorTests
             var result = Run(check);
             Assert.Equal(outcome, result.Outcome);
             Assert.Equal(outcome == ManifestOutcome.NeedsConfirmation, result.Pin is null);
-            Assert.Equivalent(Pin(check.GetProperty("next_pin")), result.Pin ?? result.PendingPin!.ConfirmedByOwner(), strict: true);
+            AssertSame(Pin(check.GetProperty("next_pin")), result.Pin ?? result.PendingPin!.ConfirmedByOwner());
             return;
         }
 
@@ -88,6 +88,34 @@ public sealed class PhoneManifestVectorTests
         var refused = Assert.Throws<PhoneManifestException>(() => PhoneManifestVerifier.Verify(check.Hex("signed"), pin, Now));
         Assert.Equal(PhoneManifestRefusal.Rollback, refused.Refusal);
     }
+
+    [Fact]
+    public void ThePinComparison_SeesScrambledBytes()
+    {
+        var pin = Pin(Vectors.GetProperty("checks")[0].GetProperty("next_pin"));
+
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSame(pin, pin with { ManifestHash = [.. Enumerable.Reverse(pin.ManifestHash)] }));
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSame(pin, pin with { Groups = [.. Enumerable.Reverse(pin.Groups)] }));
+    }
+
+    /// <summary>Compares every field byte by byte and in order; Assert.Equivalent ignores order.</summary>
+    private static void AssertSame(PhoneManifestPin expected, PhoneManifestPin actual)
+    {
+        Assert.Equal(expected.UserId, actual.UserId);
+        Assert.Equal(expected.IdentityPublicKey, actual.IdentityPublicKey);
+        Assert.Equal(expected.KeyEpoch, actual.KeyEpoch);
+        Assert.Equal(expected.Counter, actual.Counter);
+        Assert.Equal(expected.SignedAtMs, actual.SignedAtMs);
+        Assert.Equal(expected.ManifestHash, actual.ManifestHash);
+        Assert.Equal(expected.Phone.PhoneId, actual.Phone.PhoneId);
+        Assert.Equal(expected.Phone.SealingPublicKey, actual.Phone.SealingPublicKey);
+        Assert.Equal(expected.Phone.UploadPublicKey, actual.Phone.UploadPublicKey);
+        Assert.Equal(expected.Groups.Select(Text), actual.Groups.Select(Text));
+        Assert.Equal(expected.UsedKeys.Order(StringComparer.Ordinal), actual.UsedKeys.Order(StringComparer.Ordinal));
+    }
+
+    private static string Text(GroupKeyMark mark) =>
+        $"{mark.Group} {mark.GroupEpoch} {Convert.ToHexString(mark.PublicKey)} {mark.KeyEpoch}";
 
     private static PhoneManifestCheck Run(JsonElement check)
     {
