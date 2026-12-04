@@ -145,7 +145,8 @@ phone without a server time sign more future-dated manifests than one correction
 - **Retry, not lost.** A key file or Secure Enclave key that cannot be used now (before the first unlock after a
   restart) throws `slotKeyUnavailable`, a folder that cannot be used now `slotStoreUnavailable`, and a key agreement that
   fails its own error. None of them makes a new key or counts as lost. If only the folder's flush fails after a write,
-  `writtenNotFlushed` says the new file is in place: signing again returns the stored bytes.
+  `writtenNotFlushed` says the new file is in place: signing again returns the stored bytes, after flushing the folder.
+- **Never back to new.** No change of a slot makes it a new account's again (`newAccountUnproven`).
 - **One caller at a time.** Each change holds an exclusive file lock, also against an app extension in another process.
 - **Whole writes.** The new slot is written to a temporary file, flushed to the drive (`F_FULLFSYNC`), and renamed over the
   old one, then the folder is flushed, so a crash leaves the old slot or the new one. Temporary files a crash left are
@@ -216,6 +217,12 @@ instead of signing a correction no device would accept.
 
 
 ### Known limits
+
+- **A key file this Secure Enclave can never open** (a changed byte, another phone's file) gives `slotKeyUnavailable`
+  every time, so the app keeps retrying and never reaches "lost". It fails safe; the recovery work must end the loop.
+- **A key file kept outside the slot folder** relies on its own folder's flush. If that flush fails, the key is taken as
+  written, so after a power cut the key could be gone while slots sealed to it remain. Keep the key file in the slot
+  folder, whose next slot write flushes it; the recovery work must settle this.
 
 - **After an account reset, the old slot stays.** The server forgets the account's manifest, but the phone's slot for it
   remains (`slotExists`), and nothing removes it yet. The phone cannot sign for that account until the recovery path

@@ -12,4 +12,11 @@ struct NoServerManifest: Equatable, Sendable {
     private init(userId: UUID) {
         self.userId = userId
     }
+
+    #if DEBUG
+    /// For tests only; not built into a release app.
+    init(testingOnly userId: UUID) {
+        self.init(userId: userId)
+    }
+    #endif
 }
