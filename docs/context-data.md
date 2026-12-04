@@ -51,7 +51,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - Existing accounts get the two group keys when the owner turns context data on (or by key rotation); phones skip a
   group without a key. Deploy the server before a phone build that sends these types.
 - `/context` lists points and events for one day (UTC) in time order, in an unlocked session only; the day is sent as a
-  form post so it stays out of addresses and logs. With JavaScript it also draws the day's locations on a map.
+  form post so it stays out of addresses and logs. Opening the page shows the newest day with locations (or, without any, with events). With JavaScript it also draws the day's locations on a map; a map that cannot start, or whose images cannot be loaded, says so.
 
 ## The map
 

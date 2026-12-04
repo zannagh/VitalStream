@@ -1,4 +1,4 @@
-@* The map of a day's locations, hidden until the script draws it. The table below it holds the same positions and is the form without script. *@
+@* The map of a day's locations, with a message in its place until the script draws it. The table below it holds the same positions and is the form without script. *@
 @using System.Globalization
 @using VitalStream.Web.Maps
 @using VitalStream.Web.Ui.Browsing
@@ -14,8 +14,10 @@ else
     <HeadContent>
         <link rel="stylesheet" href="/css/map.css" />
     </HeadContent>
-    <section class="map" data-map data-tiles="@Background.Tiles?.Template" aria-labelledby="map-title" hidden>
+    <section class="map" data-map data-tiles="@Background.Tiles?.Template" aria-labelledby="map-title">
         <h2 id="map-title">Map of the day</h2>
+        <p class="map-status" data-part="fallback">The map could not start. It needs JavaScript; the list below holds the same points.</p>
+        <div data-part="body" hidden>
         <p class="hint" id="map-help">
             The line joins the points in time order, oldest first. Drag to move; zoom with the wheel, two fingers, a double
             click or the buttons. Point at or tap a point to read it. With the map focused: arrows move, plus and minus
@@ -76,6 +78,7 @@ else
                 <li data-latitude="@Number(point.Latitude)" data-longitude="@Number(point.Longitude)" data-accuracy="@(point.AccuracyMeters is { } meters ? Number(meters) : string.Empty)" data-kind="@point.Kind" data-time="@SampleTime.Text(point.AtUs)"></li>
             }
         </ol>
+        </div>
     </section>
     <script type="module" src="/js/map/main.js"></script>
 }

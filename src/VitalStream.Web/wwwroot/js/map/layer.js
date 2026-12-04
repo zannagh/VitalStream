@@ -5,7 +5,7 @@ const KEPT = 256;
 
 export function createLayer(template, tileUrl, changed, createImage = () => new Image()) {
   const images = new Map();
-  let failed = 0;
+  let [waiting, loaded, failed] = [0, 0, 0];
   const load = (url) => {
     const image = createImage();
     const entry = { image, ready: false };
@@ -13,12 +13,16 @@ export function createLayer(template, tileUrl, changed, createImage = () => new 
     image.referrerPolicy = "origin";
     image.onload = () => {
       entry.ready = true;
+      waiting--;
+      loaded++;
       changed();
     };
     image.onerror = () => {
+      waiting--;
       failed++;
       changed();
     };
+    waiting++;
     image.src = url;
     images.set(url, entry);
     while (images.size > KEPT) {
@@ -26,6 +30,8 @@ export function createLayer(template, tileUrl, changed, createImage = () => new 
     }
   };
   return {
+    waiting: () => waiting,
+    loaded: () => loaded,
     failed: () => failed,
     /** The loaded image of a tile, or null. With ask, a tile not asked for yet is requested. */
     get(tile, ask) {

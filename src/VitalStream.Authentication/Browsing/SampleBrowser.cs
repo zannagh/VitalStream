@@ -96,6 +96,25 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
     }
 
     /// <summary>
+    /// When the newest live sample of a type starting before <paramref name="beforeUs"/> starts, in microseconds, or null
+    /// without one or when the session is locked. Opens no payload.
+    /// </summary>
+    public async Task<long?> NewestStartAsync(Guid userId, Guid sessionId, string type, long beforeUs, CancellationToken cancellationToken)
+    {
+        if (!vault.IsUnlocked(sessionId, userId))
+        {
+            return null;
+        }
+
+        await using var context = contexts.For(userId);
+        return await Live(context.Samples, userId)
+            .Where(s => s.Type == type && s.StartUs < beforeUs)
+            .OrderByDescending(s => s.StartUs)
+            .Select(s => (long?)s.StartUs)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// The query of a view, newest first, <paramref name="take"/> rows (one to spare by default): only the needed columns,
     /// and the database itself keeps back every ciphertext above <see cref="MaxCiphertextBytes"/>.
     /// </summary>
