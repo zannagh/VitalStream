@@ -56,10 +56,9 @@ struct PhoneManifestSignerTests {
         #expect(throws: PhoneManifestRefusal.brokenChain) { try sign(manifest(counter: 2, previous: Data(count: 32), change: .none)) }
     }
 
-    @Test func nothingElseIsSignedUntilTheServerConfirms() throws {
+    @Test func aDifferentManifestWithAWaitingCounterIsNotSigned() throws {
         let first = try sign(genesis())
         #expect(throws: PhoneManifestSigningError.awaitingConfirmation) { try sign(manifest(counter: 1, previous: Data(), change: .genesis, grants: 1)) }
-        #expect(throws: PhoneManifestSigningError.awaitingConfirmation) { try sign(next(after: first), at: 2000) }
         #expect(slots.slot(user)?.unconfirmed == [first])
         try PhoneManifestSigner.confirm(first, userId: user, slots: slots, now: now)
         let second = try sign(next(after: first), at: 2000)

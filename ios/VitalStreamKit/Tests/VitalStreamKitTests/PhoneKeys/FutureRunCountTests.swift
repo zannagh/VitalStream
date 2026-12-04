@@ -38,6 +38,32 @@ struct FutureRunCountTests {
         }
     }
 
+    /// A slow phone: the server is ahead, and the manifests carry the time from before the phone's clock went back. They
+    /// are future against the phone's clock, the earlier one, so they count; against the server's they would not.
+    @Test func aSlowPhoneCountsAgainstItsOwnClock() {
+        let ahead = Self.today + 3 * Self.day
+        let recent = Array(repeating: ahead, count: 16)[...]
+        let (count, next) = FutureRunCount().adding(atMs: ahead, recentMs: recent, nowMs: Self.today, serverMs: ahead)
+        #expect(count == 17)
+        #expect(next == FutureRunCount(measured: 17, unmeasured: 0))
+    }
+
+    /// Exactly a day ahead is not future; one millisecond more is. The same bound as a correction's.
+    @Test func exactlyAtTheLeadIsNotFuture() {
+        let lead = PhoneManifestCorrections.leadMs
+        let atLead = Array(repeating: Self.today + lead, count: 3)[...]
+        let past = Array(repeating: Self.today + lead + 1, count: 3)[...]
+        let cases: [(atMs: Int64, recent: ArraySlice<Int64>, count: Int)] = [
+            (Self.today + lead, past, 0),
+            (Self.today + lead + 1, atLead, 1),
+            (Self.today + lead + 1, past, 4),
+        ]
+        for item in cases {
+            let (count, _) = FutureRunCount().adding(atMs: item.atMs, recentMs: item.recent, nowMs: Self.today, serverMs: Self.today)
+            #expect(count == item.count, "\(item.atMs - Self.today) ms ahead")
+        }
+    }
+
     /// Signs 17 manifests at `nowMs`, the server at `serverMs` where the pattern says so, and returns how many were allowed.
     private func run(_ pattern: Int, nowMs: Int64, serverMs: Int64) -> Int {
         var count = FutureRunCount()
