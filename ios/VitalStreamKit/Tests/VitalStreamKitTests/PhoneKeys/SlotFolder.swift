@@ -11,16 +11,15 @@ struct SlotFolder {
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     let key = P256.KeyAgreement.PrivateKey()
 
-    func store(key other: P256.KeyAgreement.PrivateKey? = nil) throws -> FilePhoneManifestSlots {
-        try FilePhoneManifestSlots(folder: url, sealer: .software(other ?? key))
+    func store(
+        key other: P256.KeyAgreement.PrivateKey? = nil, syncFolder: @escaping @Sendable (URL) throws -> Void = SlotFiles.syncFolder
+    ) throws -> FilePhoneManifestSlots {
+        try FilePhoneManifestSlots(folder: url, sealer: .software(other ?? key), syncFolder: syncFolder)
     }
 
-    /// A new account's slot, which the app cannot start yet (nothing builds `NoServerManifest`): made with another base,
-    /// then changed through `update`.
+    /// A new account's slot, through the proof only a debug build can make: the app cannot start one yet.
     static func startNewAccount(_ store: FilePhoneManifestSlots, _ user: UUID) throws {
-        let old = ManifestPin(userId: user, identityKey: Data(count: 32), keyEpoch: 1, counter: 1, manifestHash: Data(count: 32))
-        try store.create(user, base: .serverKeys(signed: Data([0]), pin: old))
-        try store.update(user) { $0.base = .newAccount }
+        try store.createNewAccount(NoServerManifest(testingOnly: user))
     }
 
     func remove() {

@@ -10,8 +10,9 @@ import Foundation
 struct FilePhoneManifestSlots: PhoneManifestSlots {
     let folder: URL
     private let sealer: PhoneSlotSealer
+    private let syncFolder: @Sendable (URL) throws -> Void
 
-    init(folder: URL, sealer: PhoneSlotSealer) throws {
+    init(folder: URL, sealer: PhoneSlotSealer, syncFolder: @escaping @Sendable (URL) throws -> Void = SlotFiles.syncFolder) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -24,6 +25,7 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
         try SlotFiles.sweep(folder)
         self.folder = folder
         self.sealer = sealer
+        self.syncFolder = syncFolder
     }
 
     /// Starts the signing state of a new account, which the server says has no manifest. Nothing can build that proof yet.
@@ -54,8 +56,18 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
             let stored = try load(userId)
             var slot = stored
             let result = try body(&slot)
+            guard slot.base != .newAccount || stored.base == .newAccount else {
+                throw PhoneManifestSigningError.newAccountUnproven
+            }
             if slot != stored {
                 try store(slot, userId)
+            } else {
+                // A write before may have failed only to flush the folder: what is returned now must be on the drive.
+                do {
+                    try syncFolder(folder)
+                } catch {
+                    throw PhoneManifestSigningError.writtenNotFlushed
+                }
             }
             return result
         }
@@ -80,7 +92,7 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
 
     private func store(_ slot: PhoneManifestSlot, _ userId: UUID) throws {
         let sealed = try sealer.seal(try PhoneManifestSlotCodec.encode(slot), context: try context(userId))
-        try SlotFiles.write(sealed, folder, name(userId), exclusive: false)
+        try SlotFiles.write(sealed, folder, name(userId), exclusive: false, syncFolder: syncFolder)
     }
 
     /// The account the file belongs to, so a file renamed to another account does not open.

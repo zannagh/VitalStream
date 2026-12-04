@@ -108,8 +108,8 @@ final class FilePhoneManifestSlotsTests {
     }
     #endif
 
-    /// A phone that lost its folder cannot start the account again as new. No HTTP status makes the proof: the compiler
-    /// keeps it so, as `NoServerManifest`'s only initializer is private. Here: the one other way to start is refused.
+    /// A phone that lost its folder cannot start the account again as new. No HTTP status makes the proof: outside a
+    /// debug build `NoServerManifest`'s only initializer is private. Here: the other ways to start are refused.
     @Test func noHTTPStatusStartsANewAccount() throws {
         let store = try folder.store()
         try SlotFolder.startNewAccount(store, account.user)
@@ -118,6 +118,23 @@ final class FilePhoneManifestSlotsTests {
         let fresh = try folder.store()
         #expect(throws: PhoneManifestSigningError.newAccountUnproven) { try fresh.create(account.user, base: .newAccount) }
         #expect(throws: PhoneManifestSigningError.noSlot) { try fresh.update(account.user) { $0 } }
+    }
+
+    /// No change turns an account's slot into a new account's, which would let it sign a second genesis.
+    @Test func noUpdateMakesANewAccount() throws {
+        let store = try folder.store()
+        let old = ManifestPin(userId: account.user, identityKey: Data(count: 32), keyEpoch: 1, counter: 1, manifestHash: Data(count: 32))
+        try store.create(account.user, base: .serverKeys(signed: Data([0]), pin: old))
+        #expect(throws: PhoneManifestSigningError.newAccountUnproven) { try store.update(account.user) { $0.base = .newAccount } }
+        #expect(try store.update(account.user) { $0.base } == .serverKeys(signed: Data([0]), pin: old))
+    }
+
+    /// Reading back what an earlier write left unflushed flushes the folder first, so the bytes returned are on the drive.
+    @Test func aReadFlushesWhatAnEarlierWriteDidNot() throws {
+        try SlotFolder.startNewAccount(try folder.store(), account.user)
+        let failing = try folder.store { _ in throw POSIXError(.EIO) }
+        #expect(throws: PhoneManifestSigningError.writtenNotFlushed) { try failing.update(account.user) { $0.unconfirmed } }
+        #expect(try folder.store().update(account.user) { $0.unconfirmed } == [])
     }
 
     /// Bytes that decode but are not what the slot encodes to, here a second handover floor, are refused.

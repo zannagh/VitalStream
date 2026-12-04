@@ -18,7 +18,7 @@ enum SlotFiles {
         }
         while flock(descriptor, LOCK_EX) != 0 {
             guard errno == EINTR else {
-                throw posixError()
+                throw PhoneManifestSigningError.slotStoreUnavailable
             }
         }
         defer {
