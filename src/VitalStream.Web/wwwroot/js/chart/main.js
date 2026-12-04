@@ -1,5 +1,6 @@
 // Turns the data page's chart into the interactive one. Without script, or if the first load fails, the page stays as
 // the server drew it.
+import { listen } from "../lock.js";
 import { createExplorer } from "./explorer.js";
 import { guard, wipe } from "./privacy.js";
 import { serverSource } from "./source.js";
@@ -26,5 +27,5 @@ if (root && token) {
     loaded: () => document.querySelector("[data-static-chart]")?.setAttribute("hidden", ""),
     refused: () => wipe(document),
   });
-  guard(window, document, explorer);
+  guard(window, document, explorer, window.BroadcastChannel && ((closed) => listen(window.BroadcastChannel, closed)));
 }
