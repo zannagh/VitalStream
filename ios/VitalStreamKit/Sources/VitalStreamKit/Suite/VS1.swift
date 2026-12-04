@@ -42,6 +42,18 @@ public enum VS1 {
     /// First field of a key manifest's signed body (after the suite name).
     public static let manifestLabel = "manifest"
 
+    /// Label of a phone-signed key manifest, followed by its version.
+    public static let phoneManifestLabel = "key-manifest"
+
+    /// Label of the old identity key's signature over a key change in a phone-signed manifest.
+    public static let keyChangeLabel = "key-change"
+
+    /// Label of a private key the phone sealed under its root key.
+    public static let keySealLabel = "key-seal"
+
+    /// Label of the root key the phone sealed under the recovery code.
+    public static let recoverySealLabel = "recovery-seal"
+
     /// Label of a public-key fingerprint, followed by the key's role.
     public static let fingerprintLabel = "fingerprint"
 
