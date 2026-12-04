@@ -4,6 +4,7 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
+using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Credentials;
 using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
@@ -12,13 +13,11 @@ namespace VitalStream.Web.Tests.Webhooks;
 /// <summary>
 /// Every webhook operation against every bad state. An operation that gives something must be refused; one that takes away
 /// may succeed, but then the webhook is finished, also after its genuine rows are put back. Nothing in a bad state sends
-/// records or gets a group key it did not have. The states are dealt out to <see cref="Parts"/> classes, which the test
-/// runner can run side by side: the table is the slowest part of the suite.
+/// records or gets a group key it did not have.
 /// </summary>
-public abstract class GuardTableTests
+[Trait("Db", "Postgres")]
+public sealed class GuardTableTests
 {
-    private const int Parts = 3;
-
     private static readonly string[] Gives = ["roll", "roll-new-key", "resume", "redeliver", "ping", "agent-roll", "agent-resume", "agent-redeliver", "agent-ping", "agent-list", "agent-log"];
 
     private static readonly string[] Takes = ["pause", "delete", "delete-leaked", "agent-pause", "agent-delete", "revoke-key", "revoke-key-leaked"];
@@ -44,11 +43,11 @@ public abstract class GuardTableTests
         [(GuardState.Paused, "agent-log")] = true,
     };
 
-    /// <summary>The states of one part; together the parts hold every state there is.</summary>
-    protected static TheoryData<GuardState> StatesOfPart(int part) =>
-        new(Enum.GetValues<GuardState>().Where((_, index) => index % Parts == part).ToArray());
+    public static TheoryData<GuardState> States => new(Enum.GetValues<GuardState>());
 
-    protected static async Task AssertHoldsAsync(GuardState state)
+    [PostgresTheory]
+    [MemberData(nameof(States))]
+    public async Task EveryOperation_InThisState(GuardState state)
     {
         // What must be refused changes nothing, so those operations share a host, and so does waiting for a delivery.
         var refused = Gives.Where(o => !IsAllowed(state, o)).ToArray();

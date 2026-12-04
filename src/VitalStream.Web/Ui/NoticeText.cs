@@ -40,6 +40,7 @@ public static class NoticeText
         [NoticeKind.WebhookIdle] = "A webhook has delivered nothing for 90 days. Delete it on the Webhooks page if you no longer need it.",
         [NoticeKind.ManagementKeyCreated] = "A management key for webhooks was made.",
         [NoticeKind.ManagementKeyEnded] = "A management key for webhooks was revoked, or stopped because the keys were replaced.",
+        [NoticeKind.WebhookDeletionUnclear] = "A webhook was removed, but its keys could not be told for certain, so one may still be live. Someone may have changed the database: replace all your keys.",
         [NoticeKind.AppleLinked] = "An Apple account was linked. It can now be used to sign in.",
         [NoticeKind.SignInMethodsTaggedAtUpgrade] = "An update marked your existing passkeys and Apple link as trusted. Check that you recognise every one of them.",
         [NoticeKind.WriteUnverified] = "A phone reported an API write as done, but the written sample has not come back from the phone for a day.",

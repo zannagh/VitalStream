@@ -15,7 +15,7 @@ namespace VitalStream.Authentication.Credentials;
 /// notice; the account lock makes the check and the notice one step, so parallel first requests raise one. A row that
 /// has become unreadable (or gone) since it was authenticated is no valid key any more.
 /// </summary>
-public sealed class CredentialUsage(BoundContextFactory contexts, TimeProvider time)
+public sealed class CredentialUsage(BoundContextFactory contexts, TimeProvider time, UnreadableKeyLog unreadable)
 {
     /// <summary>False when the key's row can no longer be read, so the request is refused.</summary>
     public async Task<bool> RecordAsync(ApiCredential seen, string network, CancellationToken cancellationToken)
@@ -40,6 +40,7 @@ public sealed class CredentialUsage(BoundContextFactory contexts, TimeProvider t
         }
         catch (Exception exception) when (ReadableCredentials.IsUnreadable(exception))
         {
+            unreadable.Refused(seen.Id, exception);
             return false;
         }
     }

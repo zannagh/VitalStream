@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
@@ -125,8 +126,10 @@ public sealed class WebhookDeletionTests
         Assert.All(newest, epoch => Assert.Equal(2, epoch));
     }
 
-    [PostgresFact]
-    public async Task ARowUnderAMadeUpId_IsNoSuccess()
+    [PostgresTheory]
+    [InlineData("leaked")]
+    [InlineData("routine")]
+    public async Task ARowUnderAMadeUpId_IsNoSuccess(string reason)
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
@@ -138,14 +141,16 @@ public sealed class WebhookDeletionTests
             await context.Webhooks.Where(h => h.Id == id).ExecuteUpdateAsync(u => u.SetProperty(h => h.Id, made));
         }
 
-        Assert.Equal(HttpStatusCode.Conflict, (await DeleteAsync(browser, made, "leaked")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteAsync(browser, made, reason)).StatusCode);
 
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         Assert.True(anchors.IsCredentialRevoked(userId, live.Id) && anchors.IsWebhookDeleted(userId, id));
 
         // Nothing can ever be learned about it, so the row goes: it must not stay listed and use up a place.
         Assert.Empty((await ListedAsync(browser)).EnumerateArray());
-        Assert.Equal(HttpStatusCode.NotFound, (await DeleteAsync(browser, made, "leaked")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await DeleteAsync(browser, made, reason)).StatusCode);
+        await using var after = host.Contexts.For(userId);
+        Assert.Equal(1, await after.Notices.CountAsync(n => n.Kind == NoticeKind.WebhookDeletionUnclear));
     }
 
     [PostgresFact]
