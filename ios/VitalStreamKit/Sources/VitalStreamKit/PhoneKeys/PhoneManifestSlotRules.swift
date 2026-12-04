@@ -59,7 +59,9 @@ enum PhoneManifestSlotRules {
         let times = openRunTimes(slot, waiting, from: corrected)
         let goodMs = times.filter { !isFuture($0, after: nowMs) }.max() ?? nowMs
         let atMs = max(nowMs, goodMs, floorMs ?? nowMs)
-        guard times.allSatisfy({ !isFuture($0, after: nowMs) || isFuture($0, after: atMs) }) else {
+        guard times.allSatisfy({ !isFuture($0, after: nowMs) || isFuture($0, after: atMs) }),
+              correctionTimes(slot, waiting, from: corrected).allSatisfy({ $0 <= atMs })
+        else {
             throw PhoneManifestSigningError.correctionTooEarly
         }
         return atMs
@@ -105,6 +107,17 @@ enum PhoneManifestSlotRules {
             return waiting.map(\.signedAtMs)
         }
         return pin.recent.map(\.signedAtMs) + waiting.map(\.signedAtMs)
+    }
+
+    /// The times of earlier corrections a new one must not be dated before, also when the clock fell back below them.
+    private static func correctionTimes(_ slot: PhoneManifestSlot, _ waiting: [PhoneManifest], from corrected: Int?) -> [Int64] {
+        if let corrected {
+            return [waiting[corrected].signedAtMs]
+        }
+        guard case .confirmed(let pin) = slot.base else {
+            return []
+        }
+        return pin.recent.filter { $0.change == .timeCorrection }.map(\.signedAtMs)
     }
 
     private static func isFuture(_ atMs: Int64, after referenceMs: Int64) -> Bool {

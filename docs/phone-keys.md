@@ -128,6 +128,19 @@ one locked slot per account:
 The slot store keeps all of this as one piece, the count of future-dated manifests too. Losing that count would let a
 phone without a server time sign more future-dated manifests than one correction may repair.
 
+**The slot store.** One file per account, in a folder excluded from backups:
+
+- **Sealed to this phone.** The file is sealed to a Secure Enclave key: `ephemeral P-256 public key (65) ‖ ChaCha20-Poly1305`,
+  the key HKDF-SHA256 of the shared secret, salted with both public keys. The associated data names the account. The
+  Secure Enclave key is kept only in its wrapped form, in the same folder: no Keychain item, no prompt.
+- **Lost, never new.** A copy on another phone, a restored backup, a file moved to another account or changed bytes do not
+  open. The slot then counts as lost, never as a new account; only the recovery code helps. A missing file is lost too.
+- **One caller at a time.** Each change holds an exclusive file lock, also against an app extension in another process.
+- **Whole writes.** The new slot is written to a temporary file, synced, and renamed over the old one, so a crash leaves
+  the old slot or the new one. An unchanged slot is not written.
+- **Every field.** The file holds every field of the slot in canonical fields, lists as a count and their items. A test
+  counts the fields of each stored type, so a new field cannot be left out unnoticed.
+
 **No way back.** Code that holds a new pin never reads the old format.
 
 ### Wrong clocks
