@@ -63,6 +63,44 @@ public sealed class MapPageTests
     }
 
     [PostgresFact]
+    public async Task OpeningThePage_ShowsTheNewestDayWithItsMap_WithoutAPress()
+    {
+        await using var host = IdentityHost.Start(On);
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+
+        var page = await browser.OpenAsync("/context");
+
+        Assert.Contains("data-map", page.Html, StringComparison.Ordinal);
+        Assert.Contains($"data-latitude=\"{Latitude}\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("value=\"1970-01-01\"", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Latitude, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task TheMapSaysWhatIsMissing_UntilTheScriptRuns()
+    {
+        await using var host = IdentityHost.Start(On);
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+
+        var page = await ShowAsync(browser);
+
+        Assert.Contains("The map could not start", page.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task NothingRecorded_SaysWhyThereIsNoMap()
+    {
+        await using var host = IdentityHost.Start(On);
+        var (_, browser, _) = await PairedAsync(host);
+
+        var page = await browser.OpenAsync("/context");
+
+        Assert.Contains("Nothing recorded yet, so there is no map", page.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task WithTiles_TheMapCreditsAndSaysWhatTheServerSees()
     {
         await using var host = IdentityHost.Start(On);

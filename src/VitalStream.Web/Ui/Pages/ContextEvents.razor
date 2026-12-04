@@ -1,5 +1,6 @@
 @page "/context"
 @attribute [ShowsMap]
+@using System.Globalization
 @using VitalStream.Authentication.Browsing
 @using VitalStream.Web.Maps
 @using VitalStream.Web.Ui.Browsing
@@ -8,6 +9,7 @@
 @inject KeyVault Vault
 @inject PageActions Actions
 @inject MapBackground Background
+@inject TimeProvider Time
 
 <PageTitle>Location and device · VitalStream</PageTitle>
 
@@ -28,13 +30,17 @@ else
     <form method="post" @formname="show-context" @onsubmit="ShowAsync">
         <AntiforgeryToken />
         <label for="day">Day (UTC)</label>
-        <input id="day" type="date" name="Day" value="@(Day ?? dayText ?? DateTime.UtcNow.ToString("yyyy-MM-dd"))" />
+        <input id="day" type="date" name="Day" value="@(Day ?? dayText ?? Time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" />
         <button type="submit" class="primary">Show</button>
     </form>
     <p><a href="/security/context">Turn this on or off, or delete it</a></p>
 }
 
-@if (events is not null)
+@if (nothingYet)
+{
+    <p class="empty">Nothing recorded yet, so there is no map. Points appear here after your phone records and uploads them.</p>
+}
+else if (events is not null)
 {
     @if (events.Count == 0)
     {
@@ -87,6 +93,7 @@ else
     private (long Us, Guid Uuid)? olderBefore;
     private string? dayText;
     private string? error;
+    private bool nothingYet;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
@@ -137,6 +144,51 @@ else
             : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 
+    // Opening the page shows the newest day with locations, or else with any event. A form post says its own day.
+    protected override async Task OnInitializedAsync()
+    {
+        if (!HttpMethods.IsGet(Http.Request.Method)
+            || Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
+        {
+            return;
+        }
+
+        // Charged like a form post, as the read that follows is the same one. A wrong clock's later days do not count.
+        var limit = (Time.GetUtcNow().AddDays(1) - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
+        await LoadAsync(async () =>
+        {
+            var newest = await Browser.NewestStartAsync(userId, sessionId, Types[0], limit, Http.RequestAborted);
+            foreach (var type in newest is null ? Types[1..] : [])
+            {
+                var start = await Browser.NewestStartAsync(userId, sessionId, type, limit, Http.RequestAborted);
+                newest = start is not null && (newest is null || start > newest) ? start : newest;
+            }
+
+            nothingYet = newest is null;
+            if (newest is not { } us)
+            {
+                return Results.Ok();
+            }
+
+            dayText = SampleTime.Text(us)[..10];
+            return SampleTime.TryRange(dayText, dayText, out var from, out var before)
+                ? await ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before))
+                : Results.BadRequest();
+        });
+    }
+
+    private async Task LoadAsync(Func<Task<IResult>> read)
+    {
+        var outcome = await Actions.PostAsync(Http, read);
+        var result = outcome.Value as (List<DecryptedSample> Events, DayLocations Day)?;
+        events = result?.Events;
+        locations = result?.Day;
+        if (events is null && !nothingYet)
+        {
+            error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
+        }
+    }
+
     private async Task ShowAsync()
     {
         if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
@@ -152,13 +204,6 @@ else
         }
 
         var (afterUs, afterUuid) = Before is { } us && BeforeId is { } uuid ? (us, (Guid?)uuid) : (0L, null);
-        var outcome = await Actions.PostAsync(Http, () => ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before, afterUs, afterUuid)));
-        var result = outcome.Value as (List<DecryptedSample> Events, DayLocations Day)?;
-        events = result?.Events;
-        locations = result?.Day;
-        if (events is null)
-        {
-            error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
-        }
+        await LoadAsync(() => ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before, afterUs, afterUuid)));
     }
 }
