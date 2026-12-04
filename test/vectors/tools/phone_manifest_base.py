@@ -112,10 +112,10 @@ def change_step(before, f):
             "groups_changed": names, "grants_added": ids[0], "grants_removed": ids[1]}
 
 
-def start(old_groups=(), used=(), epoch=1, before=None):
+def start(old_groups=(), used=(), epoch=1, before=None, floor=None):
     """The memory before the first manifest; a handover starts with what the old manifest listed."""
     return {"groups": {g: (e, k, epoch) for g, e, k in old_groups}, "used": set(used), "recent": [],
-            "content": before or NOTHING}
+            "content": before or NOTHING, "floor": floor}
 
 
 def after(memory, f):
@@ -127,7 +127,7 @@ def after(memory, f):
     if f["change"] == CORRECTION:
         recent = [s for s in recent if int(s["signed_at_ms"]) <= f["at"] + DAY]
     return {"groups": rows, "used": memory["used"] | {sha(k) for k in keys},
-            "recent": (recent + [change_step(memory["content"], f)])[-RECENT:], "content": content(f)}
+            "recent": (recent + [change_step(memory["content"], f)])[-RECENT:], "content": content(f), "floor": memory["floor"]}
 
 
 def pin(signed, memory):
@@ -139,7 +139,7 @@ def pin(signed, memory):
             "groups": [{"group": g, "group_epoch": str(e), "public_key": k.hex(), "key_epoch": str(n)}
                        for g, (e, k, n) in sorted(memory["groups"].items())],
             "listed": marks(f["groups"]), "grants": [{"grant_id": str(i), "hash": x.hex()} for i, x in f["grants"]],
-            "recent": memory["recent"],
+            "recent": memory["recent"], "not_before_ms": "" if memory["floor"] is None else str(memory["floor"]),
             "used_keys": sorted(h.hex() for h in memory["used"])}
 
 
@@ -154,7 +154,8 @@ m3w = make(**{**P3, "groups": groups(0xD0, 3)[1:]})
 P2B = step(m2, counter=3, at=P2["at"], change=NONE)
 PIN3W = chain(m1, m2, m3w)
 PIN1, PIN2, PIN3, PINW = chain(m1), chain(m1, m2), chain(m1, m2, m3), chain(m1, m2_without)
-OLD_MEMORY = start(OLD_GROUPS, [sha(k) for k in [pub(OLD_IK), QSK] + [g[2] for g in OLD_GROUPS]], before=old_content(pub(OLD_IK), OLD_GROUPS))
+OLD_MEMORY = start(OLD_GROUPS, [sha(k) for k in [pub(OLD_IK), QSK] + [g[2] for g in OLD_GROUPS]], before=old_content(pub(OLD_IK), OLD_GROUPS),
+                   floor=1 - DAY)
 V1PIN = {"user_id": str(USER), "identity_public_key": pub(OLD_IK).hex(), "key_epoch": "1", "counter": "1",
          "manifest_hash": sha(OLD).hex(), "signed": OLD.hex()}
 

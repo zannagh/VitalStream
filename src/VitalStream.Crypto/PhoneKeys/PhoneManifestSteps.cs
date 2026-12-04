@@ -19,7 +19,7 @@ internal static class PhoneManifestSteps
         var fingerprint = SigningKeys.Fingerprint(SigningKeys.PhoneIdentityRole, manifest.IdentityPublicKey);
         Require(fingerprint.AsSpan().SequenceEqual(firstUse.IdentityFingerprint), PhoneManifestRefusal.FingerprintMismatch);
         Require(manifest.KeyEpoch >= firstUse.MinKeyEpoch && manifest.Counter >= firstUse.MinCounter, PhoneManifestRefusal.Rollback);
-        return Accept(manifest, signed, KeyHistory.Empty, [], ManifestContent.Nothing);
+        return Accept(manifest, signed, KeyHistory.Empty, [], ManifestContent.Nothing, null);
     }
 
     public static VerifiedManifest Handover(byte[] signed, byte[] oldSigned, ManifestPin oldPin, DateTimeOffset? now)
@@ -31,7 +31,10 @@ internal static class PhoneManifestSteps
         Require(
             manifest.Change == KeyChange.Handover && ChangesFrom(manifest, oldPin.IdentityPublicKey, oldPin.KeyEpoch),
             PhoneManifestRefusal.BrokenChain);
-        return Accept(manifest, signed, KeyHistory.Of(old), [], ManifestContent.Of(old));
+
+        // The old counter follows the server's clock in milliseconds and may lead it by a day: no correction goes below that.
+        var floor = oldPin.Counter - (long)PhoneManifestVerifier.MaxClockLead.TotalMilliseconds;
+        return Accept(manifest, signed, KeyHistory.Of(old), [], ManifestContent.Of(old), floor);
     }
 
     public static VerifiedManifest Next(byte[] signed, PhoneManifestPin pin, DateTimeOffset? now)
@@ -47,7 +50,7 @@ internal static class PhoneManifestSteps
             _ => false,
         };
         Require(follows, PhoneManifestRefusal.BrokenChain);
-        return Accept(manifest, signed, KeyHistory.Of(pin), pin.Recent, ManifestContent.Of(pin));
+        return Accept(manifest, signed, KeyHistory.Of(pin), pin.Recent, ManifestContent.Of(pin), pin.NotBeforeMs);
     }
 
     /// <summary>Checks signatures, account and place in the chain of a correction; the caller checks what it corrects.</summary>
@@ -58,13 +61,17 @@ internal static class PhoneManifestSteps
         return manifest;
     }
 
-    /// <summary>Adds the manifest to what is known: <paramref name="recent"/> are the steps it follows, after <paramref name="before"/>.</summary>
+    /// <summary>
+    /// Adds the manifest to what is known: <paramref name="recent"/> are the steps it follows, after <paramref name="before"/>;
+    /// <paramref name="notBeforeMs"/> is carried on.
+    /// </summary>
     public static VerifiedManifest Accept(
         PhoneManifest manifest,
         byte[] signed,
         KeyHistory known,
         IEnumerable<ManifestStep> recent,
-        ManifestContent before)
+        ManifestContent before,
+        long? notBeforeMs)
     {
         var history = known.Advance(manifest);
         var times = recent.Append(before.StepTo(manifest)).TakeLast(PhoneManifestCorrections.MaxRun + 1);
@@ -80,6 +87,7 @@ internal static class PhoneManifestSteps
             manifest.Groups,
             manifest.Grants,
             [.. times],
+            notBeforeMs,
             history.UsedKeys);
         return new VerifiedManifest(manifest, pin);
     }

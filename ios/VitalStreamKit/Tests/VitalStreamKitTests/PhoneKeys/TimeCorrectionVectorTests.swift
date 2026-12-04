@@ -15,7 +15,7 @@ struct TimeCorrectionVectorTests {
 
     @Test func runsAreHeldForTheOwnerOrRefused() throws {
         let checks = try vector["checks"].array
-        #expect(checks.count == 63)
+        #expect(checks.count == 71)
         for check in checks {
             let name = try check["name"].string
             let expect = try check["expect"].string

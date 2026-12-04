@@ -132,8 +132,9 @@ is later, so time never goes back. It asks the owner "Is today 4 December 2026, 
 - there is no earlier manifest, or the last one is more than 30 days old,
 - the server gives no time, or a time more than 10 minutes off.
 
-The owner's "yes" counts for one purpose (signing or correcting), that date and those reasons, for 10 minutes by the
-phone's own clock. The server's time can only cause the question;
+The owner's "yes" answers one question: for signing or correcting, for one manifest, with the date and reasons shown.
+It counts for 10 minutes from the answer, by the phone's own clock, if the date to sign is within 10 minutes of the date
+shown. An answer older than the question counts for nothing. The server's time can only cause the question;
 it never blocks signing and never sets the date. If the last manifest is more than a day ahead of the phone's clock,
 only a time correction may follow.
 
@@ -143,13 +144,15 @@ only a time correction may follow.
 - It keeps that manifest's key epoch, IK, phone, groups and grants. Only the time may be earlier.
 - Its time is at most a day ahead of the clock, and not before the last good manifest or an earlier correction.
 - It may only re-date manifests after both. A run that holds an earlier correction cannot be corrected again.
-- After a handover, it is not dated more than a day before the old manifest's counter (server milliseconds).
+- After a handover, it is not dated more than a day before the old manifest's counter (server milliseconds). Every device
+  that accepted the handover keeps that lower bound.
 - "Future" means more than a day after the correction's own time. A device whose clock is still wrong decides the same.
 
 The whole run is checked in order, by all rules except the date bound. At least one manifest must be in the future, and
 all new ones in the run must be. One correction repairs at most 16 future manifests. Each device keeps what its last 17
 manifests changed, and their times, for this. The phone refuses to sign a 17th future manifest; "future" is measured
-against the earlier of its clock and the server's.
+against the earlier of its clock and the server's. Without a server time there is no second clock, so every manifest
+signed in a row without one counts as future.
 
 Nothing is accepted until the correction is valid and the owner agrees. The owner sees:
 
@@ -164,6 +167,9 @@ A phone whose future manifest the server refused sends that manifest and its cor
 
 
 ### Known limits
+
+- **A device that started on a future-dated manifest has no lower bound for a correction.** It never saw a good
+  manifest, so its owner is shown "unknown" for the last good date and must judge the corrected date alone.
 
 - **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The endpoint that
   will accept manifests must limit how often it does.

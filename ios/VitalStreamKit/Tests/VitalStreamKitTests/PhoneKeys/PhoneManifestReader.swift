@@ -23,6 +23,7 @@ enum PhoneManifestReader {
                          listed: try groups(json["listed"]),
                          grants: try grants(json["grants"]),
                          recent: try json["recent"].array.map(step),
+                         notBeforeMs: try json["not_before_ms"].string.isEmpty ? nil : json["not_before_ms"].int64,
                          usedKeys: Set(try json["used_keys"].array.map { try $0.hex }))
     }
 

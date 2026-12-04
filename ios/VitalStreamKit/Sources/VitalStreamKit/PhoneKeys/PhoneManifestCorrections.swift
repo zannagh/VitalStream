@@ -11,22 +11,21 @@ public enum PhoneManifestCorrections {
     /// Checks a run that follows from the pinned manifest, which may itself be future-dated.
     public static func verify(_ run: [Data], against pin: PhoneManifestPin, now: Date) throws -> PhoneManifestCorrection {
         try requireShape(run, minimum: 1)
-        return try finish(run[...], pin, floorMs: nil, now: now)
+        return try finish(run[...], pin, now: now)
     }
 
-    /// Checks a run that starts with the handover from server keys. The correction may not be dated more than a day before
-    /// the old manifest's counter, which follows the server's clock in milliseconds and may lead it by a day.
+    /// Checks a run that starts with the handover from server keys. The handover sets the pin's lower bound for corrections.
     public static func verifyHandover(_ run: [Data], oldSigned: Data, oldPin: ManifestPin, now: Date) throws -> PhoneManifestCorrection {
         try requireShape(run, minimum: 2)
         let first = try PhoneManifestSteps.handover(run[0], oldSigned: oldSigned, oldPin: oldPin, now: nil)
-        return try finish(run.dropFirst(), first.pin, floorMs: oldPin.counter - leadMs, now: now)
+        return try finish(run.dropFirst(), first.pin, now: now)
     }
 
     /// Checks a run that starts with the first manifest this device sees, which is never a correction.
     public static func verifyFirstUse(_ run: [Data], _ firstUse: PhoneManifestFirstUse, now: Date) throws -> PhoneManifestCorrection {
         try requireShape(run, minimum: 2)
         let first = try PhoneManifestSteps.firstUse(run[0], firstUse, now: nil)
-        return try finish(run.dropFirst(), first.pin, floorMs: nil, now: now)
+        return try finish(run.dropFirst(), first.pin, now: now)
     }
 
     private static func requireShape(_ run: [Data], minimum: Int) throws {
@@ -38,7 +37,7 @@ public enum PhoneManifestCorrections {
     }
 
     /// Takes the rest of the run, then checks the closing correction.
-    private static func finish(_ rest: ArraySlice<Data>, _ start: PhoneManifestPin, floorMs: Int64?, now: Date) throws
+    private static func finish(_ rest: ArraySlice<Data>, _ start: PhoneManifestPin, now: Date) throws
         -> PhoneManifestCorrection {
         guard let last = rest.last else {
             throw PhoneManifestRefusal.badCorrection
@@ -50,8 +49,9 @@ public enum PhoneManifestCorrections {
         let closing = try PhoneManifestSteps.correction(last, after: pin, now: now)
         let content = ManifestContent(of: pin)
         try PhoneManifestSteps.require(content == ManifestContent(of: closing), .badCorrection)
-        let (good, future) = try split(pin, added: rest.count - 1, closing, floorMs: floorMs)
-        let end = try PhoneManifestSteps.accept(closing, last, known: KeyHistory(of: pin), recent: good, before: content)
+        let (good, future) = try split(pin, added: rest.endIndex - 1, closing)
+        let end = try PhoneManifestSteps.accept(closing, last, known: KeyHistory(of: pin), recent: good, before: content,
+                                               notBeforeMs: pin.notBeforeMs)
         return PhoneManifestCorrection(
             lastGoodAtMs: good.last?.signedAtMs,
             steps: future + [content.step(to: closing)],
@@ -61,12 +61,12 @@ public enum PhoneManifestCorrections {
     /// Splits the known steps into good and future-dated ones. Every new manifest must be future-dated, and at most
     /// `maxRun` may be. Only manifests after the last good one and the last correction may be re-dated, and the correction
     /// is not dated before either.
-    private static func split(_ pin: PhoneManifestPin, added: Int, _ closing: PhoneManifest, floorMs: Int64?) throws
+    private static func split(_ pin: PhoneManifestPin, added: Int, _ closing: PhoneManifest) throws
         -> (good: [ManifestStep], future: [ManifestStep]) {
         let good = pin.recent.filter { !isFuture($0, closing) }
         let future = pin.recent.filter { isFuture($0, closing) }
         try PhoneManifestSteps.require(future.count <= maxRun, .runTooLong)
-        let notBefore = max(good.last?.signedAtMs ?? .min, floorMs ?? .min)
+        let notBefore = max(good.last?.signedAtMs ?? .min, pin.notBeforeMs ?? .min)
         try PhoneManifestSteps.require(
             future.count >= max(1, added)
                 && pin.recent.dropFirst(good.count).allSatisfy { isFuture($0, closing) && $0.change != .timeCorrection }

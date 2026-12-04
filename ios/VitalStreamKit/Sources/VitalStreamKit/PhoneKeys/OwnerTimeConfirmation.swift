@@ -1,27 +1,20 @@
 import Foundation
 
-/// The owner's "yes, this date is right", after device-owner authentication: for one purpose, the date shown and the
-/// reasons shown. It counts for 10 minutes by the device's clock from when the owner said yes, never longer.
-struct OwnerTimeConfirmation: Equatable, Sendable {
-    enum Purpose: Equatable, Sendable {
-        /// Signing an ordinary manifest at the shown date.
-        case signing
-        /// Signing a time correction at the shown date.
-        case correction
-    }
+/// The owner's "yes" to one question. It covers a later question for the same purpose and manifest, whose date is within
+/// 10 minutes of the date shown and whose reasons were all shown, for 10 minutes from the answer by the phone's clock. An
+/// answer before the question was asked counts for nothing.
+public struct OwnerTimeConfirmation: Equatable, Sendable {
+    static let windowMs: Int64 = 600_000
 
-    static let maxAgeMs: Int64 = 600_000
-
-    let purpose: Purpose
-    /// The date the owner was shown.
-    let shownAtMs: Int64
-    let reasons: [SigningTimeReason]
-    /// The device's clock when the owner said yes.
+    let question: TimeQuestion
     let confirmedAtMs: Int64
 
-    func covers(_ purpose: Purpose, atMs: Int64, _ asked: [SigningTimeReason], nowMs: Int64) -> Bool {
+    func covers(_ asked: TimeQuestion, nowMs: Int64) -> Bool {
         let age = nowMs - confirmedAtMs
-        return purpose == self.purpose && asked.allSatisfy(reasons.contains) && shownAtMs == atMs
-            && confirmedAtMs >= 1 && nowMs >= 1 && age >= 0 && age <= Self.maxAgeMs
+        let drift = asked.shownAtMs - question.shownAtMs
+        return asked.purpose == question.purpose && asked.counter == question.counter
+            && asked.reasons.allSatisfy(question.reasons.contains)
+            && confirmedAtMs >= question.askedAtMs && question.askedAtMs >= 1
+            && age >= 0 && age <= Self.windowMs && drift >= -Self.windowMs && drift <= Self.windowMs
     }
 }

@@ -23,12 +23,11 @@ public static class PhoneManifestCorrections
     {
         ArgumentNullException.ThrowIfNull(pin);
         RequireShape(run, 1);
-        return Finish(run, 0, pin, null, now);
+        return Finish(run, 0, pin, now);
     }
 
     /// <summary>
-    /// Checks a run that starts with the handover from server keys. The correction may not be dated more than a day before
-    /// the old manifest's counter, which follows the server's clock in milliseconds and may lead it by a day.
+    /// Checks a run that starts with the handover from server keys. The handover sets the pin's lower bound for corrections.
     /// </summary>
     /// <param name="run">The future-dated manifests and the correction.</param>
     /// <param name="oldSigned">The last manifest in the old format.</param>
@@ -41,7 +40,7 @@ public static class PhoneManifestCorrections
         ArgumentNullException.ThrowIfNull(oldPin);
         RequireShape(run, 2);
         var first = PhoneManifestSteps.Handover(run[0], oldSigned, oldPin, null);
-        return Finish(run, 1, first.Pin, oldPin.Counter - LeadMs, now);
+        return Finish(run, 1, first.Pin, now);
     }
 
     /// <summary>Checks a run that starts with the first manifest this device sees, which is never a correction.</summary>
@@ -51,7 +50,7 @@ public static class PhoneManifestCorrections
         ArgumentNullException.ThrowIfNull(firstUse);
         RequireShape(run, 2);
         var first = PhoneManifestSteps.FirstUse(run[0], firstUse, null);
-        return Finish(run, 1, first.Pin, null, now);
+        return Finish(run, 1, first.Pin, now);
     }
 
     private static void RequireShape(IReadOnlyList<byte[]> run, int minimum)
@@ -64,7 +63,7 @@ public static class PhoneManifestCorrections
     }
 
     /// <summary>Takes the run's manifests from <paramref name="start"/> on, then checks the closing correction.</summary>
-    private static PhoneManifestCorrection Finish(IReadOnlyList<byte[]> run, int start, PhoneManifestPin pin, long? floorMs, DateTimeOffset now)
+    private static PhoneManifestCorrection Finish(IReadOnlyList<byte[]> run, int start, PhoneManifestPin pin, DateTimeOffset now)
     {
         for (var i = start; i < run.Count - 1; i++)
         {
@@ -74,8 +73,8 @@ public static class PhoneManifestCorrections
         var closing = PhoneManifestSteps.Correction(run[^1], pin, now);
         var content = ManifestContent.Of(pin);
         PhoneManifestSteps.Require(content.IsSameAs(ManifestContent.Of(closing)), PhoneManifestRefusal.BadCorrection);
-        var (good, future) = Split(pin, run.Count - 1, closing, floorMs);
-        var end = PhoneManifestSteps.Accept(closing, run[^1], KeyHistory.Of(pin), good, content);
+        var (good, future) = Split(pin, run.Count - 1, closing);
+        var end = PhoneManifestSteps.Accept(closing, run[^1], KeyHistory.Of(pin), good, content, pin.NotBeforeMs);
         return new PhoneManifestCorrection(
             good.Count == 0 ? null : good[^1].SignedAtMs,
             [.. future, content.StepTo(closing)],
@@ -87,12 +86,12 @@ public static class PhoneManifestCorrections
     /// <see cref="MaxRun"/> may be. Only manifests after the last good one and the last correction may be re-dated, and the
     /// correction is not dated before either.
     /// </summary>
-    private static (List<ManifestStep> Good, List<ManifestStep> Future) Split(PhoneManifestPin pin, int added, PhoneManifest closing, long? floorMs)
+    private static (List<ManifestStep> Good, List<ManifestStep> Future) Split(PhoneManifestPin pin, int added, PhoneManifest closing)
     {
         var good = pin.Recent.Where(s => !IsFuture(s, closing)).ToList();
         var future = pin.Recent.Where(s => IsFuture(s, closing)).ToList();
         PhoneManifestSteps.Require(future.Count <= MaxRun, PhoneManifestRefusal.RunTooLong);
-        var notBefore = Math.Max(good.Count == 0 ? long.MinValue : good[^1].SignedAtMs, floorMs ?? long.MinValue);
+        var notBefore = Math.Max(good.Count == 0 ? long.MinValue : good[^1].SignedAtMs, pin.NotBeforeMs ?? long.MinValue);
         PhoneManifestSteps.Require(
             future.Count >= Math.Max(1, added)
             && pin.Recent.Skip(good.Count).All(s => IsFuture(s, closing) && s.Change != KeyChange.TimeCorrection)
