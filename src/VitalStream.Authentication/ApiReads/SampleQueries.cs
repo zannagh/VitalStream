@@ -89,7 +89,8 @@ internal static class SampleQueries
 
     /// <summary>
     /// Up to <paramref name="take"/> changes in (after, newest] of the given groups, oldest first: one query per group, merged.
-    /// Where <paramref name="storedAfter"/> gives a number for a group, its stored (not deleted) samples count only after it.
+    /// Where <paramref name="storedAfter"/> gives a number for a group, its stored (not deleted) samples count only after it
+    /// (<see cref="ChangeQueries"/>).
     /// </summary>
     public static async Task<List<ReadRow>> ChangesAsync(
         VitalStreamDbContext context,
@@ -101,22 +102,34 @@ internal static class SampleQueries
         CancellationToken cancellationToken)
     {
         var rows = new List<ReadRow>();
-        foreach (var group in groups)
+        foreach (var query in groups.SelectMany(group => ChangeQueries(context, group, after, newest, take, storedAfter?.Invoke(group))))
         {
-            var query = context.Samples.AsNoTracking().Where(s => s.Group == group && s.ChangeSeq > after && s.ChangeSeq <= newest);
-            if (storedAfter?.Invoke(group) is { } cut)
-            {
-                query = query.Where(s => s.DeletedAt != null || s.ChangeSeq > cut);
-            }
-
-            rows.AddRange(await query
-                .OrderBy(s => s.ChangeSeq)
-                .Take(take)
-                .Select(Columns)
-                .ToListAsync(cancellationToken));
+            rows.AddRange(await query.ToListAsync(cancellationToken));
         }
 
         return [.. rows.OrderBy(r => r.ChangeSeq).Take(take)];
+    }
+
+    /// <summary>
+    /// The queries for one group's changes, each along an index to at most <paramref name="take"/> rows. With a cut, the
+    /// stored rows at or before it are never walked: every change after max(after, cut) by the group index, and the
+    /// deletions up to the cut by the partial index of deleted rows.
+    /// </summary>
+    public static IEnumerable<IQueryable<ReadRow>> ChangeQueries(VitalStreamDbContext context, TypeGroup group, long after, long newest, int take, long? cut)
+    {
+        var from = Math.Max(after, cut ?? after);
+        if (from < newest)
+        {
+            yield return context.Samples.AsNoTracking().Where(s => s.Group == group && s.ChangeSeq > from && s.ChangeSeq <= newest)
+                .OrderBy(s => s.ChangeSeq).Take(take).Select(Columns);
+        }
+
+        var deletedThrough = Math.Min(cut ?? after, newest);
+        if (deletedThrough > after)
+        {
+            yield return context.Samples.AsNoTracking().Where(s => s.Group == group && s.DeletedAt != null && s.ChangeSeq > after && s.ChangeSeq <= deletedThrough)
+                .OrderBy(s => s.ChangeSeq).Take(take).Select(Columns);
+        }
     }
 
     /// <summary>

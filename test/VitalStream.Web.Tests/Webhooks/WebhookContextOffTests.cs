@@ -1,12 +1,12 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Api;
+using static VitalStream.Web.Tests.Webhooks.ContextFlows;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
@@ -15,9 +15,6 @@ namespace VitalStream.Web.Tests.Webhooks;
 [Trait("Db", "Postgres")]
 public sealed class WebhookContextOffTests
 {
-    private const string LocationType = "VitalStreamContextLocation";
-    private const string WifiType = "VitalStreamContextWifi";
-
     [PostgresFact]
     public async Task OffWhenTheRangeIsChosen_ContextRecordsAreSkipped_AndHealthRecordsStillGo()
     {
@@ -110,20 +107,6 @@ public sealed class WebhookContextOffTests
         Assert.Equal(later.Concat(steps).Order(), Uuids(stage, 2).Order());
     }
 
-    // A stage whose account has context data on, so location and device records can be stored and hooks made for them.
-    private static async Task<WebhookStage> ContextStageAsync()
-    {
-        var stage = await WebhookStage.StartAsync();
-        await SwitchAsync(stage, on: true);
-        return stage;
-    }
-
-    private static async Task SwitchAsync(WebhookStage stage, bool on)
-    {
-        using var response = await stage.Browser.PostAsync(on ? "/account/context/enable" : "/account/context/disable");
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
-    }
-
     // What a worker queues for everything stored so far, as if it chose the range just before the owner switched.
     private static async Task QueueAsync(WebhookStage stage, Guid webhookId)
     {
@@ -142,9 +125,6 @@ public sealed class WebhookContextOffTests
         });
         await context.SaveChangesAsync();
     }
-
-    private static List<Guid> Uuids(WebhookStage stage, int index) =>
-        [.. stage.Body(index).GetProperty("records").EnumerateArray().Select(r => r.GetProperty("uuid").GetGuid())];
 
     private static List<string?> Groups(WebhookStage stage, int index) =>
         [.. stage.Body(index).GetProperty("records").EnumerateArray().Select(r => r.GetProperty("group").GetString())];

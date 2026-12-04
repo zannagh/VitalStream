@@ -110,6 +110,7 @@ public sealed class WebhookIssuer(
                 Url = spec.Url,
                 SealedSigningKey = WebhookSigningKey.Seal(instance.Pepper, credential.UserId, credential.Id, signing),
                 StartSeq = existing?.StartSeq ?? 0,
+                ContextSkippedThrough = existing?.ContextSkippedThrough ?? 0,
                 CreatedAt = existing?.CreatedAt ?? credential.CreatedAt,
                 CaughtUpAt = credential.CreatedAt,
                 CreatedBy = existing is null ? credential.IssuedBy : existing.CreatedBy,
@@ -249,14 +250,22 @@ public sealed class WebhookIssuer(
             return WebhookOutcome.Done;
         }
 
-        // Another new secret, or a deletion, may have come first.
-        var row = await context.Webhooks.SingleOrDefaultAsync(h => h.Id == webhook.Id && h.CredentialId == replaced, cancellationToken);
+        // Another new secret, or a deletion, may have come first. The row is locked and tagged again as it is now, so a
+        // context marker a delivery moved meanwhile is kept; a row that is not authentic is not given a new tag.
+        var row = await context.Webhooks.FromSql($"SELECT * FROM webhooks WHERE id = {webhook.Id} AND credential_id = {replaced} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
         if (row is null)
         {
             return WebhookOutcome.NotFound;
         }
 
-        (row.CredentialId, row.Url, row.SealedSigningKey, row.RowMac) = (webhook.CredentialId, webhook.Url, webhook.SealedSigningKey, webhook.RowMac);
+        if (!webhooks.Verify(row))
+        {
+            return WebhookOutcome.Tampered;
+        }
+
+        (row.CredentialId, row.Url, row.SealedSigningKey) = (webhook.CredentialId, webhook.Url, webhook.SealedSigningKey);
+        row.RowMac = webhooks.Tag(row);
         row.State = row.State == WebhookState.Stopped ? WebhookState.Active : row.State;
         return WebhookOutcome.Done;
     }

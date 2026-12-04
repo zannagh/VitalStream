@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -20,7 +21,8 @@ namespace VitalStream.Authentication.Webhooks;
 /// ping goes out from a paused one too. The gate (<see cref="WebhookGate"/>) is asked again, on rows read again, right
 /// before every attempt, since building a body takes time in which the owner may stop the hook. Stored location and
 /// device records go only while context data is on (<see cref="WebhookContextCut"/>): that is asked when a range is
-/// chosen and again for every attempt, so turning it off between the two still holds them back.
+/// chosen and again for every attempt, so turning it off between the two still holds them back; while it is not vouched
+/// for, a hook that carries a context group waits.
 /// </summary>
 public sealed class WebhookDispatcher(
     BoundContextFactory contexts,
@@ -29,6 +31,7 @@ public sealed class WebhookDispatcher(
     ManifestAnchors anchors,
     IWebhookSender sender,
     WebhookResults results,
+    WebhookIntegrity integrity,
     TimeProvider time)
 {
     /// <summary>True when an attempt was made.</summary>
@@ -76,7 +79,12 @@ public sealed class WebhookDispatcher(
             return false;
         }
 
-        var (body, cut) = await BodyAsync(context, webhook, credential, delivery, cancellationToken);
+        if (await BodyAsync(context, webhook, credential, delivery, cancellationToken) is not { } built)
+        {
+            return false;
+        }
+
+        var (body, cut) = built;
         if (!await WebhookBudget.TrySendAsync(context, userId, body.Length, now, cancellationToken))
         {
             return false;
@@ -96,8 +104,9 @@ public sealed class WebhookDispatcher(
 
     private bool MaySend(Webhook webhook, WebhookDelivery delivery) => delivery.Event == WebhookEvent.Ping || gate.IsActive(webhook);
 
-    // Records are cut as context data stands now; while it is off, the delivery's range is passed over for good.
-    private async Task<(byte[] Body, WebhookContextCut Cut)> BodyAsync(
+    // Records are cut as context data stands now; while it is off, the delivery's range is passed over for good. Null
+    // when nothing may go now.
+    private async Task<(byte[] Body, WebhookContextCut Cut)?> BodyAsync(
         VitalStreamDbContext context,
         Webhook webhook,
         ApiCredential credential,
@@ -109,8 +118,12 @@ public sealed class WebhookDispatcher(
             return (WebhookBody.Of(webhook, delivery, envelope: null), default);
         }
 
-        var cut = await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken);
-        cut = await cut.SkipAsync(context, webhook.Id, delivery.ThroughSeq, cancellationToken);
+        if (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken) is not { } read || read.Holds(credential)
+            || await read.SkipAsync(context, integrity, webhook.Id, delivery.ThroughSeq, cancellationToken) is not { } cut)
+        {
+            return null;
+        }
+
         return (await WebhookRange.BodyAsync(context, webhook, credential, delivery, cut, cancellationToken), cut);
     }
 
@@ -123,7 +136,7 @@ public sealed class WebhookDispatcher(
             return false;
         }
 
-        return !cut.On || (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken)).On;
+        return !cut.On || (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken))?.On == true;
     }
 
     // The hook's rows as they are now; null when the gate refuses them.
@@ -169,12 +182,22 @@ public sealed class WebhookDispatcher(
         return automatic ?? await NextAsync(context, webhook, credential, now, cancellationToken);
     }
 
-    // While context data is off, its stored records in the range are passed over, before anything is queued.
+    // While context data is off, its stored records in the range are passed over, before anything is queued. The newest
+    // change is read before the switch, so a record stored after it came on again is beyond the range and never passed over.
     private async Task<WebhookDelivery?> NextAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var cut = await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken);
-        var (through, hasRecords) = await WebhookRange.NextAsync(context, webhook, credential, cut, cancellationToken);
-        await cut.SkipAsync(context, webhook.Id, through, cancellationToken);
+        var newest = await SampleQueries.NewestChangeAsync(context, cancellationToken);
+        if (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken) is not { } cut || cut.Holds(credential))
+        {
+            return null;
+        }
+
+        var (through, hasRecords) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, cancellationToken);
+        if (await cut.SkipAsync(context, integrity, webhook.Id, through, cancellationToken) is null)
+        {
+            return null;
+        }
+
         if (hasRecords)
         {
             return await AddAsync(context, webhook, WebhookEvent.Records, through, now, cancellationToken);

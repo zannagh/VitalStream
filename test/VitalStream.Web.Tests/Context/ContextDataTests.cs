@@ -102,11 +102,12 @@ public sealed class ContextDataTests
         Assert.DoesNotContain("location", await ListedAsync());
         await using (var writer = host.Contexts.For(userId))
         {
-            // A database writer sets the flag without the owner: the manifest still lacks the group, so nothing is stored.
+            // A database writer sets the flag without the owner: the signed manifest still lacks the group, so the switch
+            // reads as off and nothing is stored.
             await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
         }
 
-        Assert.Equal(HttpStatusCode.Conflict, (await PostAsync(phone, batch)).StatusCode);
+        Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, batch)).StatusCode);
         await using (var writer = host.Contexts.For(userId))
         {
             await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, false));

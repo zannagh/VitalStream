@@ -74,6 +74,9 @@ All requests are `GET`. Times are microseconds since the Unix epoch, UTC.
 [webhook message](webhooks.md#what-arrives). [How a record is opened](webhooks.md#how-a-record-is-opened) explains the steps,
 and the files below do them for you. The server does not decrypt anything to answer.
 
+`location` and `device` are read only while the account has [context data](context-data.md) on. Otherwise a page or a
+single sample of them answers 423, and `changes` leaves out their stored records but still lists their deletions.
+
 A record with `"change": "deleted"` carries only its identity. A stored record without `ciphertext` is too large for the
 API, or its stored keys are damaged; the page still comes back.
 
