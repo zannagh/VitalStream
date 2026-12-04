@@ -93,15 +93,26 @@ Both languages check in this order and give the same reason for a refusal:
 must be the pin's hash, and time must not go back. With change 0 the IK and key epoch stay. With changes 3 and 4 the pinned
 IK signs and the key epoch rises by one. Changes 1 and 2 are refused.
 
-**Groups.** The pin keeps the newest key of every group it has ever seen. An epoch never goes down; the same epoch means
-the same key; a higher epoch means a different key. With changes 2, 3 and 4 every listed group must be new.
+**Keys never come back.** The pin keeps the phone, the newest key of each group with the key epoch that listed it, and the
+SHA-256 of every public key it has ever seen, in any role.
+
+- With change 0 the phone's id and both its keys stay the same.
+- With changes 2, 3 and 4 the IK and both phone keys must be unused. The id may stay.
+- A group keeps its key only within one key epoch. Otherwise it needs a higher group epoch and an unused key. So a group
+  left out of a leak rotation cannot return with its old key.
+
+A client that starts at first use, or at a handover, knows only keys it has seen itself.
 
 **Handover.** Needs the last old manifest and its pin. The counter and key epoch rise by one, field 8 is that manifest's
-hash, the pinned IK signs, every group is new and the QSK has no role. The owner must always confirm: the server once held
+hash, the pinned IK signs, every group is new, and no key from the old manifest (IK, QSK, groups) is used. The owner must always confirm: the server once held
 the old IK, so its signature alone proves little.
 
 **First use.** The account, the IK fingerprint, and the lowest allowed key epoch and counter come from the phone or the
 recovery kit, never from the server.
+
+**Signing.** Apple's signatures differ each time, so signing twice would make two manifests with one counter. The phone
+stores the signed bytes before it sends them, returns those when asked again, and refuses any other manifest that does not
+follow from them.
 
 **No way back.** Code that holds a new pin never reads the old format.
 

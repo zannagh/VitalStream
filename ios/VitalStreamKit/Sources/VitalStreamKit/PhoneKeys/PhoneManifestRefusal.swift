@@ -24,6 +24,10 @@ public enum PhoneManifestRefusal: String, Error, Equatable, Sendable {
     case gap
     /// It does not follow from the pinned manifest.
     case brokenChain = "broken_chain"
-    /// A group key goes back, changes within its epoch, or is kept where it must be new.
+    /// A group's epoch goes back, its key changes within an epoch, or it is kept where it must be new.
     case groupRollback = "group_rollback"
+    /// A key that was listed before is listed as a new one.
+    case keyReuse = "key_reuse"
+    /// The phone or one of its keys changed without a key change.
+    case phoneChanged = "phone_changed"
 }
