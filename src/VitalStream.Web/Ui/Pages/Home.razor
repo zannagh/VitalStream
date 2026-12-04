@@ -23,7 +23,7 @@
 
 else
 {
-    <ul class="tiles">
+    <ul class="tiles" role="list">
         <li><a href="/data"><strong>Data</strong><span class="meta">@(unlocked ? "Charts of what your phones uploaded" : "Encrypted until you unlock it")</span></a></li>
         <li><a href="/context"><strong>Location</strong><span class="meta">Where you were, day by day</span></a></li>
         <li><a href="/devices"><strong>Phones</strong><span class="meta">@(phones switch { 0 => "None paired yet", 1 => "1 paired", _ => phones + " paired" })</span></a></li>

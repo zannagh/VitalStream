@@ -42,6 +42,21 @@ public sealed class DataPageTests
     }
 
     [PostgresFact]
+    public async Task OpeningThePage_ShowsAGraph_WithTheTypeListFolded_AndShowAboveIt()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => $$"""{"v":1,"value":{{40 + i}}.5,"unit":"{{Canary}}"}""");
+
+        var page = await browser.OpenAsync("/data");
+
+        Assert.Contains("class=\"chart-line\"", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotMatch("<details class=\"picker\"[^>]* open", page.Html);
+        Assert.True(page.Html.IndexOf(">Show</button>", StringComparison.Ordinal) < page.Html.IndexOf("data-picker", StringComparison.Ordinal));
+        Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task ARouteIsShownAsCountsOnly_NeverAsACoordinate()
     {
         const string Route = "HKWorkoutRouteTypeIdentifier";

@@ -40,7 +40,6 @@ else if (types.Count == 0)
     <AntiforgeryToken />
     @if (types is { Count: > 0 })
     {
-        <TypePicker Types="types" Selected="@(shown is null ? null : Type)" />
         <div class="picker-actions">
             <details class="quiet" open="@(!string.IsNullOrEmpty(FirstDay) || !string.IsNullOrEmpty(LastDay))">
                 <summary>Only some days</summary>
@@ -55,8 +54,9 @@ else if (types.Count == 0)
                     </div>
                 </div>
             </details>
-            <button type="submit" id="show-button" class="primary">Show</button>
+            <button type="submit" class="primary">Show</button>
         </div>
+        <TypePicker Types="types" Selected="@(shown is null ? null : shownType)" />
     }
 </form>
 
@@ -64,7 +64,7 @@ else if (types.Count == 0)
 {
     <section class="result" aria-labelledby="result-title">
         <div data-decrypted>
-            <h2 id="result-title"><bdi>@TypeNames.For(Type!)</bdi> <span class="count">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples")</span></h2>
+            <h2 id="result-title"><bdi>@TypeNames.For(shownType!)</bdi> <span class="count">@(shown.Samples.Count == 1 ? "1 sample" : shown.Samples.Count + " samples")</span></h2>
             @if (!string.IsNullOrEmpty(Range))
             {
                 <p>From @SampleTime.Text(shownRange.FromUs) to before @SampleTime.Text(shownRange.BeforeUs) UTC, as selected in the chart.</p>
@@ -84,7 +84,7 @@ else if (types.Count == 0)
                 }
             </div>
         </div>
-        <ChartExplorer Type="@(Type!)" FromUs="shownRange.FromUs" BeforeUs="shownRange.BeforeUs" />
+        <ChartExplorer Type="@(shownType!)" FromUs="shownRange.FromUs" BeforeUs="shownRange.BeforeUs" />
         @if (shown.Samples.Count > 0)
         {
             <details class="fold" open="@(!string.IsNullOrEmpty(Range))">
@@ -113,6 +113,7 @@ else if (types.Count == 0)
     private IReadOnlyList<SampleTypeSummary>? types;
     private bool tooSlow;
     private DecryptedSamples? shown;
+    private string? shownType;
     private (long FromUs, long BeforeUs) shownRange;
     private string? error;
     private bool limited;
@@ -148,6 +149,15 @@ else if (types.Count == 0)
             outcome = await Actions.PostAsync(
                 Http,
                 async () => Results.Ok(await Browser.TypesAsync(userId, sessionId, Http.RequestAborted)));
+            types = outcome.Value as IReadOnlyList<SampleTypeSummary>;
+
+            // Opening the page shows one graph at once, within the same charge. A form post names its own type.
+            if (HttpMethods.IsGet(Http.Request.Method) && types is { Count: > 0 })
+            {
+                shownType = TypeNames.FirstToShow(types);
+                shownRange = (long.MinValue, long.MaxValue);
+                shown = await Browser.ReadAsync(userId, sessionId, new SampleQuery(shownType, long.MinValue, long.MaxValue), Http.RequestAborted);
+            }
         }
         catch (TimeoutException)
         {
@@ -155,7 +165,6 @@ else if (types.Count == 0)
             return;
         }
 
-        types = outcome.Value as IReadOnlyList<SampleTypeSummary>;
         limited = outcome.Status == StatusCodes.Status429TooManyRequests;
         if (limited)
         {
@@ -186,6 +195,7 @@ else if (types.Count == 0)
                 ? Results.Ok(samples)
                 : Results.StatusCode(StatusCodes.Status403Forbidden));
         shown = outcome.Value as DecryptedSamples;
+        shownType = Type;
         shownRange = (from, before);
         if (shown is null)
         {

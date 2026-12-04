@@ -5,9 +5,10 @@ import { imageStatus, startMap } from "../../src/VitalStream.Web/wwwroot/js/map/
 
 const layer = (waiting, loaded, failed) => ({ waiting: () => waiting, loaded: () => loaded, failed: () => failed });
 
-test("without images asked for, or with all of them there, nothing is said", () => {
-  assert.equal(imageStatus(null, "t.example"), "");
-  assert.equal(imageStatus(layer(0, 4, 0), "t.example"), "");
+test("off and on are told apart; a server without a map keeps the page's own words", () => {
+  assert.equal(imageStatus(null, ""), null);
+  assert.match(imageStatus(null, "t.example"), /^Background images are off/);
+  assert.match(imageStatus(layer(0, 4, 0), "t.example"), /^Background images from t\.example are on/);
 });
 
 test("loading, some missing and all missing are told apart", () => {

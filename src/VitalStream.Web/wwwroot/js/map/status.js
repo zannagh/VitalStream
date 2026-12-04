@@ -1,9 +1,9 @@
 // What the page says about the map itself: whether it started, and whether its background images came.
 
-/** One line about the background images, empty when there is nothing to say. */
+/** One line about the background images, or null on a server without any, where the page has said so itself. */
 export function imageStatus(layer, host) {
   if (layer === null) {
-    return "";
+    return host === "" ? null : "Background images are off, so the points are on a plain surface.";
   }
 
   if (layer.waiting() > 0) {
@@ -11,7 +11,7 @@ export function imageStatus(layer, host) {
   }
 
   if (layer.failed() === 0) {
-    return "";
+    return `Background images from ${host} are on.`;
   }
 
   return layer.loaded() === 0
