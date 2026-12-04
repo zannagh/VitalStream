@@ -138,7 +138,7 @@ public struct SyncEngine: SyncRunning {
         }
         // Before anything is read, sealed or sent.
         let manifest = try await step(.manifest, token) { try await verifiedManifest(for: record) }
-        try await noteContextSwitch(manifest, lease: token)
+        try await noteContextSwitch(manifest, for: record, lease: token)
         // Counted before the state is read, so a "Sync now" in between is not missed.
         let clears = lease.pauseClears
         let state = try loadState(for: record, lease: token)

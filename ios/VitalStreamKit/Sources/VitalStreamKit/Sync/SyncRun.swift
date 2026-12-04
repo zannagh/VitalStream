@@ -7,7 +7,7 @@ struct SyncRun {
     var state: SyncState
     let lease: UUID
     /// How often "Sync now" had ended pauses when this run's context pause was read or set (see `SyncEngine.save`).
-    var pauseClears = 0
+    var pauseClears: Int
     /// Types Health did not answer for in time; the rest of this sync leaves them out.
     var timedOut: Set<String> = []
     /// Health did not answer for so many types that it is not asked for more in this sync.

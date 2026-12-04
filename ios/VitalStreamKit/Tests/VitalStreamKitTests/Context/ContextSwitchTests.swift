@@ -63,6 +63,35 @@ import Testing
         #expect(applied.withLock { $0 } == 0)
     }
 
+    @Test func aReportArrivingAfterTheUnpairingAppliesNothing() async throws {
+        let applied = Locked(0)
+        let store = fixture.store
+        let engine = engine { report in
+            try? store.delete(.pairing)
+            report.apply { applied.withLock { $0 += 1 } }
+        }
+
+        _ = await fixture.stop { _ = try await engine.run() }
+
+        #expect(applied.withLock { $0 } == 0)
+    }
+
+    @Test(arguments: [true, false]) func anOffIsStoredBeforeTheMainActorIsAskedFor(listed: Bool) async throws {
+        if listed {
+            fixture.change { $0.keys.groups["location"] = .init(); $0.keys.groups["device"] = .init() }
+        }
+        let steps = Locked<[String]>([])
+        let engine = engine { report in
+            await report.apply(
+                storeOff: { steps.withLock { $0.append("stored off") } },
+                onMain: { allowed in steps.withLock { $0.append("main \(allowed)") } })
+        }
+
+        _ = try await engine.run()
+
+        #expect(steps.withLock { $0 } == (listed ? ["main true"] : ["stored off", "main false"]))
+    }
+
     @Test(.timeLimit(.minutes(1))) func aReportDelayedPastTheBoundAppliesNothing() async throws {
         let late = Locked<ContextSwitchReport?>(nil)
         let engine = engine(contextWait: { _ in

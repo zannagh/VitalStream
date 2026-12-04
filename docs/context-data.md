@@ -43,7 +43,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
   While off, a batch of either group is refused with **423**; the phone pauses only those groups for six hours and
   everything else syncs. "Sync now" ends that pause too, also while a sync is running. If the switch goes off during a
   sync and a batch is refused with 409 instead, the phone fetches the manifest again, sees the groups gone and pauses
-  them the same way. Every retry of a batch asks the phone's toggle again.
+  them the same way. On either refusal the phone fetches the manifest at once, so recording stops without waiting for
+  the next sync. Whether a batch may still go is asked when its turn on the device session comes, retries too.
 - The owner turns it on or off on `/security/context`; every change needs the passphrase typed in the last 10 minutes.
   Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).

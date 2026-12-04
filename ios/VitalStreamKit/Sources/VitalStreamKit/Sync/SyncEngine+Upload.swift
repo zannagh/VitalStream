@@ -11,10 +11,17 @@ extension SyncEngine {
         let sent: Int
         do {
             sent = try await send(samples, group: group, history: history, run: run)
+        } catch SyncStop.contextOff {
+            // Told now, not at the next run: recording must stop. If the manifest cannot be had, the next run does it.
+            if let fresh = try? await verifiedManifest(for: run.record) {
+                try await noteContextSwitch(fresh, for: run.record, lease: run.lease)
+            }
+            throw SyncStop.contextOff
         } catch SyncStop.conflict {
             let fresh = try await verifiedManifest(for: run.record)
             if Self.contextGroups.contains(group), fresh.groupKey(for: group) == nil {
                 run.manifest = fresh
+                try await noteContextSwitch(fresh, for: run.record, lease: run.lease)
                 throw SyncStop.contextOff
             }
             guard fresh.keyEpoch != run.manifest.keyEpoch
@@ -40,7 +47,7 @@ extension SyncEngine {
             try Task.checkCancellation()
             try await requirePermission(history: history)
             // Asked before every attempt: context data the owner turned off since it was read is dropped, never sent.
-            let uploaded = try await uploader.upload(batch) {
+            let uploaded = try await uploader.upload(batch, ready: { try await requirePermission(history: history) }) {
                 guard batch.samples.allSatisfy({ source.mayUpload(type: $0.type) }) else {
                     return false
                 }

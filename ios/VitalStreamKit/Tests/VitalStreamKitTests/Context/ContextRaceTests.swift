@@ -79,6 +79,67 @@ import Testing
         #expect(pausedUntil != nil)
     }
 
+    @Test func aLaterRunKeepsAPauseSetAfterAnEarlierSyncNow() async throws {
+        withContextKeys()
+        let source = contextSource()
+        let engine = fixture.engine(source, device: ScriptedDevice(server: fixture.server) { batch in
+            if batch.group == "location" {
+                throw APIError.status(423)
+            }
+        })
+        engine.clearPause()
+        _ = try await engine.run()
+        #expect(pausedUntil != nil)
+
+        _ = try await engine.run()
+
+        #expect(pausedUntil != nil)
+    }
+
+    @Test(arguments: [409, 423]) func theAppIsToldAtOnceWhenARefusalShowsContextOff(status: Int) async throws {
+        withContextKeys()
+        let server = fixture.server
+        let reports = Locked<[Bool]>([])
+        let device = ScriptedDevice(server: server) { batch in
+            if batch.group == "device" {
+                server.state.withLock {
+                    $0.keys.groups["location"] = nil
+                    $0.keys.groups["device"] = nil
+                    $0.counter = 2
+                }
+                throw APIError.status(status)
+            }
+        }
+        let engine = SyncEngine(
+            store: fixture.store, device: device, source: contextSource(), states: fixture.states,
+            now: { FakeSyncServer.now },
+            onContextAllowed: { report in report.apply { reports.withLock { $0.append(report.allowed) } } },
+            wait: { _ in })
+
+        _ = try await engine.run()
+
+        #expect(reports.withLock { Array($0.prefix(2)) } == [true, false])
+    }
+
+    @Test func aHistoryRetryAsksTheNetworkRuleAgain() async throws {
+        let history = Locked(true)
+        let attempts = Locked(0)
+        let device = ScriptedDevice(server: fixture.server) { _ in
+            attempts.withLock { $0 += 1 }
+            history.withLock { $0 = false }
+            throw APIError.retryLater(after: 1)
+        }
+        let source = FakeHealthSource([Self.heartRate: [([FakeHealthSource.sample()], [])]])
+        let engine = fixture.engine(source, device: device, permission: {
+            UploadPermission(recent: true, history: history.withLock { $0 })
+        })
+
+        let stop = await fixture.stop { _ = try await engine.run() }
+
+        #expect(stop == .waitingForWiFiOrPower)
+        #expect(attempts.withLock { $0 } == 1)
+    }
+
     @Test func aRetryAsksTheToggleAgain_TurnedOffMeanwhileNothingMoreGoes() async throws {
         withContextKeys()
         let enabled = Locked(true)
