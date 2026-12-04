@@ -17,7 +17,16 @@ public sealed class PhoneManifestVectorTests
 
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(Long(Vectors, "now_unix"));
 
-    public static TheoryData<string> CheckNames() => [.. Vectors.GetProperty("checks").EnumerateArray().Select(c => c.Text("name"))];
+    public static TheoryData<string> CheckNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (var check in Vectors.GetProperty("checks").EnumerateArray())
+        {
+            data.Add(check.Text("name"));
+        }
+
+        return data;
+    }
 
     [Fact]
     public void Manifests_SignAsPublished_AndReadBack()
@@ -53,7 +62,8 @@ public sealed class PhoneManifestVectorTests
         {
             var result = Run(check);
             Assert.Equal(outcome, result.Outcome);
-            Assert.Equal(SHA256.HashData(check.Hex("signed")), result.Pin.ManifestHash);
+            Assert.Equal(outcome == ManifestOutcome.NeedsConfirmation, result.Pin is null);
+            Assert.Equivalent(Pin(check.GetProperty("next_pin")), result.Pin ?? result.PendingPin!.ConfirmedByOwner(), strict: true);
             return;
         }
 
@@ -67,17 +77,6 @@ public sealed class PhoneManifestVectorTests
         var signed = Vectors.GetProperty("manifests")[0].Hex("signed");
 
         Assert.Throws<CryptographicException>(() => ManifestSigner.Decode(signed));
-    }
-
-    [Fact]
-    public void APin_KeepsGroupsThatAreNoLongerListed()
-    {
-        var check = Vectors.GetProperty("checks").EnumerateArray()
-            .Single(c => c.Text("name") == "a group left out, then listed again unchanged");
-        var pin = Pin(check.GetProperty("pin"));
-        var marks = GroupKeyMarks.Advance(pin.Groups, [pin.Groups[0]], mustBeNew: false);
-
-        Assert.Equal(pin.Groups.Select(g => g.Group), marks.Select(g => g.Group));
     }
 
     [Fact]
@@ -124,7 +123,13 @@ public sealed class PhoneManifestVectorTests
         Long(pin, "counter"),
         Long(pin, "signed_at_ms"),
         pin.Hex("manifest_hash"),
-        Groups(pin));
+        Phone(pin.GetProperty("phone")),
+        [.. pin.GetProperty("groups").EnumerateArray()
+            .Select(g => new GroupKeyMark(g.Text("group"), Long(g, "group_epoch"), g.Hex("public_key"), Long(g, "key_epoch")))],
+        pin.GetProperty("used_keys").EnumerateArray().Select(k => k.GetString()!).ToHashSet(StringComparer.Ordinal));
+
+    private static ManifestPhone Phone(JsonElement phone) =>
+        new(Guid.Parse(phone.Text("phone_id")), phone.Hex("sealing_key"), phone.Hex("upload_key"));
 
     private static PhoneManifest Expected(JsonElement entry, byte[] identity) => new(
         Guid.Parse(entry.Text("user_id")),
@@ -137,8 +142,7 @@ public sealed class PhoneManifestVectorTests
         [],
         [],
         Guid.Parse(entry.Text("signing_phone_id")),
-        [.. entry.GetProperty("phones").EnumerateArray()
-            .Select(p => new ManifestPhone(Guid.Parse(p.Text("phone_id")), p.Hex("sealing_key"), p.Hex("upload_key")))],
+        [.. entry.GetProperty("phones").EnumerateArray().Select(Phone)],
         Groups(entry),
         [.. entry.GetProperty("grants").EnumerateArray().Select(g => new ManifestGrant(Guid.Parse(g.Text("grant_id")), g.Hex("hash")))]);
 

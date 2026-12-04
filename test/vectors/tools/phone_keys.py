@@ -5,111 +5,28 @@
 A third implementation, so the C# and Swift code are not checked against themselves. All keys are made up.
 Run from the repository root: uv run --no-project --with cryptography python test/vectors/tools/phone_keys.py
 """
-import json
 import struct
 import uuid
 
-from vs1_canon import OUT, USER, canon, ed, pub, sha, write, xpub
-
-NOW = 1767225600
-DAY = 86_400_000
-OTHER = uuid.UUID("00000000-0000-4000-8000-000000000002")
-PHONE = uuid.UUID("00000000-0000-4000-8000-0000000000aa")
-G1, G2 = (uuid.UUID(f"00000000-0000-4000-8000-0000000000{x}") for x in ("b1", "b2"))
-NONE, GENESIS, HANDOVER, ROTATION, FOR_CAUSE = range(5)
-ORDER_L = 2**252 + 27742317777372353535851937790883648493
-
-
-V1 = json.loads((OUT / "manifest.json").read_text())
-OLD = bytes.fromhex(V1["manifests"][0]["signed"])
-OLD_GROUPS = [(g["group"], int(g["group_epoch"]), bytes.fromhex(g["public_key"])) for g in V1["manifests"][0]["groups"]]
-OLD_IK, QSK = ed(0), bytes.fromhex(V1["keys"]["qsk0"]["public_key"])
-IK1, IK2, IK3, UPLOAD = ed(0x10), ed(0x30), ed(0x50), ed(0x70)
-SEALING = xpub(0x90)
-SMALL = bytes([1]) + bytes(31)
-
-
-def fingerprint(key):
-    return sha(canon("VS1", "fingerprint", "phone-ik", pub(key)))
-
-
-def groups(base, epoch):
-    return [(g[0], epoch, xpub(base + i)) for i, g in enumerate(OLD_GROUPS)]
-
-
-BASE = dict(suite="VS1", label="key-manifest", version=2, authority="phone", user=USER, epoch=1, counter=1,
-            at=NOW * 1000 - 10_000, prev=b"", change=GENESIS, ik=IK1, old=None, signer=PHONE,
-            phones=[(PHONE, SEALING, pub(UPLOAD))], groups=groups(0xA0, 1),
-            grants=[(G1, sha(b"grant one")), (G2, sha(b"grant two"))])
-
-
-def flat(rows):
-    return canon(*[f for row in rows for f in row])
-
-
-def change_message(f, ik_pub):
-    return canon("VS1", "key-change", 2, f["user"], pub(f["old"]), ik_pub, f["epoch"], f["change"], f["prev"])
-
-
-def make(**over):
-    """Encodes and signs one manifest. `*_raw` overrides replace a field's bytes; `cross` its cross-signature."""
-    f = {**BASE, **over}
-    ik_pub = f.get("ik_pub", pub(f["ik"]))
-    cross = b""
-    if f["old"] is not None:
-        cross = f.get("cross", f.get("cross_key", f["old"]).sign(change_message(f.get("cross_fields", f), ik_pub)))
-    fields = [f["suite"], f["label"], f["version"], f["authority"], f["user"], f["epoch"], f["counter"], f["at"],
-              f["prev"], f["change"], ik_pub, f.get("old_pub", pub(f["old"]) if f["old"] else b""), cross, f["signer"],
-              flat(f["phones"]), flat(f["groups"]), flat(f["grants"])]
-    for index, raw in f.get("raw", {}).items():
-        fields[index] = raw
-    body = canon(*fields) + f.get("tail", b"")
-    return canon(body, f.get("signer_key", f["ik"]).sign(body))
-
-
-def step(signed, **over):
-    return dict(prev=sha(signed), **over)
-
-
-m1 = make()
-P2 = step(m1, counter=2, at=BASE["at"] + 1000, change=NONE)
-m2 = make(**P2, groups=groups(0xA0, 1)[:1] + groups(0xC0, 2)[1:], grants=BASE["grants"][:1])
-P3 = step(m2, counter=3, at=BASE["at"] + 2000, change=ROTATION, epoch=2, old=IK1, ik=IK2, groups=groups(0xD0, 3))
-m3 = make(**P3)
-m3c = make(**{**P3, "change": FOR_CAUSE})
-m4 = make(**step(m3, counter=4, at=BASE["at"] + 3000, change=NONE, epoch=2, ik=IK2, groups=groups(0xD0, 3)))
-PH = dict(prev=sha(OLD), counter=2, change=HANDOVER, epoch=2, old=OLD_IK, groups=groups(0xB0, 5))
-h = make(**PH)
-m2_without = make(**P2, groups=BASE["groups"][:1])
-
-
-def marks(rows):
-    return [{"group": g, "group_epoch": str(e), "public_key": k.hex()} for g, e, k in rows]
-
-
-def pin(signed, ik, epoch, counter, at, rows, user=USER):
-    return {"user_id": str(user), "identity_public_key": pub(ik).hex(), "key_epoch": str(epoch), "counter": str(counter),
-            "signed_at_ms": str(at), "manifest_hash": sha(signed).hex(), "groups": marks(rows)}
-
-
-PIN1 = pin(m1, IK1, 1, 1, BASE["at"], BASE["groups"])
-PIN2 = pin(m2, IK1, 1, 2, P2["at"], groups(0xA0, 1)[:1] + groups(0xC0, 2)[1:])
-PIN3 = pin(m3, IK2, 2, 3, P3["at"], P3["groups"])
-PINW = pin(m2_without, IK1, 1, 2, P2["at"], BASE["groups"])
-V1PIN = {"user_id": str(USER), "identity_public_key": pub(OLD_IK).hex(), "key_epoch": "1", "counter": "1",
-         "manifest_hash": sha(OLD).hex(), "signed": OLD.hex()}
-
-
-def first(key=IK1, epoch=1, counter=1, user=USER, print_=None):
-    return {"user_id": str(user), "identity_fingerprint": (print_ or fingerprint(key)).hex(),
-            "min_key_epoch": str(epoch), "min_counter": str(counter)}
-
+from phone_manifest_base import *  # noqa: F403
+from vs1_canon import USER, canon, ed, pub, sha, write, xpub
 
 checks = []
 
 
-def check(name, expect, signed, **against):
-    checks.append({"name": name, "expect": expect, **against, "signed": signed.hex()})
+def check(name, expect, signed, memory=None, **against):
+    """`memory` is what was known before; an accepted check also states the pin that must result."""
+    entry = {"name": name, "expect": expect, **against, "signed": signed.hex()}
+    if expect in ("ok", "rotated", "confirm"):
+        entry["next_pin"] = against["pin"] if memory == "same" else pin(signed, after(memory or start(), MADE[signed]))
+    checks.append(entry)
+
+
+def mem(*steps):
+    memory = start()
+    for signed in steps:
+        memory = after(memory, MADE[signed])
+    return memory
 
 
 def bad(name, reason, signed, **against):
@@ -119,14 +36,15 @@ def bad(name, reason, signed, **against):
 # Accepted.
 check("first use of a new account", "ok", m1, first_use=first())
 check("first use of a later manifest", "ok", m4, first_use=first(IK2, 2, 4))
-check("next manifest", "ok", m2, pin=PIN1)
-check("the identical manifest again", "ok", m2, pin=PIN2)
-check("identity rotated", "rotated", m3, pin=PIN2)
-check("identity rotated for cause", "confirm", m3c, pin=PIN2)
-check("next manifest of the new key epoch", "ok", m4, pin=PIN3)
-check("handover from server keys", "confirm", h, v1_pin=V1PIN)
+check("next manifest", "ok", m2, mem(m1), pin=PIN1)
+check("the identical manifest again", "ok", m2, "same", pin=PIN2)
+check("identity rotated", "rotated", m3, mem(m1, m2), pin=PIN2)
+check("identity rotated for cause", "confirm", m3c, mem(m1, m2), pin=PIN2)
+check("next manifest of the new key epoch", "ok", m4, mem(m1, m2, m3), pin=PIN3)
+check("handover from server keys", "confirm", h, OLD_MEMORY, v1_pin=V1PIN)
 check("a group left out, then listed again unchanged", "ok",
-      make(**step(m2_without, counter=3, at=P2["at"], change=NONE)), pin=PINW)
+      make(**step(m2_without, counter=3, at=P2["at"], change=NONE)), mem(m1, m2_without), pin=PINW)
+check("rotation that leaves a group out", "rotated", m3w, mem(m1, m2), pin=PIN2)
 check("signed one day ahead of the clock", "ok", make(at=NOW * 1000 + DAY), first_use=first())
 # Versions and domain separation.
 bad("version 3", "unknown_version", make(version=3))
@@ -184,18 +102,43 @@ bad("handover skips a key epoch", "broken_chain", make(**{**PH, "epoch": 3}), v1
 bad("handover from a key that is not pinned", "broken_chain", make(**{**PH, "old": IK3}), v1_pin=V1PIN)
 bad("handover marked as a rotation", "broken_chain", make(**{**PH, "change": ROTATION}), v1_pin=V1PIN)
 bad("handover keeps an old group key", "group_rollback", make(**{**PH, "groups": OLD_GROUPS}), v1_pin=V1PIN)
-bad("handover uses the queue-signing key", "broken_chain", make(**PH | {"phones": [(PHONE, SEALING, QSK)]}), v1_pin=V1PIN)
+bad("handover keeps an old group key under a new epoch", "key_reuse",
+    make(**{**PH, "groups": [(g, 5, k) for g, _, k in OLD_GROUPS]}), v1_pin=V1PIN)
+bad("handover uses the queue-signing key", "key_reuse", make(**PH | {"phones": [(PHONE, SEALING, QSK)]}), v1_pin=V1PIN)
 bad("handover of another account", "wrong_user", make(**PH, user=OTHER), v1_pin=V1PIN)
 bad("old pin does not match the old manifest", "broken_chain", h, v1_pin={**V1PIN, "manifest_hash": sha(b"x").hex()})
 bad("old-format manifest offered as the handover", "downgrade", OLD, v1_pin=V1PIN)
 # Group keys.
 bad("group epoch goes down", "group_rollback",
-    make(**{**P3, "change": NONE, "old": None, "epoch": 1, "ik": IK1, "groups": groups(0xA0, 1)}), pin=PIN2)
+    make(**{**P3, "change": NONE, "old": None, "epoch": 1, "ik": IK1, "groups": groups(0xA0, 1), "phones": BASE["phones"]}), pin=PIN2)
 bad("group key replaced in the same epoch", "group_rollback", make(**P2, groups=groups(0xC0, 1)), pin=PIN1)
-bad("old group key under a higher epoch", "group_rollback", make(**P2, groups=groups(0xA0, 2)), pin=PIN1)
+bad("old group key under a higher epoch", "key_reuse", make(**P2, groups=groups(0xA0, 2)), pin=PIN1)
 bad("rotation keeps a group epoch", "group_rollback", make(**{**P3, "groups": groups(0xD0, 2)}), pin=PIN2)
 bad("a group left out, then listed with another key", "group_rollback",
     make(**step(m2_without, counter=3, at=P2["at"], change=NONE, groups=groups(0xC0, 1))), pin=PINW)
+bad("rotation keeps group keys and epochs", "group_rollback", make(**{**P3, "groups": MADE[m2]["groups"]}), pin=PIN2)
+A, B = MADE[m1]["groups"], MADE[m2]["groups"]
+bad("group key A, then B, then A again", "key_reuse",
+    make(**P2B, groups=[A[0], (A[1][0], 3, A[1][2]), B[2]]), pin=PIN2)
+bad("group key A comes back at a rotation", "key_reuse",
+    make(**{**P3, "groups": groups(0xD0, 3)[:1] + [(A[1][0], 3, A[1][2])] + groups(0xD0, 3)[2:]}), pin=PIN2)
+bad("group takes the old key of another group", "key_reuse",
+    make(**P2B, groups=[A[0], (A[1][0], 3, A[2][2]), B[2]]), pin=PIN2)
+bad("group left out of a rotation, then listed with its old key", "group_rollback",
+    make(**step(m3w, counter=4, at=P3["at"], change=NONE, epoch=2, ik=IK2, phones=PHONES2, groups=[A[0]])), pin=PIN3W)
+# Phone and identity keys.
+BASE_PHONE = BASE["phones"][0]
+for label, row in {"id": (G2, *BASE_PHONE[1:]), "sealing key": (PHONE, xpub(0x99), BASE_PHONE[2]),
+                   "upload key": (PHONE, BASE_PHONE[1], pub(ed(0x79)))}.items():
+    bad(f"phone {label} changed without a key change", "phone_changed", make(**P2, phones=[row], signer=row[0]), pin=PIN1)
+for kind, number in {"rotation": ROTATION, "rotation for cause": FOR_CAUSE}.items():
+    for label, row in {"sealing key": (PHONE, BASE_PHONE[1], PHONES2[0][2]), "upload key": (PHONE, PHONES2[0][1], BASE_PHONE[2])}.items():
+        bad(f"{kind} keeps the {label}", "key_reuse", make(**{**P3, "change": number, "phones": [row]}), pin=PIN2)
+bad("rotation back to an earlier identity key", "key_reuse",
+    make(**step(m3, counter=4, at=P3["at"], change=ROTATION, epoch=3, old=IK2, ik=IK1, groups=groups(0x60, 9),
+                phones=[(PHONE, xpub(0x9A), pub(ed(0x7A)))])), pin=PIN3)
+bad("handover uses an old group key as the sealing key", "key_reuse",
+    make(**PH | {"phones": [(PHONE, OLD_GROUPS[0][2], pub(UPLOAD))]}), v1_pin=V1PIN)
 # Order, duplicates, lists.
 g0, g1 = BASE["groups"][0], BASE["groups"][1]
 for label, rows in {"groups out of order": [g1, g0], "duplicate group": [g0, g0], "unknown group": [("zzz", 1, g0[2])],
@@ -244,6 +187,10 @@ bad("truncated", "malformed", m1[:-1])
 bad("empty", "malformed", b"")
 
 
+def rows(groups_):
+    return [{"group": g, "group_epoch": str(e), "public_key": k.hex()} for g, e, k in groups_]
+
+
 def described(name, signed, **over):
     f = {**BASE, **over}
     return {"name": name, "user_id": str(f["user"]), "key_epoch": str(f["epoch"]), "counter": str(f["counter"]),
@@ -252,7 +199,7 @@ def described(name, signed, **over):
             "previous_identity_seed": f["old"].private_bytes_raw().hex() if f["old"] else "",
             "signing_phone_id": str(f["signer"]),
             "phones": [{"phone_id": str(i), "sealing_key": x.hex(), "upload_key": e.hex()} for i, x, e in f["phones"]],
-            "groups": marks(f["groups"]), "grants": [{"grant_id": str(i), "hash": x.hex()} for i, x in f["grants"]],
+            "groups": rows(f["groups"]), "grants": [{"grant_id": str(i), "hash": x.hex()} for i, x in f["grants"]],
             "signed": signed.hex()}
 
 

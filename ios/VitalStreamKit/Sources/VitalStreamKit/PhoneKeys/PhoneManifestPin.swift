@@ -1,7 +1,7 @@
 import Foundation
 
-/// What is kept from the last accepted manifest. `groups` holds the newest key ever seen for each group, also of groups
-/// the last manifest no longer lists, so a group cannot come back with an older key.
+/// What is kept from the last accepted manifest. `groups` holds the newest key ever seen for each group, and
+/// `usedKeys` the SHA-256 of every public key ever seen.
 public struct PhoneManifestPin: Equatable, Sendable {
     public let userId: UUID
     public let identityKey: Data
@@ -9,5 +9,7 @@ public struct PhoneManifestPin: Equatable, Sendable {
     public let counter: Int64
     public let signedAtMs: Int64
     public let manifestHash: Data
-    public let groups: [ManifestGroupKey]
+    public let phone: ManifestPhone
+    public let groups: [GroupKeyMark]
+    public let usedKeys: Set<Data>
 }
