@@ -5,13 +5,20 @@ export const matches = (name, query) => name.toLowerCase().includes(query.trim()
 /** Hides and unchooses the types the query does not name, opens the groups it finds; returns how many types are left. */
 export function filter(groups, query) {
   const searching = query.trim() !== "";
+  const types = groups.flatMap((group) => [...group.querySelectorAll(".picker-type")]);
+  const choices = types.map((type) => type.querySelector("input"));
+
+  // A choice the search hides is not submitted, but comes back with its type unless another was made.
+  const current = choices.find((choice) => choice.checked) ?? choices.find((choice) => choice.remembered);
+  types.forEach((type, i) => {
+    type.hidden = !matches(type.querySelector(".picker-name").textContent, query);
+    choices[i].checked = choices[i] === current && !type.hidden;
+    choices[i].remembered = choices[i] === current && type.hidden;
+  });
   let left = 0;
   for (const group of groups) {
     let shown = 0;
     for (const type of group.querySelectorAll(".picker-type")) {
-      const choice = type.querySelector("input");
-      type.hidden = !matches(type.querySelector(".picker-name").textContent, query);
-      choice.checked = choice.checked && !type.hidden;
       shown += type.hidden ? 0 : 1;
     }
 

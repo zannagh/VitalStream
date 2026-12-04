@@ -83,6 +83,16 @@ body {
   padding: 0 1rem;
 }
 
+/* Only for screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .skip {
   position: absolute;
   left: -100rem;

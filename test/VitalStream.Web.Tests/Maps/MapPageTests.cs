@@ -115,6 +115,7 @@ public sealed class MapPageTests
         Assert.Contains("Nothing was recorded", before.Text, StringComparison.Ordinal);
         Assert.Contains("value=\"1970-01-01\"", after.Html, StringComparison.Ordinal);
         Assert.Contains(">Arrived<", after.Html, StringComparison.Ordinal);
+        Assert.Contains("Position<span class=\"sr-only\"> of Arrived at 00:00:00</span>", after.Html, StringComparison.Ordinal);
         Assert.Contains("<details class=\"fold\"><summary>What happened", after.Html.Replace("\n", string.Empty, StringComparison.Ordinal).Replace("    ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.Null(after.Location);
     }

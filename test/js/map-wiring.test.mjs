@@ -16,6 +16,10 @@ class Element {
   getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 400 }; }
 
   setPointerCapture() {}
+
+  setAttribute(name, value) { this.attributes = { ...this.attributes, [name]: value }; }
+
+  focus() { Element.focused = this; }
 }
 
 const requested = [];
@@ -110,7 +114,7 @@ test("the wheel moves the page and zooms the map only with Ctrl or Command", () 
   assert.equal(held, 2);
 });
 
-test("Try again shows only with failed images, and asks for them again", async () => {
+test("Try again stays in place, works only with failed images, and the pressed button never takes the focus with it", async () => {
   requested.length = 0;
   const images = [];
   const stub = globalThis.Image;
@@ -119,13 +123,18 @@ test("Try again shows only with failed images, and asks for them again", async (
   createMap(root);
   assert.equal(parts.retry.hidden, true);
   parts.load.fire("click");
+  assert.equal(Element.focused, parts.canvas);
   await rested();
   const first = requested.length;
+  assert.deepEqual([parts.retry.hidden, parts.retry.attributes["aria-disabled"]], [false, "true"]);
+  parts.retry.fire("click");
+  await rested();
+  assert.equal(requested.length, first);
   images.forEach((image) => image.onerror());
-  assert.equal(parts.retry.hidden, false);
+  assert.equal(parts.retry.attributes["aria-disabled"], "false");
   parts.retry.fire("click");
   await rested();
   globalThis.Image = stub;
   assert.equal(requested.length, 2 * first);
-  assert.equal(parts.retry.hidden, true);
+  assert.deepEqual([parts.retry.hidden, parts.retry.attributes["aria-disabled"]], [false, "true"]);
 });

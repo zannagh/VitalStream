@@ -14,7 +14,7 @@
                     @if (line.IsPlace)
                     {
                         <details class="quiet">
-                            <summary>Position</summary>
+                            <summary>Position<span class="sr-only"> of @line.Title at @line.ExactTime</span></summary>
                             <span class="meta"><bdi>@line.Detail</bdi></span>
                         </details>
                     }

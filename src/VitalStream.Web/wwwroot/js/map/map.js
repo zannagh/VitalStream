@@ -33,8 +33,10 @@ class LocationMap {
   }
 
   retryImages() {
-    this.layer?.retry();
-    this.moved();
+    if (this.layer !== null && this.layer.failed() > 0) {
+      this.layer.retry();
+      this.moved();
+    }
   }
 
   resize() {
@@ -71,7 +73,9 @@ class LocationMap {
     }
 
     if (retry) {
-      retry.hidden = this.layer === null || this.layer.failed() === 0;
+      // Stays in its place once there are images, so that neither the map nor the focus moves.
+      retry.hidden = this.layer === null;
+      retry.setAttribute("aria-disabled", String(this.layer === null || this.layer.failed() === 0));
     }
   }
 
@@ -129,6 +133,7 @@ export function createMap(root) {
   find("load")?.addEventListener("click", () => {
     map.loadImages();
     find("consent").hidden = true;
+    parts.canvas.focus({ preventScroll: true });
     find("load").hidden = true;
   });
   find("retry")?.addEventListener("click", () => map.retryImages());
