@@ -60,7 +60,7 @@ import Testing
         #expect(started.stopAt == harness.now.addingTimeInterval(5 * 60))
 
         harness.advance(4 * 60)
-        harness.send(.motion(MotionSample(kind: .walking, confidence: .high, start: harness.now)))
+        harness.send(.motion(MotionSample(kind: .stationary, confidence: .high, start: harness.now)))
         #expect(harness.advance(4 * 60 + 59).mode == .session(balanced))
 
         let stopped = harness.advance(1)
@@ -68,16 +68,51 @@ import Testing
         #expect(stopped.region != nil)
     }
 
-    @Test func stationaryAndSlowSpeedStopAtOnceButUnknownSpeedDoesNot() {
+    @Test func aSteadyWalkWithoutNewMotionReportsKeepsGoing() {
         var harness = RulesHarness()
         harness.wake(for: 60)
-        #expect(harness.send(.stationary).mode == .batterySaver)
 
-        harness.advance(600)
-        harness.wake(for: 600)
-        #expect(harness.send(.fix(RulesHarness.point(5, 0, speed: -1))).mode == .session(balanced))
-        #expect(harness.send(.fix(RulesHarness.point(10, 0, speed: 0.6))).mode == .session(balanced))
-        #expect(harness.send(.fix(RulesHarness.point(11, 0, speed: 0.4))).mode == .batterySaver)
+        // Motion reports come only when the activity changes; the walking sample still holds.
+        #expect(harness.advance(301).mode == .session(balanced))
+        #expect(harness.advance(1800).mode == .session(balanced))
+    }
+
+    @Test func aStationaryReportStopsAtOnce() {
+        var harness = RulesHarness()
+        harness.wake(for: 60)
+
+        #expect(harness.send(.stationary).mode == .batterySaver)
+    }
+
+    @Test func aShortWaitAtATrafficLightDoesNotStop() {
+        var harness = RulesHarness(preset: .detailed)
+        harness.wake(for: 60)
+
+        harness.send(.fix(RulesHarness.point(5, 0, speed: 0.2)))
+        harness.advance(60)
+        harness.send(.motion(MotionSample(kind: .walking, confidence: .high, start: harness.now)))
+        #expect(harness.send(.fix(RulesHarness.point(6, 0, speed: 1.2))).mode != .batterySaver)
+    }
+
+    @Test func slowSpeedStopsAfterTheStopTime() {
+        var harness = RulesHarness()
+        harness.wake(for: 60)
+
+        let slow = harness.send(.fix(RulesHarness.point(5, 0, speed: 0.2)))
+        #expect(slow.stopAt == harness.now.addingTimeInterval(300))
+        harness.send(.fix(RulesHarness.point(5, 1, speed: -1)))
+        #expect(harness.advance(299).mode == .session(balanced))
+        #expect(harness.advance(1).mode == .batterySaver)
+    }
+
+    @Test func aFixOfUnknownAccuracyIsIgnored() {
+        var harness = RulesHarness()
+        harness.wake(for: 60, fix: RulesHarness.point(10, 10))
+
+        harness.send(.fix(RulesHarness.point(500, 500, accuracy: -1, speed: 0)))
+
+        #expect(harness.engine.state.session?.slowSince == nil)
+        #expect(harness.send(.stationary).region == DepartureRegion(around: RulesHarness.point(10, 10)))
     }
 
     @Test func aRestartAfterAStopNeedsThreeMinutesAfterTheStop() {
@@ -93,21 +128,19 @@ import Testing
         #expect(harness.advance(1).mode == .session(balanced))
     }
 
-    @Test func aSessionLastsAtMostThreeHours() throws {
-        var harness = RulesHarness()
-        let rule = try ActivityRule(
-            kinds: [.running], accuracy: .tenMeters, spacing: TrackingSpacing(seconds: 10, meters: 15),
-            stopAfterMinutes: 5, dailyCapMinutes: 300)
-        harness.send(.settings(try LocationRuleSettings(preset: .custom, customRule: rule)))
-        harness.wake(moving: .running, for: 60)
-
-        for _ in 0..<44 {
-            harness.send(.motion(MotionSample(kind: .running, confidence: .high, start: harness.now)))
-            harness.advance(4 * 60)
+    @Test func aSessionLastsAtMostThreeHoursAndRestingTimeIsNotCounted() {
+        var harness = RulesHarness(preset: .detailed)
+        harness.wake(for: 60)
+        for accuracy in [5.0, 65] {
+            for _ in 0..<5 {
+                harness.advance(10)
+                harness.send(.fix(RulesHarness.point(0, 0, accuracy: accuracy)))
+            }
         }
-        harness.send(.motion(MotionSample(kind: .running, confidence: .high, start: harness.now)))
-        #expect(harness.advance(4 * 60 - 1).mode != .batterySaver)
+        #expect(harness.send(.tick).mode == .resting)
+
+        #expect(harness.advance(3 * 3600 - 101).mode == .resting)
         #expect(harness.advance(1).mode == .batterySaver)
-        #expect(harness.engine.state.usage.seconds == 3 * 3600)
+        #expect(harness.engine.state.usage.seconds == 100)
     }
 }

@@ -19,36 +19,73 @@ extension LocationRulesEngine {
         return nil
     }
 
-    func remainingCap(of rule: ActivityRule, at now: Date) -> TimeInterval {
-        let used = state.usage.seconds(on: LocalDay(now, calendar: calendar))
+    func remainingCap(of rule: ActivityRule, at date: Date) -> TimeInterval {
+        let used = state.usage.seconds(on: LocalDay(date, calendar: calendar))
         return TimeInterval(rule.dailyCapMinutes * 60) - used
     }
 
-    func stopTime(of session: ActiveSession, rule: ActivityRule, at now: Date) -> Date {
-        let noMotion = session.lastMotion.addingTimeInterval(TimeInterval(rule.stopAfterMinutes * 60))
-        let longest = session.start.addingTimeInterval(ActiveSession.maxDuration)
-        let cap = now.addingTimeInterval(remainingCap(of: rule, at: now))
-        return min(noMotion, longest, cap)
+    /// While resting only the Battery saver sources run, so the time does not count towards the cap.
+    func isResting(_ session: ActiveSession, rule: ActivityRule) -> Bool {
+        rule.plan(relaxedBy: session.spacing.steps) == nil
     }
 
-    func shouldStop(_ session: ActiveSession, at now: Date) -> Bool {
-        guard let rule = state.settings.activeRule, fallback(at: now) == nil else {
+    /// When the session ends if nothing new arrives: no motion, slow for the rule's stop time, 3 h, or the cap.
+    func stopTime(of session: ActiveSession, rule: ActivityRule) -> Date {
+        let stopAfter = TimeInterval(rule.stopAfterMinutes * 60)
+        var times = [session.lastMotion.addingTimeInterval(stopAfter), session.start.addingTimeInterval(ActiveSession.maxDuration)]
+        if let slowSince = session.slowSince {
+            times.append(slowSince.addingTimeInterval(stopAfter))
+        }
+        if !isResting(session, rule: rule) {
+            let counted = session.countedUntil
+            let cap = counted.addingTimeInterval(remainingCap(of: rule, at: counted))
+            let midnight = LocalDay.nextStart(after: counted, calendar: calendar)
+            times.append(cap < midnight ? cap : midnight.addingTimeInterval(TimeInterval(rule.dailyCapMinutes * 60)))
+        }
+        return times.min() ?? session.start
+    }
+
+    func shouldStop(at now: Date) -> Bool {
+        guard let session = state.session, let rule = state.settings.activeRule, fallback(at: now) == nil else {
             return true
         }
-        return now >= stopTime(of: session, rule: rule, at: now)
+        return now >= stopTime(of: session, rule: rule)
     }
 
-    mutating func countUsage(until now: Date) {
-        guard let session = state.session else {
-            return
+    /// Counts the time since the last input, and ends the session at its stop time if that has passed; true when it
+    /// ended. A late input (a relaunch, a suspended app) does not count the time after the stop.
+    mutating func settle(at now: Date) -> Bool {
+        guard var session = state.session, let rule = state.settings.activeRule else {
+            return false
         }
-        state.usage.add(from: session.countedUntil, to: now, calendar: calendar)
-        state.session?.countedUntil = max(session.countedUntil, now)
+        if let moved = state.motion.lastMotion(of: rule.kinds, at: now) {
+            session.lastMotion = max(session.lastMotion, min(moved, now))
+        }
+        state.session = session
+        let stopAt = stopTime(of: session, rule: rule)
+        let end = min(now, stopAt)
+        if !isResting(session, rule: rule) {
+            state.usage.add(from: session.countedUntil, to: end, calendar: calendar)
+        }
+        state.session?.countedUntil = max(session.countedUntil, end)
+        guard now >= stopAt else {
+            return false
+        }
+        stop(at: end)
+        return true
     }
 
-    mutating func stop(at now: Date) {
+    /// After the clock went back, no remembered moment may lie in the future.
+    mutating func clampToClock(_ now: Date) {
+        if let lastStop = state.lastStop, lastStop > now {
+            state.lastStop = now
+        }
+        state.session?.clamp(to: now)
+    }
+
+    mutating func stop(at time: Date) {
         state.session = nil
-        state.lastStop = now
+        state.lastStop = time
     }
 
     mutating func startIfActive(at now: Date) {
@@ -72,7 +109,7 @@ extension LocationRulesEngine {
                 mode: .batterySaver, fallback: held, stopAt: nil, nextCheck: held == .dailyCap ? midnight : nil,
                 region: wantsRegion && tracking ? region : nil)
         }
-        let stopAt = stopTime(of: session, rule: rule, at: now)
+        let stopAt = stopTime(of: session, rule: rule)
         let plan = rule.plan(relaxedBy: session.spacing.steps)
         return LocationRulesDecision(
             mode: plan.map(LocationRulesMode.session) ?? .resting, fallback: nil, stopAt: stopAt,

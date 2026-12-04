@@ -1,10 +1,11 @@
 import Foundation
 
 /// When one of `kinds` is under way, record with `accuracy` and `spacing`; stop after `stopAfterMinutes` without
-/// motion; record at most `dailyCapMinutes` per local day. Custom rules come from these fixed choices only.
+/// motion; record at most `dailyCapMinutes` per local day. Custom rules come from these fixed choices only and
+/// never ask for more than Detailed: spacing of at least 10 s and 15 m, and at most 180 minutes a day.
 public struct ActivityRule: Codable, Equatable, Sendable {
     public static let stopAfterRange = 1...30
-    public static let dailyCapRange = 1...1440
+    public static let dailyCapRange = 1...180
     static let footAndBike: Set<ActivityKind> = [.walking, .running, .cycling]
     static let presetStopAfterMinutes = 5
 

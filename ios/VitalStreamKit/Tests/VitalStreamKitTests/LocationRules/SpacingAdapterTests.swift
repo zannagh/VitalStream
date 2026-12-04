@@ -29,10 +29,10 @@ import Testing
         var harness = started()
         let jitter = [(0.0, 0.0), (2, 1), (-1, 2), (1, -2), (0, 1)]
 
-        #expect(feed(&harness, jitter.dropLast().map { RulesHarness.point($0.0, $0.1, speed: 0.6) })?.mode == .session(detailed))
-        #expect(feed(&harness, [RulesHarness.point(0, 1, speed: 0.6)])?.mode == .session(balanced))
+        #expect(feed(&harness, jitter.dropLast().map { RulesHarness.point($0.0, $0.1, speed: 0) })?.mode == .session(detailed))
+        #expect(feed(&harness, [RulesHarness.point(0, 1, speed: 0)])?.mode == .session(balanced))
 
-        let resting = feed(&harness, jitter.map { RulesHarness.point($0.0 * 10, $0.1 * 10, accuracy: 65, speed: 0.6) })
+        let resting = feed(&harness, jitter.map { RulesHarness.point($0.0 * 10, $0.1 * 10, accuracy: 65, speed: 0) })
         #expect(resting?.mode == .resting)
         #expect(resting?.region != nil)
         #expect(resting?.stopAt != nil)
@@ -80,11 +80,19 @@ import Testing
 
     @Test func aRestingSessionWakesBackUpWhenItLeavesTheSpot() {
         var harness = started()
-        feed(&harness, (0..<10).map { _ in RulesHarness.point(0, 0, accuracy: 65) })
+        feed(&harness, (0..<10).map { RulesHarness.point(0, 0, accuracy: $0 < 5 ? 5 : 65) })
         #expect(harness.engine.state.session?.spacing.steps == 2)
 
         let woke = harness.send(.wake(.regionExit, fix: RulesHarness.point(200, 0, accuracy: 65), motionHistory: []))
         #expect(woke.mode == .session(balanced))
+    }
+
+    @Test func onePoorFixDoesNotRelaxAWalk() {
+        var harness = started()
+        let walk = (1...5).map { RulesHarness.point(Double($0) * 14, 0, accuracy: $0 == 5 ? 80 : 5, speed: 1.4) }
+
+        #expect(feed(&harness, walk)?.mode == .session(detailed))
+        #expect(harness.engine.state.session?.spacing.steps == 0)
     }
 
     @Test func aBalancedSessionRestsAfterOneStep() {

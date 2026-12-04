@@ -1,7 +1,7 @@
 import Foundation
 
-/// Relaxes a session while its points bunch up. When the last `window` points lie within max(their accuracy,
-/// `minimumSpread`) of each other, it steps down one level; it steps back up only when a point lands more than
+/// Relaxes a session while its points bunch up. Fixes worse than the usable accuracy are skipped. When the last
+/// `window` points lie within max(their accuracy, `minimumSpread`) of each other, it steps down one level; it steps back up only when a point lands more than
 /// twice that distance from the bunch's centre, and a new step down needs `window` fresh points, so it cannot flap.
 public struct SpacingAdapter: Codable, Equatable, Sendable {
     public static let window = 5
@@ -15,9 +15,10 @@ public struct SpacingAdapter: Codable, Equatable, Sendable {
 
     public init() {}
 
-    /// Takes the next point and says whether `steps` changed. `maxSteps` is how far the rule may relax.
-    public mutating func observe(_ fix: LocationFix, maxSteps: Int) -> Bool {
-        guard fix.accuracy >= 0 else {
+    /// Takes the next point and says whether `steps` changed. `maxSteps` is how far the rule may relax;
+    /// `maxAccuracy` is the worst accuracy (m) still used.
+    public mutating func observe(_ fix: LocationFix, maxSteps: Int, maxAccuracy: Double) -> Bool {
+        guard fix.accuracy >= 0, fix.accuracy <= maxAccuracy else {
             return false
         }
         if steps > 0, let anchor, fix.distance(to: anchor) > 2 * threshold {
