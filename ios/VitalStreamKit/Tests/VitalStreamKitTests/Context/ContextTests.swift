@@ -12,11 +12,11 @@ import Testing
         return FileContextEventLog(url: directory.appendingPathComponent("events.json"), now: { now })
     }
 
-    private static func place(_ time: Date = Date()) -> ContextEvent {
+    static func place(_ time: Date = Date()) -> ContextEvent {
         ContextEvent(time: time, location: LocationPayload(latitude: 1.234567, longitude: 2.345678, accuracyMeters: 20.4, source: .significantChange))
     }
 
-    private static func wifi(_ event: DeviceEventPayload.Event = .wifiConnected) -> ContextEvent {
+    static func wifi(_ event: DeviceEventPayload.Event = .wifiConnected) -> ContextEvent {
         ContextEvent(time: Date(), device: DeviceEventPayload(event: event, network: "ab12cd34ef56", networkIsName: false))
     }
 
@@ -264,7 +264,8 @@ import Testing
         let seen = Locked<[Bool]>([])
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: FakeHealthSource([:]), states: fixture.states,
-            now: { FakeSyncServer.now }, onContextAllowed: { value in seen.withLock { $0.append(value) } }, wait: { _ in })
+            now: { FakeSyncServer.now },
+            onContextAllowed: { report in report.apply { seen.withLock { $0.append(report.allowed) } } }, wait: { _ in })
         _ = try await engine.run()
         fixture.change { $0.keys.groups["location"] = .init(); $0.keys.groups["device"] = .init(); $0.counter += 1 }
         _ = try await engine.run()

@@ -6,4 +6,6 @@ public enum DeviceSessionError: Error, Equatable, Sendable {
     /// 409: possibly another proposed secret is pending on the server, which means a copy of the current secret is in
     /// use, or the endpoint itself conflicts.
     case conflict
+    /// The caller no longer wanted the request when its turn came: nothing was sent.
+    case withdrawn
 }

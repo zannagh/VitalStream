@@ -22,7 +22,8 @@ jobs:
   build:
     name: Build & Test
     runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').build) || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    # 25 minutes: the tests grew, and the job took up to 11 of the 15 minutes it had.
+    timeout-minutes: 25
     services:
       # Throwaway server for the Postgres tests. It only lives as long as the job and holds synthetic data, so it
       # accepts connections without a password instead of having one written down here.
