@@ -61,7 +61,7 @@ enum PhoneManifestSigner {
             else {
                 throw PhoneManifestSigningError.nothingToCorrect
             }
-            let atMs = try PhoneManifestSlotRules.correctionTime(slot, nowMs: clock.nowMs)
+            let atMs = try PhoneManifestSlotRules.correctionTime(slot, nowMs: clock.nowMs, floorMs: last.notBeforeMs)
             let run = slot.unconfirmed + [try makeSigned(try correction(after: last, atMs: atMs, clock), identityKey, nil)]
             _ = try PhoneManifestSlotRules.nextPin(run, userId, after: slot.base, now: clock.now)
             slot.unconfirmed = run
@@ -107,7 +107,7 @@ enum PhoneManifestSigner {
         }
     }
 
-    /// The same content at `atMs`. The owner is asked even when the server agrees.
+    /// The same content at `atMs`. The owner is asked even when the server agrees, with today and that date apart.
     private static func correction(after last: PhoneManifestPin, atMs: Int64, _ clock: SigningClock) throws -> PhoneManifest {
         var reasons: [SigningTimeReason] = []
         if case .ask(_, let found) = SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: clock.nowMs) {
@@ -117,8 +117,8 @@ enum PhoneManifestSigner {
             userId: last.userId, keyEpoch: last.keyEpoch, counter: last.counter + 1, signedAtMs: atMs,
             previousHash: last.manifestHash, change: .timeCorrection, identityKey: last.identityKey,
             signingPhoneId: last.phone.phoneId, phones: [last.phone], groups: last.listed, grants: last.grants)
-        try requireYes(TimeQuestion(purpose: .correction, shownAtMs: atMs, reasons: reasons, counter: correction.counter,
-                                    askedAtMs: clock.nowMs, manifestDigest: try digest(correction, nil)), clock)
+        try requireYes(TimeQuestion(purpose: .correction, shownAtMs: clock.nowMs, reasons: reasons, counter: correction.counter,
+                                    askedAtMs: clock.nowMs, manifestDigest: try digest(correction, nil), datedAtMs: atMs), clock)
         return correction
     }
 

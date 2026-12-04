@@ -120,7 +120,8 @@ one locked slot per account:
 3. Signing the same manifest again returns the same bytes, while it waits and among the kept confirmed ones. A different
    manifest with a waiting counter is refused.
 4. Up to 16 manifests may wait for the server. Each new one, a rotation for cause too, builds on the last waiting one,
-   and all of them are sent together. Confirming one confirms those before it and moves the pin on.
+   and they are sent together up to the first future-dated one that has no correction after it: that one and those
+   after it go only with their correction. Confirming one confirms those before it and moves the pin on.
 5. It keeps the last 17 confirmed manifests. If the server loses some, the phone sends the same bytes again, never
    newly signed ones. After a crash it sends the waiting bytes as stored.
 
@@ -182,8 +183,9 @@ checks it as a whole. If manifests that are not future-dated wait before the fut
 and names them; they go to the server alone first. Once the server confirms them, the correction covers only the future
 ones. If 16 future manifests wait, signing another asks for the correction, not for the server.
 
-**The correction's time** is the phone's clock, or the last good manifest's time if that is later (at most a day ahead,
-or it would not be good). If a future manifest is then less than a day after it, no time fits, and the phone says so
+**The correction's time** is the phone's clock, or if later the last good manifest's time (at most a day ahead, or it
+would not be good), a waiting earlier correction's time, or the handover's lower bound. The owner is shown today by
+the phone's clock and, apart from it, the date the correction will carry. If a future manifest is then less than a day after it, no time fits, and the phone says so
 instead of signing a correction no device would accept.
 
 

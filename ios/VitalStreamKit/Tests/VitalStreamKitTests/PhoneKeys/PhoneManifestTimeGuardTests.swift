@@ -77,6 +77,9 @@ struct PhoneManifestTimeGuardTests {
         #expect(!yes.covers(asked, nowMs: 1_700_001))
         let other = TimeQuestion(purpose: .signing, shownAtMs: 9_000_000, reasons: [.longAgo], counter: 5, askedAtMs: 1_000_000)
         #expect(!yes.covers(other, nowMs: 1_100_000))
+        let laterDate = TimeQuestion(purpose: .signing, shownAtMs: 9_000_000, reasons: [.longAgo], counter: 4, askedAtMs: 1_000_000,
+                                     datedAtMs: 9_600_001)
+        #expect(!yes.covers(laterDate, nowMs: 1_100_000))
     }
 
     @Test func aSeventeenthFutureManifestIsNotSigned() throws {
