@@ -24,17 +24,14 @@ struct PhoneSlotSealer: Sendable {
     }
 
     /// The phone's Secure Enclave key, kept as its wrapped form in `keyFile`, which only this phone's Secure Enclave can
-    /// use. Created when the file is missing; no Keychain item and no prompt. The slot folder holds the file too.
+    /// use. Made only when the file does not exist, under the file's lock, so two processes end up with one key; no
+    /// Keychain item and no prompt. A file that cannot be read now throws `slotKeyUnavailable`, never a new key.
     static func secureEnclave(keyFile: URL) throws -> PhoneSlotSealer {
-        let key: SecureEnclave.P256.KeyAgreement.PrivateKey
-        if let wrapped = try? Data(contentsOf: keyFile) {
-            guard let loaded = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: wrapped) else {
-                throw PhoneManifestSigningError.slotUnreadable
-            }
-            key = loaded
-        } else {
-            key = try SecureEnclave.P256.KeyAgreement.PrivateKey()
-            try key.dataRepresentation.write(to: keyFile, options: [.atomic, .withoutOverwriting])
+        let wrapped = try PhoneSlotKeyFile.loadOrCreate(keyFile) {
+            try SecureEnclave.P256.KeyAgreement.PrivateKey().dataRepresentation
+        }
+        guard let key = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: wrapped) else {
+            throw PhoneManifestSigningError.slotUnreadable
         }
         return PhoneSlotSealer(publicKey: key.publicKey) { try key.sharedSecretFromKeyAgreement(with: $0) }
     }
@@ -47,14 +44,18 @@ struct PhoneSlotSealer: Sendable {
     }
 
     /// Throws `slotUnreadable` for anything this key cannot open: another key, another account's file, or changed bytes.
+    /// An error of the key agreement itself, such as a Secure Enclave not ready yet, is thrown as it is: try again later.
     func open(_ sealed: Data, context: Data) throws -> Data {
-        do {
-            let ephemeral = try P256.KeyAgreement.PublicKey(x963Representation: sealed.prefix(Self.publicKeySize))
-            let box = try ChaChaPoly.SealedBox(combined: sealed.dropFirst(Self.publicKeySize))
-            return try ChaChaPoly.open(box, using: key(try agree(ephemeral), ephemeral), authenticating: context)
-        } catch {
+        guard let ephemeral = try? P256.KeyAgreement.PublicKey(x963Representation: sealed.prefix(Self.publicKeySize)),
+              let box = try? ChaChaPoly.SealedBox(combined: sealed.dropFirst(Self.publicKeySize))
+        else {
             throw PhoneManifestSigningError.slotUnreadable
         }
+        let secret = try agree(ephemeral)
+        guard let plain = try? ChaChaPoly.open(box, using: key(secret, ephemeral), authenticating: context) else {
+            throw PhoneManifestSigningError.slotUnreadable
+        }
+        return plain
     }
 
     private func key(_ secret: SharedSecret, _ ephemeral: P256.KeyAgreement.PublicKey) -> SymmetricKey {

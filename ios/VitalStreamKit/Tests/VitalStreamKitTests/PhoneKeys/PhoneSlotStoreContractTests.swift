@@ -16,7 +16,7 @@ final class PhoneSlotStoreContractTests {
         var accounts: [UUID: PhoneManifestSlot] = [:]
         for slot in Self.slots() {
             let user = UUID()
-            try writing.create(user, base: .newAccount)
+            try writing.createNewAccount(try #require(NoServerManifest(userId: user, manifestStatus: 409)))
             try writing.update(user) { $0 = slot }
             accounts[user] = slot
         }
@@ -58,7 +58,7 @@ final class PhoneSlotStoreContractTests {
         ]
     }
 
-    private static func pin() -> PhoneManifestPin {
+    static func pin(floorMs: Int64? = 1_767_225_000_000, usedKeys: Int = 3000) -> PhoneManifestPin {
         let step = ManifestStep(counter: 41, signedAtMs: 1_767_225_600_000, change: .rotationForCause, identityChanged: true,
                                 phoneChanged: true, groupsChanged: ["sleep", "vitals"], grantsAdded: [UUID()], grantsRemoved: [UUID(), UUID()])
         let correction = ManifestStep(counter: 42, signedAtMs: 1_767_225_700_000, change: .timeCorrection, identityChanged: false,
@@ -68,8 +68,8 @@ final class PhoneSlotStoreContractTests {
             phone: ManifestPhone(phoneId: UUID(), sealingKey: bytes(32, 10), uploadKey: bytes(32, 11)),
             groups: [GroupKeyMark(group: "activity", groupEpoch: 4, publicKey: bytes(32, 12), keyEpoch: 6)],
             listed: [ManifestGroupKey(group: "sleep", groupEpoch: 5, publicKey: bytes(32, 13))],
-            grants: [ManifestGrant(grantId: UUID(), hash: bytes(32, 14))], recent: [step, correction], notBeforeMs: 1_767_225_000_000,
-            usedKeys: Set((0..<3000).map { bytes(32, UInt8($0 % 251), salt: $0) }))
+            grants: [ManifestGrant(grantId: UUID(), hash: bytes(32, 14))], recent: [step, correction], notBeforeMs: floorMs,
+            usedKeys: Set((0..<usedKeys).map { bytes(32, UInt8($0 % 251), salt: $0) }))
     }
 
     private static func bytes(_ count: Int, _ fill: UInt8, salt: Int = 0) -> Data {
