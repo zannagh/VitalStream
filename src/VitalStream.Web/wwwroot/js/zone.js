@@ -8,7 +8,17 @@ export function zoneCookie(zone, secure) {
   return `${name}=${encodeURIComponent(zone)}; Path=/; Max-Age=2592000; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
+/** Over https, ends the unprefixed cookie an earlier version wrote there; over plain HTTP that name is the current one. */
+export function oldCookie(secure) {
+  return secure ? "vs_zone=; Path=/; Max-Age=0; SameSite=Lax; Secure" : null;
+}
+
 if (globalThis.document) {
+  const old = oldCookie(location.protocol === "https:");
+  if (old) {
+    document.cookie = old;
+  }
+
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (zone) {
     document.cookie = zoneCookie(zone, location.protocol === "https:");

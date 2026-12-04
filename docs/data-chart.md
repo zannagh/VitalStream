@@ -36,7 +36,12 @@ and whether a limit ended the read early. In that case the part not read is shad
 
 When the server answers that the session ended or is locked, the chart, its values and the page's tables are emptied.
 The same happens when the page is left (the way from here to locking or signing out) and if it comes back from the
-browser's back/forward cache. A lock in another tab is noticed at the next load.
+browser's back/forward cache.
+
+A lock or sign-out in another tab empties them at once: every page that comes up locked or without a session says so to
+the browser's other tabs of this instance (`js/lock.js`, over a `BroadcastChannel`; the message carries nothing else).
+A session that ends without any page loading, such as after idling or by a lock from another browser, is still noticed
+at the next load, as is every lock in a browser without `BroadcastChannel`.
 
 ## The endpoint
 
