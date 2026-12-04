@@ -4,7 +4,7 @@ import Foundation
 public struct VerifiedWrite: Equatable, Identifiable, Sendable {
     public enum Action: Equatable, Sendable {
         /// Save one sample. `cycleStart` is set for menstrual flow only: whether the sample begins a cycle.
-        case create(value: Double, unit: String?, start: Date, end: Date, cycleStart: Bool? = nil)
+        case create(value: Double, unit: String?, start: Date, end: Date, cycleStart: Bool?)
         /// Delete the sample `target`, written earlier by this credential through this app.
         case delete(target: UUID)
     }

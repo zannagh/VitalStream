@@ -126,7 +126,8 @@ extension SyncEngine {
         if !deleted.isEmpty {
             try await requirePermission(history: !recent)
             let current = run
-            try await uploader.delete(deleted, ready: { try await requirePermission(history: !recent) }) {
+            try await uploader.delete(deleted) {
+                try await requirePermission(history: !recent)
                 try requireSamePairing(current)
                 return true
             }

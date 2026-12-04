@@ -9,7 +9,7 @@ struct CycleStartTests {
     private static let flow = "HKCategoryTypeIdentifierMenstrualFlow"
     private let fixture = WriteFixture()
 
-    private func spec(cycleStart: Bool?) -> WriteFixture.Spec {
+    private func spec(cycleStart: Int?) -> WriteFixture.Spec {
         var spec = WriteFixture.Spec()
         spec.type = Self.flow
         spec.tier = "restricted"
@@ -25,7 +25,7 @@ struct CycleStartTests {
     }
 
     @Test(arguments: [true, false]) func aFlowWriteWithItsCycleStartIsAccepted(starts: Bool) throws {
-        let write = try verify(spec(cycleStart: starts))
+        let write = try verify(spec(cycleStart: starts ? 1 : 0))
         guard case .create(_, _, _, _, let cycleStart) = write.action else {
             Issue.record("not a create")
             return
@@ -41,12 +41,25 @@ struct CycleStartTests {
 
     @Test func aCycleStartOnAnotherTypeIsRefused() throws {
         var other = WriteFixture.Spec()
-        other.cycleStart = true
+        other.cycleStart = 1
         #expect(throws: WriteRejection.notAllowed) { try verify(other) }
     }
 
+    @Test(arguments: [-1, 2]) func aCycleStartOtherThan0Or1IsRefused(number: Int) throws {
+        #expect(throws: WriteRejection.notAllowed) { try verify(spec(cycleStart: number)) }
+    }
+
+    /// Raw value 5 is "no flow": it begins no cycle.
+    @Test func noFlowCannotStartACycle() throws {
+        var none = spec(cycleStart: 1)
+        none.value = 5
+        #expect(throws: WriteRejection.notAllowed) { try verify(none) }
+        none.cycleStart = 0
+        _ = try verify(none)
+    }
+
     @Test(arguments: [true, false]) func theSavedSampleCarriesItAndIsReadBackWithIt(starts: Bool) throws {
-        let write = try verify(spec(cycleStart: starts))
+        let write = try verify(spec(cycleStart: starts ? 1 : 0))
         guard case .create(let value, _, let start, let end, let cycleStart) = write.action else {
             Issue.record("not a create")
             return

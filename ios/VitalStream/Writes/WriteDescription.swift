@@ -28,7 +28,7 @@ struct WriteDescription {
     }
 
     var valueText: String? {
-        guard case .create(let value, let unit, _, _, let cycleStart) = write.action else {
+        guard case .create(let value, let unit, _, _, _) = write.action else {
             return nil
         }
         let number = value.formatted(.number.precision(.fractionLength(0...3)))

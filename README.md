@@ -817,7 +817,8 @@ its owner where needed, and writes it to HealthKit. The server never writes heal
 
 **Queueing.** `POST /api/v1/writes` with `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`), `type`, `startUs`,
 `endUs` (microseconds since the Unix epoch, UTC), `value` and `unit` (and `cycleStart`, true or false, for
-`HKCategoryTypeIdentifierMenstrualFlow`: required there, refused for every other type) answers 202 with the write (`id`, `status`,
+`HKCategoryTypeIdentifierMenstrualFlow`: required there, not true for value 5, "none", and refused for every other
+type) answers 202 with the write (`id`, `status`,
 `tier`, …). The same key with the same request answers 200 with the same write; with a different request 409. Problem
 titles are fixed texts: nothing the client sent is echoed.
 
@@ -844,7 +845,7 @@ titles are fixed texts: nothing the client sent is echoed.
   waiting for its owner's confirmation after a reset, and listed with its stored key in the device grant file (see
   Devices), so a device row inserted or revived in the database is never sealed to; without one the answer is 409. It is applied there or not at all.
 * **Sealing and signing.** The payload (versioned JSON with the write id, which becomes the HealthKit sync identifier,
-  the type, times, value, unit, a menstrual flow's `cycleStart`, and the consumer's name and credential id for HealthKit metadata) is padded to 64-byte
+  the type, times, value, unit, a menstrual flow's `cycleStart` as 0 or 1, and the consumer's name and credential id for HealthKit metadata) is padded to 64-byte
   buckets and sealed with HPKE to the phone's key (`info = canon("VS1","device",user_id,device_id,write_id)`). The
   queue-signing key signs `canon("VS1","write-item",write_id,user_id,device_id,credential_id,op,type,tier,confirmation,
   SHA-256(hpke_enc‖ciphertext),expires_at_ms)` (vector: [`test/vectors/vs1/write-item.json`](test/vectors/vs1/write-item.json)).

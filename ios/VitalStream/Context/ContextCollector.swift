@@ -58,13 +58,6 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         ContextSettings.lastCharging = nil
     }
 
-    /// The account's context switch is off: stop, and forget what was recorded (it is never sent). The owner's own
-    /// choice here stays, so turning the account switch on again resumes recording.
-    func accountTurnedOff() {
-        stop()
-        log.wipe()
-    }
-
     private func start() {
         guard !running else {
             noteCharging()

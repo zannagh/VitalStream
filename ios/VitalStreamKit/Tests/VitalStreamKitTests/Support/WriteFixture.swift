@@ -31,7 +31,8 @@ struct WriteFixture {
         var unit: String? = "kg"
         var startOffset: TimeInterval = -60
         var sample: UUID?
-        var cycleStart: Bool?
+        /// As the payload carries it: 0 or 1.
+        var cycleStart: Int?
         var expiresAtMs = Int64(WriteFixture.now.timeIntervalSince1970 * 1000) + 3_600_000
         var payloadType: String?
         var payloadWriteId: UUID?
