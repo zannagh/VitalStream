@@ -75,6 +75,7 @@ not of small order. No signing key and no sealing key may appear twice.
 | 2 | Handover from server keys | always the owner |
 | 3 | Routine change of all keys | nobody; the owner is told |
 | 4 | Change because a key may have leaked, or recovery | the owner |
+| 5 | Time correction: same content, earlier time | the owner |
 
 For changes 2, 3 and 4 the old IK signs
 `canon("VS1", "key-change", 2, account, old IK, new IK, key epoch, change, previous hash)`.
@@ -120,7 +121,59 @@ one locked slot per account:
 
 **No way back.** Code that holds a new pin never reads the old format.
 
+### Wrong clocks
+
+A device refuses a manifest signed more than a day ahead of its own clock. So a phone set to 2036 could lock everyone out
+until 2036. Two rules prevent that.
+
+**Rule 1: the phone checks the time before it signs.** It signs with its clock, or with the last manifest's time if that
+is later, so time never goes back. It asks the owner "Is today 4 December 2026, 14:05?" when:
+
+- there is no earlier manifest, or the last one is more than 30 days old,
+- the server gives no time, or a time more than 10 minutes off.
+
+The owner's "yes" answers one question: for signing or correcting, for one manifest, with the date and reasons shown.
+It counts for 10 minutes from the answer, by the phone's own clock, if the date to sign is within 10 minutes of the date
+shown. An answer older than the question counts for nothing. The server's time can only cause the question;
+it never blocks signing and never sets the date. If the last manifest is more than a day ahead of the phone's clock,
+only a time correction may follow.
+
+**Rule 2: a time correction repairs future-dated manifests.** It is a manifest with change 5, signed by the same IK:
+
+- It follows the last future manifest: next counter, its hash.
+- It keeps that manifest's key epoch, IK, phone, groups and grants. Only the time may be earlier.
+- Its time is at most a day ahead of the clock, and not before the last good manifest or an earlier correction.
+- It may only re-date manifests after both. A run that holds an earlier correction cannot be corrected again.
+- After a handover, it is not dated more than a day before the old manifest's counter (server milliseconds). Every device
+  that accepted the handover keeps that lower bound.
+- "Future" means more than a day after the correction's own time. A device whose clock is still wrong decides the same.
+
+The whole run is checked in order, by all rules except the date bound. At least one manifest must be in the future, and
+all new ones in the run must be. One correction repairs at most 16 future manifests. Each device keeps what its last 17
+manifests changed, and their times, for this. The phone refuses to sign a 17th future manifest; "future" is measured
+against the earlier of its clock and the server's. With a server time the run is measured from the
+manifests' times. Without one there is no second clock, so every manifest signed since the last measurement counts as
+future on top of it. The owner's "yes" is also bound to the manifest's content.
+
+Nothing is accepted until the correction is valid and the owner agrees. The owner sees:
+
+- the date of the last good manifest,
+- every future manifest, also those this device already accepted, with its date and its IK, phone, group and grant
+  changes. A device with a correct clock sees the same.
+
+An ordinary check never accepts a correction, also not at first use. A new device that only sees a correction waits
+for the next manifest.
+
+A phone whose future manifest the server refused sends that manifest and its correction together.
+
+
 ### Known limits
+
+- **A phone that never gets a server time stops after 16 manifests in a row,** even with a correct clock. It signs again
+  once the server gives a time.
+
+- **A device that started on a future-dated manifest has no lower bound for a correction.** It never saw a good
+  manifest, so its owner is shown "unknown" for the last good date and must judge the corrected date alone.
 
 - **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The endpoint that
   will accept manifests must limit how often it does.

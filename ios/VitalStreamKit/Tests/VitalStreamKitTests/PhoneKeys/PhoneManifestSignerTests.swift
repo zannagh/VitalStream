@@ -12,17 +12,17 @@ struct PhoneManifestSignerTests {
         uploadKey: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)
     private let user = UUID()
     private let other = UUID()
-    private let now = Date(timeIntervalSince1970: 100_000)
+    private let now = Date(timeIntervalSince1970: 1000)
     private let slots: FakeManifestSlots
 
     init() {
-        let empty = PhoneManifestSlot(base: .newAccount, unconfirmed: nil)
+        let empty = PhoneManifestSlot(base: .newAccount)
         slots = FakeManifestSlots([user: empty, other: empty])
     }
 
     @Test func signingAgainReturnsTheStoredBytes() throws {
         let first = try sign(genesis())
-        #expect(slots.slot(user)?.unconfirmed == first)
+        #expect(slots.slot(user)?.unconfirmed == [first])
         #expect(try sign(genesis()) == first)
     }
 
@@ -37,23 +37,19 @@ struct PhoneManifestSignerTests {
         try PhoneManifestSigner.confirm(signed, userId: user, slots: slots, now: now)
     }
 
-    /// The reviewer's case: the clock ran an hour fast and was then corrected.
-    @Test func aManifestOthersWouldRefuseIsNotStoredAndACorrectedOneCanBeSigned() throws {
-        let first = try confirmed(genesis(at: 5000))
-        let before = slots.slot(user)
-        #expect(throws: PhoneManifestRefusal.rollback) { try sign(next(after: first, at: 4999)) }
-        #expect(slots.slot(user) == before)
-        _ = try confirmed(next(after: first, at: 5000))
+    /// A clock that ran an hour fast and was corrected: the next manifest keeps the last time instead of going back.
+    @Test func timeNeverGoesBack() throws {
+        let first = try confirmed(genesis(), at: 5000)
+        let second = try sign(next(after: first), at: 1400)
+        #expect(try SignedPhoneManifest(parsing: second).manifest.signedAtMs == 5_000_000)
     }
 
     @Test func everyRuleOfTheVerifierHoldsBeforeStoring() throws {
         let first = try confirmed(genesis())
-        let limit = Int64(now.timeIntervalSince1970 * 1000) + 86_400_000
-        #expect(throws: PhoneManifestRefusal.clockAhead) { try sign(next(after: first, at: limit + 1)) }
         #expect(throws: PhoneManifestRefusal.gap) { try sign(manifest(counter: 3, previous: hash(first), change: .none)) }
-        #expect(throws: PhoneManifestRefusal.rollback) { try sign(genesis(at: 2000)) }
+        #expect(throws: PhoneManifestRefusal.rollback) { try sign(genesis(), at: 2000) }
         #expect(throws: PhoneManifestRefusal.brokenChain) { try sign(manifest(counter: 2, previous: Data(count: 32), change: .none)) }
-        #expect(slots.slot(user)?.unconfirmed == nil)
+        #expect(slots.slot(user)?.unconfirmed == [])
     }
 
     @Test func aNewAccountStartsWithTheGenesisOnly() throws {
@@ -62,12 +58,12 @@ struct PhoneManifestSignerTests {
 
     @Test func nothingElseIsSignedUntilTheServerConfirms() throws {
         let first = try sign(genesis())
-        #expect(throws: PhoneManifestSigningError.awaitingConfirmation) { try sign(genesis(at: 2000)) }
-        #expect(throws: PhoneManifestSigningError.awaitingConfirmation) { try sign(next(after: first, at: 2000)) }
-        #expect(slots.slot(user)?.unconfirmed == first)
+        #expect(throws: PhoneManifestSigningError.awaitingConfirmation) { try sign(manifest(counter: 1, previous: Data(), change: .genesis, grants: 1)) }
+        #expect(throws: PhoneManifestSigningError.awaitingConfirmation) { try sign(next(after: first), at: 2000) }
+        #expect(slots.slot(user)?.unconfirmed == [first])
         try PhoneManifestSigner.confirm(first, userId: user, slots: slots, now: now)
-        let second = try sign(next(after: first, at: 2000))
-        #expect(slots.slot(user)?.unconfirmed == second)
+        let second = try sign(next(after: first), at: 2000)
+        #expect(slots.slot(user)?.unconfirmed == [second])
     }
 
     @Test func onlyTheWaitingManifestCanBeConfirmed() throws {
@@ -77,14 +73,14 @@ struct PhoneManifestSignerTests {
         }
         try PhoneManifestSigner.confirm(first, userId: user, slots: slots, now: now)
         try PhoneManifestSigner.confirm(first, userId: user, slots: slots, now: now)
-        #expect(slots.slot(user)?.unconfirmed == nil)
+        #expect(slots.slot(user)?.unconfirmed == [])
     }
 
     @Test func accountsDoNotShareASlot() throws {
         let first = try sign(genesis())
         let second = try sign(manifest(counter: 1, previous: Data(), change: .genesis, account: other))
-        #expect(slots.slot(user)?.unconfirmed == first)
-        #expect(slots.slot(other)?.unconfirmed == second)
+        #expect(slots.slot(user)?.unconfirmed == [first])
+        #expect(slots.slot(other)?.unconfirmed == [second])
         #expect(throws: PhoneManifestSigningError.noSlot) {
             try sign(manifest(counter: 1, previous: Data(), change: .genesis, account: UUID()))
         }
@@ -93,12 +89,12 @@ struct PhoneManifestSignerTests {
     @Test func whenStoringFailsNothingIsReturnedOrConfirmed() throws {
         slots.failStoring(true)
         #expect(throws: VectorError.missing) { try sign(genesis()) }
-        #expect(slots.slot(user)?.unconfirmed == nil)
+        #expect(slots.slot(user)?.unconfirmed == [])
         slots.failStoring(false)
         let first = try sign(genesis())
         slots.failStoring(true)
         #expect(throws: VectorError.missing) { try PhoneManifestSigner.confirm(first, userId: user, slots: slots, now: now) }
-        #expect(slots.slot(user)?.unconfirmed == first)
+        #expect(slots.slot(user)?.unconfirmed == [first])
     }
 
     @Test func callsAtTheSameTimeSignOnce() async throws {
@@ -109,38 +105,43 @@ struct PhoneManifestSignerTests {
             }
             return await group.reduce(into: Set<Data?>()) { $0.insert($1) }
         }
-        #expect(results == [slots.slot(user)?.unconfirmed])
-        #expect(slots.slot(user)?.unconfirmed != nil)
+        #expect(results == [slots.slot(user)?.unconfirmed.last])
+        #expect(slots.slot(user)?.unconfirmed.count == 1)
     }
 
     private func sign(
-        _ manifest: PhoneManifest, key: Curve25519.Signing.PrivateKey? = nil, previous: Curve25519.Signing.PrivateKey? = nil
+        _ manifest: PhoneManifest, key: Curve25519.Signing.PrivateKey? = nil, previous: Curve25519.Signing.PrivateKey? = nil,
+        at seconds: TimeInterval = 1000
     ) throws -> Data {
-        try PhoneManifestSigner.sign(manifest, identityKey: key ?? identity, previousIdentityKey: previous, slots: slots, now: now)
+        let time = Date(timeIntervalSince1970: seconds)
+        return try TimeAnswering.answering(time, server: time, delay: 0) { clock in
+            try PhoneManifestSigner.sign(manifest, identityKey: key ?? identity, previousIdentityKey: previous, slots: slots, clock: clock)
+        }
     }
 
-    private func confirmed(_ manifest: PhoneManifest) throws -> Data {
-        let signed = try sign(manifest)
-        try PhoneManifestSigner.confirm(signed, userId: manifest.userId, slots: slots, now: now)
+    private func confirmed(_ manifest: PhoneManifest, at seconds: TimeInterval = 1000) throws -> Data {
+        let signed = try sign(manifest, at: seconds)
+        try PhoneManifestSigner.confirm(signed, userId: manifest.userId, slots: slots, now: Date(timeIntervalSince1970: seconds))
         return signed
     }
 
-    private func genesis(at time: Int64 = 1000) -> PhoneManifest {
-        manifest(counter: 1, previous: Data(), change: .genesis, at: time)
+    private func genesis() -> PhoneManifest {
+        manifest(counter: 1, previous: Data(), change: .genesis)
     }
 
-    private func next(after signed: Data, at time: Int64) -> PhoneManifest {
-        manifest(counter: 2, previous: hash(signed), change: .none, at: time)
+    private func next(after signed: Data) -> PhoneManifest {
+        manifest(counter: 2, previous: hash(signed), change: .none)
     }
 
     private func manifest(
-        counter: Int64, previous: Data, change: KeyChangeKind, epoch: Int64 = 1, at time: Int64 = 1000,
-        key: Curve25519.Signing.PrivateKey? = nil, phone: ManifestPhone? = nil, account: UUID? = nil
+        counter: Int64, previous: Data, change: KeyChangeKind, epoch: Int64 = 1, key: Curve25519.Signing.PrivateKey? = nil,
+        phone: ManifestPhone? = nil, account: UUID? = nil, grants: Int = 0
     ) -> PhoneManifest {
         PhoneManifest(
-            userId: account ?? user, keyEpoch: epoch, counter: counter, signedAtMs: time, previousHash: previous, change: change,
+            userId: account ?? user, keyEpoch: epoch, counter: counter, signedAtMs: 1, previousHash: previous, change: change,
             identityKey: (key ?? identity).publicKey.rawRepresentation, signingPhoneId: self.phone.phoneId,
-            phones: [phone ?? self.phone], groups: [], grants: [])
+            phones: [phone ?? self.phone], groups: [],
+            grants: (0..<grants).map { _ in ManifestGrant(grantId: UUID(), hash: Data(count: 32)) })
     }
 
     private func hash(_ signed: Data) -> Data {

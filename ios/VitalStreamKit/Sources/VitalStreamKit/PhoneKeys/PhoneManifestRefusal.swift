@@ -30,4 +30,8 @@ public enum PhoneManifestRefusal: String, Error, Equatable, Sendable {
     case keyReuse = "key_reuse"
     /// The phone or one of its keys changed without a key change.
     case phoneChanged = "phone_changed"
+    /// A time correction that is not checked as one, has nothing to correct, or changes more than the time.
+    case badCorrection = "bad_correction"
+    /// More future-dated manifests than one correction may repair.
+    case runTooLong = "run_too_long"
 }

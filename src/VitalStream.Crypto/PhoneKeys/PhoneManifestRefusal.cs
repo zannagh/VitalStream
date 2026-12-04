@@ -47,4 +47,10 @@ public enum PhoneManifestRefusal
 
     /// <summary>The phone or one of its keys changed without a key change.</summary>
     PhoneChanged,
+
+    /// <summary>A time correction that is not checked as one, has nothing to correct, or changes more than the time.</summary>
+    BadCorrection,
+
+    /// <summary>More future-dated manifests than one correction may repair.</summary>
+    RunTooLong,
 }
