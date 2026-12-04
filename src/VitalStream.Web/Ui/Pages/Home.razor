@@ -21,6 +21,19 @@
     <p><a class="button primary" href="/setup">Set up the account</a></p>
 }
 
+else
+{
+    <ul class="tiles" role="list">
+        <li><a href="/data"><strong>Data</strong><span class="meta">@(unlocked ? "Charts of what your phones uploaded" : "Encrypted until you unlock it")</span></a></li>
+        <li><a href="/context"><strong>Location</strong><span class="meta">Where you were, day by day</span></a></li>
+        <li><a href="/devices"><strong>Phones</strong><span class="meta">@(phones switch { 0 => "None paired yet", 1 => "1 paired", _ => phones + " paired" })</span></a></li>
+        @if (!unlocked)
+        {
+            <li class="tile-action"><a href="/unlock"><strong>Unlock your data</strong><span class="meta">With your passphrase, for this session</span></a></li>
+        }
+    </ul>
+}
+
 <section>
     <form method="post" @formname="cancel-reset" @onsubmit="CancelResetAsync">
         <AntiforgeryToken />
@@ -57,6 +70,8 @@
     private NoticeFeed? feed;
     private string name = string.Empty;
     private bool needsSetup;
+    private bool unlocked;
+    private int phones;
     private string? error;
 
     [CascadingParameter]
@@ -73,6 +88,8 @@
         await using var context = await Contexts.CreateDbContextAsync();
         var account = await context.Users.AsNoTracking().SingleAsync();
         (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
+        unlocked = Viewer is { UserId: { } userId, SessionId: { } sessionId } && Vault.IsUnlocked(sessionId, userId);
+        phones = await context.Devices.CountAsync(d => d.RevokedAt == null);
         feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);
     }
 

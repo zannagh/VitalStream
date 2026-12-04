@@ -1,9 +1,9 @@
 // What the page says about the map itself: whether it started, and whether its background images came.
 
-/** One line about the background images, empty when there is nothing to say. */
+/** A short text (the page keeps two lines free for it) about the background images, or null on a server without any, where the page has said so itself. */
 export function imageStatus(layer, host) {
   if (layer === null) {
-    return "";
+    return host === "" ? null : "Background images are off, so the points are on a plain surface.";
   }
 
   if (layer.waiting() > 0) {
@@ -11,11 +11,11 @@ export function imageStatus(layer, host) {
   }
 
   if (layer.failed() === 0) {
-    return "";
+    return "Background images are on.";
   }
 
   return layer.loaded() === 0
-    ? `No map images could be loaded from ${host}. A content blocker, the network or that server may be refusing them. The points are still shown.`
+    ? "No map images could be loaded. They may be blocked."
     : "Some map images could not be loaded.";
 }
 

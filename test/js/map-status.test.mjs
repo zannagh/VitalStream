@@ -5,15 +5,22 @@ import { imageStatus, startMap } from "../../src/VitalStream.Web/wwwroot/js/map/
 
 const layer = (waiting, loaded, failed) => ({ waiting: () => waiting, loaded: () => loaded, failed: () => failed });
 
-test("without images asked for, or with all of them there, nothing is said", () => {
-  assert.equal(imageStatus(null, "t.example"), "");
-  assert.equal(imageStatus(layer(0, 4, 0), "t.example"), "");
+test("off and on are told apart; a server without a map keeps the page's own words", () => {
+  assert.equal(imageStatus(null, ""), null);
+  assert.match(imageStatus(null, "t.example"), /^Background images are off/);
+  assert.match(imageStatus(layer(0, 4, 0), "t.example"), /^Background images are on/);
 });
 
 test("loading, some missing and all missing are told apart", () => {
   assert.match(imageStatus(layer(3, 0, 0), "t.example"), /^Loading map images/);
   assert.match(imageStatus(layer(0, 3, 1), "t.example"), /^Some map images/);
-  assert.match(imageStatus(layer(0, 0, 4), "t.example"), /^No map images could be loaded from t\.example/);
+  assert.match(imageStatus(layer(0, 0, 4), "t.example"), /^No map images could be loaded/);
+});
+
+test("every status is short enough for two lines on a phone", () => {
+  for (const state of [null, layer(1, 0, 0), layer(0, 1, 0), layer(0, 1, 1), layer(0, 0, 1)]) {
+    assert.ok(imageStatus(state, "a-very-long-host-name.tiles.example.org").length <= 66);
+  }
 });
 
 test("a map that cannot start leaves its message and says why; one that starts removes it", () => {

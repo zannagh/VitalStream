@@ -9,7 +9,7 @@ else
 {
     <form method="post" @formname="act" @onsubmit="OnAct">
         <AntiforgeryToken />
-        <ul class="rows">
+        <ul class="rows" role="list">
             @foreach (var hook in Webhooks)
             {
                 <li>

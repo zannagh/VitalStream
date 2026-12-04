@@ -5,7 +5,7 @@
 }
 else
 {
-    <ul class="rows">
+    <ul class="rows" role="list">
         @foreach (var notice in Notices)
         {
             <li class="@(notice.Read ? "read" : "unread")">

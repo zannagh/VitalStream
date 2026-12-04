@@ -16,7 +16,7 @@
 <p>Browsers and apps signed in to this account. End any you do not recognise.</p>
 <form method="post" @formname="end-session" @onsubmit="EndAsync">
     <AntiforgeryToken />
-    <ul class="rows">
+    <ul class="rows" role="list">
         @foreach (var session in sessions)
         {
             <li>

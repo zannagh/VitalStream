@@ -1,0 +1,34 @@
+@* A day's points and events in time order. Names come from a phone: shown encoded, never as markup. *@
+@using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Ui.Browsing
+
+<ol class="timeline" role="list">
+    @foreach (var line in Events.Select(ContextEventLine.Of))
+    {
+        <li class="@("is-" + line.Style)">
+            <span class="timeline-time">@line.Time</span>
+            <div class="timeline-what">
+                <strong><bdi>@line.Title</bdi></strong>
+                @if (line.Detail.Length > 0)
+                {
+                    @if (line.IsPlace)
+                    {
+                        <details class="quiet">
+                            <summary>Position<span class="sr-only"> of @line.Title at @line.ExactTime</span></summary>
+                            <span class="meta"><bdi>@line.Detail</bdi></span>
+                        </details>
+                    }
+                    else
+                    {
+                        <span class="meta"><bdi>@line.Detail</bdi></span>
+                    }
+                }
+            </div>
+        </li>
+    }
+</ol>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<DecryptedSample> Events { get; set; } = [];
+}

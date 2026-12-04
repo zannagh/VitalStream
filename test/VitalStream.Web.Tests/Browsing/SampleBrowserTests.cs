@@ -31,6 +31,25 @@ public sealed class SampleBrowserTests
     }
 
     [PostgresFact]
+    public async Task TheNewestStart_TellsLockedFromEmpty()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, _, phone) = await PairedAsync(host);
+        await UploadSyntheticAsync(host, userId, phone, 3);
+        await using var scope = host.Factory.Services.CreateAsyncScope();
+        var browser = scope.ServiceProvider.GetRequiredService<SampleBrowser>();
+        var session = Session(host, userId);
+
+        Task<NewestSample?> NewestAsync(Guid sessionId, string type, long beforeUs) =>
+            browser.NewestStartAsync(userId, sessionId, type, beforeUs, CancellationToken.None);
+
+        Assert.Null(await NewestAsync(Guid.NewGuid(), SyntheticBatch.StepType, long.MaxValue));
+        Assert.Equal(new NewestSample(null), await NewestAsync(session, "Unknown", long.MaxValue));
+        Assert.Equal(new NewestSample(2_000_000), await NewestAsync(session, SyntheticBatch.StepType, long.MaxValue));
+        Assert.Equal(new NewestSample(1_000_000), await NewestAsync(session, SyntheticBatch.StepType, 2_000_000));
+    }
+
+    [PostgresFact]
     public async Task AnUnlockedSession_ReadsInTimeOrder_AlsoAfterARotation()
     {
         await using var host = IdentityHost.Start();

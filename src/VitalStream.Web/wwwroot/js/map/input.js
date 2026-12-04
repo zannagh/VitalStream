@@ -79,7 +79,12 @@ function pointers(canvas, map) {
 export function listen(canvas, buttons, map) {
   pointers(canvas, map);
   canvas.addEventListener("dblclick", (event) => map.zoom(1, at(canvas, event)));
+  // The plain wheel scrolls the page past the map. A pinch on a trackpad arrives as a wheel with Ctrl.
   canvas.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey && !event.metaKey) {
+      return;
+    }
+
     event.preventDefault();
     const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 30;
     map.zoom(Math.max(-1, Math.min(1, -pixels / 200)), at(canvas, event));

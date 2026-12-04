@@ -84,8 +84,13 @@
     </section>
 }
 
-<section aria-labelledby="create-title">
-    <h2 id="create-title">New webhook</h2>
+<section aria-labelledby="list-title">
+    <h2 id="list-title">Your webhooks</h2>
+    <WebhookList Webhooks="webhooks" OnAct="ActAsync" />
+</section>
+
+<details class="fold create" open="@(webhooks.Count == 0 || error is not null || stepUpNeeded)">
+    <summary>New webhook</summary>
     <form method="post" @formname="create" @onsubmit="CreateAsync">
         <AntiforgeryToken />
         <input type="hidden" name="Nonce" value="@Nonce" />
@@ -111,9 +116,4 @@
         <p class="meta">Making one needs your passphrase typed within the last 10 minutes. Only public addresses work.</p>
         <button type="submit" class="primary">Create the webhook</button>
     </form>
-</section>
-
-<section aria-labelledby="list-title">
-    <h2 id="list-title">Your webhooks</h2>
-    <WebhookList Webhooks="webhooks" OnAct="ActAsync" />
-</section>
+</details>

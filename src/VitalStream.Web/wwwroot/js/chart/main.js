@@ -15,9 +15,8 @@ if (root && token) {
 
   // The table button submits the page's form; it must ask for the charted type, whatever the list shows meanwhile.
   root.querySelector('[data-part="table"]').addEventListener("click", () => {
-    const list = form.querySelector('select[name="Type"]');
-    if (list) {
-      list.value = type;
+    for (const choice of form.querySelectorAll('input[name="Type"]')) {
+      choice.checked = choice.value === type;
     }
   });
 
