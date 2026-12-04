@@ -26,12 +26,12 @@ enum PhoneManifestSigner {
                 return waiting
             }
             var timed = manifest
-            timed.signedAtMs = try signingTime(after: slot.base.lastTimeMs, counter: manifest.counter, clock)
-            try PhoneManifestSlotRules.requireRepairable(slot, adding: timed.signedAtMs, clock)
+            timed.signedAtMs = try signingTime(after: slot.base.lastTimeMs, for: manifest, previousIdentityKey, clock)
+            let futureRun = try PhoneManifestSlotRules.requireRepairable(slot, adding: timed.signedAtMs, clock)
             let signed = try makeSigned(timed, identityKey, previousIdentityKey)
             _ = try PhoneManifestSlotRules.nextPin([signed], manifest.userId, after: slot.base, now: clock.now)
             slot.unconfirmed = [signed]
-            slot.signedWithoutServer = clock.serverMs == nil ? slot.signedWithoutServer + 1 : 0
+            slot.futureRun = futureRun
             return signed
         }
     }
@@ -52,7 +52,7 @@ enum PhoneManifestSigner {
             let run = slot.unconfirmed + [try makeSigned(correction, identityKey, nil)]
             _ = try PhoneManifestSlotRules.nextPin(run, userId, after: slot.base, now: clock.now)
             slot.unconfirmed = run
-            slot.signedWithoutServer = 0
+            slot.futureRun = FutureRunCount()
             return run
         }
     }
@@ -73,12 +73,15 @@ enum PhoneManifestSigner {
         }
     }
 
-    private static func signingTime(after last: Int64?, counter: Int64, _ clock: SigningClock) throws -> Int64 {
+    private static func signingTime(
+        after last: Int64?, for manifest: PhoneManifest, _ previous: Curve25519.Signing.PrivateKey?, _ clock: SigningClock
+    ) throws -> Int64 {
         switch SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last) {
         case .sign(let at):
             return at
         case .ask(let at, let reasons):
-            try requireYes(TimeQuestion(purpose: .signing, shownAtMs: at, reasons: reasons, counter: counter, askedAtMs: clock.nowMs), clock)
+            try requireYes(TimeQuestion(purpose: .signing, shownAtMs: at, reasons: reasons, counter: manifest.counter,
+                                        askedAtMs: clock.nowMs, manifestDigest: try digest(manifest, previous)), clock)
             return at
         case .repair:
             throw PhoneManifestSigningError.needsCorrection
@@ -89,22 +92,33 @@ enum PhoneManifestSigner {
 
     /// The same content with the phone's time. The owner is asked even when the server agrees.
     private static func correction(after last: PhoneManifestPin, _ clock: SigningClock) throws -> PhoneManifest {
-        guard SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last.signedAtMs) == .repair else {
+        guard SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last.signedAtMs) == .repair,
+              last.counter < .max
+        else {
             throw PhoneManifestSigningError.nothingToCorrect
         }
         var reasons: [SigningTimeReason] = []
         if case .ask(_, let found) = SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: clock.nowMs) {
             reasons = found
         }
-        guard last.counter < .max else {
-            throw PhoneManifestSigningError.nothingToCorrect
-        }
-        try requireYes(TimeQuestion(purpose: .correction, shownAtMs: clock.nowMs, reasons: reasons, counter: last.counter + 1,
-                                    askedAtMs: clock.nowMs), clock)
-        return PhoneManifest(
+        let correction = PhoneManifest(
             userId: last.userId, keyEpoch: last.keyEpoch, counter: last.counter + 1, signedAtMs: clock.nowMs,
             previousHash: last.manifestHash, change: .timeCorrection, identityKey: last.identityKey,
             signingPhoneId: last.phone.phoneId, phones: [last.phone], groups: last.listed, grants: last.grants)
+        try requireYes(TimeQuestion(purpose: .correction, shownAtMs: clock.nowMs, reasons: reasons, counter: correction.counter,
+                                    askedAtMs: clock.nowMs, manifestDigest: try digest(correction, nil)), clock)
+        return correction
+    }
+
+    /// What the owner agrees to: the manifest without the parts set while signing.
+    private static func digest(_ manifest: PhoneManifest, _ previous: Curve25519.Signing.PrivateKey?) throws -> Data {
+        var fixed = manifest
+        fixed.signedAtMs = 1
+        if fixed.changesIdentity {
+            fixed.previousIdentityKey = previous?.publicKey.rawRepresentation ?? Data()
+            fixed.previousIdentitySignature = Data(count: Ed25519Signature.signatureSize)
+        }
+        return PhoneManifestSteps.hash(try fixed.body())
     }
 
     private static func requireYes(_ question: TimeQuestion, _ clock: SigningClock) throws {

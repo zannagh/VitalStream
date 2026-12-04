@@ -18,6 +18,19 @@ public struct TimeQuestion: Equatable, Sendable {
     public let counter: Int64
     /// The phone's clock when it asked.
     public let askedAtMs: Int64
+    /// SHA-256 of the manifest to sign, with its time and the previous key's signature left out: those are set when signing.
+    public let manifestDigest: Data
+
+    public init(
+        purpose: Purpose, shownAtMs: Int64, reasons: [SigningTimeReason], counter: Int64, askedAtMs: Int64, manifestDigest: Data = Data()
+    ) {
+        self.purpose = purpose
+        self.shownAtMs = shownAtMs
+        self.reasons = reasons
+        self.counter = counter
+        self.askedAtMs = askedAtMs
+        self.manifestDigest = manifestDigest
+    }
 
     /// The owner said yes now, by the phone's clock.
     public func answered(atMs: Int64) -> OwnerTimeConfirmation {

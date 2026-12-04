@@ -91,6 +91,40 @@ struct PhoneManifestTimeGuardTests {
         _ = try TimeAnswering.answering(today, server: today) { try correct($0) }
     }
 
+    /// Another manifest at the same counter needs its own yes, even within the 10 minutes.
+    @Test func aYesCoversOneManifestContentOnly() throws {
+        let first = try confirmed(genesis(), today)
+        let asked = try #require(TimeAnswering.question { try sign(next(first, 2), SigningClock(now: today, server: future)) })
+        let yes = asked.answered(atMs: ms(today) + 1000)
+        let other = manifest(2, Data(SHA256.hash(data: first)), .none, grants: 1)
+        let clock = SigningClock(now: today.addingTimeInterval(2), server: future, confirmation: yes)
+        #expect(TimeAnswering.question { try sign(other, clock) } != nil)
+        _ = try sign(next(first, 2), clock)
+    }
+
+    /// Case (a) of the review: 16 signed without a server time, then one with it. The times show 17 future: refused.
+    @Test func sixteenWithoutAServerTimeThenOneWithItIsRefused() throws {
+        var last = try confirmed(genesis(), future, server: nil)
+        for counter in 2...16 {
+            last = try confirmed(next(last, Int64(counter)), future, server: nil)
+        }
+        #expect(throws: PhoneManifestSigningError.tooManyFuture) {
+            try TimeAnswering.answering(future, server: today) { try sign(next(last, 17), $0) }
+        }
+    }
+
+    /// Case (b): 15 measured with a server time, then the 16th and 17th without one. The 17th is refused.
+    @Test func fifteenMeasuredThenTwoWithoutAServerTimeIsRefused() throws {
+        var last = try confirmed(genesis(), future, server: today)
+        for counter in 2...15 {
+            last = try confirmed(next(last, Int64(counter)), future, server: today)
+        }
+        last = try confirmed(next(last, 16), future, server: nil)
+        #expect(throws: PhoneManifestSigningError.tooManyFuture) {
+            try TimeAnswering.answering(future, server: nil) { try sign(next(last, 17), $0) }
+        }
+    }
+
     /// No server time, so no second clock: a fast phone signs at most 16 in a row, then must be repaired.
     @Test func withoutAServerTimeAFastPhoneStopsAtSixteen() throws {
         var last = try confirmed(genesis(), future, server: nil)
@@ -138,9 +172,10 @@ struct PhoneManifestTimeGuardTests {
         manifest(counter, Data(SHA256.hash(data: signed)), .none)
     }
 
-    private func manifest(_ counter: Int64, _ previous: Data, _ change: KeyChangeKind) -> PhoneManifest {
+    private func manifest(_ counter: Int64, _ previous: Data, _ change: KeyChangeKind, grants: Int = 0) -> PhoneManifest {
         PhoneManifest(
             userId: user, keyEpoch: 1, counter: counter, signedAtMs: 1, previousHash: previous, change: change,
-            identityKey: identity.publicKey.rawRepresentation, signingPhoneId: phone.phoneId, phones: [phone], groups: [], grants: [])
+            identityKey: identity.publicKey.rawRepresentation, signingPhoneId: phone.phoneId, phones: [phone], groups: [],
+            grants: (0..<grants).map { _ in ManifestGrant(grantId: UUID(), hash: Data(count: 32)) })
     }
 }

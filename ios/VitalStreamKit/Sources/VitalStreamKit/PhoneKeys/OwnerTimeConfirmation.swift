@@ -1,6 +1,6 @@
 import Foundation
 
-/// The owner's "yes" to one question. It covers a later question for the same purpose and manifest, whose date is within
+/// The owner's "yes" to one question. It covers a later question for the same purpose and the same manifest content, whose date is within
 /// 10 minutes of the date shown and whose reasons were all shown, for 10 minutes from the answer by the phone's clock. An
 /// answer before the question was asked counts for nothing.
 public struct OwnerTimeConfirmation: Equatable, Sendable {
@@ -13,6 +13,7 @@ public struct OwnerTimeConfirmation: Equatable, Sendable {
         let age = nowMs - confirmedAtMs
         let drift = asked.shownAtMs - question.shownAtMs
         return asked.purpose == question.purpose && asked.counter == question.counter
+            && asked.manifestDigest == question.manifestDigest
             && asked.reasons.allSatisfy(question.reasons.contains)
             && confirmedAtMs >= question.askedAtMs && question.askedAtMs >= 1
             && age >= 0 && age <= Self.windowMs && drift >= -Self.windowMs && drift <= Self.windowMs
