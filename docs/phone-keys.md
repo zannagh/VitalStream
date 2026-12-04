@@ -104,7 +104,8 @@ SHA-256 of every public key it has ever seen, in any role.
 A client that starts at first use, or at a handover, knows only keys it has seen itself.
 
 **Handover.** Needs the last old manifest and its pin. The counter and key epoch rise by one, field 8 is that manifest's
-hash, the pinned IK signs, every group is new, and no key from the old manifest (IK, QSK, groups) is used. The owner must always confirm: the server once held
+hash, the pinned IK signs, every group is new, and no key from the old manifest (IK, QSK,
+groups) is used. The owner must always confirm: the server once held
 the old IK, so its signature alone proves little.
 
 **First use.** The account, the IK fingerprint, and the lowest allowed key epoch and counter come from the phone or the
@@ -129,7 +130,8 @@ one locked slot per account:
 
 `sealed = salt(32) ‖ ciphertext(32) ‖ tag(16)`, 80 bytes in all.
 
-- `key = HKDF-SHA256(secret, salt, info = context, 32 bytes)`. The secret is RK (32 bytes) or the recovery code (20 bytes).
+- `key = HKDF-SHA256(secret, salt, info = context, 32 bytes)`. The secret is RK (32 bytes) for
+  `key-seal` and the recovery code (20 bytes) for `recovery-seal`; any other length is refused.
 - ChaCha20-Poly1305 with `key`, a nonce of 12 zero bytes and `context` as associated data. The random salt gives every
   lock its own key, so the fixed nonce is used once per key.
 
@@ -138,8 +140,8 @@ one locked slot per account:
 | IK or group key under RK | `"VS1", "key-seal", 2, account, key epoch, target, group epoch, public key` |
 | RK under the recovery code | `"VS1", "recovery-seal", 2, account, recovery id, key epoch, IK public key` |
 
-`target` is `identity` (group epoch 0) or a group name. After opening, the private key must match the public key in the
-context. `key epoch` is RK's: old group keys are locked again under each new RK. An RK from the recovery code counts only
+`target` is `identity` (group epoch 0) or a group name. Before sealing and after opening, the private key must
+match the public key in the context. `key epoch` is RK's: old group keys are locked again under each new RK. An RK from the recovery code counts only
 once the IK it opens matches.
 
 ## RK on the phone (next step, not built here)
