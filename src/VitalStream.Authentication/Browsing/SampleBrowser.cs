@@ -96,10 +96,10 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
     }
 
     /// <summary>
-    /// When the newest live sample of a type starting before <paramref name="beforeUs"/> starts, in microseconds, or null
-    /// without one or when the session is locked. Opens no payload.
+    /// When the newest live sample of a type starting before <paramref name="beforeUs"/> starts, without a time when there is none. Null
+    /// when the session is locked, also when it was locked meanwhile. Opens no payload.
     /// </summary>
-    public async Task<long?> NewestStartAsync(Guid userId, Guid sessionId, string type, long beforeUs, CancellationToken cancellationToken)
+    public async Task<NewestSample?> NewestStartAsync(Guid userId, Guid sessionId, string type, long beforeUs, CancellationToken cancellationToken)
     {
         if (!vault.IsUnlocked(sessionId, userId))
         {
@@ -107,11 +107,12 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         }
 
         await using var context = contexts.For(userId);
-        return await Live(context.Samples, userId)
+        var start = await Live(context.Samples, userId)
             .Where(s => s.Type == type && s.StartUs < beforeUs)
             .OrderByDescending(s => s.StartUs)
             .Select(s => (long?)s.StartUs)
             .FirstOrDefaultAsync(cancellationToken);
+        return vault.IsUnlocked(sessionId, userId) ? new NewestSample(start) : null;
     }
 
     /// <summary>

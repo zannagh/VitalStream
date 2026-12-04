@@ -1,0 +1,80 @@
+/* The frame of every page: the navigation beside the content on a wide screen; on a phone it stands above,
+   in two rows. Sections with a heading are panels. */
+.shell {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 0 var(--s6);
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 0 1rem;
+}
+
+.nav-main { margin-top: var(--s6); }
+
+.nav-main a {
+    display: block;
+    padding: 0.6rem 0.8rem;
+    color: var(--muted);
+    font-weight: 500;
+    text-decoration: none;
+    border-radius: var(--radius-sm);
+}
+
+/* The daily pages first, then connections and the account. */
+.nav-main .nav-break { margin-top: var(--s4); }
+
+.nav-main a:hover { background: var(--idle-bg); color: var(--ink); }
+
+.nav-main a.active { background: var(--accent-soft); color: var(--ink); font-weight: 650; }
+
+.narrow { max-width: 34rem; }
+
+main > section:has(> h2), main > section:has(> form > h2), main > form:has(> h2), .result {
+    margin: var(--s4) 0;
+    padding: var(--s4) var(--s5) var(--s5);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+}
+
+main > section > h2:first-child, main > section > form > h2, main > form > h2, .result h2 { margin-top: 0; }
+
+/* Inside a panel, rows are lines rather than boxes in a box. */
+main > section .rows li {
+    padding: var(--s3) 0;
+    margin: 0;
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+}
+
+main > section .rows li:first-child { border-top: 0; }
+
+main > section .rows li.unread { padding-left: var(--s3); border-left: 0.25rem solid var(--accent); }
+
+main > section .empty { background: none; }
+
+main p { max-width: 42rem; }
+
+@media (max-width: 48rem) {
+    .shell { display: block; }
+
+    .nav-main {
+        display: grid;
+        grid-template-columns: repeat(4, auto);
+        margin: 0 -0.5rem;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .nav-main a { padding: 0.8rem 0.2rem; text-align: center; font-size: 0.8125rem; overflow-wrap: normal; border-radius: 0; }
+
+    .nav-main a.active { background: none; box-shadow: inset 0 -0.2rem 0 var(--accent); }
+
+    .nav-main .nav-break { margin-top: 0; }
+
+    .shell h1 { margin-top: var(--s5); }
+
+    main > section:has(> h2), main > section:has(> form > h2), main > form:has(> h2), .result { padding: var(--s4); }
+}

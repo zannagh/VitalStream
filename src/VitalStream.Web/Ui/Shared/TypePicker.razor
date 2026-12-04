@@ -1,0 +1,60 @@
+@* The sample types to choose from, by group, inside the page's form. Without script the search field stays hidden. *@
+@using VitalStream.Authentication.Browsing
+@using VitalStream.Web.Ui.Browsing
+@inject TimeProvider Time
+
+<details class="picker" open="@(Selected is null)" data-decrypted data-picker>
+    <summary>
+        @if (Selected is null)
+        {
+            <span>Choose what to show</span>
+        }
+        else
+        {
+            <span class="picker-current"><bdi>@TypeNames.For(Selected)</bdi></span>
+            <span class="meta">Change</span>
+        }
+    </summary>
+    <label class="picker-search" hidden>
+        Search
+        <input type="search" autocomplete="off" spellcheck="false" />
+    </label>
+    <p class="hint" role="status" data-part="none" hidden>Nothing has that name.</p>
+    <p class="hint" role="status" data-part="chosen"></p>
+    @foreach (var group in Types.GroupBy(t => TypeNames.GroupOf(t.Type)).OrderBy(g => g.Key, StringComparer.Ordinal))
+    {
+        var behind = group.Count(t => UploadHealth.For(t.LastUploadedAt, Time.GetUtcNow()).Style != "ok");
+        <details class="picker-group" open="@group.Any(t => t.Type == Selected)">
+            <summary>
+                @group.Key <span class="count">@group.Count()</span>
+                @if (behind > 0)
+                {
+                    <span class="chip warn">@behind not up to date</span>
+                }
+            </summary>
+            <div class="picker-grid" role="radiogroup" aria-label="@group.Key">
+                @foreach (var type in group.OrderBy(t => TypeNames.For(t.Type), StringComparer.Ordinal))
+                {
+                    var health = UploadHealth.For(type.LastUploadedAt, Time.GetUtcNow());
+                    <label class="picker-type">
+                        <input type="radio" name="Type" value="@type.Type" checked="@(type.Type == Selected)" />
+                        <span class="picker-name"><bdi>@TypeNames.For(type.Type)</bdi></span>
+                        <span class="meta">Uploaded @TypeNames.Ago(Time.GetUtcNow() - type.LastUploadedAt)</span>
+                        @if (health.Style != "ok")
+                        {
+                            <span class="@("chip " + health.Style)">@health.Label</span>
+                        }
+                    </label>
+                }
+            </div>
+        </details>
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<SampleTypeSummary> Types { get; set; } = [];
+
+    [Parameter]
+    public string? Selected { get; set; }
+}

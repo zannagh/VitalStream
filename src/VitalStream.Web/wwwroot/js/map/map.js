@@ -32,6 +32,13 @@ class LocationMap {
     }
   }
 
+  retryImages() {
+    if (this.layer !== null && this.layer.failed() > 0) {
+      this.layer.retry();
+      this.moved();
+    }
+  }
+
   resize() {
     const { canvas } = this.parts;
     const box = canvas.getBoundingClientRect();
@@ -55,14 +62,20 @@ class LocationMap {
 
   // ask: whether tiles missing in this view may be requested now.
   draw(ask) {
-    const { canvas, status } = this.parts;
+    const { canvas, status, retry } = this.parts;
     paint(canvas.getContext("2d"), {
       size: this.size, view: this.view, layer: this.layer, ask, colour: colours(canvas, this.layer !== null),
       points: this.points, screen: this.screen(), selected: this.selected,
     });
     const text = imageStatus(this.layer, this.host);
-    if (status.textContent !== text) {
+    if (text !== null && status.textContent !== text) {
       status.textContent = text;
+    }
+
+    if (retry) {
+      // Stays in its place once there are images, so that neither the map nor the focus moves.
+      retry.hidden = this.layer === null;
+      retry.setAttribute("aria-disabled", String(this.layer === null || this.layer.failed() === 0));
     }
   }
 
@@ -113,14 +126,17 @@ class LocationMap {
 export function createMap(root) {
   const find = (name) => root.querySelector(`[data-part="${name}"]`);
   const points = readPoints(find("points").children);
-  const parts = { canvas: find("canvas"), readout: find("readout"), status: find("status") };
+  const parts = { canvas: find("canvas"), readout: find("readout"), status: find("status"), retry: find("retry") };
   const map = new LocationMap(parts, points, root.dataset.tiles ?? "");
   map.resize();
   listen(parts.canvas, root.querySelectorAll("button[data-do]"), map);
   find("load")?.addEventListener("click", () => {
     map.loadImages();
     find("consent").hidden = true;
+    parts.canvas.focus({ preventScroll: true });
+    find("load").hidden = true;
   });
+  find("retry")?.addEventListener("click", () => map.retryImages());
   new ResizeObserver(() => map.resize()).observe(parts.canvas);
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => map.draw(false));
   parts.readout.textContent = points.length === 1 ? describe(points, 0) : `${points.length} points. Point at one to read it.`;

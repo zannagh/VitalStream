@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Tests.Devices;
@@ -38,6 +39,40 @@ public sealed class DataPageTests
         Assert.All([locked, posted], page => Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal));
         Assert.Contains("The session is locked", posted.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, posted.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task OpeningThePage_ShowsAGraph_WithTheTypeListFolded_AndShowAboveIt()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => $$"""{"v":1,"value":{{40 + i}}.5,"unit":"{{Canary}}"}""");
+
+        var page = await browser.OpenAsync("/data");
+
+        Assert.Contains("class=\"chart-line\"", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotMatch("<details class=\"picker\"[^>]* open", page.Html);
+        Assert.True(page.Html.IndexOf(">Show</button>", StringComparison.Ordinal) < page.Html.IndexOf("data-picker", StringComparison.Ordinal));
+        Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task AFirstGraphThatCannotBeRead_SaysSo_AndLeavesTheRestOfThePage()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, i => Canary + i);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Database.ExecuteSqlRawAsync("ALTER TABLE data_keys RENAME TO data_keys_away");
+        }
+
+        var page = await browser.OpenAsync("/data");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, page.Status);
+        Assert.Contains("The graph could not be read", page.Text, StringComparison.Ordinal);
+        Assert.Contains("data-picker", page.Html, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
     }
 
