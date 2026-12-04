@@ -13,5 +13,11 @@ public sealed record CredentialAuthResult(CredentialAuthOutcome Outcome, ApiCred
     /// <summary>A key whose row is there but cannot be read: refused, like any other invalid key.</summary>
     public static readonly CredentialAuthResult Unreadable = new(CredentialAuthOutcome.Refused, null);
 
+    /// <summary>
+    /// Gets the type of what reading the row threw, for the operator's log; set only when the presented secret is the
+    /// key's own, so that knowing an id is not enough to make the server log.
+    /// </summary>
+    public string? RowFault { get; init; }
+
     public override string ToString() => nameof(CredentialAuthResult);
 }

@@ -40,7 +40,7 @@ public sealed class CredentialUsage(BoundContextFactory contexts, TimeProvider t
         }
         catch (Exception exception) when (ReadableCredentials.IsUnreadable(exception))
         {
-            unreadable.Refused(seen.Id, exception);
+            unreadable.Refused(seen.Id, exception.GetType().FullName ?? "unknown");
             return false;
         }
     }

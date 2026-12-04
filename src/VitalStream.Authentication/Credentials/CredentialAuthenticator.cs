@@ -17,8 +17,7 @@ namespace VitalStream.Authentication.Credentials;
 /// and one with a wrong secret are all refused (not unknown), and their failures count against that credential. An
 /// unknown id still costs one HKDF, so the answer takes about as long either way.
 /// </summary>
-public sealed class CredentialAuthenticator(
-    BoundContextFactory contexts, CredentialGuard guard, ManifestAnchors anchors, TimeProvider time, UnreadableKeyLog unreadable)
+public sealed class CredentialAuthenticator(BoundContextFactory contexts, CredentialGuard guard, ManifestAnchors anchors, TimeProvider time)
 {
     private static readonly byte[] NoVerifier = new byte[CredentialWraps.VerifierSize];
 
@@ -37,9 +36,9 @@ public sealed class CredentialAuthenticator(
         }
         catch (Exception exception) when (ReadableCredentials.IsUnreadable(exception))
         {
-            unreadable.Refused(credentialId, exception);
-            CredentialWraps.VerifierMatches(secret, credentialId, NoVerifier);
-            return CredentialAuthResult.Unreadable;
+            return await IsSecretOfAsync(credentialId, secret, cancellationToken)
+                ? CredentialAuthResult.Unreadable with { RowFault = exception.GetType().FullName ?? "unknown" }
+                : CredentialAuthResult.Unreadable;
         }
 
         if (found is null)
@@ -62,6 +61,17 @@ public sealed class CredentialAuthenticator(
             ? CredentialAuthOutcome.Accepted
             : CredentialAuthOutcome.Refused;
         return new CredentialAuthResult(outcome, credential);
+    }
+
+    // Reads the verifier alone, which the damage to the rest of the row leaves readable.
+    private async Task<bool> IsSecretOfAsync(Guid credentialId, byte[] secret, CancellationToken cancellationToken)
+    {
+        await using var lookup = contexts.For(null);
+        var verifier = await lookup.ApiCredentials.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Id == credentialId)
+            .Select(c => c.Verifier)
+            .SingleOrDefaultAsync(cancellationToken);
+        return CredentialWraps.VerifierMatches(secret, credentialId, verifier ?? NoVerifier);
     }
 
     private async Task<FoundCredential?> FindAsync(Guid credentialId, CancellationToken cancellationToken)

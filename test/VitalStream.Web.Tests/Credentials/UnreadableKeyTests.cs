@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Limits;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Credentials;
@@ -36,6 +37,33 @@ public sealed class UnreadableKeyTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
         Assert.DoesNotContain(key[^20..], host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    /// <summary>The operator is told, but not by someone who knows only the key's id, and not past the failure limit.</summary>
+    [PostgresFact]
+    public async Task ItIsLogged_OnlyForItsOwnSecret_WithinTheFailureLimit()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (id, key) = await CredentialFlows.CreatedAsync(browser);
+        using var consumer = new SyntheticConsumer(host, key[..^43] + new string('A', 43));
+        await DamageAsync(host, userId, id, "created_at", "99999-01-01 00:00:00+00");
+        var line = $"\"KeyId\":\"{id}\"";
+
+        using (var guessed = await consumer.MeAsync())
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, guessed.StatusCode);
+        }
+
+        Assert.DoesNotContain(line, host.Logs.Text, StringComparison.Ordinal);
+        consumer.Credential = key;
+        for (var i = 0; i < IdentityLimiters.CredentialFailuresPerWindow + 5; i++)
+        {
+            using var answer = await consumer.MeAsync();
+        }
+
+        // The guess above took one place of the limit.
+        Assert.Equal(IdentityLimiters.CredentialFailuresPerWindow - 1, host.Logs.Text.Split(line).Length - 1);
     }
 
     /// <summary>The row can be damaged between the check of the secret and the note of the use.</summary>
