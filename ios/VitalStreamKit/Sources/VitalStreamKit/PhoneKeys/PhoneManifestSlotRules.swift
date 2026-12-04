@@ -40,9 +40,29 @@ enum PhoneManifestSlotRules {
         return try SignedPhoneManifest(parsing: waiting).manifest.signedAtMs
     }
 
-    /// The waiting manifest with this counter, if there is one.
-    static func waiting(at counter: Int64, in slot: PhoneManifestSlot) throws -> Data? {
-        try slot.unconfirmed.first { try SignedPhoneManifest(parsing: $0).manifest.counter == counter }
+    /// The kept manifest with this counter, waiting or lately confirmed, if there is one.
+    static func stored(at counter: Int64, in slot: PhoneManifestSlot) throws -> Data? {
+        try (slot.sent + slot.unconfirmed).last { try SignedPhoneManifest(parsing: $0).manifest.counter == counter }
+    }
+
+    /// The time for a correction: the phone's clock, or the last good manifest's time if that is later. Waiting manifests
+    /// that are not future-dated must reach the server alone first, so every verifier can check the run as a whole.
+    static func correctionTime(_ slot: PhoneManifestSlot, nowMs: Int64) throws -> Int64 {
+        let waiting = try slot.unconfirmed.map { try SignedPhoneManifest(parsing: $0).manifest }
+        let open = (waiting.lastIndex { $0.change == .timeCorrection } ?? -1) + 1
+        let good = waiting[open...].prefix { !isFuture($0.signedAtMs, after: nowMs) }.count
+        guard good == 0 else {
+            throw PhoneManifestSigningError.confirmGoodFirst(Array(slot.unconfirmed[..<(open + good)]))
+        }
+        var times = waiting.map(\.signedAtMs)
+        if case .confirmed(let pin) = slot.base {
+            times = pin.recent.map(\.signedAtMs) + times
+        }
+        let atMs = max(nowMs, times.filter { !isFuture($0, after: nowMs) }.max() ?? nowMs)
+        guard times.allSatisfy({ !isFuture($0, after: nowMs) || isFuture($0, after: atMs) }) else {
+            throw PhoneManifestSigningError.correctionTooEarly
+        }
+        return atMs
     }
 
     /// Refuses a manifest that would make the run of future-dated ones longer than a correction may repair, and returns the
@@ -60,23 +80,23 @@ enum PhoneManifestSlotRules {
         return next
     }
 
-    /// Splits `run` into single manifests and corrections, each correction with the future-dated manifests right before it.
-    /// Time never goes back, so those are always the last ones before it.
+    /// Splits `run` into single manifests and corrections. A correction takes every manifest since the one before it, as
+    /// every verifier checks such a run as a whole.
     private static func segments(_ run: [Data]) throws -> [[Data]] {
         var parts: [[Data]] = []
-        var held: [(signed: Data, atMs: Int64)] = []
+        var held: [Data] = []
         for signed in run {
-            let manifest = try SignedPhoneManifest(parsing: signed).manifest
-            guard manifest.change == .timeCorrection else {
-                held.append((signed, manifest.signedAtMs))
-                continue
+            held.append(signed)
+            if try SignedPhoneManifest(parsing: signed).manifest.change == .timeCorrection {
+                parts.append(held)
+                held = []
             }
-            let future = held.reversed().prefix { $0.atMs - manifest.signedAtMs > PhoneManifestCorrections.leadMs }.count
-            parts += held.dropLast(future).map { [$0.signed] }
-            parts.append(held.suffix(future).map(\.signed) + [signed])
-            held = []
         }
-        return parts + held.map { [$0.signed] }
+        return parts + held.map { [$0] }
+    }
+
+    private static func isFuture(_ atMs: Int64, after referenceMs: Int64) -> Bool {
+        atMs - referenceMs > PhoneManifestCorrections.leadMs
     }
 
     private static func apply(_ part: [Data], _ userId: UUID, after base: PhoneManifestBase, now: Date?) throws -> PhoneManifestPin {
