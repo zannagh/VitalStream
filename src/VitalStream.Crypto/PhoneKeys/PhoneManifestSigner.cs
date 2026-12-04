@@ -28,7 +28,7 @@ internal static class PhoneManifestSigner
 
         var body = signed.ToBody();
         var ownKey = SigningKeys.PublicKeyBytes(identityKey).AsSpan().SequenceEqual(signed.IdentityPublicKey);
-        return ownKey && PhoneManifestVerifier.HasValidCrossSignature(signed)
+        return ownKey && PhoneManifestSteps.HasValidCrossSignature(signed)
             ? PhoneManifestCodec.Encode(body, SigningKeys.Algorithm.Sign(identityKey, body))
             : throw new CryptographicException("The manifest does not belong to the key.");
     }

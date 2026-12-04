@@ -4,6 +4,14 @@ import Foundation
 enum PhoneManifestSigningError: Error, Equatable {
     /// Another signed manifest still waits for the server's confirmation.
     case awaitingConfirmation
+    /// The owner must say whether this date is right.
+    case askOwner(atMs: Int64, [SigningTimeReason])
+    /// The last manifest is future-dated: only a time correction may be signed.
+    case needsCorrection
+    /// There is no future-dated manifest to correct.
+    case nothingToCorrect
+    /// The phone's clock cannot be used.
+    case clockUnusable
     /// The server confirmed a manifest this phone does not have waiting.
     case notWaiting
     /// There is no signing state for the account.

@@ -12,7 +12,8 @@ DAY = 86_400_000
 OTHER = uuid.UUID("00000000-0000-4000-8000-000000000002")
 PHONE = uuid.UUID("00000000-0000-4000-8000-0000000000aa")
 G1, G2 = (uuid.UUID(f"00000000-0000-4000-8000-0000000000{x}") for x in ("b1", "b2"))
-NONE, GENESIS, HANDOVER, ROTATION, FOR_CAUSE = range(5)
+NONE, GENESIS, HANDOVER, ROTATION, FOR_CAUSE, CORRECTION = range(6)
+RECENT = 17
 ORDER_L = 2**252 + 27742317777372353535851937790883648493
 
 
@@ -91,7 +92,7 @@ def marks(rows):
 
 def start(old_groups=(), used=(), epoch=1):
     """The memory before the first manifest; a handover starts with what the old manifest listed."""
-    return {"groups": {g: (e, k, epoch) for g, e, k in old_groups}, "used": set(used)}
+    return {"groups": {g: (e, k, epoch) for g, e, k in old_groups}, "used": set(used), "recent": []}
 
 
 def after(memory, f):
@@ -99,7 +100,10 @@ def after(memory, f):
     rows = {**memory["groups"], **{g: (e, k, f["epoch"]) for g, e, k in f["groups"]}}
     keys = [pub(f["ik"])] + ([pub(f["old"])] if f["old"] else []) + [k for _, _, k in f["groups"]]
     keys += [k for p in f["phones"] for k in p[1:]]
-    return {"groups": rows, "used": memory["used"] | {sha(k) for k in keys}}
+    recent = memory["recent"]
+    if f["change"] == CORRECTION:
+        recent = [(c, t) for c, t in recent if t <= f["at"] + DAY]
+    return {"groups": rows, "used": memory["used"] | {sha(k) for k in keys}, "recent": (recent + [(f["counter"], f["at"])])[-RECENT:]}
 
 
 def pin(signed, memory):
@@ -110,6 +114,8 @@ def pin(signed, memory):
             "phone": {"phone_id": str(phone[0]), "sealing_key": phone[1].hex(), "upload_key": phone[2].hex()},
             "groups": [{"group": g, "group_epoch": str(e), "public_key": k.hex(), "key_epoch": str(n)}
                        for g, (e, k, n) in sorted(memory["groups"].items())],
+            "listed": marks(f["groups"]), "grants": [{"grant_id": str(i), "hash": x.hex()} for i, x in f["grants"]],
+            "recent": [{"counter": str(c), "signed_at_ms": str(t)} for c, t in memory["recent"]],
             "used_keys": sorted(h.hex() for h in memory["used"])}
 
 

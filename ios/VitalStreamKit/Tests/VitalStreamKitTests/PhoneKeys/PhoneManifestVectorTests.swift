@@ -33,7 +33,7 @@ struct PhoneManifestVectorTests {
     @Test func theSignerMakesThePublishedManifests() throws {
         let items = try vector["manifests"].array
         let first = try manifest(items[0])
-        let slots = FakeManifestSlots([first.userId: PhoneManifestSlot(base: .newAccount, unconfirmed: nil)])
+        let slots = FakeManifestSlots([first.userId: PhoneManifestSlot(base: .newAccount)])
         var previousHash = Data()
         for item in items.prefix(3) {
             let wanted = try manifest(item, previousHash: previousHash)
@@ -43,17 +43,19 @@ struct PhoneManifestVectorTests {
         }
         let check = try #require(try vector["checks"].array.first { try $0["name"].string == "handover from server keys" })
         let old = check["v1_pin"]
-        let base = PhoneManifestBase.serverKeys(signed: try old["signed"].hex, pin: try oldPin(old))
-        let moving = FakeManifestSlots([first.userId: PhoneManifestSlot(base: base, unconfirmed: nil)])
+        let base = PhoneManifestBase.serverKeys(signed: try old["signed"].hex, pin: try PhoneManifestReader.oldPin(old))
+        let moving = FakeManifestSlots([first.userId: PhoneManifestSlot(base: base)])
         #expect(throws: (any Error).self) { try sign(items[0], first, moving) }
         _ = try sign(items[3], try manifest(items[3]), moving)
     }
 
     private func sign(_ item: JSON, _ wanted: PhoneManifest, _ slots: FakeManifestSlots) throws -> Data {
         let seed = try item["previous_identity_seed"].hex
+        let at = Date(timeIntervalSince1970: TimeInterval(wanted.signedAtMs) / 1000)
         return try PhoneManifestSigner.sign(
             wanted, identityKey: try .init(rawRepresentation: try item["identity_seed"].hex),
-            previousIdentityKey: seed.isEmpty ? nil : try .init(rawRepresentation: seed), slots: slots, now: now)
+            previousIdentityKey: seed.isEmpty ? nil : try .init(rawRepresentation: seed), slots: slots,
+            clock: SigningClock(now: at, server: at, confirmation: OwnerTimeConfirmation(atMs: wanted.signedAtMs, reasons: [.noLast])))
     }
 
     @Test func everyCheckHasThePublishedResult() throws {
@@ -67,7 +69,7 @@ struct PhoneManifestVectorTests {
                 let result = try run(check)
                 #expect(result.outcome == outcome, "\(name)")
                 let pin = try #require(result.pin ?? result.pendingPin?.confirmedByOwner())
-                #expect(pin == (try self.pin(check["next_pin"])), "\(name)")
+                #expect(pin == (try PhoneManifestReader.pin(check["next_pin"])), "\(name)")
                 #expect((result.pin == nil) == (outcome == .needsConfirmation), "\(name)")
             } else {
                 let refusal = try #require(PhoneManifestRefusal(rawValue: expect), "\(name)")
@@ -83,10 +85,11 @@ struct PhoneManifestVectorTests {
 
     @Test func aPinAtTheLargestCounterRefusesInsteadOfTrapping() throws {
         let check = try #require(try vector["checks"].array.first { try $0["name"].string == "next manifest" })
-        let real = try pin(check["pin"])
+        let real = try PhoneManifestReader.pin(check["pin"])
         let extreme = PhoneManifestPin(userId: real.userId, identityKey: real.identityKey, keyEpoch: .max, counter: .max,
                                        signedAtMs: real.signedAtMs, manifestHash: real.manifestHash, phone: real.phone,
-                                       groups: real.groups, usedKeys: real.usedKeys)
+                                       groups: real.groups, listed: real.listed, grants: real.grants, recent: real.recent,
+                                       usedKeys: real.usedKeys)
         #expect(throws: PhoneManifestRefusal.rollback) {
             try PhoneManifestVerifier.verify(try check["signed"].hex, against: extreme, now: now)
         }
@@ -96,38 +99,13 @@ struct PhoneManifestVectorTests {
         let signed = try check["signed"].hex
         let first = check["first_use"]
         if !first.isNull {
-            return try PhoneManifestVerifier.verifyFirstUse(signed, PhoneManifestFirstUse(
-                userId: try first["user_id"].uuid, identityFingerprint: try first["identity_fingerprint"].hex,
-                minKeyEpoch: try first["min_key_epoch"].int64, minCounter: try first["min_counter"].int64), now: now)
+            return try PhoneManifestVerifier.verifyFirstUse(signed, try PhoneManifestReader.firstUse(first), now: now)
         }
         let old = check["v1_pin"]
         if !old.isNull {
-            return try PhoneManifestVerifier.verifyHandover(signed, oldSigned: try old["signed"].hex, oldPin: try oldPin(old), now: now)
+            return try PhoneManifestVerifier.verifyHandover(signed, oldSigned: try old["signed"].hex, oldPin: try PhoneManifestReader.oldPin(old), now: now)
         }
-        return try PhoneManifestVerifier.verify(signed, against: try pin(check["pin"]), now: now)
-    }
-
-    private func oldPin(_ json: JSON) throws -> ManifestPin {
-        ManifestPin(userId: try json["user_id"].uuid, identityKey: try json["identity_public_key"].hex,
-                    keyEpoch: try json["key_epoch"].int64, counter: try json["counter"].int64,
-                    manifestHash: try json["manifest_hash"].hex)
-    }
-
-    private func pin(_ json: JSON) throws -> PhoneManifestPin {
-        PhoneManifestPin(userId: try json["user_id"].uuid, identityKey: try json["identity_public_key"].hex,
-                         keyEpoch: try json["key_epoch"].int64, counter: try json["counter"].int64,
-                         signedAtMs: try json["signed_at_ms"].int64, manifestHash: try json["manifest_hash"].hex,
-                         phone: try phone(json["phone"]),
-                         groups: try json["groups"].array.map { mark in
-                             GroupKeyMark(group: try mark["group"].string, groupEpoch: try mark["group_epoch"].int64,
-                                          publicKey: try mark["public_key"].hex, keyEpoch: try mark["key_epoch"].int64)
-                         },
-                         usedKeys: Set(try json["used_keys"].array.map { try $0.hex }))
-    }
-
-    private func phone(_ json: JSON) throws -> ManifestPhone {
-        ManifestPhone(phoneId: try json["phone_id"].uuid, sealingKey: try json["sealing_key"].hex,
-                      uploadKey: try json["upload_key"].hex)
+        return try PhoneManifestVerifier.verify(signed, against: try PhoneManifestReader.pin(check["pin"]), now: now)
     }
 
     private func manifest(_ item: JSON, previousHash: Data? = nil) throws -> PhoneManifest {
@@ -137,16 +115,9 @@ struct PhoneManifestVectorTests {
             signedAtMs: try item["signed_at_ms"].int64, previousHash: try previousHash ?? item["previous_hash"].hex,
             change: try #require(KeyChangeKind(rawValue: try item["change"].int64)),
             identityKey: identity.publicKey.rawRepresentation, signingPhoneId: try item["signing_phone_id"].uuid,
-            phones: try item["phones"].array.map(phone),
-            groups: try groups(item),
-            grants: try item["grants"].array.map { ManifestGrant(grantId: try $0["grant_id"].uuid, hash: try $0["hash"].hex) }
+            phones: try item["phones"].array.map(PhoneManifestReader.phone),
+            groups: try PhoneManifestReader.groups(item["groups"]),
+            grants: try PhoneManifestReader.grants(item["grants"])
         )
-    }
-
-    private func groups(_ json: JSON) throws -> [ManifestGroupKey] {
-        try json["groups"].array.map { group in
-            ManifestGroupKey(group: try group["group"].string, groupEpoch: try group["group_epoch"].int64,
-                             publicKey: try group["public_key"].hex)
-        }
     }
 }

@@ -9,7 +9,7 @@ public struct PhoneManifest: Equatable, Sendable {
     public let userId: UUID
     public let keyEpoch: Int64
     public let counter: Int64
-    public let signedAtMs: Int64
+    public var signedAtMs: Int64
     public let previousHash: Data
     public let change: KeyChangeKind
     public let identityKey: Data

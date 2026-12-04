@@ -12,4 +12,6 @@ public enum KeyChangeKind: Int64, Sendable {
     case rotation = 3
     /// A change of every key because one may have leaked, or after recovery.
     case rotationForCause = 4
+    /// Same content as the manifest before, with a corrected time. Always needs the owner.
+    case timeCorrection = 5
 }

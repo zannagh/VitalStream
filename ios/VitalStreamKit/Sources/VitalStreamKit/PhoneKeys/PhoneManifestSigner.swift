@@ -4,73 +4,112 @@ import Foundation
 /// Signs manifests with keys only a phone holds. Nothing in the app calls it yet.
 ///
 /// CryptoKit's signatures differ each time, so signing one manifest twice would split the hash chain. Each account has one
-/// slot: a manifest is checked as every other device will check it, then stored, then returned. Until the server confirms
-/// it, the slot gives back the same bytes and signs nothing else.
+/// slot: a manifest gets its time, is checked as every other device will check it, then stored, then returned. Until the
+/// server confirms it, the slot gives back the same bytes and signs nothing else but the correction of a wrong date.
 enum PhoneManifestSigner {
+    /// The signing time comes from `clock`, not from `manifest`. Throws `askOwner` when the owner must confirm the date.
     static func sign(
         _ manifest: PhoneManifest,
         identityKey: Curve25519.Signing.PrivateKey,
         previousIdentityKey: Curve25519.Signing.PrivateKey? = nil,
         slots: any PhoneManifestSlots,
-        now: Date
+        clock: SigningClock
     ) throws -> Data {
-        guard identityKey.publicKey.rawRepresentation == manifest.identityKey else {
+        guard identityKey.publicKey.rawRepresentation == manifest.identityKey, manifest.change != .timeCorrection else {
             throw VS1Error.unacceptableKey
         }
         return try slots.update(manifest.userId) { slot in
-            if let waiting = slot.unconfirmed {
+            if let waiting = slot.unconfirmed.last {
                 guard isSame(try SignedPhoneManifest(parsing: waiting).manifest, manifest, previousIdentityKey) else {
                     throw PhoneManifestSigningError.awaitingConfirmation
                 }
                 return waiting
             }
-            let signed = try makeSigned(manifest, identityKey, previousIdentityKey)
-            _ = try nextPin(signed, manifest.userId, after: slot.base, now: now)
-            slot.unconfirmed = signed
+            var timed = manifest
+            timed.signedAtMs = try signingTime(after: slot.base.lastTimeMs, clock)
+            let signed = try makeSigned(timed, identityKey, previousIdentityKey)
+            _ = try PhoneManifestSlotRules.nextPin([signed], manifest.userId, after: slot.base, now: clock.now)
+            slot.unconfirmed = [signed]
             return signed
         }
     }
 
-    /// Call once the server has stored `signed`. Moves the slot on, so the next manifest follows from it. Confirming the
-    /// same bytes again does nothing.
+    /// Repairs future-dated manifests, confirmed or waiting. Always needs the owner. Returns everything to send, in order.
+    static func correctTime(
+        userId: UUID, identityKey: Curve25519.Signing.PrivateKey, slots: any PhoneManifestSlots, clock: SigningClock
+    ) throws -> [Data] {
+        try slots.update(userId) { slot in
+            if let waiting = slot.unconfirmed.last, try SignedPhoneManifest(parsing: waiting).manifest.change == .timeCorrection {
+                return slot.unconfirmed
+            }
+            let last = try PhoneManifestSlotRules.lastPin(slot, userId)
+            guard identityKey.publicKey.rawRepresentation == last.identityKey else {
+                throw VS1Error.unacceptableKey
+            }
+            let correction = try correction(after: last, clock)
+            let run = slot.unconfirmed + [try makeSigned(correction, identityKey, nil)]
+            _ = try PhoneManifestSlotRules.nextPin(run, userId, after: slot.base, now: clock.now)
+            slot.unconfirmed = run
+            return run
+        }
+    }
+
+    /// Call once the server has stored everything up to `signed`. Moves the slot on, so the next manifest follows from it.
+    /// Confirming the same bytes again does nothing.
     static func confirm(_ signed: Data, userId: UUID, slots: any PhoneManifestSlots, now: Date) throws {
         try slots.update(userId) { slot in
-            if case .confirmed(let pin) = slot.base, pin.manifestHash == Data(SHA256.hash(data: signed)) {
+            if case .confirmed(let pin) = slot.base, pin.manifestHash == PhoneManifestSteps.hash(signed) {
                 return
             }
-            guard slot.unconfirmed == signed else {
+            guard slot.unconfirmed.last == signed else {
                 throw PhoneManifestSigningError.notWaiting
             }
-            slot = PhoneManifestSlot(base: .confirmed(try nextPin(signed, userId, after: slot.base, now: now)), unconfirmed: nil)
+            let pin = try PhoneManifestSlotRules.nextPin(slot.unconfirmed, userId, after: slot.base, now: now)
+            slot = PhoneManifestSlot(base: .confirmed(pin))
         }
     }
 
-    /// The same checks as on every other device. This phone's owner approved the change when signing it.
-    private static func nextPin(_ signed: Data, _ userId: UUID, after base: PhoneManifestBase, now: Date) throws -> PhoneManifestPin {
-        let check: PhoneManifestCheck
-        switch base {
-        case .newAccount:
-            let manifest = try SignedPhoneManifest(parsing: signed).manifest
-            guard manifest.change == .genesis else {
-                throw PhoneManifestRefusal.brokenChain
+    private static func signingTime(after last: Int64?, _ clock: SigningClock) throws -> Int64 {
+        switch SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last) {
+        case .sign(let at):
+            return at
+        case .ask(let at, let reasons):
+            guard let confirmation = clock.confirmation, confirmation.covers(atMs: at, reasons) else {
+                throw PhoneManifestSigningError.askOwner(atMs: at, reasons)
             }
-            check = try PhoneManifestVerifier.verifyFirstUse(signed, PhoneManifestFirstUse(
-                userId: userId, identityFingerprint: try Fingerprint.of(manifest.identityKey, role: .phoneIdentity),
-                minKeyEpoch: 1, minCounter: 1), now: now)
-        case .serverKeys(let old, let pin):
-            check = try PhoneManifestVerifier.verifyHandover(signed, oldSigned: old, oldPin: pin, now: now)
-        case .confirmed(let pin):
-            check = try PhoneManifestVerifier.verify(signed, against: pin, now: now)
+            return at
+        case .repair:
+            throw PhoneManifestSigningError.needsCorrection
+        case .unusable:
+            throw PhoneManifestSigningError.clockUnusable
         }
-        guard let pin = check.pin ?? check.pendingPin?.confirmedByOwner() else {
-            throw PhoneManifestRefusal.brokenChain
-        }
-        return pin
     }
 
-    /// The same manifest but for the previous key's signature, which also differs each time.
+    /// The same content with the phone's time. The owner is asked even when the server agrees.
+    private static func correction(after last: PhoneManifestPin, _ clock: SigningClock) throws -> PhoneManifest {
+        guard SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last.signedAtMs) == .repair else {
+            throw PhoneManifestSigningError.nothingToCorrect
+        }
+        var reasons: [SigningTimeReason] = []
+        if case .ask(_, let found) = SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: clock.nowMs) {
+            reasons = found
+        }
+        guard let confirmation = clock.confirmation, confirmation.covers(atMs: clock.nowMs, reasons) else {
+            throw PhoneManifestSigningError.askOwner(atMs: clock.nowMs, reasons)
+        }
+        guard last.counter < .max else {
+            throw PhoneManifestSigningError.nothingToCorrect
+        }
+        return PhoneManifest(
+            userId: last.userId, keyEpoch: last.keyEpoch, counter: last.counter + 1, signedAtMs: clock.nowMs,
+            previousHash: last.manifestHash, change: .timeCorrection, identityKey: last.identityKey,
+            signingPhoneId: last.phone.phoneId, phones: [last.phone], groups: last.listed, grants: last.grants)
+    }
+
+    /// The same manifest but for its time and the previous key's signature, which the signer sets.
     private static func isSame(_ stored: PhoneManifest, _ asked: PhoneManifest, _ previous: Curve25519.Signing.PrivateKey?) -> Bool {
         var asked = asked
+        asked.signedAtMs = stored.signedAtMs
         asked.previousIdentityKey = previous?.publicKey.rawRepresentation ?? Data()
         asked.previousIdentitySignature = stored.previousIdentitySignature
         return stored == asked
