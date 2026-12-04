@@ -70,9 +70,6 @@ internal static class PhoneManifestVectorReader
         Long(old, "counter"),
         old.Hex("manifest_hash"));
 
-    private static string Text(GroupKeyMark mark) =>
-        $"{mark.Group} {mark.GroupEpoch} {Convert.ToHexString(mark.PublicKey)} {mark.KeyEpoch}";
-
     public static ManifestStep Step(JsonElement step) => new(
         Long(step, "counter"),
         Long(step, "signed_at_ms"),
@@ -94,6 +91,9 @@ internal static class PhoneManifestVectorReader
         string.Join(',', step.GroupsChanged),
         string.Join(',', step.GrantsAdded),
         string.Join(',', step.GrantsRemoved));
+
+    private static string Text(GroupKeyMark mark) =>
+        $"{mark.Group} {mark.GroupEpoch} {Convert.ToHexString(mark.PublicKey)} {mark.KeyEpoch}";
 
     private static string Text(ManifestGroupKey group) => $"{group.Group} {group.GroupEpoch} {Convert.ToHexString(group.PublicKey)}";
 
