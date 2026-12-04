@@ -33,7 +33,7 @@ struct HealthTimeoutTests {
         let manifest = try await engine.verifiedManifest(for: record)
         let old = SyncRun(
             record: record, manifest: manifest, state: SyncState(deviceId: record.deviceId, now: FakeSyncServer.now),
-            lease: engine.lease.begin())
+            lease: engine.lease.begin(), pauseClears: 0)
         _ = try await engine.run()
         let saved = try fixture.states.load()
         #expect(throws: CancellationError.self) { try engine.save(old) }

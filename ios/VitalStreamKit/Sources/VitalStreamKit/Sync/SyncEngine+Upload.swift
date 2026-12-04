@@ -2,7 +2,8 @@ import Foundation
 
 extension SyncEngine {
     /// On a 409 the manifest is fetched and verified again; if the keys moved on, the samples are sealed anew once
-    /// (the server refuses those it already holds).
+    /// (the server refuses those it already holds). If the new manifest no longer lists a context group, the owner
+    /// turned context data off while this sync ran: only that data waits, as after a 423.
     func upload(_ samples: [HealthSample], group: String, history: Bool = false, run: inout SyncRun) async throws {
         guard !samples.isEmpty else {
             return
@@ -10,8 +11,19 @@ extension SyncEngine {
         let sent: Int
         do {
             sent = try await send(samples, group: group, history: history, run: run)
+        } catch SyncStop.contextOff {
+            // Told now, not at the next run: recording must stop. If the manifest cannot be had, the next run does it.
+            if let fresh = try? await verifiedManifest(for: run.record) {
+                try await noteContextSwitch(fresh, for: run.record, lease: run.lease)
+            }
+            throw SyncStop.contextOff
         } catch SyncStop.conflict {
             let fresh = try await verifiedManifest(for: run.record)
+            if Self.contextGroups.contains(group), fresh.groupKey(for: group) == nil {
+                run.manifest = fresh
+                try await noteContextSwitch(fresh, for: run.record, lease: run.lease)
+                throw SyncStop.contextOff
+            }
             guard fresh.keyEpoch != run.manifest.keyEpoch
                     || fresh.groupKey(for: group) != run.manifest.groupKey(for: group)
             else {
@@ -34,14 +46,17 @@ extension SyncEngine {
             // A sync that was cancelled (a background task out of time) seals and sends nothing more.
             try Task.checkCancellation()
             try await requirePermission(history: history)
-            // Asked for every batch: context data the owner turned off since it was read is dropped, never sent.
-            guard batch.samples.allSatisfy({ source.mayUpload(type: $0.type) }) else {
-                continue
+            // Asked before every attempt: context data the owner turned off since it was read is dropped, never sent.
+            let uploaded = try await uploader.upload(batch, ready: { try await requirePermission(history: history) }) {
+                guard batch.samples.allSatisfy({ source.mayUpload(type: $0.type) }) else {
+                    return false
+                }
+                try requireSamePairing(run)
+                return true
             }
-            // Last before the request: nothing awaits between this and the upload.
-            try requireSamePairing(run)
-            try await uploader.upload(batch)
-            sent += batch.samples.count
+            if uploaded {
+                sent += batch.samples.count
+            }
         }
         return sent
     }
