@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 
@@ -38,9 +39,10 @@ internal static class ReadableCredentials
     public static bool IsUnreadable(Exception exception) =>
         IsBadValue(exception) || (exception is InvalidOperationException and not ObjectDisposedException && IsBadValue(exception.InnerException));
 
-    // What reading a value that does not fit its column's type throws. A missing argument is a program error.
+    // What reading a value that does not fit its column's type throws. Of the argument errors only these two: a date out of
+    // range, and text that is not valid UTF-8.
     private static bool IsBadValue(Exception? exception) =>
-        exception is InvalidCastException or OverflowException or (ArgumentException and not ArgumentNullException);
+        exception is InvalidCastException or OverflowException or ArgumentOutOfRangeException or DecoderFallbackException;
 
     private static IQueryable<ApiCredential> Tagged(IQueryable<ApiCredential> query) => query.Select(c => new ApiCredential
     {

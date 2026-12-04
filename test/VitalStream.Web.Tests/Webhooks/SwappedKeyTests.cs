@@ -59,6 +59,23 @@ public sealed class SwappedKeyTests
     }
 
     [PostgresFact]
+    public async Task AnApiKey_ShownByAHookWithNoKeyOfItsOwn_Ends_AndTheDeletionIsNoSuccess()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (mine, secret) = await CreatedAsync(browser, "sleep");
+        var (api, credential) = await CredentialFlows.CreatedAsync(browser);
+        await PointAsync(host, userId, mine, api);
+        await HideKeyAsync(host, userId, CredentialId(secret));
+
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteAsync(browser, mine)).StatusCode);
+
+        Assert.Equal(CredentialAuthOutcome.Refused, await CredentialFlows.AuthenticateAsync(host, credential));
+        await using var after = host.Contexts.For(userId);
+        Assert.Equal(1, await after.Notices.CountAsync(n => n.Kind == NoticeKind.WebhookDeletionUnclear));
+    }
+
+    [PostgresFact]
     public async Task AKeyOfAHookThatIsGone_EndsWithIt()
     {
         await using var host = IdentityHost.Start();
@@ -86,12 +103,7 @@ public sealed class SwappedKeyTests
         var own = CredentialId(secret);
         var (other, live) = await FreedKeyAsync(host, userId, browser);
         await PointAsync(host, userId, mine, live);
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.Notices.Where(n => n.CredentialId == own).ExecuteDeleteAsync();
-            await context.KeyWraps.Where(w => w.CredentialId == own).ExecuteDeleteAsync();
-            Assert.Equal(1, await context.ApiCredentials.Where(c => c.Id == own).ExecuteDeleteAsync());
-        }
+        await HideKeyAsync(host, userId, own);
 
         Assert.Equal(HttpStatusCode.Conflict, (await DeleteAsync(browser, mine)).StatusCode);
 
@@ -110,6 +122,14 @@ public sealed class SwappedKeyTests
         var live = (await RowsAsync(host, userId, hook)).Credential.Id;
         await PointAsync(host, userId, hook, former);
         return (hook, live);
+    }
+
+    private static async Task HideKeyAsync(IdentityHost host, Guid userId, Guid credential)
+    {
+        await using var context = host.Contexts.For(userId);
+        await context.Notices.Where(n => n.CredentialId == credential).ExecuteDeleteAsync();
+        await context.KeyWraps.Where(w => w.CredentialId == credential).ExecuteDeleteAsync();
+        Assert.Equal(1, await context.ApiCredentials.Where(c => c.Id == credential).ExecuteDeleteAsync());
     }
 
     private static ManifestAnchors Anchors(IdentityHost host) => host.Factory.Services.GetRequiredService<ManifestAnchors>();

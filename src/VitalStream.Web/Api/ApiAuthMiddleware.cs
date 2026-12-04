@@ -20,7 +20,7 @@ namespace VitalStream.Web.Api;
 /// Accepted requests count against the credential's own per-minute budget, and the groups the secret actually opens
 /// are worked out once for the request. The presented secret is zeroed when the request ends.
 /// </summary>
-public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters limiters)
+public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters limiters, UnreadableKeyLog unreadable)
 {
     public async Task InvokeAsync(HttpContext http, CredentialAuthenticator authenticator, CredentialUsage usage, CredentialKeyring keyring, ApiCaller caller)
     {
@@ -78,9 +78,18 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
         return withinLimit ? StatusCodes.Status401Unauthorized : StatusCodes.Status429TooManyRequests;
     }
 
-    // A key that exists and is not valid: charged against that key at this client.
-    private int RefusedKey(HttpContext http, Guid credentialId, IReadOnlyList<string> client) =>
-        Unauthorized(http, limiters.CredentialFailures.TryAcquire(IdentityLimiters.CredentialAtClientKey(credentialId, client)));
+    // A key that exists and is not valid: charged against that key at this client. An unreadable row is logged only within
+    // that limit.
+    private int RefusedKey(HttpContext http, Guid credentialId, IReadOnlyList<string> client, string? rowFault = null)
+    {
+        var withinLimit = limiters.CredentialFailures.TryAcquire(IdentityLimiters.CredentialAtClientKey(credentialId, client));
+        if (withinLimit && rowFault is not null)
+        {
+            unreadable.Refused(credentialId, rowFault);
+        }
+
+        return Unauthorized(http, withinLimit);
+    }
 
     // Null when the request may go on.
     private int? Refusal(HttpContext http, CredentialAuthResult result, Guid credentialId, IReadOnlyList<string> client)
@@ -92,7 +101,7 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
                     ? null
                     : StatusCodes.Status429TooManyRequests;
             case CredentialAuthOutcome.Refused:
-                return RefusedKey(http, credentialId, client);
+                return RefusedKey(http, credentialId, client, result.RowFault);
             default:
                 return Unauthorized(http, limiters.UnknownCredentials.TryAcquire(client));
         }
