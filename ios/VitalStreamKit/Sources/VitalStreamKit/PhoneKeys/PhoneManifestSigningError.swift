@@ -27,4 +27,9 @@ enum PhoneManifestSigningError: Error, Equatable {
     case cannotResend
     /// There is no signing state for the account.
     case noSlot
+    /// The account already has signing state.
+    case slotExists
+    /// The signing state cannot be opened: another phone's key, a restored copy, or changed bytes. It counts as lost, never
+    /// as a new account; only the recovery code helps.
+    case slotUnreadable
 }
