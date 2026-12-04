@@ -13,98 +13,73 @@ public sealed class PhoneKeySealVectorTests
 {
     private static readonly JsonElement Vectors = VectorFile.Load("vs1/key-seal.json");
 
-    private static readonly byte[] RootKey = Vectors.Hex("root_key");
+    public static TheoryData<string> RefusedNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (var entry in Vectors.GetProperty("refused").EnumerateArray())
+        {
+            data.Add(entry.Text("name"));
+        }
+
+        return data;
+    }
 
     [Fact]
-    public void PrivateKeys_SealAndOpenAsPublished()
+    public void Accepted_SealAndOpenAsPublished()
     {
-        foreach (var entry in Vectors.GetProperty("keys").EnumerateArray())
+        foreach (var entry in Vectors.GetProperty("accepted").EnumerateArray())
         {
-            var context = KeyContext(entry);
+            var context = Context(entry);
 
-            Assert.Equal(entry.Hex("aad"), context);
-            Assert.Equal(entry.Hex("sealed"), PhoneKeySeal.Seal(RootKey, context, entry.Hex("private_key"), entry.Hex("salt")));
-            Assert.Equal(entry.Hex("private_key"), OpenKey(entry, context, entry.Hex("sealed")));
+            Assert.Equal(entry.Hex("aad"), context.Encoded);
+            Assert.Equal(entry.Hex("sealed"), PhoneKeySeal.Seal(entry.Hex("secret"), context, entry.Hex("plain"), entry.Hex("salt")));
+            Assert.Equal(entry.Hex("plain"), PhoneKeySeal.Open(entry.Hex("secret"), context, entry.Hex("sealed")));
         }
     }
 
-    [Fact]
-    public void APrivateKeyThatDoesNotMatchItsPublicKey_IsRefused()
+    [Theory]
+    [MemberData(nameof(RefusedNames))]
+    public void Refused_DoNotOpen(string name)
     {
-        foreach (var entry in Vectors.GetProperty("keys").EnumerateArray())
-        {
-            Assert.Throws<CryptographicException>(() => OpenKey(entry, KeyContext(entry), entry.Hex("sealed_wrong_private")));
-        }
+        var entry = Vectors.GetProperty("refused").EnumerateArray().Single(e => e.Text("name") == name);
+
+        Assert.Throws<CryptographicException>(() => PhoneKeySeal.Open(entry.Hex("secret"), Context(entry), entry.Hex("sealed")));
     }
 
     [Fact]
-    public void ASeal_OpensOnlyInItsOwnSlot()
+    public void WhatDoesNotBelongInASlot_IsNotSealed()
     {
-        var entry = Vectors.GetProperty("keys")[1];
-        var user = Guid.Parse(entry.Text("user_id"));
-        var key = entry.Hex("public_key");
-        byte[][] others =
-        [
-            PhoneKeySeal.KeyContext(Guid.NewGuid(), 3, "sleep", 7, key),
-            PhoneKeySeal.KeyContext(user, 4, "sleep", 7, key),
-            PhoneKeySeal.KeyContext(user, 3, "vitals", 7, key),
-            PhoneKeySeal.KeyContext(user, 3, "sleep", 8, key),
-            PhoneKeySeal.KeyContext(user, 3, "sleep", 7, Vectors.GetProperty("keys")[0].Hex("public_key")),
-        ];
-
-        Assert.All(others, context => Assert.Throws<CryptographicException>(() => PhoneKeySeal.Open(RootKey, context, entry.Hex("sealed"))));
-    }
-
-    [Fact]
-    public void DamagedSeals_AreRefused()
-    {
-        var entry = Vectors.GetProperty("keys")[0];
-        var context = KeyContext(entry);
-        var whole = entry.Hex("sealed");
-        for (var i = 0; i < whole.Length; i += 13)
+        var entries = Vectors.GetProperty("accepted").EnumerateArray().ToList();
+        foreach (var entry in entries.Where(e => e.Text("kind") == "key"))
         {
-            var damaged = whole.ToArray();
-            damaged[i] ^= 1;
-            Assert.Throws<CryptographicException>(() => PhoneKeySeal.Open(RootKey, context, damaged));
+            Assert.Throws<CryptographicException>(
+                () => PhoneKeySeal.Seal(entry.Hex("secret"), Context(entry), Vectors.Hex("wrong_private_key")));
         }
 
-        Assert.Throws<CryptographicException>(() => PhoneKeySeal.Open(RootKey, context, whole[..^1]));
-        Assert.Throws<CryptographicException>(() => PhoneKeySeal.Open(RootKey, context, [.. whole, 0]));
-    }
-
-    [Fact]
-    public void TheRecoverySeal_OpensWithTheCodeOnly()
-    {
-        var entry = Vectors.GetProperty("recovery");
-        var code = Vectors.Hex("recovery_code");
-        var context = PhoneKeySeal.RecoveryContext(
-            Guid.Parse(entry.Text("user_id")),
-            Guid.Parse(entry.Text("recovery_id")),
-            3,
-            entry.Hex("identity_public_key"));
-
-        Assert.Equal(entry.Hex("aad"), context);
-        Assert.Equal(entry.Hex("sealed"), PhoneKeySeal.Seal(code, context, RootKey, entry.Hex("salt")));
-        Assert.Equal(RootKey, PhoneKeySeal.Open(code, context, entry.Hex("sealed")));
-        code[0] ^= 1;
-        Assert.Throws<CryptographicException>(() => PhoneKeySeal.Open(code, context, entry.Hex("sealed")));
+        foreach (var entry in entries)
+        {
+            Assert.Throws<CryptographicException>(() => PhoneKeySeal.Seal(new byte[entry.Text("kind") == "key" ? 20 : 32], Context(entry), entry.Hex("plain")));
+            Assert.Throws<CryptographicException>(() => PhoneKeySeal.Seal(entry.Hex("secret"), Context(entry), entry.Hex("plain")[..31]));
+        }
     }
 
     [Fact]
     public void TwoSeals_OfOneKey_Differ()
     {
-        var context = KeyContext(Vectors.GetProperty("keys")[0]);
+        var entry = Vectors.GetProperty("accepted")[0];
+        var first = PhoneKeySeal.Seal(entry.Hex("secret"), Context(entry), entry.Hex("plain"));
 
-        Assert.NotEqual(PhoneKeySeal.Seal(RootKey, context, RootKey), PhoneKeySeal.Seal(RootKey, context, RootKey));
+        Assert.NotEqual(first, PhoneKeySeal.Seal(entry.Hex("secret"), Context(entry), entry.Hex("plain")));
     }
 
-    private static byte[] OpenKey(JsonElement entry, byte[] context, byte[] sealedKey) =>
-        PhoneKeySeal.OpenPrivateKey(RootKey, context, entry.Text("target"), entry.Hex("public_key"), sealedKey);
+    private static KeySealContext Context(JsonElement entry)
+    {
+        var user = Guid.Parse(entry.Text("user_id"));
+        var epoch = Long(entry, "key_epoch");
+        return entry.Text("kind") == "key"
+            ? KeySealContext.Key(user, epoch, entry.Text("target"), Long(entry, "group_epoch"), entry.Hex("public_key"))
+            : KeySealContext.Recovery(user, Guid.Parse(entry.Text("recovery_id")), epoch, entry.Hex("public_key"));
+    }
 
-    private static byte[] KeyContext(JsonElement entry) => PhoneKeySeal.KeyContext(
-        Guid.Parse(entry.Text("user_id")),
-        long.Parse(entry.Text("key_epoch"), CultureInfo.InvariantCulture),
-        entry.Text("target"),
-        long.Parse(entry.Text("group_epoch"), CultureInfo.InvariantCulture),
-        entry.Hex("public_key"));
+    private static long Long(JsonElement element, string name) => long.Parse(element.Text(name), CultureInfo.InvariantCulture);
 }
