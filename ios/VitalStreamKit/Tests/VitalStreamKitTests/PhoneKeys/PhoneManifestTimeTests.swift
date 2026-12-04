@@ -25,8 +25,9 @@ struct PhoneManifestTimeTests {
 
     @Test func theOwnerIsAskedWithTheDateAndNothingIsStoredBefore() throws {
         let question = try #require(TimeAnswering.question { try sign(genesis(), SigningClock(now: today, server: nil)) })
+        #expect(question.manifestDigest.count == 32)
         #expect(question == TimeQuestion(purpose: .signing, shownAtMs: ms(today), reasons: [.noLast, .serverMissing], counter: 1,
-                                         askedAtMs: ms(today)))
+                                         askedAtMs: ms(today), manifestDigest: question.manifestDigest))
         #expect(slots.slot(user)?.unconfirmed == [])
         let signed = try TimeAnswering.answering(today, server: nil) { try sign(genesis(), $0) }
         #expect(try SignedPhoneManifest(parsing: signed).manifest.signedAtMs == ms(today) + 30_000)
@@ -60,7 +61,9 @@ struct PhoneManifestTimeTests {
         let first = try confirmed(genesis(), today)
         _ = try confirmed(next(first, 2), future)
         let question = TimeAnswering.question { try correct(SigningClock(now: today, server: today)) }
-        #expect(question == TimeQuestion(purpose: .correction, shownAtMs: ms(today), reasons: [], counter: 3, askedAtMs: ms(today)))
+        #expect(question == TimeQuestion(purpose: .correction, shownAtMs: ms(today), reasons: [], counter: 3, askedAtMs: ms(today),
+                                         manifestDigest: question?.manifestDigest ?? Data()))
+        #expect(question?.manifestDigest.count == 32)
         #expect(TimeAnswering.question { try correct(SigningClock(now: today, server: nil)) }?.reasons == [.serverMissing])
         #expect(slots.slot(user)?.unconfirmed == [])
     }

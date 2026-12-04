@@ -151,8 +151,9 @@ only a time correction may follow.
 The whole run is checked in order, by all rules except the date bound. At least one manifest must be in the future, and
 all new ones in the run must be. One correction repairs at most 16 future manifests. Each device keeps what its last 17
 manifests changed, and their times, for this. The phone refuses to sign a 17th future manifest; "future" is measured
-against the earlier of its clock and the server's. Without a server time there is no second clock, so every manifest
-signed in a row without one counts as future.
+against the earlier of its clock and the server's. With a server time the run is measured from the
+manifests' times. Without one there is no second clock, so every manifest signed since the last measurement counts as
+future on top of it. The owner's "yes" is also bound to the manifest's content.
 
 Nothing is accepted until the correction is valid and the owner agrees. The owner sees:
 
@@ -167,6 +168,9 @@ A phone whose future manifest the server refused sends that manifest and its cor
 
 
 ### Known limits
+
+- **A phone that never gets a server time stops after 16 manifests in a row,** even with a correct clock. It signs again
+  once the server gives a time.
 
 - **A device that started on a future-dated manifest has no lower bound for a correction.** It never saw a good
   manifest, so its owner is shown "unknown" for the last good date and must judge the corrected date alone.

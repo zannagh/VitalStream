@@ -28,22 +28,18 @@ enum PhoneManifestSlotRules {
         return pin
     }
 
-    /// Refuses a manifest that would make the run of future-dated ones longer than a correction may repair. "Future" is
-    /// measured against the earlier of the phone's and the server's clock, as the correction would be dated. Without a server
-    /// time there is no second clock: every manifest signed in a row without one counts as future.
-    static func requireRepairable(_ slot: PhoneManifestSlot, adding atMs: Int64, _ clock: SigningClock) throws {
-        var future = slot.signedWithoutServer + 1
+    /// Refuses a manifest that would make the run of future-dated ones longer than a correction may repair, and returns the
+    /// count to keep once it is signed.
+    static func requireRepairable(_ slot: PhoneManifestSlot, adding atMs: Int64, _ clock: SigningClock) throws -> FutureRunCount {
+        var recent: ArraySlice<Int64> = []
         if case .confirmed(let pin) = slot.base {
-            let reference = min(clock.nowMs, clock.serverMs ?? clock.nowMs)
-            let times = pin.recent.map(\.signedAtMs) + [atMs]
-            future = max(future, times.reversed().prefix { $0 - reference > PhoneManifestCorrections.leadMs }.count)
+            recent = pin.recent.map(\.signedAtMs)[...]
         }
-        if clock.serverMs != nil {
-            future = max(future - slot.signedWithoutServer, 0)
-        }
-        guard future <= PhoneManifestCorrections.maxRun else {
+        let (count, next) = slot.futureRun.adding(atMs: atMs, recentMs: recent, nowMs: clock.nowMs, serverMs: clock.serverMs)
+        guard count <= PhoneManifestCorrections.maxRun else {
             throw PhoneManifestSigningError.tooManyFuture
         }
+        return next
     }
 
     private static func step(_ signed: Data, _ userId: UUID, after base: PhoneManifestBase, now: Date?) throws -> PhoneManifestPin {
