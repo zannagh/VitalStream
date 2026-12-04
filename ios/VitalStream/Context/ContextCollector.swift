@@ -81,6 +81,10 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     }
 
     private func stop() {
+        // Also when this process never started them: the system keeps monitoring across launches, so an "off" stored
+        // just before the app died must still end it.
+        manager.stopMonitoringSignificantLocationChanges()
+        manager.stopMonitoringVisits()
         guard running else {
             return
         }
@@ -89,8 +93,6 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         monitor = nil
         wifiUp = nil
         NotificationCenter.default.removeObserver(self)
-        manager.stopMonitoringSignificantLocationChanges()
-        manager.stopMonitoringVisits()
     }
 
     private func startLocation() {
