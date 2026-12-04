@@ -11,9 +11,11 @@ namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
 /// Tags and checks what decides where a webhook delivers and with which keys, <c>canon("VS1", "webhook-row", id,
-/// user_id, credential_id, url, sealed_signing_key, start_seq[, created_by])</c>, under a key derived from the instance
-/// pepper. A database writer cannot point a hook elsewhere, give it other key material, or make it send changes from before
-/// it was made. Progress, state and failures stay outside the tag; the owner's pause is anchored outside the database.
+/// user_id, credential_id, url, sealed_signing_key, start_seq[, created_by][, "context-skipped", context_skipped_through])</c>,
+/// under a key derived from the instance pepper. A database writer cannot point a hook elsewhere, give it other key
+/// material, make it send changes from before it was made, or bring back context records it passed over while context
+/// data was off. The marker joins only once it is above 0, so rows tagged before it existed still match. Progress, state
+/// and failures stay outside the tag; the owner's pause is anchored outside the database.
 /// </summary>
 public sealed class WebhookIntegrity(InstanceKeys instance)
 {
@@ -36,6 +38,11 @@ public sealed class WebhookIntegrity(InstanceKeys instance)
             .Add(webhook.Url)
             .Add(webhook.SealedSigningKey)
             .Add(webhook.StartSeq);
-        return (webhook.CreatedBy is { } creator ? writer.Add(creator) : writer).ToArray();
+        if (webhook.CreatedBy is { } creator)
+        {
+            writer.Add(creator);
+        }
+
+        return (webhook.ContextSkippedThrough > 0 ? writer.Add("context-skipped").Add(webhook.ContextSkippedThrough) : writer).ToArray();
     }
 }

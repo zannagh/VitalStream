@@ -12,15 +12,15 @@ namespace VitalStream.Authentication.Webhooks;
 /// <summary>Reads a hook's part of the change feed: which range comes next, and the records and keys of a range.</summary>
 internal static class WebhookRange
 {
-    /// <summary>The last change number of the next delivery after the cursor, and whether the range holds any record.</summary>
+    /// <summary>The last change number (at most <paramref name="newest"/>) of the next delivery after the cursor, and whether the range holds any record.</summary>
     public static async Task<(long Through, bool HasRecords)> NextAsync(
         VitalStreamDbContext context,
         Webhook webhook,
         ApiCredential credential,
         WebhookContextCut cut,
+        long newest,
         CancellationToken cancellationToken)
     {
-        var newest = await SampleQueries.NewestChangeAsync(context, cancellationToken);
         var from = From(webhook);
         if (newest <= from)
         {

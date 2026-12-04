@@ -66,7 +66,9 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
 - **The same record can arrive twice** (after a retry or a resend). Use `uuid` and keep the highest `seq`.
 - `location` and `device` records are sent only while the account has context data on. While it is off, the webhook
   passes over those that are stored, also in a message that waits for a retry, and never sends them later: not when it
-  is turned on again and not after a `resync`. Their deletions still arrive. Health records are not affected.
+  is turned on again and not after a `resync`. Records stored after it is on again do come. Their deletions still
+  arrive. Health records are not affected. If the server cannot confirm the switch (its signed key list does not
+  match), a webhook with those groups waits until it can, and passes nothing over.
 
 ## Check the signature first
 
