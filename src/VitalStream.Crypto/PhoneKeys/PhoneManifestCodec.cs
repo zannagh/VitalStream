@@ -59,7 +59,7 @@ internal static class PhoneManifestCodec
             counter,
             signedAt,
             previousHash,
-            change is >= 0 and <= (long)KeyChange.RotationForCause ? (KeyChange)change : throw new PhoneManifestException(PhoneManifestRefusal.Malformed),
+            change is >= 0 and <= (long)KeyChange.TimeCorrection ? (KeyChange)change : throw new PhoneManifestException(PhoneManifestRefusal.Malformed),
             identity,
             previousIdentity,
             previousSignature,

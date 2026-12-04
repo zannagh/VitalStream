@@ -150,7 +150,8 @@ V1R = V1["manifests"][2]
 OLD2 = bytes.fromhex(V1R["signed"])
 OLD2_GROUPS = [(g["group"], int(g["group_epoch"]), bytes.fromhex(g["public_key"])) for g in V1R["groups"]]
 QSK2 = bytes.fromhex(V1["keys"][V1R["queue_signing"]]["public_key"])
-MEMORY2 = start(OLD2_GROUPS, [sha(k) for k in [pub(ed(0x20)), pub(OLD_IK), QSK2] + [g[2] for g in OLD2_GROUPS]], 2)
+MEMORY2 = start(OLD2_GROUPS, [sha(k) for k in [pub(ed(0x20)), pub(OLD_IK), QSK2] + [g[2] for g in OLD2_GROUPS]], 2,
+                before=old_content(pub(ed(0x20)), OLD2_GROUPS), floor=3 - DAY)
 V1PIN2 = {"user_id": str(USER), "identity_public_key": pub(ed(0x20)).hex(), "key_epoch": "2", "counter": "3",
           "manifest_hash": sha(OLD2).hex(), "signed": OLD2.hex()}
 PH2 = dict(prev=sha(OLD2), counter=4, change=HANDOVER, epoch=3, old=ed(0x20), groups=groups(0x60, 9))
@@ -187,7 +188,7 @@ for label, index, raw in [("version", 2, b"\x02"), ("key epoch", 5, b"\x01"), ("
                           ("counter", 6, b"\x00\x00\x00\x01"), ("time", 7, b""), ("change", 9, b"\x01"), ("change", 9, b"1")]:
     bad(f"{label} as {len(raw)} bytes ({raw.hex() or 'empty'})", "malformed", make(raw={index: raw}))
 for label, over in {"key epoch 0": {"epoch": 0}, "negative key epoch": {"epoch": -1}, "counter 0": {"counter": 0},
-                    "negative counter": {"counter": -(2**63)}, "time 0": {"at": 0}, "change 5": {"change": 5},
+                    "negative counter": {"counter": -(2**63)}, "time 0": {"at": 0}, "change 6": {"change": 6},
                     "change -1": {"change": -1}, "genesis with a previous hash": {"prev": sha(b"x")},
                     "genesis with counter 2": {"counter": 2}, "genesis in key epoch 2": {"epoch": 2},
                     "no change and no previous hash": {"change": NONE, "counter": 2},
