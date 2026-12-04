@@ -8,7 +8,7 @@ namespace VitalStream.Web.Sync;
 /// <summary>
 /// <c>POST /sync/v1/batches</c> and <c>POST /sync/v1/deletes</c>. A device waiting for its owner's confirmation after a
 /// reset, or unpaired, gets 403 for both; the services check that again inside their transaction. A device may have
-/// <see cref="DeviceUploadGate.MaxInFlight"/> of them running (429 beyond). Until the account lock is taken the phone's
+/// <see cref="DeviceUploadGate.MaxInFlight"/> of them it still waits for (429 beyond). Until the account lock is taken the phone's
 /// hang-up cancels the request; after that only stopping the host does, so a started transaction is not cut half way
 /// (the phone sends the same batch again and gets the stored result). A lock not granted within
 /// <see cref="BatchUploads.LockWait"/> gets 503 with <c>Retry-After</c>.
@@ -44,7 +44,7 @@ public static class UploadEndpoints
             return Results.UnprocessableEntity();
         }
 
-        using var lease = gate.TryEnter(caller.DeviceId);
+        using var lease = gate.TryEnter(caller.DeviceId, http.RequestAborted);
         if (lease is null)
         {
             return RetryLater(http, StatusCodes.Status429TooManyRequests, InFlightRetry);
@@ -88,7 +88,7 @@ public static class UploadEndpoints
             return Results.UnprocessableEntity();
         }
 
-        using var lease = gate.TryEnter(caller.DeviceId);
+        using var lease = gate.TryEnter(caller.DeviceId, http.RequestAborted);
         if (lease is null)
         {
             return RetryLater(http, StatusCodes.Status429TooManyRequests, InFlightRetry);
