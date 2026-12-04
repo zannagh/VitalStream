@@ -7,4 +7,6 @@ public enum KeyRole: String, Sendable {
     case identity = "ik"
     /// The queue-signing key QSK, which signs write-queue items.
     case queueSigning = "qsk"
+    /// An identity key that only a phone holds, so its fingerprint never matches a server-made one.
+    case phoneIdentity = "phone-ik"
 }

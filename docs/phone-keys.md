@@ -1,0 +1,177 @@
+# Keys held by the phone: formats
+
+Status: the code can read and check these formats. No account uses them, and no endpoint accepts them.
+
+Today the server makes an account's keys. Later the phone will make and hold them, and the server will only store locked
+data. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
+
+**Words used**
+
+- **RK**, root key: 32 random bytes that lock the other private keys.
+- **IK**, identity key: signs for the account.
+- **Group key**: opens one kind of data, such as sleep.
+- **QSK**: the server's signing key.
+- **Manifest**: the signed list of an account's keys.
+- **Epoch**: a key's version number.
+- **Pin**: what a phone or client remembers from the last manifest it accepted.
+
+## Building blocks
+
+| Job | Algorithm | Why |
+|---|---|---|
+| Sign | Ed25519 | Already used; in CryptoKit and libsodium |
+| Group and sealing keys | X25519 | Already used |
+| Lock a key | HKDF-SHA256, then ChaCha20-Poly1305 | Both in CryptoKit; today's XChaCha20 is not |
+| Hash | SHA-256 | Already used |
+
+`canon(a, b, …)` is the existing encoding: each field is a 2-byte big-endian length, then its bytes. Text is UTF-8. Numbers
+are 8-byte signed big-endian. Ids are 16 bytes in network order. Each thing has exactly one encoding; a reader encodes
+again what it read and refuses any difference.
+
+Every message starts with `"VS1"`, a label and, for the new ones, the version `2`. Labels never repeat, so a signature or
+lock made for one purpose fails for any other:
+
+| Label | Purpose |
+|---|---|
+| `manifest`, `ik-rotate` | Today's format, unchanged |
+| `key-manifest` | New manifest |
+| `key-change` | The old IK's signature over a change of IK |
+| `key-seal` | A private key locked under RK |
+| `recovery-seal` | RK locked under the recovery code |
+
+The fingerprint of a phone-held IK uses the role `phone-ik`, so it never matches a server-made key.
+
+## Manifest, version 2
+
+`signed = canon(body, signature)`; the signature is Ed25519 by the IK over `body`. `body` is `canon` of:
+
+| # | Field | Bytes | Rule |
+|---|---|---|---|
+| 0 | `"VS1"` | 3 | |
+| 1 | `"key-manifest"` | 12 | `"manifest"` is refused as a downgrade |
+| 2 | version | 8 | 2; anything else is an unknown version |
+| 3 | `"phone"` | 5 | Says that a phone holds the keys |
+| 4 | account id | 16 | |
+| 5 | key epoch | 8 | ≥ 1 |
+| 6 | counter | 8 | ≥ 1 |
+| 7 | signing time, unix ms | 8 | ≥ 1, at most one day ahead of the clock |
+| 8 | SHA-256 of the previous signed manifest | 32 | Empty only for change 1 |
+| 9 | change | 8 | 0 to 4, see below |
+| 10 | IK public key | 32 | |
+| 11 | previous IK public key | 0 or 32 | Present for changes 2, 3 and 4 only |
+| 12 | previous IK's signature | 0 or 64 | Same |
+| 13 | signing phone's id | 16 | Must be the listed phone |
+| 14 | phones: (id 16, X25519 sealing key 32, Ed25519 upload key 32) | 88 | Exactly one |
+| 15 | groups: (name, epoch 8, X25519 key 32), repeated | | Known names, ascending, epoch ≥ 1 |
+| 16 | grants: (id 16, SHA-256 of the signed grant 32), repeated | | Ids ascending, hashes distinct, at most 256 |
+
+Fields 14 to 16 are themselves `canon` lists; their sizes include the 2-byte lengths. Every public key must be canonical and
+not of small order. No signing key and no sealing key may appear twice.
+
+| Change | Meaning | Who must confirm |
+|---|---|---|
+| 0 | Same IK and key epoch | nobody |
+| 1 | First manifest; key epoch 1, counter 1 | first use |
+| 2 | Handover from server keys | always the owner |
+| 3 | Routine change of all keys | nobody; the owner is told |
+| 4 | Change because a key may have leaked, or recovery | the owner |
+
+For changes 2, 3 and 4 the old IK signs
+`canon("VS1", "key-change", 2, account, old IK, new IK, key epoch, change, previous hash)`.
+
+### Order of the checks
+
+Both languages check in this order and give the same reason for a refusal:
+
+1. Encoding, label, version and field rules.
+2. Account.
+3. Time: at most one day ahead.
+4. IK signature, then the old IK's signature.
+5. The rules below.
+
+**Against a pin.** The identical manifest is accepted again. Otherwise the counter must be exactly one higher, field 8
+must be the pin's hash, and time must not go back. With change 0 the IK and key epoch stay. With changes 3 and 4 the pinned
+IK signs and the key epoch rises by one. Changes 1 and 2 are refused.
+
+**Keys never come back.** The pin keeps the phone, the newest key of each group with the key epoch that listed it, and the
+SHA-256 of every public key it has ever seen, in any role.
+
+- With change 0 the phone's id and both its keys stay the same.
+- With changes 2, 3 and 4 the IK and both phone keys must be unused. The id may stay.
+- A group keeps its key only within one key epoch. Otherwise it needs a higher group epoch and an unused key. So a group
+  left out of a leak rotation cannot return with its old key.
+
+A client that starts at first use, or at a handover, knows only keys it has seen itself.
+
+**Handover.** Needs the last old manifest and its pin. The counter and key epoch rise by one, field 8 is that manifest's
+hash, the pinned IK signs, every group is new, and no key from the old manifest (IK, QSK, groups) is used. The owner must always confirm: the server once held
+the old IK, so its signature alone proves little.
+
+**First use.** The account, the IK fingerprint, and the lowest allowed key epoch and counter come from the phone or the
+recovery kit, never from the server.
+
+**Signing.** Apple's signatures differ each time, so signing twice would make two manifests with one counter. The phone has
+one locked slot per account:
+
+1. It checks the new manifest against its own pin, with the same rules as every other device.
+2. It stores the signed bytes, then sends them.
+3. Until the server confirms, it returns the same bytes and signs nothing else. Confirming moves its pin on.
+
+**No way back.** Code that holds a new pin never reads the old format.
+
+### Known limits
+
+- **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The endpoint that
+  will accept manifests must limit how often it does.
+- **A stolen IK can move the account.** With change 3 it can name another phone, and the owner is only told, not asked.
+
+## Locked keys
+
+`sealed = salt(32) ‖ ciphertext(32) ‖ tag(16)`, 80 bytes in all.
+
+- `key = HKDF-SHA256(secret, salt, info = context, 32 bytes)`. The secret is RK (32 bytes) or the recovery code (20 bytes).
+- ChaCha20-Poly1305 with `key`, a nonce of 12 zero bytes and `context` as associated data. The random salt gives every
+  lock its own key, so the fixed nonce is used once per key.
+
+| What | `context = canon(…)` |
+|---|---|
+| IK or group key under RK | `"VS1", "key-seal", 2, account, key epoch, target, group epoch, public key` |
+| RK under the recovery code | `"VS1", "recovery-seal", 2, account, recovery id, key epoch, IK public key` |
+
+`target` is `identity` (group epoch 0) or a group name. After opening, the private key must match the public key in the
+context. `key epoch` is RK's: old group keys are locked again under each new RK. An RK from the recovery code counts only
+once the IK it opens matches.
+
+## RK on the phone (next step, not built here)
+
+RK is locked to a P-256 key in the Secure Enclave that needs Face ID or the passcode. The result stays in this phone's
+Keychain, outside iCloud and backups. Only this phone reads it, so it needs no shared vector.
+
+## What an attacker with the database can do
+
+They can read and change every row, but hold neither the server's secrets nor the phone's keys.
+
+| Try | Result |
+|---|---|
+| Read a private key | Fails: locked under RK, or RK under a 160-bit code |
+| Move a locked key to another account, epoch or group | Fails: the context differs |
+| Make a manifest in either format | Fails: needs the IK |
+| Give a new pin an old-format manifest | Refused: downgrade |
+| Give an old pin a new manifest | Today's code refuses it as malformed. Handover code accepts only the old IK's signature, and asks the owner |
+| Replay, reorder or skip manifests | Refused: counter and hash chain |
+| Reuse a signature from another format, account or change | Fails: label and contents differ |
+| Serve an old state to someone with no pin | Refused if below the minimums; changes after the kit's date can be hidden |
+| Swap a group key | Fails: the IK signs the list |
+| Withhold or delete rows | Works: sync stops |
+| See names, times, counts and public keys | Works: accepted |
+| Insert fake samples sealed to a public group key | Works, as today; signed uploads fix it later |
+
+**An attacker who also captured the old IK** (the running server had it) can sign old manifests, and a rival handover for
+a phone that has not moved yet. That is why a handover always needs the owner, and why other phones pair again by QR.
+
+## Test vectors
+
+A third implementation writes both files. Each refused manifest names its reason.
+
+- `vs1/phone-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_keys.py`
+- `vs1/key-seal.json`: `uv run --no-project --with cryptography python test/vectors/tools/key_seal.py`
