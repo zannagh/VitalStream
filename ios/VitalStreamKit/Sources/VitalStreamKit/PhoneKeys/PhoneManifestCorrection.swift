@@ -4,10 +4,9 @@ import Foundation
 public struct PhoneManifestCorrection: Sendable {
     /// Time of the last manifest before the future ones; nil when this device never saw it.
     public let lastGoodAtMs: Int64?
-    /// Times of future manifests this device had already accepted.
-    public let pinnedFutureMs: [Int64]
-    /// Every manifest of the run, the correction last.
-    public let steps: [CorrectionStep]
+    /// Every future-dated manifest, also those this device had already accepted, then the correction. A device with a
+    /// correct clock is shown the same.
+    public let steps: [ManifestStep]
     /// Releases the pin to store once the owner agreed.
     public let pendingPin: PendingPhoneManifestPin
 }

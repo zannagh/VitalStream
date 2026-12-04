@@ -11,10 +11,10 @@ struct ManifestContent: Equatable {
     let grants: [ManifestGrant]
 
     /// What `manifest` changed from this content.
-    func step(to manifest: PhoneManifest) -> CorrectionStep {
+    func step(to manifest: PhoneManifest) -> ManifestStep {
         let next = ManifestContent(of: manifest)
         let changed = groups.filter { !next.groups.contains($0) } + next.groups.filter { !groups.contains($0) }
-        return CorrectionStep(
+        return ManifestStep(
             counter: manifest.counter, signedAtMs: manifest.signedAtMs, change: manifest.change,
             identityChanged: identity != next.identity, phoneChanged: phone != next.phone,
             groupsChanged: Set(changed.map(\.group)).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) },

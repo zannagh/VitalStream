@@ -2,7 +2,7 @@ import Foundation
 
 /// What is kept from the last accepted manifest. `groups` holds the newest key ever seen for each group, and
 /// `usedKeys` the SHA-256 of every public key ever seen. `listed` and `grants` are the last manifest's own lists, and `recent`
-/// its and the latest earlier manifests' times, oldest first: a time correction is checked against them.
+/// what it and the latest earlier manifests changed, oldest first: a time correction is checked against them.
 public struct PhoneManifestPin: Equatable, Sendable {
     public let userId: UUID
     public let identityKey: Data
@@ -14,6 +14,6 @@ public struct PhoneManifestPin: Equatable, Sendable {
     public let groups: [GroupKeyMark]
     public let listed: [ManifestGroupKey]
     public let grants: [ManifestGrant]
-    public let recent: [ManifestTime]
+    public let recent: [ManifestStep]
     public let usedKeys: Set<Data>
 }

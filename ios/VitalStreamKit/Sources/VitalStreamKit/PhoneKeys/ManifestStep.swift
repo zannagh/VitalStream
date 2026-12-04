@@ -1,7 +1,8 @@
 import Foundation
 
-/// What one manifest of a corrected run changed, for the owner to read before agreeing.
-public struct CorrectionStep: Equatable, Sendable {
+/// What one accepted manifest changed from the one before. A pin keeps these of its last manifests, so the owner of a
+/// device that already accepted future-dated manifests is shown the same changes as everyone else.
+public struct ManifestStep: Equatable, Sendable {
     public let counter: Int64
     public let signedAtMs: Int64
     public let change: KeyChangeKind

@@ -30,12 +30,12 @@ internal sealed record ManifestContent(
         && Grants.Select(Text).SequenceEqual(other.Grants.Select(Text));
 
     /// <summary>What <paramref name="manifest"/> changed from this content.</summary>
-    public CorrectionStep StepTo(PhoneManifest manifest)
+    public ManifestStep StepTo(PhoneManifest manifest)
     {
         var next = Of(manifest);
         var changed = Groups.Select(Text).ToHashSet(StringComparer.Ordinal);
         changed.SymmetricExceptWith(next.Groups.Select(Text));
-        return new CorrectionStep(
+        return new ManifestStep(
             manifest.Counter,
             manifest.SignedAtMs,
             manifest.Change,

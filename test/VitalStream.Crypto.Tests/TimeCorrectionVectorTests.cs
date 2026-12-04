@@ -44,13 +44,29 @@ public sealed class TimeCorrectionVectorTests
     }
 
     [Fact]
-    public void ACorrection_IsNeverAcceptedAsAnOrdinaryManifest()
+    public void ACorrection_IsNeverAcceptedByAnOrdinaryCheck()
     {
-        var check = Find("checks", "the device pinned the future manifest");
-        var signed = Convert.FromHexString(check.GetProperty("run")[0].GetString()!);
+        foreach (var entry in Vectors.GetProperty("ordinary").EnumerateArray())
+        {
+            var signed = entry.Hex("signed");
+            var refused = Assert.Throws<PhoneManifestException>(() => entry.TryGetProperty("first_use", out var first)
+                ? PhoneManifestVerifier.VerifyFirstUse(signed, FirstUse(first), Now)
+                : PhoneManifestVerifier.Verify(signed, Pin(entry.GetProperty("pin")), Now));
+            Assert.Equal(PhoneManifestRefusal.BadCorrection, refused.Refusal);
+        }
+    }
 
-        var refused = Assert.Throws<PhoneManifestException>(() => PhoneManifestVerifier.Verify(signed, Pin(check.GetProperty("pin")), Now));
-        Assert.Equal(PhoneManifestRefusal.BadCorrection, refused.Refusal);
+    [Fact]
+    public void ADeviceThatPinnedTheFutureManifests_IsAskedTheSameQuestion()
+    {
+        foreach (var pair in Vectors.GetProperty("same_question").EnumerateArray())
+        {
+            var correct = Run(Find("checks", pair[0].GetString()!), Now);
+            var pinned = Run(Find("checks", pair[1].GetString()!), Now);
+
+            Assert.Equal(correct.Steps.Select(Text), pinned.Steps.Select(Text));
+            Assert.Equal(correct.LastGoodAtMs, pinned.LastGoodAtMs);
+        }
     }
 
     [Theory]
@@ -74,31 +90,8 @@ public sealed class TimeCorrectionVectorTests
         var review = check.GetProperty("review");
         AssertSame(Pin(check.GetProperty("next_pin")), result.PendingPin.ConfirmedByOwner());
         Assert.Equal(Optional(review, "last_good_ms"), result.LastGoodAtMs);
-        Assert.Equal(Strings(review, "pinned_future_ms"), result.PinnedFutureMs.Select(t => $"{t}"));
-        Assert.Equal(review.GetProperty("steps").EnumerateArray().Select(Expected), result.Steps.Select(Actual));
+        Assert.Equal(review.GetProperty("steps").EnumerateArray().Select(Step).Select(Text), result.Steps.Select(Text));
     }
-
-    private static string Expected(JsonElement step) => string.Join(
-        '|',
-        step.Text("counter"),
-        step.Text("signed_at_ms"),
-        step.Text("change"),
-        step.GetProperty("identity_changed").GetBoolean(),
-        step.GetProperty("phone_changed").GetBoolean(),
-        string.Join(',', Strings(step, "groups_changed")),
-        string.Join(',', Strings(step, "grants_added")),
-        string.Join(',', Strings(step, "grants_removed")));
-
-    private static string Actual(CorrectionStep step) => string.Join(
-        '|',
-        step.Counter,
-        step.SignedAtMs,
-        (long)step.Change,
-        step.IdentityChanged,
-        step.PhoneChanged,
-        string.Join(',', step.GroupsChanged),
-        string.Join(',', step.GrantsAdded),
-        string.Join(',', step.GrantsRemoved));
 
     private static PhoneManifestCorrection Run(JsonElement check, DateTimeOffset now)
     {

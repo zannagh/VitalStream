@@ -7,13 +7,14 @@ namespace VitalStream.Crypto.PhoneKeys;
 /// A verified time correction. The owner must see all of it and agree before <see cref="PendingPin"/> is released.
 /// </summary>
 /// <param name="LastGoodAtMs">Time of the last manifest before the future ones; null when this device never saw it.</param>
-/// <param name="PinnedFutureMs">Times of future manifests this device had already accepted.</param>
-/// <param name="Steps">Every manifest of the run, the correction last.</param>
+/// <param name="Steps">
+/// Every future-dated manifest, also those this device had already accepted, then the correction. A device with a correct
+/// clock is shown the same.
+/// </param>
 /// <param name="PendingPin">The pin to store once the owner agreed.</param>
 public sealed record PhoneManifestCorrection(
     long? LastGoodAtMs,
-    IReadOnlyList<long> PinnedFutureMs,
-    IReadOnlyList<CorrectionStep> Steps,
+    IReadOnlyList<ManifestStep> Steps,
     PendingPhoneManifestPin PendingPin)
 {
     public override string ToString() => nameof(PhoneManifestCorrection);

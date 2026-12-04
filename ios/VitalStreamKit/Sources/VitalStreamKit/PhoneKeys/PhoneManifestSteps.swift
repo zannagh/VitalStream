@@ -5,10 +5,12 @@ import Foundation
 enum PhoneManifestSteps {
     static func firstUse(_ signed: Data, _ firstUse: PhoneManifestFirstUse, now: Date?) throws -> VerifiedManifest {
         let manifest = try verifySignatures(signed, userId: firstUse.userId, now: now)
+        // A correction is only ever checked with the run it corrects.
+        try require(manifest.change != .timeCorrection, .badCorrection)
         let fingerprint = try Fingerprint.of(manifest.identityKey, role: .phoneIdentity)
         try require(ConstantTime.equals(fingerprint, firstUse.identityFingerprint), .fingerprintMismatch)
         try require(manifest.keyEpoch >= firstUse.minKeyEpoch && manifest.counter >= firstUse.minCounter, .rollback)
-        return try accept(manifest, signed, known: .empty, recent: [])
+        return try accept(manifest, signed, known: .empty, recent: [], before: .nothing)
     }
 
     static func handover(_ signed: Data, oldSigned: Data, oldPin: ManifestPin, now: Date?) throws -> VerifiedManifest {
@@ -22,12 +24,11 @@ enum PhoneManifestSteps {
             manifest.change == .handover && changes(manifest, from: oldPin.identityKey, keyEpoch: oldPin.keyEpoch),
             .brokenChain
         )
-        return try accept(manifest, signed, known: KeyHistory(of: old), recent: [])
+        return try accept(manifest, signed, known: KeyHistory(of: old), recent: [], before: ManifestContent(of: old))
     }
 
     static func next(_ signed: Data, after pin: PhoneManifestPin, now: Date?) throws -> VerifiedManifest {
         let manifest = try verifySignatures(signed, userId: pin.userId, now: now)
-        try require(now != nil || manifest.change != .timeCorrection, .badCorrection)
         try requireNext(manifest, counter: pin.counter, hash: pin.manifestHash)
         try require(manifest.change != .timeCorrection, .badCorrection)
         try require(manifest.signedAtMs >= pin.signedAtMs, .rollback)
@@ -39,7 +40,7 @@ enum PhoneManifestSteps {
         case .genesis, .handover, .timeCorrection:
             throw PhoneManifestRefusal.brokenChain
         }
-        return try accept(manifest, signed, known: KeyHistory(of: pin), recent: pin.recent)
+        return try accept(manifest, signed, known: KeyHistory(of: pin), recent: pin.recent, before: ManifestContent(of: pin))
     }
 
     /// Checks signatures, account and place in the chain of a correction; the caller checks what it corrects.
@@ -49,10 +50,12 @@ enum PhoneManifestSteps {
         return manifest
     }
 
-    /// Adds the manifest to what is known. `recent` are the times it follows.
-    static func accept(_ manifest: PhoneManifest, _ signed: Data, known: KeyHistory, recent: [ManifestTime]) throws -> VerifiedManifest {
+    /// Adds the manifest to what is known: `recent` are the steps it follows, after `before`.
+    static func accept(
+        _ manifest: PhoneManifest, _ signed: Data, known: KeyHistory, recent: [ManifestStep], before: ManifestContent
+    ) throws -> VerifiedManifest {
         let history = try known.advance(with: manifest)
-        let times = recent + [ManifestTime(counter: manifest.counter, signedAtMs: manifest.signedAtMs)]
+        let times = recent + [before.step(to: manifest)]
         let pin = PhoneManifestPin(
             userId: manifest.userId, identityKey: manifest.identityKey, keyEpoch: manifest.keyEpoch, counter: manifest.counter,
             signedAtMs: manifest.signedAtMs, manifestHash: hash(signed), phone: manifest.phones[0], groups: history.groups,

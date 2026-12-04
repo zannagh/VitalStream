@@ -15,7 +15,7 @@ struct TimeCorrectionVectorTests {
 
     @Test func runsAreHeldForTheOwnerOrRefused() throws {
         let checks = try vector["checks"].array
-        #expect(checks.count == 55)
+        #expect(checks.count == 63)
         for check in checks {
             let name = try check["name"].string
             let expect = try check["expect"].string
@@ -34,11 +34,33 @@ struct TimeCorrectionVectorTests {
         }
     }
 
-    @Test func aCorrectionIsNeverAcceptedAsAnOrdinaryManifest() throws {
-        let check = try #require(try vector["checks"].array.first { try $0["name"].string == "the device pinned the future manifest" })
-        let signed = try check["run"].array[0].hex
-        let pin = try PhoneManifestReader.pin(check["pin"])
-        #expect(throws: PhoneManifestRefusal.badCorrection) { try PhoneManifestVerifier.verify(signed, against: pin, now: now) }
+    @Test func aCorrectionIsNeverAcceptedByAnOrdinaryCheck() throws {
+        let entries = try vector["ordinary"].array
+        #expect(entries.count == 2)
+        for entry in entries {
+            let signed = try entry["signed"].hex
+            let first = entry["first_use"]
+            let name = try entry["name"].string
+            #expect(throws: PhoneManifestRefusal.badCorrection, "\(name)") {
+                if !first.isNull {
+                    _ = try PhoneManifestVerifier.verifyFirstUse(signed, try PhoneManifestReader.firstUse(first), now: now)
+                } else {
+                    _ = try PhoneManifestVerifier.verify(signed, against: try PhoneManifestReader.pin(entry["pin"]), now: now)
+                }
+            }
+        }
+    }
+
+    @Test func aDeviceThatPinnedTheFutureManifestsIsAskedTheSameQuestion() throws {
+        let checks = try vector["checks"].array
+        for pair in try vector["same_question"].array {
+            let names = try pair.array.map { try $0.string }
+            let found = try names.map { name in try #require(try checks.first { try $0["name"].string == name }) }
+            let correct = try run(found[0], now: now)
+            let pinned = try run(found[1], now: now)
+            #expect(correct.steps == pinned.steps, "\(names)")
+            #expect(correct.lastGoodAtMs == pinned.lastGoodAtMs, "\(names)")
+        }
     }
 
     @Test func signingTimeIsDecidedAsPublished() throws {
@@ -64,16 +86,7 @@ struct TimeCorrectionVectorTests {
         let review = check["review"]
         #expect(result.pendingPin.confirmedByOwner() == (try PhoneManifestReader.pin(check["next_pin"])), "\(name)")
         #expect(result.lastGoodAtMs == (try optional(review["last_good_ms"])), "\(name)")
-        #expect(result.pinnedFutureMs == (try review["pinned_future_ms"].array.map { try $0.int64 }), "\(name)")
-        let steps = try review["steps"].array.map { step in
-            CorrectionStep(
-                counter: try step["counter"].int64, signedAtMs: try step["signed_at_ms"].int64,
-                change: try #require(KeyChangeKind(rawValue: try step["change"].int64)),
-                identityChanged: try step["identity_changed"].bool, phoneChanged: try step["phone_changed"].bool,
-                groupsChanged: try step["groups_changed"].array.map { try $0.string },
-                grantsAdded: try step["grants_added"].array.map { try $0.uuid },
-                grantsRemoved: try step["grants_removed"].array.map { try $0.uuid })
-        }
+        let steps = try review["steps"].array.map(PhoneManifestReader.step)
         #expect(result.steps == steps, "\(name)")
     }
 

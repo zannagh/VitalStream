@@ -28,6 +28,20 @@ enum PhoneManifestSlotRules {
         return pin
     }
 
+    /// Refuses a manifest that would make the run of future-dated ones longer than a correction may repair. "Future" is
+    /// measured against the earlier of the phone's and the server's clock, as the correction would be dated.
+    static func requireRepairable(_ slot: PhoneManifestSlot, adding atMs: Int64, _ clock: SigningClock) throws {
+        guard case .confirmed(let pin) = slot.base else {
+            return
+        }
+        let reference = min(clock.nowMs, clock.serverMs ?? clock.nowMs)
+        let times = pin.recent.map(\.signedAtMs) + [atMs]
+        let future = times.reversed().prefix { $0 - reference > PhoneManifestCorrections.leadMs }.count
+        guard future <= PhoneManifestCorrections.maxRun else {
+            throw PhoneManifestSigningError.tooManyFuture
+        }
+    }
+
     private static func step(_ signed: Data, _ userId: UUID, after base: PhoneManifestBase, now: Date?) throws -> PhoneManifestPin {
         switch base {
         case .newAccount:

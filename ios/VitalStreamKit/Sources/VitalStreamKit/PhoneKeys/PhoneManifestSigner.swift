@@ -27,6 +27,7 @@ enum PhoneManifestSigner {
             }
             var timed = manifest
             timed.signedAtMs = try signingTime(after: slot.base.lastTimeMs, clock)
+            try PhoneManifestSlotRules.requireRepairable(slot, adding: timed.signedAtMs, clock)
             let signed = try makeSigned(timed, identityKey, previousIdentityKey)
             _ = try PhoneManifestSlotRules.nextPin([signed], manifest.userId, after: slot.base, now: clock.now)
             slot.unconfirmed = [signed]
@@ -74,7 +75,9 @@ enum PhoneManifestSigner {
         case .sign(let at):
             return at
         case .ask(let at, let reasons):
-            guard let confirmation = clock.confirmation, confirmation.covers(atMs: at, reasons) else {
+            guard let confirmation = clock.confirmation,
+                  confirmation.covers(.signing, atMs: at, reasons, nowMs: clock.nowMs)
+            else {
                 throw PhoneManifestSigningError.askOwner(atMs: at, reasons)
             }
             return at
@@ -94,7 +97,9 @@ enum PhoneManifestSigner {
         if case .ask(_, let found) = SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: clock.nowMs) {
             reasons = found
         }
-        guard let confirmation = clock.confirmation, confirmation.covers(atMs: clock.nowMs, reasons) else {
+        guard let confirmation = clock.confirmation,
+              confirmation.covers(.correction, atMs: clock.nowMs, reasons, nowMs: clock.nowMs)
+        else {
             throw PhoneManifestSigningError.askOwner(atMs: clock.nowMs, reasons)
         }
         guard last.counter < .max else {
