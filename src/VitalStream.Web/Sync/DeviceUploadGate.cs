@@ -5,7 +5,8 @@ namespace VitalStream.Web.Sync;
 
 /// <summary>
 /// At most <see cref="MaxInFlight"/> uploads and deletes of one device at a time; a further one gets 429 at once
-/// instead of queuing on the account lock. In memory, like the other limits (one replica only).
+/// instead of queuing on the account lock. One the phone gave up on no longer counts, also while the server still finishes
+/// it; only one of those can be past the account lock at a time. In memory, like the other limits (one replica only).
 /// </summary>
 public sealed class DeviceUploadGate
 {
@@ -15,8 +16,11 @@ public sealed class DeviceUploadGate
 
     private readonly Lock gate = new();
 
-    /// <summary>A lease to dispose when the request ends, or null when the device has too many in flight.</summary>
-    public IDisposable? TryEnter(Guid deviceId)
+    /// <summary>
+    /// A lease to dispose when the request ends, or null when the device has too many in flight. The place is also given
+    /// back as soon as <paramref name="abandoned"/> (the client's) is cancelled.
+    /// </summary>
+    public IDisposable? TryEnter(Guid deviceId, CancellationToken abandoned = default)
     {
         lock (gate)
         {
@@ -27,7 +31,7 @@ public sealed class DeviceUploadGate
             }
 
             inFlight[deviceId] = count + 1;
-            return new DeviceUploadLease(() => Leave(deviceId));
+            return DeviceUploadLease.Start(() => Leave(deviceId), abandoned);
         }
     }
 

@@ -6,6 +6,26 @@ final class RunLease: @unchecked Sendable {
     private let lock = NSLock()
     private var holder = UUID()
 
+    private var clears = 0
+
+    /// How often pauses were ended by hand since the app started.
+    var pauseClears: Int {
+        lock.withLock { clears }
+    }
+
+    /// Counts one such request and runs `body`, which takes the pauses off the saved state.
+    func clearingPauses(_ body: () -> Void) {
+        lock.withLock {
+            clears += 1
+            body()
+        }
+    }
+
+    /// As `holding`; `body` learns whether pauses were ended since the count was `seen`.
+    func holding<Value>(_ token: UUID, pausesClearedSince seen: Int, _ body: (Bool) throws -> Value) throws -> Value {
+        try holding(token) { try body(clears != seen) }
+    }
+
     func begin() -> UUID {
         lock.withLock {
             holder = UUID()
