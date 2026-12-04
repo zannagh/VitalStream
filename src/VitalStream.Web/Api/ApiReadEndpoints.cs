@@ -28,10 +28,12 @@ public static class ApiReadEndpoints
             .Produces<ApiSamplePage>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status423Locked)
             .Produces(StatusCodes.Status429TooManyRequests);
         api.MapGet("/samples/{uuid:guid}", SampleAsync)
             .Produces<ApiSealedSample>()
             .Produces(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status423Locked)
             .Produces(StatusCodes.Status429TooManyRequests);
         api.MapGet("/changes", ChangesAsync)
             .Produces<ApiChangePage>()
@@ -77,8 +79,12 @@ public static class ApiReadEndpoints
             return TooMany();
         }
 
-        var page = await reader.PageAsync(access, group, range, cursor, size, cancellationToken);
-        return page is null ? Bad("The cursor is not valid for this credential and query.") : Results.Ok(page);
+        return await reader.PageAsync(access, group, range, cursor, size, cancellationToken) switch
+        {
+            null => Bad("The cursor is not valid for this credential and query."),
+            { ContextOff: true } => ContextOff(),
+            var read => Results.Ok(read.Value),
+        };
     }
 
     /// <summary>One sample; 404 also when it belongs to a group the credential cannot read, or to another account.</summary>
@@ -89,7 +95,12 @@ public static class ApiReadEndpoints
             return TooMany();
         }
 
-        return await reader.FindAsync(caller.Access, uuid, cancellationToken) is { } sample ? Results.Ok(sample) : Results.NotFound();
+        return await reader.FindAsync(caller.Access, uuid, cancellationToken) switch
+        {
+            { ContextOff: true } => ContextOff(),
+            { Value: { } sample } => Results.Ok(sample),
+            _ => Results.NotFound(),
+        };
     }
 
     /// <summary>Changes since the cursor (from the start without one), oldest first.</summary>
@@ -121,6 +132,9 @@ public static class ApiReadEndpoints
         limiters.CredentialRows.TryAcquire(IdentityLimiters.CredentialKey(caller.Credential.Id), cost);
 
     private static IResult Bad(string title) => Results.Problem(title: title, statusCode: StatusCodes.Status400BadRequest);
+
+    // A location or device read while the owner has context data off (or it is not vouched for), as uploads answer.
+    private static IResult ContextOff() => Results.Problem(title: "Context data is off for this account.", statusCode: StatusCodes.Status423Locked);
 
     private static IResult TooMany() => Results.StatusCode(StatusCodes.Status429TooManyRequests);
 }

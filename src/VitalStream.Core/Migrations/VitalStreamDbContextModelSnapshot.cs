@@ -786,6 +786,9 @@ namespace VitalStream.Core.Migrations
 
                     b.HasIndex("UserId", "UploadedByDevice", "UploadedAt");
 
+                    b.HasIndex(new[] { "UserId", "Group", "ChangeSeq" }, "ix_samples_user_id_group_change_seq_deleted")
+                        .HasFilter("deleted_at IS NOT NULL");
+
                     b.ToTable("samples", null, t =>
                         {
                             t.HasCheckConstraint("ck_samples_time_range", "end_us >= start_us");
@@ -1002,6 +1005,10 @@ namespace VitalStream.Core.Migrations
                     b.Property<int>("ConsecutiveFailures")
                         .HasColumnType("integer")
                         .HasColumnName("consecutive_failures");
+
+                    b.Property<long>("ContextSkippedThrough")
+                        .HasColumnType("bigint")
+                        .HasColumnName("context_skipped_through");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")

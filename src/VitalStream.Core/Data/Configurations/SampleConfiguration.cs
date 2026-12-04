@@ -20,6 +20,10 @@ public sealed class SampleConfiguration : IEntityTypeConfiguration<Sample>
         // The API change feed reads each readable group on its own, so rows of other groups are never walked.
         builder.HasIndex(e => new { e.UserId, e.Group, e.ChangeSeq });
 
+        // While context data is off, a feed keeps only the deletions of those groups; this finds them without walking the
+        // stored rows.
+        builder.HasIndex(e => new { e.UserId, e.Group, e.ChangeSeq }, "ix_samples_user_id_group_change_seq_deleted").HasFilter("deleted_at IS NOT NULL");
+
         // An overlap query is "start < to and end > from". Samples that start inside the range come from the start index;
         // those that started before it and still run come from a GiST index on the open span (start, end), created in
         // the ApiReadIndexes migration, so no query walks older history. The end index serves the latest end of a type.

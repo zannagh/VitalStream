@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -18,7 +19,10 @@ namespace VitalStream.Authentication.Webhooks;
 /// time. What the owner asked for (pings, redeliveries) goes first and is tried once; otherwise the next range after the
 /// cursor is tried until it is delivered, so nothing is skipped and the order holds. Only an active hook sends records; a
 /// ping goes out from a paused one too. The gate (<see cref="WebhookGate"/>) is asked again, on rows read again, right
-/// before every attempt, since building a body takes time in which the owner may stop the hook.
+/// before every attempt, since building a body takes time in which the owner may stop the hook. Stored location and
+/// device records go only while context data is on (<see cref="WebhookContextCut"/>): that is asked when a range is
+/// chosen and again for every attempt, so turning it off between the two still holds them back; while it is not vouched
+/// for, a hook that carries a context group waits.
 /// </summary>
 public sealed class WebhookDispatcher(
     BoundContextFactory contexts,
@@ -27,6 +31,7 @@ public sealed class WebhookDispatcher(
     ManifestAnchors anchors,
     IWebhookSender sender,
     WebhookResults results,
+    WebhookIntegrity integrity,
     TimeProvider time)
 {
     /// <summary>True when an attempt was made.</summary>
@@ -74,17 +79,19 @@ public sealed class WebhookDispatcher(
             return false;
         }
 
-        var body = delivery.Event == WebhookEvent.Records
-            ? await WebhookRange.BodyAsync(context, webhook, credential, delivery, cancellationToken)
-            : WebhookBody.Of(webhook, delivery, envelope: null);
+        if (await BodyAsync(context, webhook, credential, delivery, cancellationToken) is not { } built)
+        {
+            return false;
+        }
+
+        var (body, cut) = built;
         if (!await WebhookBudget.TrySendAsync(context, userId, body.Length, now, cancellationToken))
         {
             return false;
         }
 
         var message = Sign(webhook, delivery, body, now);
-        if (await AllowedAsync(context, webhookId, cancellationToken) is not { } again || again.Webhook.CredentialId != webhook.CredentialId
-            || !MaySend(again.Webhook, delivery))
+        if (!await StillAllowedAsync(context, webhook, delivery, cut, cancellationToken))
         {
             return false;
         }
@@ -96,6 +103,41 @@ public sealed class WebhookDispatcher(
     }
 
     private bool MaySend(Webhook webhook, WebhookDelivery delivery) => delivery.Event == WebhookEvent.Ping || gate.IsActive(webhook);
+
+    // Records are cut as context data stands now; while it is off, the delivery's range is passed over for good. Null
+    // when nothing may go now.
+    private async Task<(byte[] Body, WebhookContextCut Cut)?> BodyAsync(
+        VitalStreamDbContext context,
+        Webhook webhook,
+        ApiCredential credential,
+        WebhookDelivery delivery,
+        CancellationToken cancellationToken)
+    {
+        if (delivery.Event != WebhookEvent.Records)
+        {
+            return (WebhookBody.Of(webhook, delivery, envelope: null), default);
+        }
+
+        if (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken) is not { } read || read.Holds(credential)
+            || await read.SkipAsync(context, integrity, webhook.Id, delivery.ThroughSeq, cancellationToken) is not { } cut)
+        {
+            return null;
+        }
+
+        return (await WebhookRange.BodyAsync(context, webhook, credential, delivery, cut, cancellationToken), cut);
+    }
+
+    // The gate on the rows as they are now, and context data not turned off since the body was cut.
+    private async Task<bool> StillAllowedAsync(VitalStreamDbContext context, Webhook webhook, WebhookDelivery delivery, WebhookContextCut cut, CancellationToken cancellationToken)
+    {
+        if (await AllowedAsync(context, webhook.Id, cancellationToken) is not { } again || again.Webhook.CredentialId != webhook.CredentialId
+            || !MaySend(again.Webhook, delivery))
+        {
+            return false;
+        }
+
+        return !cut.On || (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken))?.On == true;
+    }
 
     // The hook's rows as they are now; null when the gate refuses them.
     private async Task<(Webhook Webhook, ApiCredential Credential)?> AllowedAsync(VitalStreamDbContext context, Guid webhookId, CancellationToken cancellationToken)
@@ -140,9 +182,22 @@ public sealed class WebhookDispatcher(
         return automatic ?? await NextAsync(context, webhook, credential, now, cancellationToken);
     }
 
-    private static async Task<WebhookDelivery?> NextAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, DateTimeOffset now, CancellationToken cancellationToken)
+    // While context data is off, its stored records in the range are passed over, before anything is queued. The newest
+    // change is read before the switch, so a record stored after it came on again is beyond the range and never passed over.
+    private async Task<WebhookDelivery?> NextAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var (through, hasRecords) = await WebhookRange.NextAsync(context, webhook, credential, cancellationToken);
+        var newest = await SampleQueries.NewestChangeAsync(context, cancellationToken);
+        if (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken) is not { } cut || cut.Holds(credential))
+        {
+            return null;
+        }
+
+        var (through, hasRecords) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, cancellationToken);
+        if (await cut.SkipAsync(context, integrity, webhook.Id, through, cancellationToken) is null)
+        {
+            return null;
+        }
+
         if (hasRecords)
         {
             return await AddAsync(context, webhook, WebhookEvent.Records, through, now, cancellationToken);
