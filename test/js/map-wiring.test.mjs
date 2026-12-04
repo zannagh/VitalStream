@@ -32,7 +32,7 @@ globalThis.Image = class { set src(url) { requested.push([url, this.referrerPoli
 function frame(tiles, count) {
   const parts = { canvas: Object.assign(new Element(), { getContext: () => context }), readout: new Element(), status: new Element() };
   parts.points = {
-    children: Array.from({ length: count }, (_, i) => ({ dataset: { latitude: "0", longitude: String(-30 + i), accuracy: "20", kind: "wifiChange", time: `t${i}` } })),
+    children: Array.from({ length: count }, (_, i) => ({ dataset: { latitude: "0", longitude: String(-30 + i), accuracy: "20", kind: "wifiChange", time: `t${i} UTC` } })),
   };
   const button = Object.assign(new Element(), { dataset: { do: "zoom-in" } });
   if (tiles !== "") {

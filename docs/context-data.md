@@ -50,8 +50,12 @@ tick box (with a confirmation, like workout routes) to read each of them.
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).
 - Existing accounts get the two group keys when the owner turns context data on (or by key rotation); phones skip a
   group without a key. Deploy the server before a phone build that sends these types.
-- `/context` lists points and events for one day (UTC) in time order, in an unlocked session only; the day is sent as a
-  form post so it stays out of addresses and logs. Opening the page shows the newest day with locations (or, without any, with events). With JavaScript it also draws the day's locations on a map; a map that cannot start, or whose images cannot be loaded, says so.
+- `/context` lists points and events for one day in time order, in an unlocked session only; the day is sent as a
+  form post so it stays out of addresses and logs. Days and times are in the browser's time zone: a script on every page
+  puts its name in the cookie `vs_zone` (the zone's name only, 30 days), so the first view of the page has it too.
+  Without script, or with a zone the server does not know, they are UTC. The page says which.
+  Opening the page shows the newest day with locations (or, without any, with events). With JavaScript it also draws the
+  day's locations on a map; a map that cannot start, or whose images cannot be loaded, says so.
 
 ## The map
 

@@ -80,7 +80,7 @@ else
         <ol data-part="points" hidden>
             @foreach (var point in Locations.Points)
             {
-                <li data-latitude="@Number(point.Latitude)" data-longitude="@Number(point.Longitude)" data-accuracy="@(point.AccuracyMeters is { } meters ? Number(meters) : string.Empty)" data-kind="@point.Kind" data-time="@SampleTime.Text(point.AtUs)"></li>
+                <li data-latitude="@Number(point.Latitude)" data-longitude="@Number(point.Longitude)" data-accuracy="@(point.AccuracyMeters is { } meters ? Number(meters) : string.Empty)" data-kind="@point.Kind" data-time="@Zone.Text(point.AtUs) @Zone.Name"></li>
             }
         </ol>
         </div>
@@ -95,6 +95,9 @@ else
 
     [Parameter, EditorRequired]
     public DayLocations Locations { get; set; } = null!;
+
+    [Parameter]
+    public DayZone Zone { get; set; } = DayZone.Utc;
 
     private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 }

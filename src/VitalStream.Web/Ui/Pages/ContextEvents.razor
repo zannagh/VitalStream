@@ -29,8 +29,8 @@ else
     <form method="post" class="day-form" @formname="show-context" @onsubmit="ShowAsync">
         <AntiforgeryToken />
         <div class="day-field">
-            <label for="day">Day (UTC)</label>
-            <input id="day" type="date" name="Day" value="@(dayText ?? Day ?? Time.GetUtcNow().UtcDateTime.ToString(DayFormat, CultureInfo.InvariantCulture))" />
+            <label for="day">Day (@Zone.Name)</label>
+            <input id="day" type="date" name="Day" value="@(dayText ?? Day ?? Zone.Day(Time.GetUtcNow()))" />
         </div>
         <button type="submit" name="Step" value="0" class="primary">Show</button>
         <button type="submit" name="Step" value="-1">Day before</button>
@@ -52,11 +52,11 @@ else if (events is not null)
     {
         @if (locations is not null)
         {
-            <ContextMap Locations="locations" />
+            <ContextMap Locations="locations" Zone="Zone" />
         }
         <details class="fold" open="@(Before is not null)">
-            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events"), times in UTC</span></summary>
-            <ContextTimeline Events="events" />
+            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events"), times in @Zone.Name</span></summary>
+            <ContextTimeline Events="events" Zone="Zone" />
         </details>
     }
     @if (olderBefore is { } before)
@@ -74,24 +74,26 @@ else if (events is not null)
 
 <details class="fold">
     <summary>About this page and your privacy</summary>
-    <p>Points and events one phone sent for one day (UTC), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
+    <p>Points and events one phone sent for one day (@Zone.Name), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
+    <p>Days and times are in your browser's time zone, whose name a script puts in a cookie. Without script, or with a zone this server does not know, they are in UTC.</p>
     <p><a href="/security/context">Turn this on or off, or delete it</a></p>
 </details>
 
 @code {
-    private const string DayFormat = "yyyy-MM-dd";
-
     private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
 
     private IReadOnlyList<DecryptedSample>? events;
     private DayLocations? locations;
     private (long Us, Guid Uuid)? olderBefore;
     private string? dayText;
+    private DayZone? zone;
     private string? error;
     private bool nothingYet;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
+
+    private DayZone Zone => zone ??= DayZone.Of(Http.Request.Cookies[DayZone.CookieName]);
 
     // A POST, so the day, which is health information, stays out of addresses and their logs.
     [SupplyParameterFromForm(Name = "Day", FormName = "show-context")]
@@ -178,8 +180,8 @@ else if (events is not null)
                 return Results.Ok();
             }
 
-            dayText = SampleTime.Text(us)[..10];
-            return SampleTime.TryRange(dayText, dayText, out var from, out var before)
+            dayText = Zone.Day(SampleTime.From(us));
+            return Zone.TryRange(dayText, out var from, out var before)
                 ? await ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before))
                 : Results.BadRequest();
         });
@@ -205,13 +207,13 @@ else if (events is not null)
         }
 
         dayText = string.IsNullOrEmpty(Day) ? Http.Request.Form["Day"].ToString() : Day;
-        if (Step is 1 or -1 && DateOnly.TryParseExact(dayText, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+        if (Step is 1 or -1 && DateOnly.TryParseExact(dayText, DayZone.DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
             && day > DateOnly.MinValue && day < DateOnly.MaxValue)
         {
-            dayText = day.AddDays(Step).ToString(DayFormat, CultureInfo.InvariantCulture);
+            dayText = day.AddDays(Step).ToString(DayZone.DayFormat, CultureInfo.InvariantCulture);
         }
 
-        if (!SampleTime.TryRange(dayText, dayText, out var from, out var before) || from == long.MinValue)
+        if (!Zone.TryRange(dayText, out var from, out var before))
         {
             error = "Choose a day.";
             return;

@@ -57,7 +57,7 @@ else if (types.Count == 0)
             </details>
             <button type="submit" class="primary">Show</button>
         </div>
-        <TypePicker Types="types" Selected="@(shown is null ? null : shownType)" />
+        <TypePicker Types="types" Units="units" Selected="@(shown is null ? null : shownType)" />
     }
 </form>
 
@@ -116,7 +116,11 @@ else if (types.Count == 0)
     private static readonly Action<ILogger, Exception?> LogUnread =
         LoggerMessage.Define(LogLevel.Error, new EventId(1), "The data page's first graph could not be read");
 
+    private static readonly Action<ILogger, Exception?> LogNoUnits =
+        LoggerMessage.Define(LogLevel.Error, new EventId(2), "The data page's units could not be read");
+
     private IReadOnlyList<SampleTypeSummary>? types;
+    private IReadOnlyDictionary<string, string> units = new Dictionary<string, string>();
     private bool tooSlow;
     private DecryptedSamples? shown;
     private string? shownType;
@@ -157,6 +161,11 @@ else if (types.Count == 0)
                 async () => Results.Ok(await Browser.TypesAsync(userId, sessionId, Http.RequestAborted)));
             types = outcome.Value as IReadOnlyList<SampleTypeSummary>;
 
+            if (types is { Count: > 0 })
+            {
+                await ReadUnitsAsync(userId, sessionId, types);
+            }
+
             // Opening the page shows one graph at once, within the same charge. A form post names its own type.
             if (HttpMethods.IsGet(Http.Request.Method) && types is { Count: > 0 })
             {
@@ -176,6 +185,33 @@ else if (types.Count == 0)
         }
     }
 
+    // The units are extra to the list, within the same charge: when they cannot be read, the list stands without them.
+    private async Task ReadUnitsAsync(Guid userId, Guid sessionId, IReadOnlyList<SampleTypeSummary> listed)
+    {
+        try
+        {
+            if (await Browser.NewestOfEachAsync(userId, sessionId, [.. listed.Select(t => t.Type)], Http.RequestAborted) is { } newest)
+            {
+                units = TypeUnits.From(newest);
+                return;
+            }
+        }
+        catch (Exception exception) when (!Http.RequestAborted.IsCancellationRequested)
+        {
+            LogNoUnits(Logger, exception);
+            return;
+        }
+
+        LockedMeanwhile();
+    }
+
+    // Locked since the list was read: which types exist is health information too.
+    private void LockedMeanwhile()
+    {
+        types = null;
+        error = LockedMessage;
+    }
+
     // Nobody asked for this graph, so one that cannot be read must not take the page with it.
     private async Task ReadFirstAsync(Guid userId, Guid sessionId, string type)
     {
@@ -193,9 +229,7 @@ else if (types.Count == 0)
 
         if (shown is null)
         {
-            // Locked since the list was read: which types exist is health information too.
-            types = null;
-            error = LockedMessage;
+            LockedMeanwhile();
         }
     }
 
