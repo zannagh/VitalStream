@@ -90,9 +90,32 @@ def marks(rows):
     return [{"group": g, "group_epoch": str(e), "public_key": k.hex()} for g, e, k in rows]
 
 
-def start(old_groups=(), used=(), epoch=1):
+def content(f):
+    """What a manifest says apart from its place in the chain and its time."""
+    return {"ik": pub(f["ik"]), "phone": f["phones"][0], "groups": {g: (e, k) for g, e, k in f["groups"]}, "grants": dict(f["grants"])}
+
+
+NOTHING = {"ik": None, "phone": None, "groups": {}, "grants": {}}
+
+
+def old_content(ik, rows):
+    return {**NOTHING, "ik": ik, "groups": {g: (e, k) for g, e, k in rows}}
+
+
+def change_step(before, f):
+    """What manifest `f` changed from `before`, as the owner is shown it."""
+    now = content(f)
+    names = sorted(n for n in {*before["groups"], *now["groups"]} if before["groups"].get(n) != now["groups"].get(n))
+    ids = [sorted(str(i) for i in a["grants"] if a["grants"][i] != b["grants"].get(i)) for a, b in ((now, before), (before, now))]
+    return {"counter": str(f["counter"]), "signed_at_ms": str(f["at"]), "change": str(f["change"]),
+            "identity_changed": now["ik"] != before["ik"], "phone_changed": now["phone"] != before["phone"],
+            "groups_changed": names, "grants_added": ids[0], "grants_removed": ids[1]}
+
+
+def start(old_groups=(), used=(), epoch=1, before=None):
     """The memory before the first manifest; a handover starts with what the old manifest listed."""
-    return {"groups": {g: (e, k, epoch) for g, e, k in old_groups}, "used": set(used), "recent": []}
+    return {"groups": {g: (e, k, epoch) for g, e, k in old_groups}, "used": set(used), "recent": [],
+            "content": before or NOTHING}
 
 
 def after(memory, f):
@@ -102,8 +125,9 @@ def after(memory, f):
     keys += [k for p in f["phones"] for k in p[1:]]
     recent = memory["recent"]
     if f["change"] == CORRECTION:
-        recent = [(c, t) for c, t in recent if t <= f["at"] + DAY]
-    return {"groups": rows, "used": memory["used"] | {sha(k) for k in keys}, "recent": (recent + [(f["counter"], f["at"])])[-RECENT:]}
+        recent = [s for s in recent if int(s["signed_at_ms"]) <= f["at"] + DAY]
+    return {"groups": rows, "used": memory["used"] | {sha(k) for k in keys},
+            "recent": (recent + [change_step(memory["content"], f)])[-RECENT:], "content": content(f)}
 
 
 def pin(signed, memory):
@@ -115,7 +139,7 @@ def pin(signed, memory):
             "groups": [{"group": g, "group_epoch": str(e), "public_key": k.hex(), "key_epoch": str(n)}
                        for g, (e, k, n) in sorted(memory["groups"].items())],
             "listed": marks(f["groups"]), "grants": [{"grant_id": str(i), "hash": x.hex()} for i, x in f["grants"]],
-            "recent": [{"counter": str(c), "signed_at_ms": str(t)} for c, t in memory["recent"]],
+            "recent": memory["recent"],
             "used_keys": sorted(h.hex() for h in memory["used"])}
 
 
@@ -130,7 +154,7 @@ m3w = make(**{**P3, "groups": groups(0xD0, 3)[1:]})
 P2B = step(m2, counter=3, at=P2["at"], change=NONE)
 PIN3W = chain(m1, m2, m3w)
 PIN1, PIN2, PIN3, PINW = chain(m1), chain(m1, m2), chain(m1, m2, m3), chain(m1, m2_without)
-OLD_MEMORY = start(OLD_GROUPS, [sha(k) for k in [pub(OLD_IK), QSK] + [g[2] for g in OLD_GROUPS]])
+OLD_MEMORY = start(OLD_GROUPS, [sha(k) for k in [pub(OLD_IK), QSK] + [g[2] for g in OLD_GROUPS]], before=old_content(pub(OLD_IK), OLD_GROUPS))
 V1PIN = {"user_id": str(USER), "identity_public_key": pub(OLD_IK).hex(), "key_epoch": "1", "counter": "1",
          "manifest_hash": sha(OLD).hex(), "signed": OLD.hex()}
 

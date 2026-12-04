@@ -26,7 +26,7 @@ internal static class PhoneManifestVectorReader
         Assert.Equal(expected.Groups.Select(Text), actual.Groups.Select(Text));
         Assert.Equal(expected.Listed.Select(Text), actual.Listed.Select(Text));
         Assert.Equal(expected.Grants.Select(Text), actual.Grants.Select(Text));
-        Assert.Equal(expected.Recent, actual.Recent);
+        Assert.Equal(expected.Recent.Select(Text), actual.Recent.Select(Text));
         Assert.Equal(expected.UsedKeys.Order(StringComparer.Ordinal), actual.UsedKeys.Order(StringComparer.Ordinal));
     }
 
@@ -42,7 +42,7 @@ internal static class PhoneManifestVectorReader
             .Select(g => new GroupKeyMark(g.Text("group"), Long(g, "group_epoch"), g.Hex("public_key"), Long(g, "key_epoch")))],
         Groups(pin, "listed"),
         Grants(pin),
-        [.. pin.GetProperty("recent").EnumerateArray().Select(r => new ManifestTime(Long(r, "counter"), Long(r, "signed_at_ms")))],
+        [.. pin.GetProperty("recent").EnumerateArray().Select(Step)],
         pin.GetProperty("used_keys").EnumerateArray().Select(k => k.GetString()!).ToHashSet(StringComparer.Ordinal));
 
     public static ManifestPhone Phone(JsonElement phone) =>
@@ -72,6 +72,28 @@ internal static class PhoneManifestVectorReader
 
     private static string Text(GroupKeyMark mark) =>
         $"{mark.Group} {mark.GroupEpoch} {Convert.ToHexString(mark.PublicKey)} {mark.KeyEpoch}";
+
+    public static ManifestStep Step(JsonElement step) => new(
+        Long(step, "counter"),
+        Long(step, "signed_at_ms"),
+        (KeyChange)Long(step, "change"),
+        step.GetProperty("identity_changed").GetBoolean(),
+        step.GetProperty("phone_changed").GetBoolean(),
+        [.. step.GetProperty("groups_changed").EnumerateArray().Select(g => g.GetString()!)],
+        [.. step.GetProperty("grants_added").EnumerateArray().Select(g => Guid.Parse(g.GetString()!))],
+        [.. step.GetProperty("grants_removed").EnumerateArray().Select(g => Guid.Parse(g.GetString()!))]);
+
+    /// <summary>A step as one line, so lists of steps compare in order and by value.</summary>
+    public static string Text(ManifestStep step) => string.Join(
+        '|',
+        step.Counter,
+        step.SignedAtMs,
+        (long)step.Change,
+        step.IdentityChanged,
+        step.PhoneChanged,
+        string.Join(',', step.GroupsChanged),
+        string.Join(',', step.GrantsAdded),
+        string.Join(',', step.GrantsRemoved));
 
     private static string Text(ManifestGroupKey group) => $"{group.Group} {group.GroupEpoch} {Convert.ToHexString(group.PublicKey)}";
 

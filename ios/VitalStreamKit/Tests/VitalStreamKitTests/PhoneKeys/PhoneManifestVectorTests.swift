@@ -55,7 +55,8 @@ struct PhoneManifestVectorTests {
         return try PhoneManifestSigner.sign(
             wanted, identityKey: try .init(rawRepresentation: try item["identity_seed"].hex),
             previousIdentityKey: seed.isEmpty ? nil : try .init(rawRepresentation: seed), slots: slots,
-            clock: SigningClock(now: at, server: at, confirmation: OwnerTimeConfirmation(atMs: wanted.signedAtMs, reasons: [.noLast])))
+            clock: SigningClock(now: at, server: at, confirmation: OwnerTimeConfirmation(
+                purpose: .signing, shownAtMs: wanted.signedAtMs, reasons: [.noLast], confirmedAtMs: wanted.signedAtMs)))
     }
 
     @Test func everyCheckHasThePublishedResult() throws {

@@ -12,6 +12,8 @@ enum PhoneManifestSigningError: Error, Equatable {
     case nothingToCorrect
     /// The phone's clock cannot be used.
     case clockUnusable
+    /// Signing would leave more future-dated manifests than one correction may repair. Correct the clock first.
+    case tooManyFuture
     /// The server confirmed a manifest this phone does not have waiting.
     case notWaiting
     /// There is no signing state for the account.

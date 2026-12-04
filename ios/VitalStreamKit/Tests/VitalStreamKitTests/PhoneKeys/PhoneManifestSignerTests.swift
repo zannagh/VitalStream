@@ -114,7 +114,8 @@ struct PhoneManifestSignerTests {
         at seconds: TimeInterval = 1000
     ) throws -> Data {
         let time = Date(timeIntervalSince1970: seconds)
-        let yes = OwnerTimeConfirmation(atMs: Int64(seconds * 1000), reasons: [.noLast])
+        let yes = OwnerTimeConfirmation(purpose: .signing, shownAtMs: Int64(seconds * 1000), reasons: [.noLast],
+                                        confirmedAtMs: Int64(seconds * 1000))
         return try PhoneManifestSigner.sign(manifest, identityKey: key ?? identity, previousIdentityKey: previous, slots: slots,
                                             clock: SigningClock(now: time, server: time, confirmation: yes))
     }

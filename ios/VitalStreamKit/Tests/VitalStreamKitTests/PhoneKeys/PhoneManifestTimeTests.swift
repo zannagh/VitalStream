@@ -26,9 +26,10 @@ struct PhoneManifestTimeTests {
     @Test func theOwnerIsAskedWithTheDateAndNothingIsStoredBefore() throws {
         let asked = PhoneManifestSigningError.askOwner(atMs: ms(today), [.noLast, .serverMissing])
         #expect(throws: asked) { try sign(genesis(), SigningClock(now: today, server: nil)) }
-        let onlyOne = OwnerTimeConfirmation(atMs: ms(today), reasons: [.noLast])
+        let onlyOne = OwnerTimeConfirmation(purpose: .signing, shownAtMs: ms(today), reasons: [.noLast], confirmedAtMs: ms(today))
         #expect(throws: asked) { try sign(genesis(), SigningClock(now: today, server: nil, confirmation: onlyOne)) }
-        let stale = OwnerTimeConfirmation(atMs: ms(today) - 600_001, reasons: [.noLast, .serverMissing])
+        let stale = OwnerTimeConfirmation(purpose: .signing, shownAtMs: ms(today), reasons: [.noLast, .serverMissing],
+                                          confirmedAtMs: ms(today) - 600_001)
         #expect(throws: asked) { try sign(genesis(), SigningClock(now: today, server: nil, confirmation: stale)) }
         #expect(slots.slot(user)?.unconfirmed == [])
         _ = try sign(genesis(), yes(today, [.noLast, .serverMissing], server: nil))
@@ -53,7 +54,7 @@ struct PhoneManifestTimeTests {
         let first = try confirmed(genesis(), today)
         let second = try confirmed(next(first, 2), future)
         #expect(throws: PhoneManifestSigningError.needsCorrection) { try sign(next(second, 3), yes(today, [])) }
-        let run = try correct(yes(today, []))
+        let run = try correct(fix(today))
         #expect(run.count == 1)
         try PhoneManifestSigner.confirm(run[0], userId: user, slots: slots, now: today)
         _ = try sign(next(run[0], 4), yes(today, []))
@@ -64,8 +65,9 @@ struct PhoneManifestTimeTests {
         _ = try confirmed(next(first, 2), future)
         #expect(throws: PhoneManifestSigningError.askOwner(atMs: ms(today), [])) { try correct(SigningClock(now: today, server: today)) }
         #expect(throws: PhoneManifestSigningError.askOwner(atMs: ms(today), [.serverMissing])) {
-            try correct(yes(today, [], server: nil))
+            try correct(SigningClock(now: today, server: nil, confirmation: fix(today).confirmation))
         }
+        #expect(throws: PhoneManifestSigningError.askOwner(atMs: ms(today), [])) { try correct(yes(today, [])) }
         #expect(slots.slot(user)?.unconfirmed == [])
     }
 
@@ -74,10 +76,10 @@ struct PhoneManifestTimeTests {
         let first = try confirmed(genesis(), today)
         let waiting = try sign(next(first, 2), yes(future, [.longAgo]))
         let other = try otherDevicePin(first)
-        let run = try correct(yes(today, []))
+        let run = try correct(fix(today))
         #expect(run.first == waiting)
         #expect(run.count == 2)
-        #expect(try correct(yes(today, [])) == run)
+        #expect(try correct(fix(today)) == run)
         let seen = try PhoneManifestCorrections.verify(run, against: other, now: today)
         #expect(seen.lastGoodAtMs == ms(today))
         try PhoneManifestSigner.confirm(run[1], userId: user, slots: slots, now: today)
@@ -86,16 +88,16 @@ struct PhoneManifestTimeTests {
 
     @Test func aFutureFirstManifestIsCorrectedBeforeTheServerTakesIt() throws {
         _ = try sign(genesis(), yes(future, [.noLast]))
-        let run = try correct(yes(today, []))
+        let run = try correct(fix(today))
         #expect(run.count == 2)
         try PhoneManifestSigner.confirm(run[1], userId: user, slots: slots, now: today)
         _ = try sign(next(run[1], 3), yes(today, []))
     }
 
     @Test func nothingIsCorrectedWithoutAFutureManifest() throws {
-        #expect(throws: PhoneManifestSigningError.nothingToCorrect) { try correct(yes(today, [])) }
+        #expect(throws: PhoneManifestSigningError.nothingToCorrect) { try correct(fix(today)) }
         _ = try confirmed(genesis(), today)
-        #expect(throws: PhoneManifestSigningError.nothingToCorrect) { try correct(yes(today, [])) }
+        #expect(throws: PhoneManifestSigningError.nothingToCorrect) { try correct(fix(today)) }
     }
 
     @Test func severalFutureManifestsAreCorrectedAtOnce() throws {
@@ -106,7 +108,7 @@ struct PhoneManifestTimeTests {
             last = try confirmed(next(last, Int64(counter)), future.addingTimeInterval(TimeInterval(counter)))
             run.append(last)
         }
-        run += try correct(yes(today, []))
+        run += try correct(fix(today))
         #expect(try PhoneManifestCorrections.verify(run, against: other, now: today).steps.count == 4)
         #expect(throws: PhoneManifestRefusal.clockAhead) { try PhoneManifestVerifier.verify(run[0], against: other, now: today) }
     }
@@ -135,8 +137,16 @@ struct PhoneManifestTimeTests {
         yes(date, reasons, server: date)
     }
 
-    private func yes(_ date: Date, _ reasons: [SigningTimeReason], server: Date?) -> SigningClock {
-        SigningClock(now: date, server: server, confirmation: OwnerTimeConfirmation(atMs: ms(date), reasons: reasons))
+    private func yes(
+        _ date: Date, _ reasons: [SigningTimeReason], server: Date?, purpose: OwnerTimeConfirmation.Purpose = .signing,
+        shown: Date? = nil
+    ) -> SigningClock {
+        let confirmation = OwnerTimeConfirmation(purpose: purpose, shownAtMs: ms(shown ?? date), reasons: reasons, confirmedAtMs: ms(date))
+        return SigningClock(now: date, server: server, confirmation: confirmation)
+    }
+
+    private func fix(_ date: Date, _ reasons: [SigningTimeReason] = [], server: Date? = nil) -> SigningClock {
+        yes(date, reasons, server: server ?? date, purpose: .correction)
     }
 
     private func ms(_ date: Date) -> Int64 {

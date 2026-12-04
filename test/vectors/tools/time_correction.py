@@ -8,9 +8,7 @@ from phone_manifest_base import *  # noqa: F403
 from vs1_canon import USER, canon, ed, pub, sha, write, xpub
 
 AT, FUTURE = NOW * 1000, NOW * 1000 + 3650 * DAY
-GOOD = chain(m1, m2)
 M2 = MADE[m2]
-SAME2 = {k: M2[k] for k in ("groups", "grants", "phones", "epoch", "ik")}
 
 
 def follow(signed, **over):
@@ -24,27 +22,14 @@ def fix(signed, **over):
     return follow(signed, **{"change": CORRECTION, "at": AT, **over})
 
 
-def content(f):
-    return {"ik": pub(f["ik"]), "phone": f["phones"][0], "groups": {g: (e, k) for g, e, k in f["groups"]}, "grants": dict(f["grants"])}
-
-
-NOTHING = {"ik": None, "phone": None, "groups": {}, "grants": {}}
-OLD_CONTENT = {**NOTHING, "ik": pub(OLD_IK), "groups": {g: (e, k) for g, e, k in OLD_GROUPS}}
-
-
-def review(run, before, memory):
-    closing, steps = MADE[run[-1]], []
-    for signed in run:
-        f, now = MADE[signed], content(MADE[signed])
-        names = sorted(n for n in {*before["groups"], *now["groups"]} if before["groups"].get(n) != now["groups"].get(n))
-        ids = [sorted(str(i) for i in a["grants"] if a["grants"][i] != b["grants"].get(i)) for a, b in ((now, before), (before, now))]
-        steps.append({"counter": str(f["counter"]), "signed_at_ms": str(f["at"]), "change": str(f["change"]),
-                      "identity_changed": now["ik"] != before["ik"], "phone_changed": now["phone"] != before["phone"],
-                      "groups_changed": names, "grants_added": ids[0], "grants_removed": ids[1]})
-        before = now
-    good = [t for _, t in memory["recent"] if t <= closing["at"] + DAY]
-    return {"last_good_ms": str(good[-1]) if good else "", "steps": steps,
-            "pinned_future_ms": [str(t) for _, t in memory["recent"] if t > closing["at"] + DAY]}
+def review(run, memory):
+    """What the owner sees: every future manifest, already pinned or new, then the correction."""
+    for signed in run[:-1]:
+        memory = after(memory, MADE[signed])
+    closing = MADE[run[-1]]
+    good = [s for s in memory["recent"] if int(s["signed_at_ms"]) <= closing["at"] + DAY]
+    future = [s for s in memory["recent"] if int(s["signed_at_ms"]) > closing["at"] + DAY]
+    return {"last_good_ms": good[-1]["signed_at_ms"] if good else "", "steps": future + [change_step(memory["content"], closing)]}
 
 
 def memory_of(*steps):
@@ -57,14 +42,14 @@ def memory_of(*steps):
 checks = []
 
 
-def good(name, run, known=(m1, m2), before=None, memory=None, **start_):
+def good(name, run, known=(m1, m2), memory=None, **start_):
     """`known` are the manifests this device accepted one by one."""
     memory = memory if memory is not None else memory_of(*known)
     end = memory
     for signed in run:
         end = after(end, MADE[signed])
     checks.append({"name": name, "expect": "confirm", **(start_ or {"pin": pin(known[-1], memory)}), "run": [s.hex() for s in run],
-                   "next_pin": pin(run[-1], end), "review": review(run, before or content(MADE[known[-1]]), memory)})
+                   "next_pin": pin(run[-1], end), "review": review(run, memory)})
 
 
 def bad(name, reason, run, known=(m1, m2), **start_):
@@ -88,6 +73,7 @@ good("a run that ends with a change for cause", [m5, m6, m7c, fix(m7c)])
 good("a run of the longest length", LONG[:16] + [fix(LONG[15])])
 good("the device pinned the future manifest", [fix(m5)], (m1, m2, m5))
 good("the device pinned part of the run", [m6, m7, fix(m7)], (m1, m2, m5))
+good("the device pinned the whole run", [fix(m7)], (m1, m2, m5, m6, m7))
 good("the device pinned a run of the longest length", [fix(LONG[15])], (m1, m2, *LONG[:16]))
 good("the device started on a future manifest", [fix(m5)], (m5,))
 good("correction at the time of the last good manifest", [m5, fix(m5, at=M2["at"])])
@@ -95,10 +81,38 @@ good("correction one day ahead of the clock", [m5, fix(m5, at=AT + DAY)])
 c1 = fix(m5)
 m8 = follow(c1, at=FUTURE)
 good("a later run after an earlier correction", [m8, fix(m8)], (m1, m2, m5, c1))
+# A device with a correct clock and one that pinned the future manifests must be asked the same question.
+SAME = [("one future manifest", "the device pinned the future manifest"),
+        ("a run with group, grant, phone and identity changes", "the device pinned part of the run"),
+        ("a run of the longest length", "the device pinned a run of the longest length")]
 hf = make(**{**PH, "at": FUTURE})
-good("future handover", [hf, fix(hf)], before=OLD_CONTENT, memory=OLD_MEMORY, v1_pin=V1PIN)
+good("future handover", [hf, fix(hf)], memory=OLD_MEMORY, v1_pin=V1PIN)
+# A handover's correction may not be dated before the old manifest's counter, which follows the server's clock in
+# milliseconds and may lead it by a day.
+OLD3 = bytes.fromhex(next(c for c in V1["checks"] if c["name"] == "counter one day ahead of the clock")["signed"])
+OLD3_COUNTER = AT + DAY
+V1PIN3 = {**V1PIN, "counter": str(OLD3_COUNTER), "manifest_hash": sha(OLD3).hex(), "signed": OLD3.hex()}
+hf3 = make(**{**PH, "prev": sha(OLD3), "counter": OLD3_COUNTER + 1, "at": FUTURE})
+def fields(encoded):
+    out, i = [], 0
+    while i < len(encoded):
+        n = int.from_bytes(encoded[i:i + 2], "big")
+        out.append(encoded[i + 2:i + 2 + n])
+        i += 2 + n
+    return out
+
+
+BODY3 = fields(fields(OLD3)[0])
+ROWS3 = fields(BODY3[7])
+OLD3_GROUPS = [(ROWS3[i].decode(), int.from_bytes(ROWS3[i + 1], "big"), ROWS3[i + 2]) for i in range(0, len(ROWS3), 3)]
+MEMORY3 = start(OLD3_GROUPS, [sha(k) for k in [BODY3[5], BODY3[6]] + [g[2] for g in OLD3_GROUPS]],
+                before=old_content(BODY3[5], OLD3_GROUPS))
+assert BODY3[5] == pub(OLD_IK) and int.from_bytes(BODY3[4], "big") == OLD3_COUNTER
+good("future handover corrected to a day before the old counter", [hf3, fix(hf3, at=AT)], memory=MEMORY3, v1_pin=V1PIN3)
+bad("future handover corrected to before a day before the old counter", "bad_correction", [hf3, fix(hf3, at=AT - 1)], v1_pin=V1PIN3)
 gf = make(at=FUTURE)
-good("future first manifest", [gf, fix(gf)], before=NOTHING, memory=start(), first_use=first())
+good("future first manifest", [gf, fix(gf)], memory=start(), first_use=first())
+bad("first use of a run that starts with a correction", "bad_correction", [c1x := fix(m5), fix(c1x)], first_use=first())
 # The correction itself.
 for label, over in {"a group key": {"groups": [M2["groups"][0], (M2["groups"][1][0], 3, xpub(0xE0)), M2["groups"][2]]},
                     "a group left out": {"groups": M2["groups"][:1]}, "the grants": {"grants": []}}.items():
@@ -115,7 +129,13 @@ bad("correction without a future manifest", "bad_correction", [fix(m2)])
 soon = follow(m2, at=AT + DAY)
 bad("correction of a manifest one day ahead", "bad_correction", [soon, fix(soon)])
 bad("run that starts with a manifest in time", "bad_correction", [m4f := follow(m2, at=AT), m5f := follow(m4f, at=FUTURE), fix(m5f)])
-bad("second correction", "bad_correction", [fix(c1)], (m1, m2, m5, c1))
+bad("correction right after a correction", "bad_correction", [fix(c1)], (m1, m2, m5, c1))
+bad("second correction a day earlier than the first", "bad_correction", [fix(m8, at=AT - DAY - 1)], (m1, m2, m5, c1, m8))
+bad("second correction just before the first", "bad_correction", [fix(m8, at=AT - 1)], (m1, m2, m5, c1, m8))
+good("second correction at the time of the first", [fix(m8, at=AT)], (m1, m2, m5, c1, m8))
+c1b = fix(m5, at=AT + DAY)
+m8b = follow(c1b, at=FUTURE)
+bad("second correction that would re-date the first", "bad_correction", [fix(m8b, at=AT - 5000)], (m1, m2, m5, c1b, m8b))
 bad("two corrections in one run", "bad_correction", [m5, c1, fix(c1)])
 bad("correction inside a run", "bad_correction", [m5, c1, m8, fix(m8)])
 bad("older correction again after a newer manifest", "rollback", [c1], (m1, m2, m5, c1, m8))
@@ -176,8 +196,12 @@ for name, now, server, last in [
     times.append({"name": name, "now_ms": str(now), "server_ms": "" if server is None else str(server),
                   "last_ms": "" if last is None else str(last), "expect": result, "at_ms": "" if at is None else str(at), "reasons": reasons})
 
+# An ordinary check never accepts a correction, also not at first use.
+ordinary = [{"name": "first use of a correction", "signed": c1.hex(), "first_use": first(), "expect": "bad_correction"},
+            {"name": "a correction against its pin", "signed": c1.hex(), "pin": chain(m1, m2, m5), "expect": "bad_correction"}]
 assert len({c["name"] for c in checks}) == len(checks)
 write("time-correction.json", {
     "description": "Time corrections and the signing-time rule, see docs/phone-keys.md. expect: confirm or the refusal.",
-    "now_unix": str(NOW), "checks": checks, "signing_time": times})
+    "now_unix": str(NOW), "checks": checks, "same_question": [list(p) for p in SAME + [("a run with group, grant, phone and identity changes", "the device pinned the whole run")]],
+    "ordinary": ordinary, "signing_time": times})
 print(len(checks), "checks", len(times), "times")

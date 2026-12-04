@@ -3,8 +3,11 @@
 
 namespace VitalStream.Crypto.PhoneKeys;
 
-/// <summary>What one manifest of a corrected run changed, for the owner to read before agreeing.</summary>
-public sealed record CorrectionStep(
+/// <summary>
+/// What one accepted manifest changed from the one before. A pin keeps these of its last manifests, so the owner of a device
+/// that already accepted future-dated manifests is shown the same changes as everyone else.
+/// </summary>
+public sealed record ManifestStep(
     long Counter,
     long SignedAtMs,
     KeyChange Change,
@@ -14,5 +17,5 @@ public sealed record CorrectionStep(
     IReadOnlyList<Guid> GrantsAdded,
     IReadOnlyList<Guid> GrantsRemoved)
 {
-    public override string ToString() => nameof(CorrectionStep);
+    public override string ToString() => nameof(ManifestStep);
 }

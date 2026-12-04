@@ -1,5 +1,6 @@
 import Foundation
 
+import Testing
 @testable import VitalStreamKit
 
 /// Reads pins and lists from the phone-manifest vectors.
@@ -21,9 +22,7 @@ enum PhoneManifestReader {
                          },
                          listed: try groups(json["listed"]),
                          grants: try grants(json["grants"]),
-                         recent: try json["recent"].array.map { time in
-                             ManifestTime(counter: try time["counter"].int64, signedAtMs: try time["signed_at_ms"].int64)
-                         },
+                         recent: try json["recent"].array.map(step),
                          usedKeys: Set(try json["used_keys"].array.map { try $0.hex }))
     }
 
@@ -37,6 +36,16 @@ enum PhoneManifestReader {
             ManifestGroupKey(group: try group["group"].string, groupEpoch: try group["group_epoch"].int64,
                              publicKey: try group["public_key"].hex)
         }
+    }
+
+    static func step(_ json: JSON) throws -> ManifestStep {
+        ManifestStep(
+            counter: try json["counter"].int64, signedAtMs: try json["signed_at_ms"].int64,
+            change: try #require(KeyChangeKind(rawValue: try json["change"].int64)),
+            identityChanged: try json["identity_changed"].bool, phoneChanged: try json["phone_changed"].bool,
+            groupsChanged: try json["groups_changed"].array.map { try $0.string },
+            grantsAdded: try json["grants_added"].array.map { try $0.uuid },
+            grantsRemoved: try json["grants_removed"].array.map { try $0.uuid })
     }
 
     static func grants(_ json: JSON) throws -> [ManifestGrant] {
