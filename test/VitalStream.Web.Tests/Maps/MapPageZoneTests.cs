@@ -24,7 +24,7 @@ public sealed class MapPageZoneTests
         var (userId, browser, phone) = await PairedAsync(host);
         await UploadAsync(host, userId, browser, phone);
         var utc = await browser.OpenAsync("/context");
-        browser.SetCookie(DayZone.CookieName, Zone);
+        browser.SetCookie(DayZone.SecureCookieName, Uri.EscapeDataString(Zone));
 
         var local = await browser.OpenAsync("/context");
         var sameDay = await browser.SubmitAsync("/context", "show-context", ("Day", "1969-12-31"));
@@ -41,6 +41,43 @@ public sealed class MapPageZoneTests
             Assert.Contains("class=\"timeline-time\">14:00<", page.Html, StringComparison.Ordinal);
         });
         Assert.Contains("Nothing was recorded", utcDay.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task AFirstVisitInUtc_StaysInUtcFromDayToDay_UntilThePageIsOpenedAgain()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+        var first = await browser.OpenAsync("/context");
+        browser.SetCookie(DayZone.SecureCookieName, Uri.EscapeDataString(Zone));
+
+        var before = await browser.SubmitAsync(
+            "/context", "show-context", ("Zone", PageForms.Hidden(first.Html, "Zone")), ("Day", "1970-01-01"), ("Step", "-1"));
+        var anew = await browser.OpenAsync("/context");
+
+        Assert.Contains("value=\"1969-12-31\"", before.Html, StringComparison.Ordinal);
+        Assert.Contains("Nothing was recorded", before.Text, StringComparison.Ordinal);
+        Assert.Contains("Day (UTC)", before.Text, StringComparison.Ordinal);
+        Assert.Contains("name=\"Zone\" value=\"UTC\"", before.Html, StringComparison.Ordinal);
+        Assert.Contains("for days in " + Zone, before.Text, StringComparison.Ordinal);
+        Assert.Contains("Day (" + Zone + ")", anew.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("as the page first showed them", anew.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresTheory]
+    [InlineData("__Host-vs_zone", "Etc/GMT+5", "Etc/GMT+5")]
+    [InlineData("vs_zone", "Etc/GMT+5", "UTC")]
+    public async Task OverHttps_OnlyThePrefixedCookieNamesTheZone_AsABrowserEncodesIt(string cookie, string value, string shown)
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+        browser.SetCookie(cookie, Uri.EscapeDataString(value));
+
+        var page = await browser.OpenAsync("/context");
+
+        Assert.Contains("Day (" + shown + ")", System.Net.WebUtility.HtmlDecode(page.Text), StringComparison.Ordinal);
     }
 
     private static async Task UploadAsync(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone)

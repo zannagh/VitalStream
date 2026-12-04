@@ -247,7 +247,7 @@ else if (types.Count == 0)
             : SampleTime.TryExactRange(Range, out from, out before);
         if (string.IsNullOrEmpty(Type) || !ranged)
         {
-            error = "Choose a type, and dates where the first day is not after the last.";
+            error ??= "Choose a type, and dates where the first day is not after the last.";
             return;
         }
 

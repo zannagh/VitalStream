@@ -43,8 +43,8 @@ public sealed class DataPageUnitTests
         var from = page.Html.IndexOf("data-picker", StringComparison.Ordinal);
         var picker = page.Html[from..page.Html.IndexOf("</form>", from, StringComparison.Ordinal)];
 
-        Assert.Contains($"Unit: <bdi>{Canary}</bdi>", picker, StringComparison.Ordinal);
-        Assert.Contains("Unit: <bdi>&lt;b&gt;m&lt;/b&gt;</bdi>", picker, StringComparison.Ordinal);
+        Assert.Contains($"Stored unit: <bdi>{Canary}</bdi>", picker, StringComparison.Ordinal);
+        Assert.Contains("Stored unit: <bdi>&lt;b&gt;m&lt;/b&gt;</bdi>", picker, StringComparison.Ordinal);
         Assert.DoesNotContain("vs-older-unit", picker, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
     }

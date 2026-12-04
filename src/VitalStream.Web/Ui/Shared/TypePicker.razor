@@ -42,7 +42,7 @@
                         <span class="picker-name"><bdi>@TypeNames.For(type.Type)</bdi></span>
                         @if (unit is not null)
                         {
-                            <span class="meta">Unit: <bdi>@unit</bdi></span>
+                            <span class="meta">Stored unit: <bdi>@unit</bdi> @TypeUnits.Note(type.Type, unit)</span>
                         }
                         <span class="meta">Uploaded @TypeNames.Ago(Time.GetUtcNow() - type.LastUploadedAt)</span>
                         @if (health.Style != "ok")

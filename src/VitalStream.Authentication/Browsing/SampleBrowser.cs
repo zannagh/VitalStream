@@ -40,27 +40,19 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             return null;
         }
 
-        await using var outer = contexts.For(userId);
-        try
-        {
-            return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await TimedAsync(
+            userId,
+            async context =>
             {
-                await using var context = contexts.For(userId);
-                await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-                await context.Database.ExecuteSqlAsync(
-                    $"SELECT set_config('statement_timeout', {(long)TypesTimeout.TotalMilliseconds + "ms"}, true)", cancellationToken);
                 var types = await Live(context.Samples, userId)
                     .GroupBy(s => s.Type)
                     .Select(g => new { Type = g.Key, Count = g.Count(), First = g.Min(s => s.StartUs), Last = g.Max(s => s.StartUs), Uploaded = g.Max(s => s.UploadedAt) })
                     .OrderBy(t => t.Type)
                     .ToListAsync(cancellationToken);
                 return (IReadOnlyList<SampleTypeSummary>)[.. types.Select(t => new SampleTypeSummary(t.Type, t.Count, t.First, t.Last, t.Uploaded))];
-            });
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && PostgresErrors.Is(exception, PostgresErrors.QueryCanceled))
-        {
-            throw new TimeoutException("The list of sample types took too long.", exception);
-        }
+            },
+            "The list of sample types took too long.",
+            cancellationToken);
     }
 
     /// <summary>The newest <see cref="MaxRows"/> matching samples, or null when the session is locked.</summary>
@@ -86,7 +78,8 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
 
     /// <summary>
     /// The newest live sample of each of <paramref name="types"/> that has one, by type, or null when the session is
-    /// locked, also when it was locked meanwhile. One index lookup per type, in one query.
+    /// locked, also when it was locked meanwhile. One index lookup per type, in one query, which still steps over deleted
+    /// rows, so it too may take at most <see cref="TypesTimeout"/> (<see cref="TimeoutException"/> after that).
     /// </summary>
     public async Task<IReadOnlyDictionary<string, DecryptedSample>?> NewestOfEachAsync(
         Guid userId,
@@ -100,8 +93,13 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             return null;
         }
 
+        string[] wanted = [.. types];
+        var rows = await TimedAsync(
+            userId,
+            timed => NewestRows(timed, userId, wanted).ToListAsync(cancellationToken),
+            "The newest sample of each type took too long.",
+            cancellationToken);
         await using var context = contexts.For(userId);
-        var rows = await NewestRows(context, userId, [.. types]).ToListAsync(cancellationToken);
         return await OpenAsync(context, userId, sessionId, rows, cancellationToken) is { } samples
             ? rows.Zip(samples).ToDictionary(p => p.First.Type, p => p.Second, StringComparer.Ordinal)
             : null;
@@ -148,6 +146,31 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         ArgumentNullException.ThrowIfNull(query);
         var running = context.Samples.FromSql($"SELECT * FROM samples WHERE numrange(start_us::numeric, end_us::numeric, '()') @> {atUs}::numeric");
         return Newest(Live(running, userId), query, take);
+    }
+
+    // A read in a transaction of its own that the database ends after TypesTimeout.
+    private async Task<T> TimedAsync<T>(
+        Guid userId,
+        Func<VitalStreamDbContext, Task<T>> read,
+        string tooSlow,
+        CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        try
+        {
+            return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var context = contexts.For(userId);
+                await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+                await context.Database.ExecuteSqlAsync(
+                    $"SELECT set_config('statement_timeout', {(long)TypesTimeout.TotalMilliseconds + "ms"}, true)", cancellationToken);
+                return await read(context);
+            });
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && PostgresErrors.Is(exception, PostgresErrors.QueryCanceled))
+        {
+            throw new TimeoutException(tooSlow, exception);
+        }
     }
 
     // The rows opened with the session's keys, in their order; null when the session is locked by now.

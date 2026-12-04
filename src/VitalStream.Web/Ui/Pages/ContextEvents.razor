@@ -28,6 +28,7 @@ else
 {
     <form method="post" class="day-form" @formname="show-context" @onsubmit="ShowAsync">
         <AntiforgeryToken />
+        <input type="hidden" name="Zone" value="@Zone.Name" />
         <div class="day-field">
             <label for="day">Day (@Zone.Name)</label>
             <input id="day" type="date" name="Day" value="@(dayText ?? Day ?? Zone.Day(Time.GetUtcNow()))" />
@@ -36,6 +37,10 @@ else
         <button type="submit" name="Step" value="-1">Day before</button>
         <button type="submit" name="Step" value="1">Day after</button>
     </form>
+    @if (Zone.Name != Browsers.Name)
+    {
+        <p class="hint">These days are in @Zone.Name, as the page first showed them. <a href="/context">Open the page again</a> for days in @(Browsers.Name).</p>
+    }
 }
 
 @if (nothingYet)
@@ -63,6 +68,7 @@ else if (events is not null)
     {
         <form method="post" @formname="more-context" @onsubmit="ShowAsync">
             <AntiforgeryToken />
+            <input type="hidden" name="Zone" value="@Zone.Name" />
             <input type="hidden" name="Day" value="@dayText" />
             <input type="hidden" name="Before" value="@before.Us" />
             <input type="hidden" name="BeforeId" value="@before.Uuid" />
@@ -75,7 +81,7 @@ else if (events is not null)
 <details class="fold">
     <summary>About this page and your privacy</summary>
     <p>Points and events one phone sent for one day (@Zone.Name), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
-    <p>Days and times are in your browser's time zone, whose name a script puts in a cookie. Without script, or with a zone this server does not know, they are in UTC.</p>
+    <p>Days and times are in your browser's time zone, whose name a script puts in a cookie. Without script, before the script has run, or with a zone this server does not know, they are in UTC. Moving between days keeps the zone the page was opened in.</p>
     <p><a href="/security/context">Turn this on or off, or delete it</a></p>
 </details>
 
@@ -93,7 +99,15 @@ else if (events is not null)
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
 
-    private DayZone Zone => zone ??= DayZone.Of(Http.Request.Cookies[DayZone.CookieName]);
+    // One rule for a page and the posts from it: they keep the zone it first showed, so that a day never changes its
+    // meaning between two of them. A page opened anew takes the browser's.
+    private DayZone Zone => zone ??= PostedZone is { } posted ? DayZone.Of(posted) : Browsers;
+
+    private DayZone Browsers => DayZone.FromCookie(Http.Request);
+
+    private string? PostedZone => HttpMethods.IsPost(Http.Request.Method) && Http.Request.Form.TryGetValue("Zone", out var posted)
+        ? posted.ToString()
+        : null;
 
     // A POST, so the day, which is health information, stays out of addresses and their logs.
     [SupplyParameterFromForm(Name = "Day", FormName = "show-context")]

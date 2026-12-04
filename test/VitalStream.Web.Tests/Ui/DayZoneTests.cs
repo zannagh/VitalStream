@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Authentication.Browsing;
 using VitalStream.Web.Ui.Browsing;
 
 namespace VitalStream.Web.Tests.Ui;
@@ -53,6 +54,26 @@ public sealed class DayZoneTests
         var late = new DateTimeOffset(2026, 3, 1, 23, 30, 0, TimeSpan.Zero);
 
         Assert.Equal(("2026-03-01", "2026-03-02"), (DayZone.Utc.Day(late), DayZone.Of("Europe/Vienna").Day(late)));
+    }
+
+    [Fact]
+    public void TheHourThatComesTwice_CarriesItsOffset_OnTheTimelineAndTheMap()
+    {
+        var zone = DayZone.Of("Europe/Vienna");
+        var first = new DateTimeOffset(2026, 10, 25, 0, 30, 0, TimeSpan.Zero);
+
+        var lines = new[] { first, first.AddHours(1), first.AddHours(2) }
+            .Select(at => (at - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond)
+            .Select(us => (ContextEventLine.Of(new DecryptedSample(us, us, null, false, false, Guid.NewGuid()), zone).Time, zone.Text(us)))
+            .ToList();
+
+        Assert.Equal(
+            [
+                ("02:30 +02:00", "2026-10-25 02:30:00 +02:00"),
+                ("02:30 +01:00", "2026-10-25 02:30:00 +01:00"),
+                ("03:30", "2026-10-25 03:30:00"),
+            ],
+            lines);
     }
 
     [Theory]
