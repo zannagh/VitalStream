@@ -141,7 +141,7 @@ public struct SyncEngine: SyncRunning {
         try await noteContextSwitch(manifest, for: record, lease: token)
         // Counted before the state is read, so a "Sync now" in between is not missed.
         let clears = lease.pauseClears
-        let state = try loadState(for: record, lease: token)
+        let state = try loadState(for: record, lease: token, pauseClears: clears)
         var run = SyncRun(record: record, manifest: manifest, state: state, lease: token, pauseClears: clears)
         if let until = run.state.pausedUntil, until > now() {
             throw SyncStop.limitReached(until: until)
@@ -197,7 +197,8 @@ public struct SyncEngine: SyncRunning {
         return check.manifest
     }
 
-    private func loadState(for record: PairingRecord, lease token: UUID) throws -> SyncState {
+    /// A "Sync now" since `seen` ended the pauses the copy read here may still hold: they are neither kept nor saved.
+    private func loadState(for record: PairingRecord, lease token: UUID, pauseClears seen: Int) throws -> SyncState {
         let saved: SyncState?
         do {
             saved = try states.load()
@@ -205,9 +206,15 @@ public struct SyncEngine: SyncRunning {
             throw SyncStop.storageUnavailable
         }
         if var state = saved, state.deviceId == record.deviceId {
-            if state.needsRescan {
-                state.startScan(now: now())
-                try lease.holding(token) { try persist(state, for: record) }
+            try lease.holding(token, pausesClearedSince: seen) { cleared in
+                if cleared {
+                    state.pausedUntil = nil
+                    state.contextPausedUntil = nil
+                }
+                if state.needsRescan {
+                    state.startScan(now: now())
+                    try persist(state, for: record)
+                }
             }
             return state
         }
