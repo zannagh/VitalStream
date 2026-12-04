@@ -39,6 +39,12 @@ public enum PhoneManifestRefusal
     /// <summary>It does not follow from the pinned manifest.</summary>
     BrokenChain,
 
-    /// <summary>A group key goes back, changes within its epoch, or is kept where it must be new.</summary>
+    /// <summary>A group's epoch goes back, its key changes within an epoch, or it is kept where it must be new.</summary>
     GroupRollback,
+
+    /// <summary>A key that was listed before is listed as a new one.</summary>
+    KeyReuse,
+
+    /// <summary>The phone or one of its keys changed without a key change.</summary>
+    PhoneChanged,
 }
