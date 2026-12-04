@@ -3,14 +3,36 @@
 
 namespace VitalStream.Web.Sync;
 
-/// <summary>One upload's place in the <see cref="DeviceUploadGate"/>; given back once, however often it is disposed.</summary>
-internal sealed class DeviceUploadLease(Action leave) : IDisposable
+/// <summary>
+/// One upload's place in the <see cref="DeviceUploadGate"/>; given back once, when the request ends or the client gives
+/// up on it, whichever comes first.
+/// </summary>
+internal sealed class DeviceUploadLease : IDisposable
 {
-    private int disposed;
+    private readonly Action leave;
+
+    private CancellationTokenRegistration registration;
+
+    private int left;
+
+    private DeviceUploadLease(Action leave) => this.leave = leave;
+
+    public static DeviceUploadLease Start(Action leave, CancellationToken abandoned)
+    {
+        var lease = new DeviceUploadLease(leave);
+        lease.registration = abandoned.UnsafeRegister(static state => ((DeviceUploadLease)state!).Leave(), lease);
+        return lease;
+    }
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref disposed, 1) == 0)
+        registration.Dispose();
+        Leave();
+    }
+
+    private void Leave()
+    {
+        if (Interlocked.Exchange(ref left, 1) == 0)
         {
             leave();
         }
