@@ -117,7 +117,8 @@ one locked slot per account:
 
 1. It checks the new manifest against its own pin, with the same rules as every other device.
 2. It stores the signed bytes, then sends them.
-3. Signing the same manifest again returns the same bytes. A different manifest with a waiting counter is refused.
+3. Signing the same manifest again returns the same bytes, while it waits and among the kept confirmed ones. A different
+   manifest with a waiting counter is refused.
 4. Up to 16 manifests may wait for the server. Each new one, a rotation for cause too, builds on the last waiting one,
    and all of them are sent together. Confirming one confirms those before it and moves the pin on.
 5. It keeps the last 17 confirmed manifests. If the server loses some, the phone sends the same bytes again, never
@@ -175,6 +176,15 @@ for the next manifest.
 signs a manifest a year ahead. The server refuses it, and the phone keeps signing on top of it, asking each time. While
 the clock is still wrong nothing can be corrected. Once the clock is right, the phone signs only a correction, and sends
 the waiting manifests with it. The server must take such a run as a whole, by the correction rules above.
+
+**Good manifests first.** A correction run holds only future-dated manifests and the correction, as every verifier
+checks it as a whole. If manifests that are not future-dated wait before the future ones, the phone refuses to correct
+and names them; they go to the server alone first. Once the server confirms them, the correction covers only the future
+ones. If 16 future manifests wait, signing another asks for the correction, not for the server.
+
+**The correction's time** is the phone's clock, or the last good manifest's time if that is later (at most a day ahead,
+or it would not be good). If a future manifest is then less than a day after it, no time fits, and the phone says so
+instead of signing a correction no device would accept.
 
 
 ### Known limits

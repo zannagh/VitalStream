@@ -10,6 +10,11 @@ enum PhoneManifestSigningError: Error, Equatable {
     case askOwner(TimeQuestion)
     /// The last manifest is future-dated: only a time correction may be signed.
     case needsCorrection
+    /// Manifests that are not future-dated wait before the future ones. Send these alone; once the server confirms them,
+    /// correct the time again.
+    case confirmGoodFirst([Data])
+    /// The last good manifest is less than a day before a future-dated one, so no correction time fits. Try again later.
+    case correctionTooEarly
     /// There is no future-dated manifest to correct.
     case nothingToCorrect
     /// The phone's clock cannot be used.

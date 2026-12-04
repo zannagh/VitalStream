@@ -19,17 +19,20 @@ enum PhoneManifestSigner {
             throw VS1Error.unacceptableKey
         }
         return try slots.update(manifest.userId) { slot in
-            if let waiting = try PhoneManifestSlotRules.waiting(at: manifest.counter, in: slot) {
-                guard isSame(try SignedPhoneManifest(parsing: waiting).manifest, manifest, previousIdentityKey) else {
+            if let stored = try PhoneManifestSlotRules.stored(at: manifest.counter, in: slot) {
+                if isSame(try SignedPhoneManifest(parsing: stored).manifest, manifest, previousIdentityKey) {
+                    return stored
+                }
+                if slot.unconfirmed.contains(stored) {
                     throw PhoneManifestSigningError.awaitingConfirmation
                 }
-                return waiting
             }
+            let lastMs = try PhoneManifestSlotRules.lastTimeMs(slot)
             guard slot.unconfirmed.count < PhoneManifestCorrections.maxRun else {
-                throw PhoneManifestSigningError.tooManyWaiting
+                let repair = SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: lastMs) == .repair
+                throw repair ? PhoneManifestSigningError.needsCorrection : PhoneManifestSigningError.tooManyWaiting
             }
             var timed = manifest
-            let lastMs = try PhoneManifestSlotRules.lastTimeMs(slot)
             timed.signedAtMs = try signingTime(after: lastMs, for: manifest, previousIdentityKey, clock)
             let futureRun = try PhoneManifestSlotRules.requireRepairable(slot, adding: timed.signedAtMs, clock)
             let signed = try makeSigned(timed, identityKey, previousIdentityKey)
@@ -41,6 +44,7 @@ enum PhoneManifestSigner {
     }
 
     /// Repairs future-dated manifests, confirmed or waiting. Always needs the owner. Returns everything to send, in order.
+    /// Throws `confirmGoodFirst` while manifests that are not future-dated wait before the future ones.
     static func correctTime(
         userId: UUID, identityKey: Curve25519.Signing.PrivateKey, slots: any PhoneManifestSlots, clock: SigningClock
     ) throws -> [Data] {
@@ -52,11 +56,13 @@ enum PhoneManifestSigner {
             guard identityKey.publicKey.rawRepresentation == last.identityKey else {
                 throw VS1Error.unacceptableKey
             }
-            let correction = try correction(after: last, clock)
-            let run = slot.unconfirmed + [try makeSigned(correction, identityKey, nil)]
-            guard run.count <= PhoneManifestCorrections.maxRun + 1 else {
-                throw PhoneManifestSigningError.tooManyWaiting
+            guard SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last.signedAtMs) == .repair,
+                  last.counter < .max
+            else {
+                throw PhoneManifestSigningError.nothingToCorrect
             }
+            let atMs = try PhoneManifestSlotRules.correctionTime(slot, nowMs: clock.nowMs)
+            let run = slot.unconfirmed + [try makeSigned(try correction(after: last, atMs: atMs, clock), identityKey, nil)]
             _ = try PhoneManifestSlotRules.nextPin(run, userId, after: slot.base, now: clock.now)
             slot.unconfirmed = run
             slot.futureRun = FutureRunCount()
@@ -69,6 +75,9 @@ enum PhoneManifestSigner {
     static func confirm(_ signed: Data, userId: UUID, slots: any PhoneManifestSlots, now: Date) throws {
         try slots.update(userId) { slot in
             if slot.sent.contains(signed) {
+                return
+            }
+            if case .confirmed(let pin) = slot.base, pin.manifestHash == PhoneManifestSteps.hash(signed) {
                 return
             }
             guard let index = slot.unconfirmed.firstIndex(of: signed) else {
@@ -98,22 +107,17 @@ enum PhoneManifestSigner {
         }
     }
 
-    /// The same content with the phone's time. The owner is asked even when the server agrees.
-    private static func correction(after last: PhoneManifestPin, _ clock: SigningClock) throws -> PhoneManifest {
-        guard SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last.signedAtMs) == .repair,
-              last.counter < .max
-        else {
-            throw PhoneManifestSigningError.nothingToCorrect
-        }
+    /// The same content at `atMs`. The owner is asked even when the server agrees.
+    private static func correction(after last: PhoneManifestPin, atMs: Int64, _ clock: SigningClock) throws -> PhoneManifest {
         var reasons: [SigningTimeReason] = []
         if case .ask(_, let found) = SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: clock.nowMs) {
             reasons = found
         }
         let correction = PhoneManifest(
-            userId: last.userId, keyEpoch: last.keyEpoch, counter: last.counter + 1, signedAtMs: clock.nowMs,
+            userId: last.userId, keyEpoch: last.keyEpoch, counter: last.counter + 1, signedAtMs: atMs,
             previousHash: last.manifestHash, change: .timeCorrection, identityKey: last.identityKey,
             signingPhoneId: last.phone.phoneId, phones: [last.phone], groups: last.listed, grants: last.grants)
-        try requireYes(TimeQuestion(purpose: .correction, shownAtMs: clock.nowMs, reasons: reasons, counter: correction.counter,
+        try requireYes(TimeQuestion(purpose: .correction, shownAtMs: atMs, reasons: reasons, counter: correction.counter,
                                     askedAtMs: clock.nowMs, manifestDigest: try digest(correction, nil)), clock)
         return correction
     }

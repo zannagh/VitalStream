@@ -47,7 +47,7 @@ struct PhoneManifestSignerTests {
     @Test func everyRuleOfTheVerifierHoldsBeforeStoring() throws {
         let first = try confirmed(genesis())
         #expect(throws: PhoneManifestRefusal.gap) { try sign(manifest(counter: 3, previous: hash(first), change: .none)) }
-        #expect(throws: PhoneManifestRefusal.rollback) { try sign(genesis(), at: 2000) }
+        #expect(throws: PhoneManifestRefusal.rollback) { try sign(manifest(counter: 1, previous: Data(), change: .genesis, grants: 1), at: 2000) }
         #expect(throws: PhoneManifestRefusal.brokenChain) { try sign(manifest(counter: 2, previous: Data(count: 32), change: .none)) }
         #expect(slots.slot(user)?.unconfirmed == [])
     }

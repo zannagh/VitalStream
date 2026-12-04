@@ -109,16 +109,4 @@ struct PhoneManifestWaitingTests {
         #expect(account.slot?.unconfirmed == [])
         _ = try account.sign(account.next(run[2]), fixed)
     }
-
-    /// A good manifest waits, then future ones and their correction: the good one is one step, the rest one correction.
-    @Test func aCorrectionAfterAGoodWaitingManifestRepairsOnlyTheFutureOnes() throws {
-        let today = SignerHarness.today
-        let first = try account.confirmed(account.genesis())
-        let good = try account.sign(account.next(first))
-        let ahead = try account.sign(account.next(good), today.addingTimeInterval(30 * SignerHarness.day))
-        let run = try account.correct(today.addingTimeInterval(600))
-        #expect(run.prefix(2) == [good, ahead])
-        try account.confirm(run[2], today.addingTimeInterval(600))
-        #expect(account.slot?.unconfirmed == [])
-    }
 }
