@@ -79,8 +79,40 @@ test("a tile is asked for once, only when wanted, with the origin as its referre
   assert.ok(orders[0].indexOf("referrerPolicy") < orders[0].indexOf("src"));
   made[0].onload();
   assert.notEqual(layer.get(tile, false), null);
+});
+
+const layerOf = (template = "https://t.example/{z}/{x}/{y}") => {
+  const made = [];
+  const timers = [];
+  const layer = createLayer(template, tileUrl, () => {}, () => (made.push({}), made.at(-1)), (f) => timers.push(f));
+  return { layer, made, timers };
+};
+
+test("an image that never answers counts as failed after a while, and a late answer still counts", () => {
+  const { layer, made, timers } = layerOf();
+  layer.get({ z: 1, x: 0, y: 0 }, true);
+  assert.deepEqual([layer.waiting(), layer.failed()], [1, 0]);
+  timers[0]();
+  assert.deepEqual([layer.waiting(), layer.failed()], [0, 1]);
+  made[0].onload();
+  assert.deepEqual([layer.loaded(), layer.failed()], [1, 0]);
+  timers[0]();
+  assert.equal(layer.loaded(), 1);
+});
+
+test("failed images are asked for again only after a retry, and an answer to the old request is ignored", () => {
+  const { layer, made } = layerOf();
+  const tile = { z: 1, x: 0, y: 0 };
+  layer.get(tile, true);
   made[0].onerror();
-  assert.equal(layer.failed(), 1);
+  layer.get(tile, true);
+  assert.equal(made.length, 1);
+  layer.retry();
+  assert.equal(layer.failed(), 0);
+  layer.get(tile, true);
+  assert.equal(made.length, 2);
+  made[0].onload();
+  assert.deepEqual([layer.waiting(), layer.loaded()], [1, 0]);
 });
 
 test("distances and the scale bar are plausible", () => {

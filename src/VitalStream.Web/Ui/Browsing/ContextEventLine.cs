@@ -12,7 +12,12 @@ namespace VitalStream.Web.Ui.Browsing;
 /// </summary>
 public sealed record ContextEventLine(DateTimeOffset At, string Title, string Detail, string Style)
 {
+    private const string DeviceStyle = "device";
+
     public string Time => At.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>Gets a value indicating whether the detail is a position, which pages show only on request.</summary>
+    public bool IsPlace => Style != DeviceStyle;
 
     public static ContextEventLine Of(DecryptedSample sample)
     {
@@ -30,7 +35,7 @@ public sealed record ContextEventLine(DateTimeOffset At, string Title, string De
         // The event first, then, after the first comma, the network, which may hold commas of its own.
         var text = ContextEventText.Read(sample.Payload);
         var comma = text.IndexOf(", ", StringComparison.Ordinal);
-        return new ContextEventLine(at, comma < 0 ? text : text[..comma], comma < 0 ? string.Empty : text[(comma + 2)..], "device");
+        return new ContextEventLine(at, comma < 0 ? text : text[..comma], comma < 0 ? string.Empty : text[(comma + 2)..], DeviceStyle);
     }
 
     public override string ToString() => nameof(ContextEventLine);

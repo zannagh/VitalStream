@@ -27,9 +27,13 @@
 
 .picker-search { margin: 0; }
 
-.picker-group { margin: var(--s4) 0 0; padding: 0; background: none; border: 0; min-width: 0; }
+.picker-group { margin: 0; border-top: 1px solid var(--line); }
 
-.picker-group legend { padding: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.picker-group:first-of-type { margin-top: var(--s4); }
+
+.picker-group > summary { padding: var(--s3) 0; }
+
+.picker-group[open] { padding-bottom: var(--s4); }
 
 .picker-grid {
     display: grid;

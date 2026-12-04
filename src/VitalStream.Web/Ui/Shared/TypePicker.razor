@@ -20,11 +20,19 @@
         <input type="search" autocomplete="off" spellcheck="false" />
     </label>
     <p class="hint" role="status" data-part="none" hidden>Nothing has that name.</p>
+    <p class="hint" role="status" data-part="chosen"></p>
     @foreach (var group in Types.GroupBy(t => TypeNames.GroupOf(t.Type)).OrderBy(g => g.Key, StringComparer.Ordinal))
     {
-        <fieldset class="picker-group">
-            <legend>@group.Key</legend>
-            <div class="picker-grid">
+        var behind = group.Count(t => UploadHealth.For(t.LastUploadedAt, Time.GetUtcNow()).Style != "ok");
+        <details class="picker-group" open="@group.Any(t => t.Type == Selected)">
+            <summary>
+                @group.Key <span class="count">@group.Count()</span>
+                @if (behind > 0)
+                {
+                    <span class="chip warn">@behind not up to date</span>
+                }
+            </summary>
+            <div class="picker-grid" role="radiogroup" aria-label="@group.Key">
                 @foreach (var type in group.OrderBy(t => TypeNames.For(t.Type), StringComparer.Ordinal))
                 {
                     var health = UploadHealth.For(type.LastUploadedAt, Time.GetUtcNow());
@@ -39,7 +47,7 @@
                     </label>
                 }
             </div>
-        </fieldset>
+        </details>
     }
 </details>
 

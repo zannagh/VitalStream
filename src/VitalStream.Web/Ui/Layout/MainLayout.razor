@@ -46,17 +46,14 @@
             <NavLink href="/data">Data</NavLink>
             <NavLink href="/context">Location</NavLink>
             <NavLink href="/devices">Phones</NavLink>
-            <a class="nav-more" href="#more">More</a>
-        </nav>
-        <main id="main" tabindex="-1">
-            @Body
-        </main>
-        <nav class="nav-second" id="more" aria-label="Connections and account" tabindex="-1">
-            <NavLink href="/api-access">API access</NavLink>
+            <NavLink class="nav-break" href="/api-access">API access</NavLink>
             <NavLink href="/webhooks">Webhooks</NavLink>
             <NavLink href="/security">Security</NavLink>
             <NavLink href="/sessions">Sessions</NavLink>
         </nav>
+        <main id="main" tabindex="-1">
+            @Body
+        </main>
     </div>
 }
 else

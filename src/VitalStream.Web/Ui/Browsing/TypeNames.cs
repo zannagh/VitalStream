@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.RegularExpressions;
+using VitalStream.Authentication.Browsing;
 using VitalStream.Crypto.TypeGroups;
 
 namespace VitalStream.Web.Ui.Browsing;
@@ -16,6 +17,9 @@ public static partial class TypeNames
 
     private static readonly string[] Prefixes =
         ["HKQuantityTypeIdentifier", "HKCategoryTypeIdentifier", "HKCorrelationTypeIdentifier", "HKDataTypeIdentifier", "VitalStreamContext"];
+
+    private static readonly string[] Common =
+        ["HKQuantityTypeIdentifierHeartRate", "HKQuantityTypeIdentifierStepCount", "HKQuantityTypeIdentifierActiveEnergyBurned"];
 
     private static readonly Dictionary<string, string> Own = new(StringComparer.Ordinal)
     {
@@ -85,6 +89,13 @@ public static partial class TypeNames
     {
         ArgumentNullException.ThrowIfNull(type);
         return Vs1TypeGroups.TryGetGroup(type, out var group) ? group[..1].ToUpperInvariant() + group[1..] : OtherGroup;
+    }
+
+    /// <summary>The type the data page opens with: a common one if the account has it, else the last one uploaded.</summary>
+    public static string FirstToShow(IReadOnlyList<SampleTypeSummary> types)
+    {
+        ArgumentNullException.ThrowIfNull(types);
+        return Common.FirstOrDefault(c => types.Any(t => t.Type == c)) ?? types.MaxBy(t => t.LastUploadedAt)!.Type;
     }
 
     /// <summary>How long ago something was, in the largest whole unit.</summary>

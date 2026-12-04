@@ -54,10 +54,10 @@ else if (events is not null)
         {
             <ContextMap Locations="locations" />
         }
-        <section aria-labelledby="events-title">
-            <h2 id="events-title">What happened <span class="count">times in UTC</span></h2>
+        <details class="fold" open="@(Before is not null)">
+            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events"), times in UTC</span></summary>
             <ContextTimeline Events="events" />
-        </section>
+        </details>
     }
     @if (olderBefore is { } before)
     {
@@ -156,11 +156,20 @@ else if (events is not null)
         var limit = (Time.GetUtcNow().AddDays(1) - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
         await LoadAsync(async () =>
         {
-            var newest = await Browser.NewestStartAsync(userId, sessionId, Types[0], limit, Http.RequestAborted);
-            foreach (var type in newest is null ? Types[1..] : [])
+            long? newest = null;
+            foreach (var type in Types)
             {
-                var start = await Browser.NewestStartAsync(userId, sessionId, type, limit, Http.RequestAborted);
-                newest = start is not null && (newest is null || start > newest) ? start : newest;
+                // Null means locked, which is not the same as empty.
+                if (await Browser.NewestStartAsync(userId, sessionId, type, limit, Http.RequestAborted) is not { } found)
+                {
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
+
+                newest = found.StartUs is { } start && (newest is null || start > newest) ? start : newest;
+                if (type == Types[0] && newest is not null)
+                {
+                    break;
+                }
             }
 
             nothingYet = newest is null;

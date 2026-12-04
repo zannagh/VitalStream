@@ -33,6 +33,7 @@ function frame(tiles, count) {
   const button = Object.assign(new Element(), { dataset: { do: "zoom-in" } });
   if (tiles !== "") {
     parts.load = new Element();
+    parts.retry = new Element();
     parts.consent = Object.assign(new Element(), { hidden: false });
   }
 
@@ -49,7 +50,7 @@ test("no tile is asked for before the viewer taps to load them, whatever they do
   createMap(root);
   button.fire("click");
   parts.canvas.fire("keydown", { key: "n" });
-  parts.canvas.fire("wheel", { deltaY: -100, deltaMode: 0, clientX: 5, clientY: 5 });
+  parts.canvas.fire("wheel", { ctrlKey: true, deltaY: -100, deltaMode: 0, clientX: 5, clientY: 5 });
   await rested();
   assert.equal(requested.length, 0);
 });
@@ -83,7 +84,7 @@ test("without a tile source nothing is requested, and keys step through the poin
   parts.canvas.fire("pointerdown", { clientX: 10, clientY: 10 });
   parts.canvas.fire("pointermove", { clientX: 60, clientY: 10 });
   parts.canvas.fire("pointerup", { clientX: 60, clientY: 10 });
-  parts.canvas.fire("wheel", { deltaY: -100, deltaMode: 0, clientX: 5, clientY: 5 });
+  parts.canvas.fire("wheel", { ctrlKey: true, deltaY: -100, deltaMode: 0, clientX: 5, clientY: 5 });
   await rested();
   assert.equal(requested.length, 0);
   assert.ok(Number.isFinite(map.view.x) && Number.isFinite(map.view.zoom));
@@ -93,4 +94,38 @@ test("a single point is described at once", () => {
   const { root, parts } = frame("", 1);
   createMap(root);
   assert.match(parts.readout.textContent, /^Point 1 of 1/);
+});
+
+test("the wheel moves the page and zooms the map only with Ctrl or Command", () => {
+  const { root, parts } = frame("", 3);
+  const map = createMap(root);
+  let held = 0;
+  const wheel = (keys) => parts.canvas.fire("wheel", { deltaY: -100, deltaMode: 0, clientX: 5, clientY: 5, preventDefault() { held++; }, ...keys });
+  const before = map.view.zoom;
+  wheel({});
+  assert.deepEqual([map.view.zoom, held], [before, 0]);
+  wheel({ ctrlKey: true });
+  assert.ok(map.view.zoom > before);
+  wheel({ metaKey: true });
+  assert.equal(held, 2);
+});
+
+test("Try again shows only with failed images, and asks for them again", async () => {
+  requested.length = 0;
+  const images = [];
+  const stub = globalThis.Image;
+  globalThis.Image = class { constructor() { images.push(this); } set src(url) { requested.push([url]); } };
+  const { root, parts } = frame("https://t.example/{z}/{x}/{y}.png", 2);
+  createMap(root);
+  assert.equal(parts.retry.hidden, true);
+  parts.load.fire("click");
+  await rested();
+  const first = requested.length;
+  images.forEach((image) => image.onerror());
+  assert.equal(parts.retry.hidden, false);
+  parts.retry.fire("click");
+  await rested();
+  globalThis.Image = stub;
+  assert.equal(requested.length, 2 * first);
+  assert.equal(parts.retry.hidden, true);
 });

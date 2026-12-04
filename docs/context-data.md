@@ -54,7 +54,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
 
 The line joins the day's location points in time order; arrivals, departures, Wi-Fi changes and significant changes
 have their own marks, and each point's accuracy is a circle around it. Pointing at or tapping a point reads its time
-and accuracy. Drag, wheel, pinch, double click, the buttons or the keyboard (arrows, `+`, `-`, `N` and `P` for the next
+and accuracy. Drag, wheel with Ctrl or Command, double click, the buttons or the keyboard (arrows, `+`, `-`, `N` and `P` for the next
 and previous point, `0` for all) move it. It draws up to 2,000 location records of the day, the newest, and says when
 there are more or when some could not be read. The list below it stays, and is all there is without JavaScript.
 

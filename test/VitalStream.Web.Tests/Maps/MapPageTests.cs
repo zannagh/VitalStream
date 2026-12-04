@@ -36,7 +36,7 @@ public sealed class MapPageTests
         Assert.DoesNotContain("made-up-source", page.Html, StringComparison.Ordinal);
         Assert.DoesNotContain("data-tiles", page.Html, StringComparison.Ordinal);
         Assert.DoesNotContain("openstreetmap", page.Html, StringComparison.Ordinal);
-        Assert.Contains("nothing leaves it", page.Text, StringComparison.Ordinal);
+        AssertAboveTheMap(page, "nothing leaves it");
         Assert.DoesNotContain("data-part=\"load\"", page.Html, StringComparison.Ordinal);
         MarkupAssert.NothingInline(page.Html);
         Assert.DoesNotContain(Latitude, host.Logs.Text, StringComparison.Ordinal);
@@ -86,7 +86,8 @@ public sealed class MapPageTests
 
         var page = await ShowAsync(browser);
 
-        Assert.Contains("The map could not start", page.Text, StringComparison.Ordinal);
+        Assert.Contains("If this stays, the map could not start", page.Text, StringComparison.Ordinal);
+        Assert.Contains("<noscript>", page.Html, StringComparison.Ordinal);
     }
 
     [PostgresFact]
@@ -114,6 +115,7 @@ public sealed class MapPageTests
         Assert.Contains("Nothing was recorded", before.Text, StringComparison.Ordinal);
         Assert.Contains("value=\"1970-01-01\"", after.Html, StringComparison.Ordinal);
         Assert.Contains(">Arrived<", after.Html, StringComparison.Ordinal);
+        Assert.Contains("<details class=\"fold\"><summary>What happened", after.Html.Replace("\n", string.Empty, StringComparison.Ordinal).Replace("    ", string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.Null(after.Location);
     }
 
@@ -130,7 +132,9 @@ public sealed class MapPageTests
         Assert.Contains("href=\"https://www.openstreetmap.org/copyright\"", page.Html, StringComparison.Ordinal);
         Assert.Contains("sees your IP address", page.Text, StringComparison.Ordinal);
         Assert.Contains("data-part=\"load\"", page.Html, StringComparison.Ordinal);
-        Assert.Contains("see your IP address and which areas you view", page.Text, StringComparison.Ordinal);
+        AssertAboveTheMap(page, "Background images are off");
+        AssertAboveTheMap(page, "data-part=\"load\"");
+        AssertAboveTheMap(page, "see your IP address and which areas you view");
     }
 
     [PostgresTheory]
@@ -166,6 +170,15 @@ public sealed class MapPageTests
 
         Assert.Contains("img-src 'self' data: https://tiles.example.org;", policy, StringComparison.Ordinal);
         Assert.Equal(SecurityHeadersMiddleware.ContentSecurityPolicy, policy.Replace(" https://tiles.example.org", string.Empty, StringComparison.Ordinal));
+    }
+
+    // Above the map and not folded away.
+    private static void AssertAboveTheMap(PageResult page, string text)
+    {
+        var at = page.Html.IndexOf(text, StringComparison.Ordinal);
+        var fold = page.Html.IndexOf("How to use the map", StringComparison.Ordinal);
+        Assert.InRange(at, 0, page.Html.IndexOf("<canvas", StringComparison.Ordinal));
+        Assert.True(at < fold);
     }
 
     private static async Task<PageResult> ShowAsync(Browser browser) => await browser.SubmitAsync("/context", "show-context", ("Day", "1970-01-01"));
