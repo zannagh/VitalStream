@@ -89,9 +89,9 @@ def marks(rows):
     return [{"group": g, "group_epoch": str(e), "public_key": k.hex()} for g, e, k in rows]
 
 
-def start(old_groups=(), used=()):
+def start(old_groups=(), used=(), epoch=1):
     """The memory before the first manifest; a handover starts with what the old manifest listed."""
-    return {"groups": {g: (e, k, 1) for g, e, k in old_groups}, "used": set(used)}
+    return {"groups": {g: (e, k, epoch) for g, e, k in old_groups}, "used": set(used)}
 
 
 def after(memory, f):
