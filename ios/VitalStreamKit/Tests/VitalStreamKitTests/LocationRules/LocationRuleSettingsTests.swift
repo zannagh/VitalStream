@@ -22,7 +22,7 @@ import Testing
     @Test func aCustomRuleRoundTrips() throws {
         let rule = try ActivityRule(
             kinds: [.cycling, .driving], accuracy: .hundredMeters, spacing: spacing, stopAfterMinutes: 30,
-            dailyCapMinutes: 1440)
+            dailyCapMinutes: 180)
         let settings = try LocationRuleSettings(preset: .custom, customRule: rule)
 
         let decoded = try JSONDecoder().decode(LocationRuleSettings.self, from: JSONEncoder().encode(settings))
@@ -42,7 +42,7 @@ import Testing
         (0, 60, LocationRuleSettingsError.stopAfterOutOfRange(0)),
         (31, 60, .stopAfterOutOfRange(31)),
         (5, 0, .dailyCapOutOfRange(0)),
-        (5, 1441, .dailyCapOutOfRange(1441)),
+        (5, 181, .dailyCapOutOfRange(181)),
     ])
     func outOfRangeMinutesAreRefused(stopAfter: Int, cap: Int, error: LocationRuleSettingsError) {
         #expect(throws: error) {
@@ -54,7 +54,7 @@ import Testing
         #expect(throws: LocationRuleSettingsError.noActivity) {
             try ActivityRule(kinds: [], accuracy: .tenMeters, spacing: spacing, stopAfterMinutes: 5, dailyCapMinutes: 60)
         }
-        let bad = TrackingSpacing(seconds: 0, meters: 50)
+        let bad = TrackingSpacing(seconds: 1, meters: 1)
         #expect(throws: LocationRuleSettingsError.spacingOutOfRange(bad)) {
             try ActivityRule(kinds: [.walking], accuracy: .tenMeters, spacing: bad, stopAfterMinutes: 5, dailyCapMinutes: 60)
         }
@@ -63,16 +63,30 @@ import Testing
         }
     }
 
+    /// Values the enums accept but the rules do not: these must fail in validation, not in decoding the enums.
     @Test(arguments: [
         #"{"preset":"custom"}"#,
-        #"{"preset":"turbo"}"#,
         #"{"preset":"custom","customRule":{"kinds":["walking"],"accuracy":10,"spacing":{"seconds":10,"meters":15},"stopAfterMinutes":45,"dailyCapMinutes":60}}"#,
-        #"{"preset":"custom","customRule":{"kinds":["flying"],"accuracy":10,"spacing":{"seconds":10,"meters":15},"stopAfterMinutes":5,"dailyCapMinutes":60}}"#,
-        #"{"preset":"custom","customRule":{"kinds":["walking"],"accuracy":5,"spacing":{"seconds":10,"meters":15},"stopAfterMinutes":5,"dailyCapMinutes":60}}"#,
+        #"{"preset":"custom","customRule":{"kinds":["walking"],"accuracy":10,"spacing":{"seconds":5,"meters":15},"stopAfterMinutes":5,"dailyCapMinutes":60}}"#,
+        #"{"preset":"custom","customRule":{"kinds":["walking"],"accuracy":10,"spacing":{"seconds":10,"meters":10},"stopAfterMinutes":5,"dailyCapMinutes":60}}"#,
+        #"{"preset":"custom","customRule":{"kinds":["walking"],"accuracy":10,"spacing":{"seconds":10,"meters":15},"stopAfterMinutes":5,"dailyCapMinutes":1440}}"#,
     ])
     func invalidStoredSettingsDoNotDecode(json: String) {
-        #expect(throws: (any Error).self) {
+        #expect(throws: LocationRuleSettingsError.self) {
             try JSONDecoder().decode(LocationRuleSettings.self, from: Data(json.utf8))
+        }
+    }
+
+    @Test func aCustomRuleCannotAskForMoreThanDetailed() {
+        #expect(throws: LocationRuleSettingsError.self) {
+            try ActivityRule(
+                kinds: [.walking], accuracy: .tenMeters, spacing: TrackingSpacing(seconds: 1, meters: 1),
+                stopAfterMinutes: 5, dailyCapMinutes: 180)
+        }
+        #expect(throws: LocationRuleSettingsError.dailyCapOutOfRange(1440)) {
+            try ActivityRule(
+                kinds: [.walking], accuracy: .tenMeters, spacing: TrackingSpacing(seconds: 10, meters: 15),
+                stopAfterMinutes: 5, dailyCapMinutes: 1440)
         }
     }
 

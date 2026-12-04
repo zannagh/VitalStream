@@ -21,6 +21,19 @@ public struct MotionHistory: Codable, Equatable, Sendable {
         samples = Array(sorted[firstKept...])
     }
 
+    /// The last moment one of `kinds` was under way at any confidence: `now` while it still is, otherwise the start
+    /// of the sample that ended it. Nil when the kept samples show none.
+    public func lastMotion(of kinds: Set<ActivityKind>, at now: Date) -> Date? {
+        var end = now
+        for sample in samples.reversed() where sample.start <= now {
+            if let activity = sample.kind.activity, kinds.contains(activity) {
+                return end
+            }
+            end = sample.start
+        }
+        return nil
+    }
+
     /// How long one of `kinds` has been under way without a break up to `now`, counting only time after `floor`.
     public func activeDuration(of kinds: Set<ActivityKind>, at now: Date, since floor: Date?) -> TimeInterval {
         var runStart: Date?

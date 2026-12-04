@@ -76,14 +76,34 @@ import Testing
         #expect(LocalDay(next, calendar: harness.calendar) == LocalDay(harness.date(2018, 11, 4, 12), calendar: harness.calendar))
     }
 
-    @Test func yesterdaysCapDoesNotHoldOnTheLongAutumnDay() {
+    @Test func theCapHoldsThroughTheLongAutumnDayUntilItsMidnight() {
         var harness = RulesHarness()
-        harness.now = harness.date(2026, 10, 24, 20)
+        harness.now = harness.date(2026, 10, 25, 8)
+        harness.wake(for: 60)
+        walk(&harness, minutes: 60)
+
+        harness.now = harness.date(2026, 10, 25, 23, 59)
+        let capped = harness.wake(for: 600)
+        #expect(capped.fallback == .dailyCap)
+        #expect(capped.nextCheck == harness.date(2026, 10, 26, 0))
+
+        harness.now = harness.date(2026, 10, 26, 0)
+        #expect(harness.wake(for: 600).mode != .batterySaver)
+    }
+
+    @Test func allPresetsShareOneDailyBudget() {
+        var harness = RulesHarness()
+        harness.now = harness.date(2026, 6, 10, 9)
         harness.wake(for: 60)
         walk(&harness, minutes: 60)
         #expect(harness.send(.tick).fallback == .dailyCap)
 
-        harness.now = harness.date(2026, 10, 25, 23, 59)
-        #expect(harness.wake(for: 600).mode != .batterySaver)
+        harness.send(.settings(try! LocationRuleSettings(preset: .detailed)))
+        harness.advance(LocationRulesEngine.restartActivity)
+        let started = harness.wake(for: 600)
+        #expect(started.mode != .batterySaver)
+        #expect(started.stopAt == harness.now.addingTimeInterval(5 * 60))
+        walk(&harness, minutes: 120)
+        #expect(harness.send(.tick).fallback == .dailyCap)
     }
 }
