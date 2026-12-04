@@ -27,6 +27,7 @@ internal static class PhoneManifestVectorReader
         Assert.Equal(expected.Listed.Select(Text), actual.Listed.Select(Text));
         Assert.Equal(expected.Grants.Select(Text), actual.Grants.Select(Text));
         Assert.Equal(expected.Recent.Select(Text), actual.Recent.Select(Text));
+        Assert.Equal(expected.NotBeforeMs, actual.NotBeforeMs);
         Assert.Equal(expected.UsedKeys.Order(StringComparer.Ordinal), actual.UsedKeys.Order(StringComparer.Ordinal));
     }
 
@@ -43,6 +44,7 @@ internal static class PhoneManifestVectorReader
         Groups(pin, "listed"),
         Grants(pin),
         [.. pin.GetProperty("recent").EnumerateArray().Select(Step)],
+        pin.Text("not_before_ms").Length == 0 ? null : Long(pin, "not_before_ms"),
         pin.GetProperty("used_keys").EnumerateArray().Select(k => k.GetString()!).ToHashSet(StringComparer.Ordinal));
 
     public static ManifestPhone Phone(JsonElement phone) =>

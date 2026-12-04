@@ -52,11 +52,11 @@ struct PhoneManifestVectorTests {
     private func sign(_ item: JSON, _ wanted: PhoneManifest, _ slots: FakeManifestSlots) throws -> Data {
         let seed = try item["previous_identity_seed"].hex
         let at = Date(timeIntervalSince1970: TimeInterval(wanted.signedAtMs) / 1000)
-        return try PhoneManifestSigner.sign(
-            wanted, identityKey: try .init(rawRepresentation: try item["identity_seed"].hex),
-            previousIdentityKey: seed.isEmpty ? nil : try .init(rawRepresentation: seed), slots: slots,
-            clock: SigningClock(now: at, server: at, confirmation: OwnerTimeConfirmation(
-                purpose: .signing, shownAtMs: wanted.signedAtMs, reasons: [.noLast], confirmedAtMs: wanted.signedAtMs)))
+        let identity = try Curve25519.Signing.PrivateKey(rawRepresentation: try item["identity_seed"].hex)
+        let previous = seed.isEmpty ? nil : try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
+        return try TimeAnswering.answering(at, server: at, delay: 0) { clock in
+            try PhoneManifestSigner.sign(wanted, identityKey: identity, previousIdentityKey: previous, slots: slots, clock: clock)
+        }
     }
 
     @Test func everyCheckHasThePublishedResult() throws {
@@ -89,7 +89,7 @@ struct PhoneManifestVectorTests {
         let real = try PhoneManifestReader.pin(check["pin"])
         let extreme = PhoneManifestPin(userId: real.userId, identityKey: real.identityKey, keyEpoch: .max, counter: .max,
                                        signedAtMs: real.signedAtMs, manifestHash: real.manifestHash, phone: real.phone,
-                                       groups: real.groups, listed: real.listed, grants: real.grants, recent: real.recent,
+                                       groups: real.groups, listed: real.listed, grants: real.grants, recent: real.recent, notBeforeMs: real.notBeforeMs,
                                        usedKeys: real.usedKeys)
         #expect(throws: PhoneManifestRefusal.rollback) {
             try PhoneManifestVerifier.verify(try check["signed"].hex, against: extreme, now: now)

@@ -15,5 +15,7 @@ public struct PhoneManifestPin: Equatable, Sendable {
     public let listed: [ManifestGroupKey]
     public let grants: [ManifestGrant]
     public let recent: [ManifestStep]
+    /// The earliest time a correction may have, if a handover set one.
+    public let notBeforeMs: Int64?
     public let usedKeys: Set<Data>
 }

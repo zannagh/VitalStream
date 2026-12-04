@@ -5,4 +5,6 @@ import Foundation
 struct PhoneManifestSlot: Equatable {
     var base: PhoneManifestBase
     var unconfirmed: [Data] = []
+    /// Manifests signed in a row without a server time, so without a second clock to tell whether they are future-dated.
+    var signedWithoutServer = 0
 }

@@ -151,7 +151,7 @@ OLD2 = bytes.fromhex(V1R["signed"])
 OLD2_GROUPS = [(g["group"], int(g["group_epoch"]), bytes.fromhex(g["public_key"])) for g in V1R["groups"]]
 QSK2 = bytes.fromhex(V1["keys"][V1R["queue_signing"]]["public_key"])
 MEMORY2 = start(OLD2_GROUPS, [sha(k) for k in [pub(ed(0x20)), pub(OLD_IK), QSK2] + [g[2] for g in OLD2_GROUPS]], 2,
-                before=old_content(pub(ed(0x20)), OLD2_GROUPS))
+                before=old_content(pub(ed(0x20)), OLD2_GROUPS), floor=3 - DAY)
 V1PIN2 = {"user_id": str(USER), "identity_public_key": pub(ed(0x20)).hex(), "key_epoch": "2", "counter": "3",
           "manifest_hash": sha(OLD2).hex(), "signed": OLD2.hex()}
 PH2 = dict(prev=sha(OLD2), counter=4, change=HANDOVER, epoch=3, old=ed(0x20), groups=groups(0x60, 9))

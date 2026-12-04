@@ -43,7 +43,7 @@ checks = []
 
 
 def good(name, run, known=(m1, m2), memory=None, **start_):
-    """`known` are the manifests this device accepted one by one."""
+    """`known` are the manifests this device accepted one by one, or `memory` what it knows."""
     memory = memory if memory is not None else memory_of(*known)
     end = memory
     for signed in run:
@@ -106,10 +106,30 @@ BODY3 = fields(fields(OLD3)[0])
 ROWS3 = fields(BODY3[7])
 OLD3_GROUPS = [(ROWS3[i].decode(), int.from_bytes(ROWS3[i + 1], "big"), ROWS3[i + 2]) for i in range(0, len(ROWS3), 3)]
 MEMORY3 = start(OLD3_GROUPS, [sha(k) for k in [BODY3[5], BODY3[6]] + [g[2] for g in OLD3_GROUPS]],
-                before=old_content(BODY3[5], OLD3_GROUPS))
+                before=old_content(BODY3[5], OLD3_GROUPS), floor=OLD3_COUNTER - DAY)
 assert BODY3[5] == pub(OLD_IK) and int.from_bytes(BODY3[4], "big") == OLD3_COUNTER
 good("future handover corrected to a day before the old counter", [hf3, fix(hf3, at=AT)], memory=MEMORY3, v1_pin=V1PIN3)
 bad("future handover corrected to before a day before the old counter", "bad_correction", [hf3, fix(hf3, at=AT - 1)], v1_pin=V1PIN3)
+PINNED_HF3 = pin(hf3, after(MEMORY3, MADE[hf3]))
+good("the device pinned the future handover", [fix(hf3, at=AT)], memory=after(MEMORY3, MADE[hf3]), pin=PINNED_HF3)
+bad("the device pinned the future handover, corrected below the floor", "bad_correction", [fix(hf3, at=AT - 1)], pin=PINNED_HF3)
+hf3_next = follow(hf3, at=FUTURE + 5)
+AFTER_HF3_NEXT = after(after(MEMORY3, MADE[hf3]), MADE[hf3_next])
+PINNED_HF3_NEXT = pin(hf3_next, AFTER_HF3_NEXT)
+good("the device pinned the future handover and the next manifest", [fix(hf3_next, at=AT)], memory=AFTER_HF3_NEXT, pin=PINNED_HF3_NEXT)
+bad("the device pinned the future handover and the next manifest, corrected below the floor", "bad_correction",
+    [fix(hf3_next, at=AT - 1)], pin=PINNED_HF3_NEXT)
+bad("the device pinned the future handover, the run brings the next one, corrected below the floor", "bad_correction",
+    [hf3_next, fix(hf3_next, at=AT - 1)], pin=PINNED_HF3)
+good("the device pinned the future handover, the run brings the next one", [hf3_next, fix(hf3_next, at=AT)],
+     memory=after(MEMORY3, MADE[hf3]), pin=PINNED_HF3)
+# The first manifest of a handover or first-use run is new too, so it must be future-dated as well.
+hin = make(**{**PH, "at": AT})
+hin_next = follow(hin, at=FUTURE)
+bad("handover run that starts in time", "bad_correction", [hin, hin_next, fix(hin_next)], v1_pin=V1PIN)
+gin = make(at=AT - 5000)
+gin_next = follow(gin, at=FUTURE)
+bad("first-use run that starts in time", "bad_correction", [gin, gin_next, fix(gin_next)], first_use=first())
 gf = make(at=FUTURE)
 good("future first manifest", [gf, fix(gf)], memory=start(), first_use=first())
 bad("first use of a run that starts with a correction", "bad_correction", [c1x := fix(m5), fix(c1x)], first_use=first())
