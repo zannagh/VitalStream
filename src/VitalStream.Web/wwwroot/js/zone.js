@@ -3,7 +3,9 @@
 // has run this. It holds the zone's name only. Without script there is no cookie and the pages use UTC.
 
 export function zoneCookie(zone, secure) {
-  return `vs_zone=${encodeURIComponent(zone)}; Path=/; Max-Age=2592000; SameSite=Lax${secure ? "; Secure" : ""}`;
+  // Over https the __Host- prefix keeps other hosts of the domain from setting it; it needs Secure and Path=/.
+  const name = secure ? "__Host-vs_zone" : "vs_zone";
+  return `${name}=${encodeURIComponent(zone)}; Path=/; Max-Age=2592000; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
 if (globalThis.document) {

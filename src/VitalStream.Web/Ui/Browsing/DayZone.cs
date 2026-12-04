@@ -8,11 +8,14 @@ namespace VitalStream.Web.Ui.Browsing;
 
 /// <summary>
 /// The time zone a page's days and times are in: the viewer's browser names it in the cookie <see cref="CookieName"/>
-/// (<c>js/zone.js</c>). Without it, or with a name this server does not know, it is UTC, and pages say so.
+/// or <see cref="SecureCookieName"/> (<c>js/zone.js</c>). Without it, or with a name this server does not know, it is UTC, and pages say so.
 /// </summary>
 public sealed partial class DayZone
 {
     public const string CookieName = "vs_zone";
+
+    /// <summary>The name over https, where the prefix keeps other hosts of the domain from setting it.</summary>
+    public const string SecureCookieName = "__Host-" + CookieName;
 
     public const string DayFormat = "yyyy-MM-dd";
 
@@ -37,10 +40,27 @@ public sealed partial class DayZone
             ? new DayZone(found, name)
             : Utc;
 
+    /// <summary>The zone the request's cookie names; over https only the prefixed cookie counts.</summary>
+    public static DayZone FromCookie(HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Of(request.Cookies[request.IsHttps ? SecureCookieName : CookieName]);
+    }
+
+    /// <summary>
+    /// The offset to write after a time of day that comes twice, when the clocks go back; empty for any other time.
+    /// <paramref name="local"/> is a time here.
+    /// </summary>
+    public string Repeated(DateTimeOffset local) =>
+        zone.IsAmbiguousTime(local.DateTime) ? " " + local.ToString("zzz", CultureInfo.InvariantCulture) : string.Empty;
+
     public DateTimeOffset Local(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone);
 
-    public string Text(long microseconds) =>
-        Local(SampleTime.From(microseconds)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    public string Text(long microseconds)
+    {
+        var local = Local(SampleTime.From(microseconds));
+        return local.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + Repeated(local);
+    }
 
     /// <summary>The day, as <see cref="DayFormat"/>, that a moment falls on here.</summary>
     public string Day(DateTimeOffset time) => Local(time).ToString(DayFormat, CultureInfo.InvariantCulture);
