@@ -32,6 +32,12 @@ struct RulesHarness {
         return send(.tick)
     }
 
+    /// Reports `kind` as under way now, as the app does before each check during a session.
+    @discardableResult
+    mutating func report(_ kind: MotionKind = .walking) -> LocationRulesDecision {
+        send(.motion(MotionSample(kind: kind, confidence: .high, start: now)))
+    }
+
     /// Wakes the app with `kind` under way for `seconds`.
     @discardableResult
     mutating func wake(

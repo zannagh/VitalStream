@@ -68,13 +68,15 @@ import Testing
         #expect(stopped.region != nil)
     }
 
-    @Test func aSteadyWalkWithoutNewMotionReportsKeepsGoing() {
+    @Test func aWalkCountsUpToItsLastReport() {
         var harness = RulesHarness()
         harness.wake(for: 60)
+        harness.advance(240)
+        harness.report()
 
-        // Motion reports come only when the activity changes; the walking sample still holds.
-        #expect(harness.advance(301).mode == .session(balanced))
-        #expect(harness.advance(1800).mode == .session(balanced))
+        // The walking sample holds up to the last report, not up to a later tick.
+        #expect(harness.advance(299).mode == .session(balanced))
+        #expect(harness.advance(1).mode == .batterySaver)
     }
 
     @Test func aStationaryReportStopsAtOnce() {
@@ -101,7 +103,9 @@ import Testing
         let slow = harness.send(.fix(RulesHarness.point(5, 0, speed: 0.2)))
         #expect(slow.stopAt == harness.now.addingTimeInterval(300))
         harness.send(.fix(RulesHarness.point(5, 1, speed: -1)))
-        #expect(harness.advance(299).mode == .session(balanced))
+        harness.advance(200)
+        harness.report()
+        #expect(harness.advance(99).mode == .session(balanced))
         #expect(harness.advance(1).mode == .batterySaver)
     }
 
@@ -124,8 +128,9 @@ import Testing
         // The walk began long before the stop; only the time since the stop counts.
         #expect(harness.wake(for: 3600).mode == .batterySaver)
         harness.advance(149)
-        #expect(harness.send(.tick).mode == .batterySaver)
-        #expect(harness.advance(1).mode == .session(balanced))
+        #expect(harness.report().mode == .batterySaver)
+        harness.advance(1)
+        #expect(harness.report().mode == .session(balanced))
     }
 
     @Test func aSessionLastsAtMostThreeHoursAndRestingTimeIsNotCounted() {
@@ -139,7 +144,12 @@ import Testing
         }
         #expect(harness.send(.tick).mode == .resting)
 
-        #expect(harness.advance(3 * 3600 - 101).mode == .resting)
+        for _ in 0..<44 {
+            harness.report()
+            harness.advance(240)
+        }
+        harness.report()
+        #expect(harness.advance(139).mode == .resting)
         #expect(harness.advance(1).mode == .batterySaver)
         #expect(harness.engine.state.usage.seconds == 100)
     }

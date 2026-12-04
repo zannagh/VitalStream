@@ -12,6 +12,7 @@ public enum LocationRulesInput: Sendable {
     case fix(LocationFix)
     case power(PowerState)
     case settings(LocationRuleSettings)
-    /// Time passed; send one at the decision's `nextCheck`.
+    /// Time passed; send one at the decision's `nextCheck`. Motion counts only up to the last input that brought
+    /// motion data, so during a session the app re-sends the current activity (or the history) before a tick.
     case tick
 }
