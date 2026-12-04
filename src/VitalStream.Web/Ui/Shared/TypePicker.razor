@@ -36,9 +36,14 @@
                 @foreach (var type in group.OrderBy(t => TypeNames.For(t.Type), StringComparer.Ordinal))
                 {
                     var health = UploadHealth.For(type.LastUploadedAt, Time.GetUtcNow());
+                    var unit = Units.GetValueOrDefault(type.Type);
                     <label class="picker-type">
                         <input type="radio" name="Type" value="@type.Type" checked="@(type.Type == Selected)" />
                         <span class="picker-name"><bdi>@TypeNames.For(type.Type)</bdi></span>
+                        @if (unit is not null)
+                        {
+                            <span class="meta">Stored unit: <bdi>@unit</bdi> @TypeUnits.Note(type.Type, unit)</span>
+                        }
                         <span class="meta">Uploaded @TypeNames.Ago(Time.GetUtcNow() - type.LastUploadedAt)</span>
                         @if (health.Style != "ok")
                         {
@@ -57,4 +62,7 @@
 
     [Parameter]
     public string? Selected { get; set; }
+
+    [Parameter]
+    public IReadOnlyDictionary<string, string> Units { get; set; } = new Dictionary<string, string>();
 }

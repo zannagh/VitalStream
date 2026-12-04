@@ -4,6 +4,11 @@ Shared with other implementations of suite VS1, chiefly the iOS app. Each JSON f
 `description`. `rfc9180/` holds the RFC 9180 suite vector; `vs1/` holds the VS1 encodings, data keys, sample payloads,
 key wraps, key manifests, write-queue items and fingerprint words.
 
+## Upload units (`upload-units.json`)
+
+Not part of suite VS1: for each writable quantity type, the unit of the write catalogue and the unit the phone stores
+an uploaded sample in. The data page shows the stored one. Tests on both sides check the file.
+
 ## Fingerprint words (`vs1/fingerprint-words.json`)
 
 At first pairing the web page and the phone show the identity key's fingerprint as eight words, which the person

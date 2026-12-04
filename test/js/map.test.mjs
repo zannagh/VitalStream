@@ -123,7 +123,7 @@ test("distances and the scale bar are plausible", () => {
 });
 
 test("points are read from the page's list and described; the topmost near one is hit", () => {
-  const points = readPoints([{ dataset: { latitude: "1.5", longitude: "-30", accuracy: "", kind: "visitDeparture", time: "1970-01-01 00:00:01" } }]);
+  const points = readPoints([{ dataset: { latitude: "1.5", longitude: "-30", accuracy: "", kind: "visitDeparture", time: "1970-01-01 00:00:01 UTC" } }]);
   assert.deepEqual(points[0].latitude, 1.5);
   assert.equal(describe(points, 0), "Point 1 of 1: 1970-01-01 00:00:01 UTC, left, accuracy unknown.");
   assert.equal(hit([[0, 0], [5, 0], [100, 100]], [3, 0]), 1);
