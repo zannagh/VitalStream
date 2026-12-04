@@ -74,7 +74,11 @@ public enum Deadline {
     }
 
     /// Waits for `operation` up to `limit`, then goes on without it.
-    public static func atMost(_ limit: Duration, operation: @escaping @Sendable () async -> Void) async {
-        try? await run(within: limit, error: CancellationError(), operation: operation)
+    public static func atMost(
+        _ limit: Duration,
+        wait: @escaping Wait = { try await Task.sleep(for: $0) },
+        operation: @escaping @Sendable () async -> Void
+    ) async {
+        try? await run(within: limit, error: CancellationError(), wait: wait, operation: operation)
     }
 }

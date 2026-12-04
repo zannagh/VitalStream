@@ -146,4 +146,9 @@ public enum NoticeKind
 
     /// <summary>A management key for webhooks was revoked, or stopped by a key change.</summary>
     ManagementKeyEnded,
+
+    /// <summary>
+    /// A deleted webhook's row was removed although nothing this server wrote named it, so its real keys may still be live.
+    /// </summary>
+    WebhookDeletionUnclear,
 }

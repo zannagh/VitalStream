@@ -25,7 +25,7 @@ internal static class ReadableCredentials
                     rows.Add(row);
                 }
             }
-            catch (Exception exception) when (exception is InvalidCastException or ArgumentException or OverflowException or InvalidOperationException)
+            catch (Exception exception) when (IsUnreadable(exception))
             {
                 unreadable.Add(id);
             }
@@ -33,6 +33,14 @@ internal static class ReadableCredentials
 
         return (rows, unreadable);
     }
+
+    /// <summary>Whether loading a row failed on what it holds, and not on the database being away.</summary>
+    public static bool IsUnreadable(Exception exception) =>
+        IsBadValue(exception) || (exception is InvalidOperationException and not ObjectDisposedException && IsBadValue(exception.InnerException));
+
+    // What reading a value that does not fit its column's type throws. A missing argument is a program error.
+    private static bool IsBadValue(Exception? exception) =>
+        exception is InvalidCastException or OverflowException or (ArgumentException and not ArgumentNullException);
 
     private static IQueryable<ApiCredential> Tagged(IQueryable<ApiCredential> query) => query.Select(c => new ApiCredential
     {
