@@ -4,19 +4,19 @@ import Foundation
 public protocol DeviceRequesting: Sendable {
     func send(_ path: String, method: String, body: Data?) async throws -> Data
 
-    /// As `send`. `atItsTurn` runs when the request is next to go, after whatever it waited behind; if it throws,
-    /// nothing is sent and its error is thrown.
+    /// As `send`. `atItsTurn` runs when the request is next to go, after whatever it waited behind, and again before
+    /// it is sent a second time; if it throws, nothing more is sent and its error is thrown.
     func send(
-        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () throws -> Void
+        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
     ) async throws -> Data
 }
 
 extension DeviceRequesting {
     /// For a requester that queues nothing.
     public func send(
-        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () throws -> Void
+        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
     ) async throws -> Data {
-        try atItsTurn()
+        try await atItsTurn()
         return try await send(path, method: method, body: body)
     }
 }

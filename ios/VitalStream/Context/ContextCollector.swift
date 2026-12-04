@@ -58,13 +58,6 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         ContextSettings.lastCharging = nil
     }
 
-    /// The account's context switch is off: stop, and forget what was recorded (it is never sent). The owner's own
-    /// choice here stays, so turning the account switch on again resumes recording.
-    func accountTurnedOff() {
-        stop()
-        log.wipe()
-    }
-
     private func start() {
         guard !running else {
             noteCharging()
@@ -88,6 +81,10 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     }
 
     private func stop() {
+        // Also when this process never started them: the system keeps monitoring across launches, so an "off" stored
+        // just before the app died must still end it.
+        manager.stopMonitoringSignificantLocationChanges()
+        manager.stopMonitoringVisits()
         guard running else {
             return
         }
@@ -96,8 +93,6 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         monitor = nil
         wifiUp = nil
         NotificationCenter.default.removeObserver(self)
-        manager.stopMonitoringSignificantLocationChanges()
-        manager.stopMonitoringVisits()
     }
 
     private func startLocation() {

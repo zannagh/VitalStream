@@ -172,16 +172,6 @@ struct WriteVerifierTests {
         #expect(try rejection(spec) == .notAllowed)
     }
 
-    @Test func menstrualFlowIsRefusedUntilThePayloadCarriesTheCycleStart() throws {
-        var spec = WriteFixture.Spec()
-        spec.type = "HKCategoryTypeIdentifierMenstrualFlow"
-        spec.tier = "restricted"
-        spec.confirmation = "every"
-        spec.value = 2
-        spec.unit = nil
-        #expect(try rejection(spec) == .notAllowed)
-    }
-
     @Test func aMissingDeviceKeyIsNotADecision() throws {
         let verifier = WriteVerifier(deviceKey: { nil }, now: { WriteFixture.now })
         #expect(throws: WriteRejection.unavailable) {
