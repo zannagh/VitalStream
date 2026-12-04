@@ -73,8 +73,13 @@ struct PhoneManifestCorrectionOrderTests {
         let later = today.addingTimeInterval(12 * Self.hour)
         let good = try account.confirmed(account.next(first), later, server: later)
         _ = try account.sign(account.next(good), today.addingTimeInterval(30 * SignerHarness.day))
+        let goodMs = try SignedPhoneManifest(parsing: good).manifest.signedAtMs
+        let asked = try #require(TimeAnswering.question { try PhoneManifestSigner.correctTime(
+            userId: account.user, identityKey: account.identity, slots: account.slots, clock: SigningClock(now: today, server: today)) })
+        #expect(asked.shownAtMs == TimeAnswering.ms(today))
+        #expect(asked.datedAtMs == goodMs)
         let run = try account.correct(today)
-        #expect(try SignedPhoneManifest(parsing: run[1]).manifest.signedAtMs == SignedPhoneManifest(parsing: good).manifest.signedAtMs)
+        #expect(try SignedPhoneManifest(parsing: run[1]).manifest.signedAtMs == goodMs)
         let other = try PhoneManifestSteps.next(good, after: account.otherDevicePin(first), now: later).pin
         #expect(try PhoneManifestCorrections.verify(run, against: other, now: today).steps.count == 2)
     }
@@ -87,5 +92,26 @@ struct PhoneManifestCorrectionOrderTests {
         let ahead = today.addingTimeInterval(30 * Self.hour)
         _ = try account.sign(account.next(good), ahead, server: ahead)
         #expect(throws: PhoneManifestSigningError.correctionTooEarly) { try account.correct(today) }
+    }
+
+    /// [f0, c0, f1, c1, f2]: the next correction respects c1, not f0, which c0 already repaired. f0 is less than a day after
+    /// c1's time, so counting it would refuse a correction every device accepts.
+    @Test func aWaitingCorrectionEndsWhatTheNextOneMustRespect() throws {
+        let first = try account.confirmed(account.genesis())
+        let f0 = try account.sign(account.next(first), today.addingTimeInterval(30 * Self.hour))
+        let c0 = try account.correct(today.addingTimeInterval(2 * Self.hour))[1]
+        let f1 = try account.sign(account.next(c0), today.addingTimeInterval(60 * SignerHarness.day))
+        let c1 = try account.correct(today.addingTimeInterval(10 * Self.hour))[3]
+        _ = try account.sign(account.next(c1), today.addingTimeInterval(90 * SignerHarness.day))
+        let run = try account.correct(today.addingTimeInterval(5 * Self.hour))
+        #expect(Array(run.prefix(4)) == [f0, c0, f1, c1])
+        let c1Ms = try SignedPhoneManifest(parsing: c1).manifest.signedAtMs
+        #expect(try SignedPhoneManifest(parsing: run[5]).manifest.signedAtMs == c1Ms)
+        let now = today.addingTimeInterval(6 * Self.hour)
+        var other = try account.otherDevicePin(first)
+        for part in [run[0...1], run[2...3], run[4...5]] {
+            other = try PhoneManifestCorrections.verify(Array(part), against: other, now: now).pendingPin.confirmedByOwner()
+        }
+        #expect(other.counter == 7)
     }
 }

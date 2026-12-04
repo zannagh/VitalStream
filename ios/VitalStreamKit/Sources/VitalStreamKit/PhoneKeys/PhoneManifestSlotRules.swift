@@ -45,20 +45,20 @@ enum PhoneManifestSlotRules {
         try (slot.sent + slot.unconfirmed).last { try SignedPhoneManifest(parsing: $0).manifest.counter == counter }
     }
 
-    /// The time for a correction: the phone's clock, or the last good manifest's time if that is later. Waiting manifests
-    /// that are not future-dated must reach the server alone first, so every verifier can check the run as a whole.
-    static func correctionTime(_ slot: PhoneManifestSlot, nowMs: Int64) throws -> Int64 {
+    /// The time for a correction: the phone's clock, or the last good manifest's time, an earlier correction's or the
+    /// handover floor (`floorMs`) if later. Waiting manifests that are not future-dated must reach the server alone first,
+    /// so every verifier can check the run as a whole.
+    static func correctionTime(_ slot: PhoneManifestSlot, nowMs: Int64, floorMs: Int64?) throws -> Int64 {
         let waiting = try slot.unconfirmed.map { try SignedPhoneManifest(parsing: $0).manifest }
-        let open = (waiting.lastIndex { $0.change == .timeCorrection } ?? -1) + 1
+        let corrected = waiting.lastIndex { $0.change == .timeCorrection }
+        let open = (corrected ?? -1) + 1
         let good = waiting[open...].prefix { !isFuture($0.signedAtMs, after: nowMs) }.count
         guard good == 0 else {
             throw PhoneManifestSigningError.confirmGoodFirst(Array(slot.unconfirmed[..<(open + good)]))
         }
-        var times = waiting.map(\.signedAtMs)
-        if case .confirmed(let pin) = slot.base {
-            times = pin.recent.map(\.signedAtMs) + times
-        }
-        let atMs = max(nowMs, times.filter { !isFuture($0, after: nowMs) }.max() ?? nowMs)
+        let times = openRunTimes(slot, waiting, from: corrected)
+        let goodMs = times.filter { !isFuture($0, after: nowMs) }.max() ?? nowMs
+        let atMs = max(nowMs, goodMs, floorMs ?? nowMs)
         guard times.allSatisfy({ !isFuture($0, after: nowMs) || isFuture($0, after: atMs) }) else {
             throw PhoneManifestSigningError.correctionTooEarly
         }
@@ -93,6 +93,18 @@ enum PhoneManifestSlotRules {
             }
         }
         return parts + held.map { [$0] }
+    }
+
+    /// The times a new correction must respect: from the last waiting correction on, which repaired everything before it,
+    /// or the pin's recent ones and every waiting one.
+    private static func openRunTimes(_ slot: PhoneManifestSlot, _ waiting: [PhoneManifest], from corrected: Int?) -> [Int64] {
+        if let corrected {
+            return waiting[corrected...].map(\.signedAtMs)
+        }
+        guard case .confirmed(let pin) = slot.base else {
+            return waiting.map(\.signedAtMs)
+        }
+        return pin.recent.map(\.signedAtMs) + waiting.map(\.signedAtMs)
     }
 
     private static func isFuture(_ atMs: Int64, after referenceMs: Int64) -> Bool {

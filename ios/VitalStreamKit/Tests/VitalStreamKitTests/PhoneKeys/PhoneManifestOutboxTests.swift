@@ -51,11 +51,29 @@ struct PhoneManifestOutboxTests {
         #expect(try after(1) == run)
     }
 
-    private func waiting() throws -> [Data] {
-        try PhoneManifestOutbox.waiting(userId: account.user, slots: account.slots)
+    /// After a crash with a good and a future-dated manifest waiting, only the good one is sent: the future one goes with
+    /// its correction, as confirmGoodFirst says.
+    @Test func aFutureManifestIsSentOnlyWithItsCorrection() throws {
+        let today = SignerHarness.today
+        let first = try account.confirmed(account.genesis())
+        let good = try account.sign(account.next(first))
+        let ahead = try account.sign(account.next(good), today.addingTimeInterval(30 * SignerHarness.day))
+        #expect(try waiting() == [good])
+        #expect(try after(1) == [good])
+        #expect(throws: PhoneManifestSigningError.confirmGoodFirst([good])) { try account.correct(today) }
+        try account.confirm(good)
+        #expect(try waiting() == [])
+        let run = try account.correct(today)
+        #expect(run.first == ahead)
+        #expect(try waiting() == run)
+        #expect(try after(2) == run)
     }
 
-    private func after(_ counter: Int64) throws -> [Data] {
-        try PhoneManifestOutbox.after(counter: counter, userId: account.user, slots: account.slots)
+    private func waiting(_ now: Date = SignerHarness.today) throws -> [Data] {
+        try PhoneManifestOutbox.waiting(userId: account.user, slots: account.slots, now: now)
+    }
+
+    private func after(_ counter: Int64, _ now: Date = SignerHarness.today) throws -> [Data] {
+        try PhoneManifestOutbox.after(counter: counter, userId: account.user, slots: account.slots, now: now)
     }
 }

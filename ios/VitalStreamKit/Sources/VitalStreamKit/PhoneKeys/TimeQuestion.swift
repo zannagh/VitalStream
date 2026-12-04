@@ -11,8 +11,11 @@ public struct TimeQuestion: Equatable, Sendable {
     }
 
     public let purpose: Purpose
-    /// The date shown.
+    /// The date shown as today.
     public let shownAtMs: Int64
+    /// The date the manifest will carry. For a correction it may be the last good manifest's later time, shown apart from
+    /// today; otherwise it is the date shown.
+    public let datedAtMs: Int64
     public let reasons: [SigningTimeReason]
     /// The counter of the manifest to sign.
     public let counter: Int64
@@ -22,10 +25,12 @@ public struct TimeQuestion: Equatable, Sendable {
     public let manifestDigest: Data
 
     public init(
-        purpose: Purpose, shownAtMs: Int64, reasons: [SigningTimeReason], counter: Int64, askedAtMs: Int64, manifestDigest: Data = Data()
+        purpose: Purpose, shownAtMs: Int64, reasons: [SigningTimeReason], counter: Int64, askedAtMs: Int64, manifestDigest: Data = Data(),
+        datedAtMs: Int64? = nil
     ) {
         self.purpose = purpose
         self.shownAtMs = shownAtMs
+        self.datedAtMs = datedAtMs ?? shownAtMs
         self.reasons = reasons
         self.counter = counter
         self.askedAtMs = askedAtMs
