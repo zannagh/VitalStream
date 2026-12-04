@@ -10,6 +10,8 @@ public struct WritableType: Equatable, Sendable, Decodable {
     public let maxDurationSeconds: Int
     /// A create must say whether the sample begins a menstrual cycle; no other type may.
     public let needsCycleStart: Bool?
+    /// Raw values that cannot begin a cycle (no flow).
+    public let neverStartsCycle: [Int]?
 
     public var isCategory: Bool {
         kind == "category"
@@ -30,6 +32,18 @@ public struct WritableType: Equatable, Sendable, Decodable {
             return false
         }
         return value >= min && value <= max
+    }
+
+    /// Whether a payload's `cycleStart` fits this entry and an already accepted `value`.
+    func accepts(cycleStart: Int?, value: Double) -> Bool {
+        guard needsCycleStart == true else {
+            return cycleStart == nil
+        }
+        return switch cycleStart {
+        case 0: true
+        case 1: !(neverStartsCycle ?? []).contains(Int(value))
+        default: false
+        }
     }
 
     /// Microseconds since the epoch, up to the year 2100.

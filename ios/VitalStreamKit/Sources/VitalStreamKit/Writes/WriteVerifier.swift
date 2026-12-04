@@ -118,7 +118,7 @@ public struct WriteVerifier: Sendable {
               let startUs = payload.startUs, let endUs = payload.endUs,
               entry.accepts(value: value, unit: payload.unit, startUs: startUs, endUs: endUs),
               // Never guessed: a wrong cycle start would corrupt the owner's cycle data.
-              (entry.needsCycleStart ?? false) == (payload.cycleStart != nil)
+              entry.accepts(cycleStart: payload.cycleStart, value: value)
         else {
             throw .notAllowed
         }
@@ -130,6 +130,6 @@ public struct WriteVerifier: Sendable {
             throw .notAllowed
         }
         return .create(value: value, unit: payload.unit, start: start,
-                       end: Date(timeIntervalSince1970: Double(endUs) / 1_000_000), cycleStart: payload.cycleStart)
+                       end: Date(timeIntervalSince1970: Double(endUs) / 1_000_000), cycleStart: payload.cycleStart.map { $0 == 1 })
     }
 }

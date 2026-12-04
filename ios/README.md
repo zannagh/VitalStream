@@ -160,7 +160,7 @@ writes per credential per day) waits in `WriteQueue.pending` and needs Face ID o
 that something waits. HealthKit write permission is requested per type, right after a confirmation. The outcome is
 `WriteLedger` fails closed: if it is lost, unreadable or cannot be saved the queue stops until the phone is paired
 again, and a reinstall (Keychain marker without this install's flag) drops the old pairing. A menstrual-flow
-create must carry `cycleStart` (written as `HKMetadataKeyMenstrualCycleStart`, which HealthKit requires, and shown in the
+create must carry `cycleStart`, 0 or 1 and never 1 for no flow (written as `HKMetadataKeyMenstrualCycleStart`, which HealthKit requires, and shown in the
 confirmation); an item without it, or with it on another type, is refused. The outcome is
 reported with `POST sync/v1/writes/{id}/ack` and repeated by the next sync if that failed.
 

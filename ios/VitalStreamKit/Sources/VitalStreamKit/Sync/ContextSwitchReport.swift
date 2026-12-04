@@ -17,16 +17,21 @@ public final class ContextSwitchReport: @unchecked Sendable {
         self.isPaired = isPaired
     }
 
-    /// Applies the report in two steps. An "off" is taken in at once, on the calling thread (`storeOff`), so a busy
-    /// main thread cannot make it miss the run's wait; `onMain` then does what needs the main actor.
+    /// Applies the report in two steps. An "off" is stored at once, on the calling thread (`storeOff`), so a busy main
+    /// thread cannot make it miss the run's wait; an "on" is stored on the main actor (`storeOn`). Then `matchStored`
+    /// brings what records in line with what is stored. It runs however late, so it must only follow the stored switch.
     public func apply(
-        storeOff: () -> Void, onMain: @escaping @MainActor @Sendable (_ allowed: Bool) -> Void
+        storeOff: () -> Void, storeOn: @escaping @MainActor @Sendable () -> Void,
+        matchStored: @escaping @MainActor @Sendable () -> Void
     ) async {
         if !allowed {
             apply(storeOff)
         }
         await MainActor.run {
-            apply { onMain(allowed) }
+            if allowed {
+                apply { storeOn() }
+            }
+            matchStored()
         }
     }
 

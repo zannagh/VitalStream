@@ -109,6 +109,13 @@ public sealed class WriteRulesTests
     public void CycleStart_IsRequiredForMenstrualFlow_AndRefusedForEveryOtherType(string type, bool? cycleStart, bool valid) =>
         Assert.Equal(valid, WriteRules.IsValid(new WriteRequest("k", type, NowUs, NowUs, 2, null, cycleStart), Now));
 
+    [Theory]
+    [InlineData(1.0, true, true)]
+    [InlineData(5.0, false, true)]
+    [InlineData(5.0, true, false)]
+    public void NoFlow_CannotStartACycle(double value, bool cycleStart, bool valid) =>
+        Assert.Equal(valid, WriteRules.IsValid(new WriteRequest("k", "HKCategoryTypeIdentifierMenstrualFlow", NowUs, NowUs, value, null, cycleStart), Now));
+
     [Fact]
     public void Times_StayWithin30DaysBack_ADayAhead_AndTheTypesLongestSpan()
     {
