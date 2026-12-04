@@ -4,7 +4,6 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
-using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Credentials;
 using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
