@@ -31,6 +31,11 @@ public static class WritePayload
             {
                 writer.WriteString("unit", request.Unit);
             }
+
+            if (request.CycleStart is { } cycleStart)
+            {
+                writer.WriteBoolean("cycleStart", cycleStart);
+            }
         });
     }
 

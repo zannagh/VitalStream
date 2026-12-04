@@ -43,8 +43,18 @@ enum HealthSampleMapper {
         }
         payload.sourceName = sample.sourceRevision.source.name
         payload.sourceBundleId = sample.sourceRevision.source.bundleIdentifier
-        payload.metadata = sample.metadata.map { $0.mapValues(text) }
+        payload.metadata = sample.metadata.map(texts)
         return payload
+    }
+
+    /// Metadata as strings. A menstrual cycle start is always "1" or "0": how a boolean prints depends on how it
+    /// reached the sample.
+    private static func texts(_ metadata: [String: Any]) -> [String: String] {
+        var texts = metadata.mapValues(text)
+        if let starts = metadata[HKMetadataKeyMenstrualCycleStart] as? Bool {
+            texts[HKMetadataKeyMenstrualCycleStart] = starts ? "1" : "0"
+        }
+        return texts
     }
 
     static func text(_ value: Any) -> String {

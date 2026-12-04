@@ -4,7 +4,7 @@ import Foundation
 /// after the owner confirmed an item that needs it, and checks a delete's target before removing anything.
 public protocol WriteApplying: Sendable {
     /// Saves the sample (metadata: `HKMetadataKeySyncIdentifier` = the write id, `SyncVersion` 1,
-    /// `VitalStreamConsumer`, `VitalStreamCredential`) or deletes the target; returns the sample's uuid.
+    /// `VitalStreamConsumer`, `VitalStreamCredential`, for menstrual flow `HKMetadataKeyMenstrualCycleStart`) or deletes the target; returns the sample's uuid.
     /// `wasApplied` says whether this app applied a given write id. Throws a `WriteRejection`.
     func apply(_ write: VerifiedWrite, wasApplied: @Sendable (UUID) -> Bool) async throws -> UUID
 }

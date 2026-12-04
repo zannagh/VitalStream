@@ -9,7 +9,8 @@ namespace VitalStream.Authentication.Writes;
 /// <summary>
 /// The server's checks of a requested write: the type is on the allow-list and not blocked, the unit is the type's one
 /// unit (none for a category), the value is in range (a listed raw value for a category), the span is no longer than
-/// the type allows, and the sample starts no earlier than 30 days ago and ends no later than a day from now.
+/// the type allows, and the sample starts no earlier than 30 days ago and ends no later than a day from now. Menstrual
+/// flow must say whether the sample begins a cycle; no other type may.
 /// </summary>
 public static class WriteRules
 {
@@ -23,7 +24,9 @@ public static class WriteRules
             return false;
         }
 
-        return IsValueValid(writable, request.Value, request.Unit) && IsSpanValid(writable, request.StartUs, request.EndUs, now);
+        return writable.NeedsCycleStart == request.CycleStart.HasValue
+            && IsValueValid(writable, request.Value, request.Unit)
+            && IsSpanValid(writable, request.StartUs, request.EndUs, now);
     }
 
     /// <summary>The tier of a type that passed <see cref="IsValid"/>.</summary>

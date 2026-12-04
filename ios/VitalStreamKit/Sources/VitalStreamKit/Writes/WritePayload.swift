@@ -12,6 +12,8 @@ struct WritePayload: Decodable, Equatable {
     let endUs: Int64?
     let value: Double?
     let unit: String?
+    /// Menstrual flow only. Optional, so items sealed without it still open.
+    let cycleStart: Bool?
     let sampleUuid: UUID?
 
     static func decode(_ plain: Data) throws -> WritePayload {

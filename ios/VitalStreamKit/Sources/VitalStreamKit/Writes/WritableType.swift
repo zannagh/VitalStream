@@ -8,6 +8,8 @@ public struct WritableType: Equatable, Sendable, Decodable {
     public let max: Double?
     public let values: [Int]?
     public let maxDurationSeconds: Int
+    /// A create must say whether the sample begins a menstrual cycle; no other type may.
+    public let needsCycleStart: Bool?
 
     public var isCategory: Bool {
         kind == "category"

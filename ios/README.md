@@ -139,7 +139,9 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
 
 **Payload, version 1** (JSON, padded, sealed): `kind` (`quantity`, `category`, `workout`), `value` and `unit` (or
 `quantityText` for an unknown unit), `workoutActivityType`, `durationSeconds`, `sourceName`, `sourceBundleId`,
-`metadata` (strings). Metadata is dropped from a sample too large with it; a sample still too large is skipped.
+`metadata` (strings). Metadata is dropped from a sample too large with it, except a menstrual flow's cycle start
+(`HKMenstrualCycleStart`, `"1"` or `"0"`; payloads from earlier builds may also say `"true"` or `"false"`, and have
+lost it where their metadata was dropped); a sample still too large is skipped.
 
 **On a device, still to check:** that the system accepts the full read-authorization request, background delivery and
 both background tasks (the simulator has neither).
@@ -157,8 +159,9 @@ types need `every`); then value, unit, span and start time. `WriteLedger` rememb
 writes per credential per day) waits in `WriteQueue.pending` and needs Face ID or the passcode; and a local notification says only
 that something waits. HealthKit write permission is requested per type, right after a confirmation. The outcome is
 `WriteLedger` fails closed: if it is lost, unreadable or cannot be saved the queue stops until the phone is paired
-again, and a reinstall (Keychain marker without this install's flag) drops the old pairing. Menstrual flow is refused
-until the payload carries `HKMetadataKeyMenstrualCycleStart`. The outcome is
+again, and a reinstall (Keychain marker without this install's flag) drops the old pairing. A menstrual-flow
+create must carry `cycleStart` (written as `HKMetadataKeyMenstrualCycleStart`, which HealthKit requires, and shown in the
+confirmation); an item without it, or with it on another type, is refused. The outcome is
 reported with `POST sync/v1/writes/{id}/ack` and repeated by the next sync if that failed.
 
 ## TestFlight

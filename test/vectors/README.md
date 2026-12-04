@@ -29,7 +29,8 @@ rows (a row set back to `Pending` is handed out again with its original, valid s
 5. **Tiers.** Look the type up in the app's own allow-list and tier table (mirroring
    `src/VitalStream.Authentication/Writes/vs1-writable-types.json`); the app's table wins. Reject a type it does not
    allow, an item whose `tier` or `confirmation` is weaker than the table's, and any blocked type (`not-allowed`).
-   Check the value, unit and times against the table too.
+   Check the value, unit and times against the table too, and require a boolean `cycleStart` exactly for the types the
+   table marks `needsCycleStart`.
 6. **Confirmation.** `every`: always ask (notification, Face ID or passcode, then a screen with value, unit, time and
    consumer name). `first_use`: ask unless the app itself recorded a confirmed write of this credential and type.
    `auto` is only a hint: the app's own first-use record decides.
