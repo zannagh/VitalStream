@@ -29,6 +29,11 @@ enum PhoneManifestSigningError: Error, Equatable {
     case noSlot
     /// The account already has signing state.
     case slotExists
+    /// A new account needs the server's answer that it holds no manifest for it (`NoServerManifest`).
+    case newAccountUnproven
+    /// The phone's slot key cannot be read now, for example before the first unlock after a restart. Try again later: the
+    /// slot is not lost.
+    case slotKeyUnavailable
     /// The signing state cannot be opened: another phone's key, a restored copy, or changed bytes. It counts as lost, never
     /// as a new account; only the recovery code helps.
     case slotUnreadable

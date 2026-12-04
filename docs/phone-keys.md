@@ -132,14 +132,23 @@ phone without a server time sign more future-dated manifests than one correction
 
 - **Sealed to this phone.** The file is sealed to a Secure Enclave key: `ephemeral P-256 public key (65) ‖ ChaCha20-Poly1305`,
   the key HKDF-SHA256 of the shared secret, salted with both public keys. The associated data names the account. The
-  Secure Enclave key is kept only in its wrapped form, in the same folder: no Keychain item, no prompt.
-- **Lost, never new.** A copy on another phone, a restored backup, a file moved to another account or changed bytes do not
-  open. The slot then counts as lost, never as a new account; only the recovery code helps. A missing file is lost too.
+  Secure Enclave key is kept only in its wrapped form, in the same folder: no Keychain item, no prompt. That key file is
+  written once, only when it does not exist, under its own file lock, and never replaced.
+- **Lost, never new.** A copy on another phone, a backup restored to another phone, a file moved to another account or
+  changed bytes do not open. The slot then counts as lost; only the recovery code helps. A missing file is lost too.
+- **A new account needs the server's word.** A slot for a new account starts only with the server's answer that it holds
+  no manifest for the account (`NoServerManifest`). A phone that lost its folder gets the account's manifest instead, so it
+  cannot sign a second genesis. The verifier also refuses a second genesis against a pin (shared vector "second genesis
+  against a pin"). The recovery path for a lost slot comes later.
+- **Retry, not lost.** A key file that cannot be read now (before the first unlock after a restart) throws
+  `slotKeyUnavailable`, and a key agreement that fails throws its own error. Neither makes a new key or counts as lost.
 - **One caller at a time.** Each change holds an exclusive file lock, also against an app extension in another process.
-- **Whole writes.** The new slot is written to a temporary file, synced, and renamed over the old one, so a crash leaves
-  the old slot or the new one. An unchanged slot is not written.
+- **Whole writes.** The new slot is written to a temporary file, flushed to the drive (`F_FULLFSYNC`), and renamed over the
+  old one, then the folder is flushed, so a crash leaves the old slot or the new one. Temporary files a crash left are
+  removed when the store opens, each under its owner's lock. An unchanged slot is not written.
 - **Every field.** The file holds every field of the slot in canonical fields, lists as a count and their items. A test
-  counts the fields of each stored type, so a new field cannot be left out unnoticed.
+  counts the fields of each stored type, so a new field cannot be left out unnoticed. Reading encodes the slot again and
+  refuses bytes that differ (`malformedEncoding`).
 
 **No way back.** Code that holds a new pin never reads the old format.
 
@@ -203,6 +212,11 @@ instead of signing a correction no device would accept.
 
 
 ### Known limits
+
+- **An older copy of the slot on the same phone opens.** The seal binds the phone and the account, not a version. A copy
+  written back on the same phone loads, and the phone could sign a waiting counter again with other bytes. Only the
+  server's counter and hash checks stop that, by the verifier rules (shared vector "same counter, other content"). The
+  server does not accept phone manifests yet; the endpoint that will must apply them.
 
 - **A server that never confirms stops the phone after 16 waiting manifests.** It can stop the service anyway.
 
