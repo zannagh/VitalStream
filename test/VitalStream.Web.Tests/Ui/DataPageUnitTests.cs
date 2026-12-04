@@ -49,11 +49,42 @@ public sealed class DataPageUnitTests
         Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
     }
 
-    private static async Task UploadAsync(IdentityHost host, Guid userId, SyntheticPhone phone, string type, Func<int, string> unit)
+    [PostgresFact]
+    public async Task APercentTypeStoredAsCount_SaysItIsAFraction_RightAfterItsUnit_AndAPlainCountDoesNot()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, phone, SyntheticBatch.StepType, _ => "count");
+        await UploadAsync(host, userId, phone, "HKQuantityTypeIdentifierBodyFatPercentage", _ => "count", "body");
+
+        var page = await browser.OpenAsync("/data");
+
+        Assert.Contains(
+            "<span class=\"meta\">Stored unit: <bdi>count</bdi> (a fraction: 1 = 100 %)</span>",
+            PickerType(page.Html, "HKQuantityTypeIdentifierBodyFatPercentage"),
+            StringComparison.Ordinal);
+        Assert.Contains("Stored unit: <bdi>count</bdi> </span>", PickerType(page.Html, SyntheticBatch.StepType), StringComparison.Ordinal);
+        Assert.DoesNotContain("fraction", PickerType(page.Html, SyntheticBatch.StepType), StringComparison.Ordinal);
+    }
+
+    // The picker's label of one type.
+    private static string PickerType(string html, string type)
+    {
+        var from = html.IndexOf($"value=\"{type}\"", html.IndexOf("data-picker", StringComparison.Ordinal), StringComparison.Ordinal);
+        return html[from..html.IndexOf("</label>", from, StringComparison.Ordinal)];
+    }
+
+    private static async Task UploadAsync(
+        IdentityHost host,
+        Guid userId,
+        SyntheticPhone phone,
+        string type,
+        Func<int, string> unit,
+        string group = "activity")
     {
         var uuids = new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() };
         var (batch, dataKey) = await SyntheticBatch.SealAsync(
-            host, userId, uuids, type: type, payload: i => $$"""{"value":{{i}},"unit":"{{unit(i)}}"}""");
+            host, userId, uuids, group: group, type: type, payload: i => $$"""{"value":{{i}},"unit":"{{unit(i)}}"}""");
         using var owned = dataKey;
         await Devices.UploadTests.UploadAsync(phone, batch);
     }
