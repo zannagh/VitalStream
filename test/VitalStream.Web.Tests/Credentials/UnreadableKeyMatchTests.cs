@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text;
 using VitalStream.Authentication.Credentials;
 
 namespace VitalStream.Web.Tests.Credentials;
@@ -13,6 +14,9 @@ public sealed class UnreadableKeyMatchTests
         { new InvalidCastException(), true },
         { new OverflowException(), true },
         { new ArgumentOutOfRangeException("synthetic"), true },
+
+        // Text that is not valid UTF-8. A UTF-8 database only takes such bytes from a superuser, so no row is made here.
+        { new DecoderFallbackException("synthetic"), true },
         { new InvalidOperationException("synthetic", new InvalidCastException()), true },
         { new InvalidOperationException("synthetic"), false },
         { new ObjectDisposedException("synthetic"), false },
