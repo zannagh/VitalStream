@@ -20,4 +20,7 @@ public enum KeyChange
 
     /// <summary>A change of every key because one may have leaked, or after recovery.</summary>
     RotationForCause = 4,
+
+    /// <summary>Same content as the manifest before, with a corrected time. Always needs the owner.</summary>
+    TimeCorrection = 5,
 }

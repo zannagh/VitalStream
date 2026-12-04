@@ -187,7 +187,7 @@ for label, index, raw in [("version", 2, b"\x02"), ("key epoch", 5, b"\x01"), ("
                           ("counter", 6, b"\x00\x00\x00\x01"), ("time", 7, b""), ("change", 9, b"\x01"), ("change", 9, b"1")]:
     bad(f"{label} as {len(raw)} bytes ({raw.hex() or 'empty'})", "malformed", make(raw={index: raw}))
 for label, over in {"key epoch 0": {"epoch": 0}, "negative key epoch": {"epoch": -1}, "counter 0": {"counter": 0},
-                    "negative counter": {"counter": -(2**63)}, "time 0": {"at": 0}, "change 5": {"change": 5},
+                    "negative counter": {"counter": -(2**63)}, "time 0": {"at": 0}, "change 6": {"change": 6},
                     "change -1": {"change": -1}, "genesis with a previous hash": {"prev": sha(b"x")},
                     "genesis with counter 2": {"counter": 2}, "genesis in key epoch 2": {"epoch": 2},
                     "no change and no previous hash": {"change": NONE, "counter": 2},

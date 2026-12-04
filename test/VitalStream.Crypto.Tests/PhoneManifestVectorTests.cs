@@ -1,12 +1,12 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.PhoneKeys;
+using static VitalStream.Crypto.Tests.PhoneManifestVectorReader;
 
 namespace VitalStream.Crypto.Tests;
 
@@ -98,66 +98,21 @@ public sealed class PhoneManifestVectorTests
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertSame(pin, pin with { Groups = [.. Enumerable.Reverse(pin.Groups)] }));
     }
 
-    /// <summary>Compares every field byte by byte and in order; Assert.Equivalent ignores order.</summary>
-    private static void AssertSame(PhoneManifestPin expected, PhoneManifestPin actual)
-    {
-        Assert.Equal(expected.UserId, actual.UserId);
-        Assert.Equal(expected.IdentityPublicKey, actual.IdentityPublicKey);
-        Assert.Equal(expected.KeyEpoch, actual.KeyEpoch);
-        Assert.Equal(expected.Counter, actual.Counter);
-        Assert.Equal(expected.SignedAtMs, actual.SignedAtMs);
-        Assert.Equal(expected.ManifestHash, actual.ManifestHash);
-        Assert.Equal(expected.Phone.PhoneId, actual.Phone.PhoneId);
-        Assert.Equal(expected.Phone.SealingPublicKey, actual.Phone.SealingPublicKey);
-        Assert.Equal(expected.Phone.UploadPublicKey, actual.Phone.UploadPublicKey);
-        Assert.Equal(expected.Groups.Select(Text), actual.Groups.Select(Text));
-        Assert.Equal(expected.UsedKeys.Order(StringComparer.Ordinal), actual.UsedKeys.Order(StringComparer.Ordinal));
-    }
-
-    private static string Text(GroupKeyMark mark) =>
-        $"{mark.Group} {mark.GroupEpoch} {Convert.ToHexString(mark.PublicKey)} {mark.KeyEpoch}";
-
     private static PhoneManifestCheck Run(JsonElement check)
     {
         var signed = check.Hex("signed");
         if (check.TryGetProperty("first_use", out var first))
         {
-            var firstUse = new PhoneManifestFirstUse(
-                Guid.Parse(first.Text("user_id")),
-                first.Hex("identity_fingerprint"),
-                Long(first, "min_key_epoch"),
-                Long(first, "min_counter"));
-            return PhoneManifestVerifier.VerifyFirstUse(signed, firstUse, Now);
+            return PhoneManifestVerifier.VerifyFirstUse(signed, FirstUse(first), Now);
         }
 
         if (check.TryGetProperty("v1_pin", out var old))
         {
-            var oldPin = new ManifestPin(
-                Guid.Parse(old.Text("user_id")),
-                old.Hex("identity_public_key"),
-                Long(old, "key_epoch"),
-                Long(old, "counter"),
-                old.Hex("manifest_hash"));
-            return PhoneManifestVerifier.VerifyHandover(signed, old.Hex("signed"), oldPin, Now);
+            return PhoneManifestVerifier.VerifyHandover(signed, old.Hex("signed"), OldPin(old), Now);
         }
 
         return PhoneManifestVerifier.Verify(signed, Pin(check.GetProperty("pin")), Now);
     }
-
-    private static PhoneManifestPin Pin(JsonElement pin) => new(
-        Guid.Parse(pin.Text("user_id")),
-        pin.Hex("identity_public_key"),
-        Long(pin, "key_epoch"),
-        Long(pin, "counter"),
-        Long(pin, "signed_at_ms"),
-        pin.Hex("manifest_hash"),
-        Phone(pin.GetProperty("phone")),
-        [.. pin.GetProperty("groups").EnumerateArray()
-            .Select(g => new GroupKeyMark(g.Text("group"), Long(g, "group_epoch"), g.Hex("public_key"), Long(g, "key_epoch")))],
-        pin.GetProperty("used_keys").EnumerateArray().Select(k => k.GetString()!).ToHashSet(StringComparer.Ordinal));
-
-    private static ManifestPhone Phone(JsonElement phone) =>
-        new(Guid.Parse(phone.Text("phone_id")), phone.Hex("sealing_key"), phone.Hex("upload_key"));
 
     private static PhoneManifest Expected(JsonElement entry, byte[] identity) => new(
         Guid.Parse(entry.Text("user_id")),
@@ -171,12 +126,6 @@ public sealed class PhoneManifestVectorTests
         [],
         Guid.Parse(entry.Text("signing_phone_id")),
         [.. entry.GetProperty("phones").EnumerateArray().Select(Phone)],
-        Groups(entry),
-        [.. entry.GetProperty("grants").EnumerateArray().Select(g => new ManifestGrant(Guid.Parse(g.Text("grant_id")), g.Hex("hash")))]);
-
-    private static List<ManifestGroupKey> Groups(JsonElement element) =>
-        [.. element.GetProperty("groups").EnumerateArray()
-            .Select(g => new ManifestGroupKey(g.Text("group"), Long(g, "group_epoch"), g.Hex("public_key")))];
-
-    private static long Long(JsonElement element, string name) => long.Parse(element.Text(name), CultureInfo.InvariantCulture);
+        Groups(entry, "groups"),
+        Grants(entry));
 }

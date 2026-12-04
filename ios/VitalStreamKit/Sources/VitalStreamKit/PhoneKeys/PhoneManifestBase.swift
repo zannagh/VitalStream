@@ -8,4 +8,12 @@ enum PhoneManifestBase: Equatable {
     case serverKeys(signed: Data, pin: ManifestPin)
     /// The last manifest the server confirmed.
     case confirmed(PhoneManifestPin)
+
+    /// The time of the last manifest in this format, if there is one.
+    var lastTimeMs: Int64? {
+        guard case .confirmed(let pin) = self else {
+            return nil
+        }
+        return pin.signedAtMs
+    }
 }
