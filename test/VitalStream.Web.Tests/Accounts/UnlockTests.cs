@@ -90,21 +90,29 @@ public sealed class UnlockTests
         await using var host = IdentityHost.Start(services =>
             services.Replace(ServiceDescriptor.Singleton(new KdfQueue(TimeSpan.FromMilliseconds(300)))));
         var (userId, browser) = await AccountWithKeysAsync(host);
+        var (_, stranger) = await AccountWithKeysAsync(host);
         var queue = host.Factory.Services.GetRequiredService<KdfQueue>();
         using var release = new ManualResetEventSlim();
-        var own = queue.RunAsync(userId, KdfJob.Unlock, () => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await UnlockAsync(browser, Passphrase)).StatusCode);
-        var others = Enumerable.Range(0, KdfQueue.Slots - 1)
-            .Select(_ => queue.RunAsync(Guid.NewGuid(), KdfJob.Unlock, () => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None))
-            .ToList();
 
-        var (_, stranger) = await AccountWithKeysAsync(host);
-        using var waited = await UnlockAsync(stranger, Passphrase);
-        release.Set();
-        await Task.WhenAll([own, .. others]);
+        // The slots are held until this test says so, however slow the machine is; the limit only ends a broken run.
+        bool Hold() => release.Wait(TimeSpan.FromMinutes(2));
+        List<Task> held = [queue.RunAsync(userId, KdfJob.Unlock, Hold, CancellationToken.None)];
+        try
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await UnlockAsync(browser, Passphrase)).StatusCode);
+            held.AddRange(Enumerable.Range(0, KdfQueue.Slots - 1)
+                .Select(_ => queue.RunAsync(Guid.NewGuid(), KdfJob.Unlock, Hold, CancellationToken.None)));
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, waited.StatusCode);
-        Assert.NotNull(waited.Headers.RetryAfter);
+            using var waited = await UnlockAsync(stranger, Passphrase);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, waited.StatusCode);
+            Assert.NotNull(waited.Headers.RetryAfter);
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(held);
+        }
+
         Assert.Equal(HttpStatusCode.NoContent, (await UnlockAsync(stranger, Passphrase)).StatusCode);
     }
 

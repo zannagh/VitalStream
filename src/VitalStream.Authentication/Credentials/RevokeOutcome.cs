@@ -14,6 +14,9 @@ public enum RevokeOutcome
     /// <summary>Revoked, but a group could not be rotated (the session's keys are locked or stale); asking again retries.</summary>
     RotationFailed,
 
-    /// <summary>What was found is revoked, but the rows do not say whether that is all; nothing was removed.</summary>
+    /// <summary>
+    /// What was found is revoked, but the rows do not say whether that is all, so this is no success. A webhook's row is
+    /// removed all the same, and a notice records it.
+    /// </summary>
     Unclear,
 }

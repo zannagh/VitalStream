@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Apple;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Push;
@@ -42,6 +43,10 @@ public static class AllowedLogFields
         [(WriteQueueSweeper.Category, "ThrownType")] = value => value is string,
         [(WebhookWorker.Category, "ThrownType")] = value => value is string,
         [(PushHintWorker.Category, "ThrownType")] = value => value is string,
+        [(UnreadableKeyLog.Category, "ThrownType")] = value => value is string,
+
+        // The id of a stored key whose row cannot be read; the public half of its token, never the secret.
+        [(UnreadableKeyLog.Category, "KeyId")] = value => value is Guid,
 
         // Only the name of a budget setting; never counts, types or identifiers.
         [(UploadBudget.Category, "Budget")] = value => value is string text && UploadBudget.BudgetNames.Contains(text),
