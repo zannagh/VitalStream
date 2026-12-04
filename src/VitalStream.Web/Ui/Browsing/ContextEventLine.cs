@@ -14,17 +14,18 @@ public sealed record ContextEventLine(DateTimeOffset At, string Title, string De
 {
     private const string DeviceStyle = "device";
 
-    public string Time => At.UtcDateTime.ToString("HH:mm", CultureInfo.InvariantCulture);
+    public string Time => At.ToString("HH:mm", CultureInfo.InvariantCulture);
 
-    public string ExactTime => At.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+    public string ExactTime => At.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>Gets a value indicating whether the detail is a position, which pages show only on request.</summary>
     public bool IsPlace => Style != DeviceStyle;
 
-    public static ContextEventLine Of(DecryptedSample sample)
+    /// <summary>The event's line, its time in <paramref name="zone"/> (UTC without one).</summary>
+    public static ContextEventLine Of(DecryptedSample sample, DayZone? zone = null)
     {
         ArgumentNullException.ThrowIfNull(sample);
-        var at = ContextEventText.TimeOf(sample.Payload) ?? SampleTime.From(sample.StartUs);
+        var at = (zone ?? DayZone.Utc).Local(ContextEventText.TimeOf(sample.Payload) ?? SampleTime.From(sample.StartUs));
         if (ContextEventText.PointOf(sample) is { } point)
         {
             var accuracy = point.AccuracyMeters is { } meters

@@ -14,7 +14,7 @@ export const readPoints = (items) => [...items].map(({ dataset }) => ({
 export function describe(points, index) {
   const point = points[index];
   const accuracy = point.accuracy === null ? "accuracy unknown" : `within ${Math.round(point.accuracy)} m`;
-  return `Point ${index + 1} of ${points.length}: ${point.time} UTC, ${KINDS[point.kind] ?? "other"}, ${accuracy}.`;
+  return `Point ${index + 1} of ${points.length}: ${point.time}, ${KINDS[point.kind] ?? "other"}, ${accuracy}.`;
 }
 
 /** The index of the point drawn nearest to a screen position, within reach, or -1. Later points win a tie: they lie on top. */
