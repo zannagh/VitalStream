@@ -39,6 +39,7 @@ public sealed class TileSourceTests
     [InlineData(Osm + "\n")]
     [InlineData("https://tiles.example.org/map?z={z}&x={x}&y={y}")]
     [InlineData("https://tiles.example.org/map/{z}/{x}?y={y}")]
+    [InlineData("https://tiles.example.org/{z}/{x}/{y}.png?again={z}")]
     public void AnythingElse_IsRefused(string template) => Assert.False(TileSource.TryParse(template, out _));
 
     [Fact]
