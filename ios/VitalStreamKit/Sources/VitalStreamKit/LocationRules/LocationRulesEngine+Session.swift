@@ -81,6 +81,7 @@ extension LocationRulesEngine {
             state.lastStop = now
         }
         state.session?.clamp(to: now)
+        state.motion.clamp(to: now)
     }
 
     mutating func stop(at time: Date) {

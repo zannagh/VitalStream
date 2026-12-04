@@ -26,16 +26,17 @@ import Testing
         #expect(harness.engine.state.lastStop == start.addingTimeInterval(360))
     }
 
-    @Test func aLateTickDuringAWalkStopsAtTheCap() {
+    @Test func aLateTickDuringAWalkCountsOnlyUpToTheLastReport() {
         var harness = RulesHarness()
         let start = harness.now
         harness.wake(for: 60)
 
         let late = harness.advance(2 * 3600)
 
-        #expect(late.fallback == .dailyCap)
-        #expect(harness.engine.state.usage.seconds == 3600)
-        #expect(harness.engine.state.lastStop == start.addingTimeInterval(3600))
+        #expect(late.mode == .batterySaver)
+        #expect(late.fallback == nil)
+        #expect(harness.engine.state.usage.seconds == 300)
+        #expect(harness.engine.state.lastStop == start.addingTimeInterval(300))
     }
 
     @Test func aClockGoingBackStillCountsAndStops() {
