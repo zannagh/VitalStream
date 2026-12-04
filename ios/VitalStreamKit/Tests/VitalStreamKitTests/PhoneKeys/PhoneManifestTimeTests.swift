@@ -61,8 +61,9 @@ struct PhoneManifestTimeTests {
         let first = try confirmed(genesis(), today)
         _ = try confirmed(next(first, 2), future)
         let question = TimeAnswering.question { try correct(SigningClock(now: today, server: today)) }
+        let lastGood = try SignedPhoneManifest(parsing: first).manifest.signedAtMs
         #expect(question == TimeQuestion(purpose: .correction, shownAtMs: ms(today), reasons: [], counter: 3, askedAtMs: ms(today),
-                                         manifestDigest: question?.manifestDigest ?? Data()))
+                                         manifestDigest: question?.manifestDigest ?? Data(), datedAtMs: lastGood))
         #expect(question?.manifestDigest.count == 32)
         #expect(TimeAnswering.question { try correct(SigningClock(now: today, server: nil)) }?.reasons == [.serverMissing])
         #expect(slots.slot(user)?.unconfirmed == [])

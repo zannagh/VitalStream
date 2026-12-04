@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 import Testing
@@ -88,6 +89,28 @@ struct TimeCorrectionVectorTests {
         #expect(result.lastGoodAtMs == (try optional(review["last_good_ms"])), "\(name)")
         let steps = try review["steps"].array.map(PhoneManifestReader.step)
         #expect(result.steps == steps, "\(name)")
+    }
+
+    /// The phone right after a future-dated handover, its clock more than a day before the old manifest's counter: the
+    /// correction is dated at the handover floor, not at the clock, so every device that took the handover accepts it.
+    @Test func aCorrectionRightAfterAHandoverKeepsTheFloor() throws {
+        let check = try #require(try vector["checks"].array.first {
+            try $0["name"].string == "future handover corrected to a day before the old counter"
+        })
+        let old = check["v1_pin"]
+        let oldPin = try PhoneManifestReader.oldPin(old)
+        let handover = try check["run"].array[0].hex
+        let base = PhoneManifestBase.serverKeys(signed: try old["signed"].hex, pin: oldPin)
+        let slots = FakeManifestSlots([oldPin.userId: PhoneManifestSlot(base: base, unconfirmed: [handover])])
+        let identity = try Curve25519.Signing.PrivateKey(rawRepresentation: Data((0x10...0x2F).map { UInt8($0) }))
+        let floorMs = oldPin.counter - PhoneManifestCorrections.leadMs
+        let slow = Date(timeIntervalSince1970: TimeInterval(floorMs) / 1000 - 12 * 3600)
+        let run = try TimeAnswering.answering(slow, server: slow) { clock in
+            try PhoneManifestSigner.correctTime(userId: oldPin.userId, identityKey: identity, slots: slots, clock: clock)
+        }
+        #expect(try SignedPhoneManifest(parsing: run[1]).manifest.signedAtMs == floorMs)
+        let accepted = try PhoneManifestCorrections.verifyHandover(run, oldSigned: try old["signed"].hex, oldPin: oldPin, now: slow)
+        #expect(accepted.steps.count == 2)
     }
 
     private func run(_ check: JSON, now: Date) throws -> PhoneManifestCorrection {

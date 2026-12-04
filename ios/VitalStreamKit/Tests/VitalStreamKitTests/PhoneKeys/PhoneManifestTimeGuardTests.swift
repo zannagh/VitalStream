@@ -77,6 +77,9 @@ struct PhoneManifestTimeGuardTests {
         #expect(!yes.covers(asked, nowMs: 1_700_001))
         let other = TimeQuestion(purpose: .signing, shownAtMs: 9_000_000, reasons: [.longAgo], counter: 5, askedAtMs: 1_000_000)
         #expect(!yes.covers(other, nowMs: 1_100_000))
+        let laterDate = TimeQuestion(purpose: .signing, shownAtMs: 9_000_000, reasons: [.longAgo], counter: 4, askedAtMs: 1_000_000,
+                                     datedAtMs: 9_600_001)
+        #expect(!yes.covers(laterDate, nowMs: 1_100_000))
     }
 
     @Test func aSeventeenthFutureManifestIsNotSigned() throws {
@@ -100,6 +103,22 @@ struct PhoneManifestTimeGuardTests {
         let clock = SigningClock(now: today.addingTimeInterval(2), server: future, confirmation: yes)
         #expect(TimeAnswering.question { try sign(other, clock) } != nil)
         _ = try sign(next(first, 2), clock)
+    }
+
+    /// The yes is bound to the bytes that are signed: the previous key comes from the signer's argument, never from the
+    /// manifest given, also for a change that keeps the identity key.
+    @Test func theDigestTakesThePreviousKeyThatIsSigned() throws {
+        let first = try confirmed(genesis(), today)
+        let clock = SigningClock(now: today, server: nil)
+        var stray = next(first, 2)
+        stray.previousIdentityKey = Data(repeating: 7, count: 32)
+        let plain = try #require(TimeAnswering.question { try sign(next(first, 2), clock) })
+        #expect(TimeAnswering.question { try sign(stray, clock) }?.manifestDigest == plain.manifestDigest)
+        let withPrevious = TimeAnswering.question {
+            try PhoneManifestSigner.sign(
+                next(first, 2), identityKey: identity, previousIdentityKey: Curve25519.Signing.PrivateKey(), slots: slots, clock: clock)
+        }
+        #expect(withPrevious?.manifestDigest != plain.manifestDigest)
     }
 
     /// Case (a) of the review: 16 signed without a server time, then one with it. The times show 17 future: refused.
