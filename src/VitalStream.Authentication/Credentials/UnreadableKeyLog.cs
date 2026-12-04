@@ -13,11 +13,7 @@ public sealed partial class UnreadableKeyLog(ILogger<UnreadableKeyLog> logger)
 {
     public const string Category = "VitalStream.Authentication.Credentials.UnreadableKeyLog";
 
-    public void Refused(Guid credentialId, Exception exception)
-    {
-        ArgumentNullException.ThrowIfNull(exception);
-        LogRefused(credentialId, exception.GetType().FullName ?? "unknown");
-    }
+    public void Refused(Guid credentialId, string thrownType) => LogRefused(credentialId, thrownType);
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "A key was refused: its row cannot be read ({KeyId}, {ThrownType})")]
     private partial void LogRefused(Guid keyId, string thrownType);
