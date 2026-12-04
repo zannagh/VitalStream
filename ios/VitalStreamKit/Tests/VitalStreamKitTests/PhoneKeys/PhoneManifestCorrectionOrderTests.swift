@@ -114,4 +114,18 @@ struct PhoneManifestCorrectionOrderTests {
         }
         #expect(other.counter == 7)
     }
+
+    /// The clock fell back more than a day below a confirmed correction: no new correction may be dated before it, and the
+    /// phone says so before it asks the owner.
+    @Test func aCorrectionAfterTheClockFellBelowAnEarlierOneIsRefusedFirst() throws {
+        let first = try account.confirmed(account.genesis())
+        let ahead = try account.sign(account.next(first), today.addingTimeInterval(30 * SignerHarness.day))
+        let run = try account.correct(today.addingTimeInterval(10 * SignerHarness.day))
+        #expect(run.first == ahead)
+        try account.confirm(run[1], today.addingTimeInterval(10 * SignerHarness.day))
+        #expect(throws: PhoneManifestSigningError.correctionTooEarly) {
+            try PhoneManifestSigner.correctTime(
+                userId: account.user, identityKey: account.identity, slots: account.slots, clock: SigningClock(now: today, server: today))
+        }
+    }
 }
