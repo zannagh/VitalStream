@@ -10,6 +10,7 @@
   --accent-ink: #ffffff;
   --accent-soft: #dcefec;
   --danger: #9b2c24;
+  --route: #a3156b;
   --warn-bg: #fff0c9;
   --warn-ink: #4f3a00;
   --ok-bg: #dcf1e3;
@@ -51,6 +52,7 @@
     --accent-ink: #062220;
     --accent-soft: #163b39;
     --danger: #ffa49a;
+    --route: #ff8fcf;
     --warn-bg: #3b2f0d;
     --warn-ink: #ffe29a;
     --ok-bg: #153d27;

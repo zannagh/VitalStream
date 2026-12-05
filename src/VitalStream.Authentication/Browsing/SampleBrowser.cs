@@ -26,6 +26,12 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
     /// </summary>
     public const int MaxCiphertextBytes = (8 * 1024) + SamplePayloadCipher.TagSize;
 
+    /// <summary>The largest ciphertext <see cref="ReadWholeAsync"/> opens: a sample of the server's 64 KiB limit and the tag.</summary>
+    public const int MaxWholeCiphertextBytes = (64 * 1024) + SamplePayloadCipher.TagSize;
+
+    /// <summary>The most rows <see cref="ReadWholeAsync"/> opens: one full series, its summary and its 64 chunks.</summary>
+    public const int MaxWholeRows = 65;
+
     public static readonly TimeSpan TypesTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
@@ -73,6 +79,33 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         var shown = rows.Take(MaxRows).Reverse().ToList();
         return await OpenAsync(context, userId, sessionId, shown, cancellationToken) is { } samples
             ? new DecryptedSamples(samples, rows.Count > MaxRows)
+            : null;
+    }
+
+    /// <summary>
+    /// Like <see cref="ReadAsync"/>, but the newest <paramref name="take"/> samples with their whole payloads, up to
+    /// <see cref="MaxWholeCiphertextBytes"/> each (a workout route's chunks are larger than a view's limit), and at most
+    /// <see cref="MaxWholeRows"/> of them, as every row may carry that much.
+    /// </summary>
+    public async Task<DecryptedSamples?> ReadWholeAsync(
+        Guid userId,
+        Guid sessionId,
+        SampleQuery query,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!vault.IsUnlocked(sessionId, userId))
+        {
+            return null;
+        }
+
+        take = Math.Clamp(take, 1, MaxWholeRows);
+        await using var context = contexts.For(userId);
+        var rows = await Newest(Live(context.Samples, userId), query, take + 1, MaxWholeCiphertextBytes).ToListAsync(cancellationToken);
+        var shown = rows.Take(take).Reverse().ToList();
+        return await OpenAsync(context, userId, sessionId, shown, cancellationToken, int.MaxValue) is { } samples
+            ? new DecryptedSamples(samples, rows.Count > take)
             : null;
     }
 
@@ -179,7 +212,8 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         Guid userId,
         Guid sessionId,
         IReadOnlyList<SampleRow> shown,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int maxChars = MaxPayloadChars)
     {
         var keyIds = shown.Where(s => !s.TooLarge).Select(s => s.DataKeyId).Distinct().ToList();
         var dataKeys = await context.DataKeys.AsNoTracking()
@@ -190,7 +224,7 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             userId,
             keys =>
             {
-                using var decryption = new SampleDecryption(userId, keys, dataKeys);
+                using var decryption = new SampleDecryption(userId, keys, dataKeys, maxChars);
                 return shown.Select(decryption.Read).ToList();
             },
             out var samples);
@@ -209,14 +243,14 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         return Columns(Live(newest, userId));
     }
 
-    private static IQueryable<SampleRow> Newest(IQueryable<Sample> samples, SampleQuery query, int take) =>
+    private static IQueryable<SampleRow> Newest(IQueryable<Sample> samples, SampleQuery query, int take, int maxBytes = MaxCiphertextBytes) =>
         Columns(samples
             .Where(s => s.Type == query.Type && s.StartUs >= query.FromUs && s.StartUs < query.BeforeUs)
             .Where(s => query.AfterUuid == null || s.StartUs < query.AfterUs || (s.StartUs == query.AfterUs && s.Uuid.CompareTo(query.AfterUuid.Value) > 0))
             .OrderByDescending(s => s.StartUs).ThenBy(s => s.Uuid)
-            .Take(take));
+            .Take(take), maxBytes);
 
-    private static IQueryable<SampleRow> Columns(IQueryable<Sample> samples) =>
+    private static IQueryable<SampleRow> Columns(IQueryable<Sample> samples, int maxBytes = MaxCiphertextBytes) =>
         samples.Select(s => new SampleRow(
             s.Uuid,
             s.Type,
@@ -226,8 +260,8 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             s.PayloadVersion,
             s.DataKeyId,
             s.Nonce,
-            s.Ciphertext!.Length <= MaxCiphertextBytes ? s.Ciphertext : null,
-            s.Ciphertext!.Length > MaxCiphertextBytes));
+            s.Ciphertext!.Length <= maxBytes ? s.Ciphertext : null,
+            s.Ciphertext!.Length > maxBytes));
 
     private static IQueryable<Sample> Live(IQueryable<Sample> samples, Guid userId) =>
         samples.AsNoTracking().Where(s => s.UserId == userId && s.DeletedAt == null && s.Ciphertext != null);
