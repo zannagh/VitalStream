@@ -60,26 +60,21 @@ internal sealed class ApiTransport(HttpClient http, Uri baseAddress, string toke
             {
                 if (response.StatusCode != HttpStatusCode.TooManyRequests || attempt >= settings.MaxRetries)
                 {
-                    throw Failure(method, path, response.StatusCode);
+                    var body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                    throw Failure(method, path, response.StatusCode, body.Length == 0);
                 }
 
-                await Task.Delay(Delay(response, attempt), cancellationToken).ConfigureAwait(false);
+                await settings.Sleep(settings.DelayFor(attempt, response.Headers.RetryAfter?.Delta), cancellationToken).ConfigureAwait(false);
             }
         }
     }
 
-    private static VitalStreamApiException Failure(HttpMethod method, string path, HttpStatusCode status)
+    private static VitalStreamApiException Failure(HttpMethod method, string path, HttpStatusCode status, bool emptyBody)
     {
         var shown = path.Split('?')[0];
         var message = string.Create(CultureInfo.InvariantCulture, $"VitalStream answered {(int)status} to {method} /api/v1/{shown}.");
-        return status == HttpStatusCode.Gone && shown == "changes" ? new ChangeCursorExpiredException(message) : new VitalStreamApiException(status, message);
-    }
-
-    private TimeSpan Delay(HttpResponseMessage response, int attempt)
-    {
-        var named = response.Headers.RetryAfter?.Delta;
-        var grown = settings.FirstRetryDelay * Math.Pow(2, attempt);
-        var delay = named ?? grown;
-        return delay > settings.MaxRetryDelay ? settings.MaxRetryDelay : delay;
+        return status == HttpStatusCode.Gone && shown == "changes"
+            ? new ChangeCursorExpiredException(message)
+            : new VitalStreamApiException(status, message) { EmptyBody = emptyBody };
     }
 }

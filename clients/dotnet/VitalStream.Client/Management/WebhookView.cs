@@ -3,12 +3,12 @@
 
 namespace VitalStream.Client.Management;
 
-/// <summary>A webhook as the management API lists it.</summary>
+/// <summary>A webhook as the management API lists it. <c>PublicKey</c> is the receiver's raw public key.</summary>
 public sealed record WebhookView(
     Guid Id,
     string Name,
     string Url,
-    string? PublicKey,
+    byte[]? PublicKey,
     IReadOnlyList<string> Groups,
     string? CreatedByKey,
     string State,

@@ -75,12 +75,17 @@ public sealed class VitalStreamClient
                 yield return record;
             }
 
+            if (page.NextCursor is not null && page.NextCursor == cursor)
+            {
+                throw new VitalStreamApiException("The sample pages did not advance: the server sent the same cursor again.");
+            }
+
             cursor = page.NextCursor;
         }
         while (cursor is not null);
     }
 
-    /// <summary>One sample; null when there is none with that id (404).</summary>
+    /// <summary>One sample; null when the API says there is none with that id (its 404 without a body). Any other 404 throws.</summary>
     public async Task<OpenedRecord?> GetSampleAsync(Guid uuid, CancellationToken cancellationToken = default)
     {
         try
@@ -88,7 +93,7 @@ public sealed class VitalStreamClient
             var page = await transport.GetAsync(SamplePath(uuid), ClientJsonContext.Default.SamplePageBody, cancellationToken).ConfigureAwait(false);
             return opener.Open(page.Keys, page.Records).FirstOrDefault();
         }
-        catch (VitalStreamApiException exception) when (exception.StatusCode == HttpStatusCode.NotFound)
+        catch (VitalStreamApiException exception) when (exception is { StatusCode: HttpStatusCode.NotFound, EmptyBody: true })
         {
             return null;
         }
@@ -112,6 +117,11 @@ public sealed class VitalStreamClient
         do
         {
             page = await GetChangesAsync(cursor, MaxPageSize, cancellationToken).ConfigureAwait(false);
+            if (page.HasMore && (string.IsNullOrEmpty(page.NextCursor) || page.NextCursor == cursor))
+            {
+                throw new VitalStreamApiException("The change feed did not advance: more changes, but no new cursor.");
+            }
+
             yield return page;
             cursor = page.NextCursor;
         }

@@ -1,6 +1,8 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json.Serialization;
+
 namespace VitalStream.Client.Api;
 
 /// <summary>A sample to write through the owner's phone; needs a credential with a write scope.</summary>
@@ -11,4 +13,11 @@ namespace VitalStream.Client.Api;
 /// <param name="Value">The quantity, or a category's raw value.</param>
 /// <param name="Unit">The type's one accepted unit for a quantity; null for a category.</param>
 /// <param name="CycleStart">Only for menstrual flow: whether the sample begins a cycle.</param>
-public sealed record WriteRequest(string IdempotencyKey, string Type, long StartUs, long EndUs, double Value, string? Unit = null, bool? CycleStart = null);
+public sealed record WriteRequest(
+    string IdempotencyKey,
+    string Type,
+    long StartUs,
+    long EndUs,
+    double Value,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Unit = null,
+    bool? CycleStart = null);
