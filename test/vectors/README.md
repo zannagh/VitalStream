@@ -9,6 +9,12 @@ key wraps, key manifests, write-queue items and fingerprint words.
 Not part of suite VS1: for each writable quantity type, the unit of the write catalogue and the unit the phone stores
 an uploaded sample in. The data page shows the stored one. Tests on both sides check the file.
 
+## Context locations (`vs1/context-location.json`)
+
+The exact plaintext the phone seals for each location source, padded to 448 bytes, with its type and group, and the
+title and text the web pages show for it. The Swift tests build each payload and compare bytes; the C# tests read each
+one back.
+
 ## Fingerprint words (`vs1/fingerprint-words.json`)
 
 At first pairing the web page and the phone show the identity key's fingerprint as eight words, which the person

@@ -6,7 +6,9 @@ tick box (with a confirmation, like workout routes) to read each of them.
 
 | Group | Types | Sealed content |
 | --- | --- | --- |
-| `location` | `VitalStreamContextLocation` | latitude, longitude (rounded to about a metre), accuracy, source (significant change, visit arrival or departure, Wi-Fi change) |
+| `location` | `VitalStreamContextLocation` | latitude, longitude (rounded to about a metre), accuracy, source (significant change, region exit, Wi-Fi change) |
+| `location` | `VitalStreamContextVisit` | the same fields, source visit arrival or departure |
+| `location` | `VitalStreamContextTrack` | the same fields, source activity, and when known the activity (walking, running, cycling, driving) and the speed (0.1 m/s) |
 | `device` | `VitalStreamContextWifi` | Wi-Fi connected or disconnected, with the network's name (only if the per-phone toggle is on) or a stable id |
 | `device` | `VitalStreamContextCharging` | charging started or stopped |
 
@@ -24,7 +26,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - Charging changes are recorded when the app runs or wakes, comparing with the last state it saw.
 - The phone records only while its toggle is on **and** the last verified manifest lists the two groups; it checks that
   before recording and before sending. When the manifest drops them, recording stops and the unsent log is erased.
-- Events wait in one file on the phone (readable after first unlock, not backed up, 21 days and 5,000 events at most;
+- Events wait in one file on the phone (readable after first unlock, not backed up, 21 days and 20,000 events at most, track points dropped first and visits last;
   event numbers are never reused, even after a wipe or an unreadable file; nothing older than 21 days is sent). They are sealed and sent with the normal sync, dropped from the
   file once acknowledged, and follow "Upload over mobile data": they are small, so they go on cellular unless that
   setting is Off.
@@ -94,11 +96,11 @@ the content security policy beyond the tile images, and decides itself what is r
 
 ## SECURITY
 
-**What the server sees.** Group (`location` or `device`), event type (`VitalStreamContextLocation`, `…Wifi`,
-`…Charging`), the time rounded down to the minute (the exact time is inside the sealed record), upload time, and one
+**What the server sees.** Group (`location` or `device`), event type (`VitalStreamContextLocation`, `…Visit`,
+`…Track`, `…Wifi`, `…Charging`), the time rounded down to the minute (the exact time is inside the sealed record), upload time, and one
 fixed size: every context event is padded to the same length before sealing. It does not see coordinates, accuracy, networks,
 names or whether a Wi-Fi event is a connect or disconnect; those are inside the sealed payload. The type tells it that
-a Wi-Fi or charging event happened, and timing leaks routine (when a phone leaves Wi-Fi). While the web session is
+a Wi-Fi or charging event happened, and which minutes hold a visit, a track point or another location, and timing leaks routine (when a phone leaves Wi-Fi). While the web session is
 unlocked the server holds the plaintext for the pages and API reads that decrypt, as with health data (design D2).
 
 **What the tile server sees** (only when the operator sets a tile source, off by default, and the viewer taps "Load map
@@ -111,7 +113,7 @@ nothing goes through the VitalStream server. Any cookies the browser itself hold
 rules allow. The tile server's own privacy policy and logs apply.
 
 **Retention.** On the phone: unsent events stay for 21 days (inside the 23 days a deletion's tombstone lasts at least: 30 days, minus the undo window deletion skips, so nothing
-is resent after its tombstone is gone) or until 5,000 newer ones push them out; sent ones are dropped; erased at once when the feature is turned off or the phone is unpaired. On the
+is resent after its tombstone is gone) or until the log holds 20,000 newer ones (track points go first, visits last); sent ones are dropped; erased at once when the feature is turned off or the phone is unpaired. On the
 server: kept until the owner deletes it; deletion drops the ciphertext within an hour and the tombstone after 30 days.
 Backups keep it for up to 30 days like all deleted data.
 

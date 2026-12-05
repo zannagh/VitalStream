@@ -86,7 +86,7 @@ else if (events is not null)
 </details>
 
 @code {
-    private static readonly string[] Types = ["VitalStreamContextLocation", "VitalStreamContextWifi", "VitalStreamContextCharging"];
+    private static readonly string[] Types = [.. DayLocationReader.LocationTypes, "VitalStreamContextWifi", "VitalStreamContextCharging"];
 
     private IReadOnlyList<DecryptedSample>? events;
     private DayLocations? locations;
@@ -182,7 +182,8 @@ else if (events is not null)
                 }
 
                 newest = found.StartUs is { } start && (newest is null || start > newest) ? start : newest;
-                if (type == Types[0] && newest is not null)
+                // The newest position decides the day; device events only when there is none.
+                if (type == DayLocationReader.LocationTypes[^1] && newest is not null)
                 {
                     break;
                 }

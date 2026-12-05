@@ -58,6 +58,16 @@ struct JSON: @unchecked Sendable {
         }
     }
 
+    /// A JSON number.
+    var double: Double {
+        get throws {
+            guard let number = value as? NSNumber, !(value is Bool) else {
+                throw VectorError.missing
+            }
+            return number.doubleValue
+        }
+    }
+
     /// An int64 given as a decimal string or a JSON number.
     var int64: Int64 {
         get throws {
