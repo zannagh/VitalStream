@@ -204,7 +204,7 @@ for the next manifest.
 **A phone clock a year fast.** The phone asks the owner, because the server's time differs; an owner who says yes
 signs a manifest a year ahead. The server refuses it, and the phone keeps signing on top of it, asking each time. While
 the clock is still wrong nothing can be corrected. Once the clock is right, the phone signs only a correction, and sends
-the waiting manifests with it. The server must take such a run as a whole, by the correction rules above.
+the waiting manifests with it. The server takes such a run as a whole, by the correction rules above (see "The server").
 
 **Good manifests first.** A correction run holds only future-dated manifests and the correction, as every verifier
 checks it as a whole. If manifests that are not future-dated wait before the future ones, the phone refuses to correct
@@ -249,7 +249,7 @@ instead of signing a correction no device would accept.
 
 - **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The server
   takes at most 32 new manifests per account in any 24 hours.
-- **A reset does not clear a phone chain yet.** The server's reset removes server-made keys only. An account whose phone
+- **A reset does not clear a phone chain yet; that stays for the recovery path.** The server's reset removes server-made keys only. An account whose phone
   holds the keys keeps its stored chain and pin, and the anchor keeps its head, so it gets neither a "no manifest" answer
   nor a new genesis until the recovery path clears both.
 - **The start check does not count phone chains.** It notices a missing anchor file from accounts with server-made
@@ -349,11 +349,29 @@ proposing a genesis happen under one anchor lock, so two genesis requests cannot
 A change for cause carries the owner's agreement in the phone's signature, so the server stores it without asking again.
 
 A first request whose commit failed after the anchor recorded its genesis as proposed may be sent again with the same
-bytes: the same genesis (the same counter, hash and pin hash) is taken, any other one is not. A reset clears the opt-in,
+bytes: the same genesis (the same counter, hash and pin hash) is taken, any other one is not. **For the phone:** a genesis
+retry must resend the genesis alone, byte-identical, never with manifests signed after it; a run that started with a
+genesis and ended with a correction is resent as the same run, byte-identical. Anything else names another head than the
+one the anchor holds, and gets 503 until the recovery path. A reset clears the opt-in,
 so a genesis after a reset needs an opt-in recorded after it. Only the newest stored manifest is served, since only it
 is vouched for by the anchor; an older one must be checked against the chain up to the anchored newest one before
 anything ever serves it.
-A time correction is refused here; correction runs come next.
+
+**Correction runs.** The server splits the manifests it does not store yet exactly as the phone splits its waiting list
+(shared vector `vs1/manifest-segments.json`): a time correction ends a segment that holds every manifest since the
+previous correction, and every manifest after the last correction is a segment of its own. So `[F2, C3, G4]` is one run
+and one good manifest, and `[F1, C1, F2, C2]` two runs. Each segment is checked in order against the pin the one before
+left: a run as a whole by the correction rules (Rule 2), a single manifest by the ordinary rules. All of them are stored in
+one transaction, and nothing is if any segment fails. A run may also start with the account's genesis, under the same
+conditions as a single genesis (the anchor holds no manifest and an opt-in is recorded). The phone signs a correction
+only after its owner saw the run and agreed, so the server takes that signature as the agreement. A future-dated manifest
+outside a run gets `ClockAhead`; a run the correction rules refuse gets their reason, such as `BadCorrection`.
+
+**Two clocks.** Whether a manifest in a run is future-dated is measured against the correction's own time, so every
+verifier decides it the same way, whatever its clock. `ClockAhead` is measured against the clock of the one checking: on
+the server, the server's. So the server takes a manifest up to a day ahead of its own clock as on time, and a later
+correction may still re-date it, if it is more than a day after that correction. Every verifier does the same: a
+manifest once accepted as on time can be re-dated by a later correction.
 
 ## Test vectors
 
@@ -364,3 +382,5 @@ A third implementation writes both files. Each refused manifest names its reason
 - `vs1/no-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/no_manifest.py`
 - `vs1/phone-pin.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_pin.py`. The pin as
   bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.
+- `vs1/manifest-segments.json`: `uv run --no-project --with cryptography python test/vectors/tools/manifest_segments.py`.
+  How waiting manifests split into runs and single steps; the phone and the server both check it.

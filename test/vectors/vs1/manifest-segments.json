@@ -1,0 +1,16 @@
+{
+  "description": "How a list of phone-signed manifests, oldest first, splits into the steps every verifier checks. changes are the manifests' change numbers (5 is a time correction). A correction ends a segment that holds every manifest since the previous correction; every manifest after the last correction is a segment of its own. segments lists the indexes of each segment in order.",
+  "cases": [
+    {"name": "one manifest", "changes": [0], "segments": [[0]]},
+    {"name": "good manifests one by one", "changes": [0, 0, 3], "segments": [[0], [1], [2]]},
+    {"name": "genesis alone", "changes": [1], "segments": [[0]]},
+    {"name": "one run", "changes": [0, 0, 5], "segments": [[0, 1, 2]]},
+    {"name": "a correction alone", "changes": [5], "segments": [[0]]},
+    {"name": "a run, then a good manifest", "changes": [0, 5, 0], "segments": [[0, 1], [2]]},
+    {"name": "two runs", "changes": [0, 5, 0, 5], "segments": [[0, 1], [2, 3]]},
+    {"name": "two corrections in a row", "changes": [0, 5, 5], "segments": [[0, 1], [2]]},
+    {"name": "a run starting with the genesis, then good ones", "changes": [1, 0, 5, 0, 4], "segments": [[0, 1, 2], [3], [4]]},
+    {"name": "a run of the longest length", "changes": [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5], "segments": [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]]},
+    {"name": "good manifests after two runs", "changes": [0, 0, 5, 3, 5, 0, 0], "segments": [[0, 1, 2], [3, 4], [5], [6]]}
+  ]
+}

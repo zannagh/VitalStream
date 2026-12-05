@@ -85,11 +85,16 @@ enum PhoneManifestSlotRules {
     /// Splits `run` into single manifests and corrections. A correction takes every manifest since the one before it, as
     /// every verifier checks such a run as a whole.
     private static func segments(_ run: [Data]) throws -> [[Data]] {
-        var parts: [[Data]] = []
-        var held: [Data] = []
-        for signed in run {
-            held.append(signed)
-            if try SignedPhoneManifest(parsing: signed).manifest.change == .timeCorrection {
+        try segments(run) { try SignedPhoneManifest(parsing: $0).manifest.change == .timeCorrection }
+    }
+
+    /// The same split for any items, as the server splits a request (shared vector `vs1/manifest-segments.json`).
+    static func segments<Item>(_ items: [Item], isCorrection: (Item) throws -> Bool) rethrows -> [[Item]] {
+        var parts: [[Item]] = []
+        var held: [Item] = []
+        for item in items {
+            held.append(item)
+            if try isCorrection(item) {
                 parts.append(held)
                 held = []
             }
