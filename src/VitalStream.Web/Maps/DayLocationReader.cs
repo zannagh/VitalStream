@@ -8,13 +8,21 @@ namespace VitalStream.Web.Maps;
 
 /// <summary>
 /// Reads a whole day of location records for the map, a page at a time through <see cref="SampleBrowser"/>, so under the
-/// same unlocked-session rule as the page's list.
+/// same unlocked-session rule as the page's list. Track points are read last, so a day too full for the map loses
+/// them first.
 /// </summary>
 public static class DayLocationReader
 {
     public const string LocationType = "VitalStreamContextLocation";
 
+    public const string VisitType = "VitalStreamContextVisit";
+
+    public const string TrackType = "VitalStreamContextTrack";
+
     public const int MaxRecords = 10 * SampleBrowser.MaxRows;
+
+    /// <summary>The types that hold positions, in the order they are read.</summary>
+    public static readonly IReadOnlyList<string> LocationTypes = [LocationType, VisitType, TrackType];
 
     /// <summary>The locations of the records starting in the range, or null when the session is locked.</summary>
     public static async Task<DayLocations?> ReadAsync(
@@ -22,7 +30,31 @@ public static class DayLocationReader
     {
         ArgumentNullException.ThrowIfNull(browser);
         var records = new List<DecryptedSample>();
-        var query = new SampleQuery(LocationType, fromUs, beforeUs);
+        var more = false;
+        foreach (var type in LocationTypes)
+        {
+            if (records.Count >= MaxRecords)
+            {
+                more = true;
+                break;
+            }
+
+            if (await ReadTypeAsync(browser, userId, sessionId, new SampleQuery(type, fromUs, beforeUs), records, cancellationToken) is not { } typeMore)
+            {
+                return null;
+            }
+
+            more |= typeMore;
+        }
+
+        var points = records.Select(ContextEventText.PointOf).OfType<LocationPoint>().OrderBy(p => p.AtUs).ToList();
+        return new DayLocations(points, records.Count - points.Count, more);
+    }
+
+    // Adds one type's records to the day's, while the budget lasts; null when the session is locked, else whether more remain.
+    private static async Task<bool?> ReadTypeAsync(
+        SampleBrowser browser, Guid userId, Guid sessionId, SampleQuery query, List<DecryptedSample> records, CancellationToken cancellationToken)
+    {
         bool more;
         do
         {
@@ -41,7 +73,6 @@ public static class DayLocationReader
         }
         while (more && records.Count < MaxRecords);
 
-        var points = records.Select(ContextEventText.PointOf).OfType<LocationPoint>().OrderBy(p => p.AtUs).ToList();
-        return new DayLocations(points, records.Count - points.Count, more);
+        return more;
     }
 }

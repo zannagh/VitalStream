@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keyAction } from "../../src/VitalStream.Web/wwwroot/js/map/input.js";
 import { createLayer } from "../../src/VitalStream.Web/wwwroot/js/map/layer.js";
-import { describe, hit, readPoints } from "../../src/VitalStream.Web/wwwroot/js/map/points.js";
+import { describe, hit, isTrackLeg, readPoints } from "../../src/VitalStream.Web/wwwroot/js/map/points.js";
 import {
   fit, latitudeOf, metresPerPixel, pan, project, projectAll, scaleBar, tileUrl, toScreen, toWorld, visibleTiles, zoomAt,
 } from "../../src/VitalStream.Web/wwwroot/js/map/tiles.js";
@@ -128,6 +128,13 @@ test("points are read from the page's list and described; the topmost near one i
   assert.equal(describe(points, 0), "Point 1 of 1: 1970-01-01 00:00:01 UTC, left, accuracy unknown.");
   assert.equal(hit([[0, 0], [5, 0], [100, 100]], [3, 0]), 1);
   assert.equal(hit([[0, 0]], [30, 30]), -1);
+});
+
+test("track points and region exits are described, and only legs between two track points are track legs", () => {
+  const points = ["significantChange", "activity", "activity", "regionExit"].map((kind) => ({ kind, accuracy: 5, time: "t" }));
+  assert.equal(describe(points, 1), "Point 2 of 4: t, track point, within 5 m.");
+  assert.equal(describe(points, 3), "Point 4 of 4: t, left the area, within 5 m.");
+  assert.deepEqual([0, 1, 2].map((i) => isTrackLeg(points, i)), [false, true, false]);
 });
 
 test("browser shortcuts are left alone", () => {

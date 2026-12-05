@@ -5,7 +5,8 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
     /// Nothing older is sent. Shorter than the shortest life of a tombstone on the server: 30 days, of which deleting
     /// context data uses up the 7-day undo window at once, which leaves 23.
     public static let retention: TimeInterval = 21 * 24 * 3600
-    public static let capacity = 5_000
+    /// About 55 hours of Detailed tracking. When full, track points go first and visits last.
+    public static let capacity = 20_000
 
     private let url: URL
     private let now: @Sendable () -> Date
@@ -30,7 +31,7 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
             next.sequence = stored.last
             stored.events.append(next)
             let oldest = now().addingTimeInterval(-Self.retention)
-            stored.events = Array(stored.events.filter { $0.time >= oldest }.suffix(Self.capacity))
+            stored.events = Self.pruned(stored.events.filter { $0.time >= oldest }, to: Self.capacity)
             save(stored)
         }
     }
@@ -60,6 +61,31 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
             var stored = load()
             stored.events = []
             save(stored)
+        }
+    }
+
+    /// At most `capacity` events: the oldest track points are dropped first, then the oldest other events, and visits
+    /// only when nothing else is left. The order is kept.
+    static func pruned(_ events: [ContextEvent], to capacity: Int) -> [ContextEvent] {
+        var excess = events.count - capacity
+        guard excess > 0 else {
+            return events
+        }
+        var dropped = Set<Int>()
+        for rank in 0..<3 {
+            for (index, event) in events.enumerated() where excess > 0 && pruneRank(of: event) == rank {
+                dropped.insert(index)
+                excess -= 1
+            }
+        }
+        return events.enumerated().filter { !dropped.contains($0.offset) }.map(\.element)
+    }
+
+    private static func pruneRank(of event: ContextEvent) -> Int {
+        switch event.type {
+        case ContextEvent.trackType: 0
+        case ContextEvent.visitType: 2
+        default: 1
         }
     }
 

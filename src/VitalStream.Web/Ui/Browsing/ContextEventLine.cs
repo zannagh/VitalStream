@@ -36,7 +36,7 @@ public sealed record ContextEventLine(DateTimeOffset At, string Title, string De
             var accuracy = point.AccuracyMeters is { } meters
                 ? string.Create(CultureInfo.InvariantCulture, $", within {Math.Round(meters)} m")
                 : string.Empty;
-            var place = string.Create(CultureInfo.InvariantCulture, $"{point.Latitude:0.00000}, {point.Longitude:0.00000}{accuracy}");
+            var place = string.Create(CultureInfo.InvariantCulture, $"{point.Latitude:0.00000}, {point.Longitude:0.00000}{accuracy}{point.Motion}");
             return new ContextEventLine(at, TitleOf(point.Kind), place, point.Kind) { Offset = offset };
         }
 
@@ -57,6 +57,8 @@ public sealed record ContextEventLine(DateTimeOffset At, string Title, string De
         "visitArrival" => "Arrived",
         "visitDeparture" => "Left",
         "wifiChange" => "Location at a Wi-Fi change",
+        "activity" => "Track point",
+        "regionExit" => "Left the area",
         _ => "Location",
     };
 }

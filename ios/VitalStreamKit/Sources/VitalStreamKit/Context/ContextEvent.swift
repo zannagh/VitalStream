@@ -2,10 +2,14 @@ import Foundation
 
 /// A location point or device event recorded on this iPhone, waiting to be sealed with the next sync.
 public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
+    /// Significant changes, region exits and Wi-Fi fixes.
     public static let locationType = "VitalStreamContextLocation"
+    public static let visitType = "VitalStreamContextVisit"
+    /// Points of an activity session.
+    public static let trackType = "VitalStreamContextTrack"
     public static let wifiType = "VitalStreamContextWifi"
     public static let chargingType = "VitalStreamContextCharging"
-    public static let types = [locationType, wifiType, chargingType]
+    public static let types = [locationType, visitType, trackType, wifiType, chargingType]
 
     public static func isContextType(_ type: String) -> Bool {
         types.contains(type)
@@ -29,6 +33,8 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
 
     public var type: String {
         switch (location, device?.event) {
+        case let (location?, _) where location.isVisit: Self.visitType
+        case let (location?, _) where location.source == .activity: Self.trackType
         case (.some, _): Self.locationType
         case (_, .chargingStarted?), (_, .chargingStopped?): Self.chargingType
         default: Self.wifiType

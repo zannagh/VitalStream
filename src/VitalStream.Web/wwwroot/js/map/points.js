@@ -1,6 +1,6 @@
 // The day's points as the page lists them, and what is said about one.
 
-const KINDS = { significantChange: "significant change", visitArrival: "arrived", visitDeparture: "left", wifiChange: "Wi-Fi changed" };
+const KINDS = { significantChange: "significant change", visitArrival: "arrived", visitDeparture: "left", wifiChange: "Wi-Fi changed", activity: "track point", regionExit: "left the area" };
 
 /** The points of the page's list, in its (time) order. */
 export const readPoints = (items) => [...items].map(({ dataset }) => ({
@@ -10,6 +10,9 @@ export const readPoints = (items) => [...items].map(({ dataset }) => ({
   kind: dataset.kind,
   time: dataset.time,
 }));
+
+/** Whether the leg from point `index` to the next one runs between two track points, which the map draws thinner. */
+export const isTrackLeg = (points, index) => points[index]?.kind === "activity" && points[index + 1]?.kind === "activity";
 
 export function describe(points, index) {
   const point = points[index];

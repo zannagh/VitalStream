@@ -117,7 +117,7 @@
       "HKWorkoutRouteTypeIdentifier"
     ],
     "location": [
-      "VitalStreamContextLocation"
+      "VitalStreamContextLocation", "VitalStreamContextVisit", "VitalStreamContextTrack"
     ],
     "device": [
       "VitalStreamContextWifi", "VitalStreamContextCharging"
