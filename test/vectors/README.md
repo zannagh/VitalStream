@@ -34,6 +34,13 @@ phone's slot file holds and the server will store. Pins are described as in `vs1
 encode each accepted pin to the given bytes and read it back; every refused encoding must fail to read, since a reader
 encodes what it read again and refuses any difference.
 
+## Manifest segments (`vs1/manifest-segments.json`)
+
+How a list of phone-signed manifests splits into the steps every verifier checks, written by
+`test/vectors/tools/manifest_segments.py`: a time correction ends a segment holding every manifest since the previous
+correction, and every manifest after the last correction is a segment of its own. The phone splits its waiting list and
+the server a request this way; both test suites check every case.
+
 ## Write-queue items (`vs1/write-item.json`)
 
 The vector fixes the signed message and the signature. The rules below are what the phone must do with every item it

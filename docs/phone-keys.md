@@ -357,14 +357,21 @@ so a genesis after a reset needs an opt-in recorded after it. Only the newest st
 is vouched for by the anchor; an older one must be checked against the chain up to the anchored newest one before
 anything ever serves it.
 
-**Correction runs.** When the manifests the server does not store yet end with a time correction, they are one run, checked
-as a whole by the correction rules (Rule 2): every one of them future-dated against the correction, at most 16 of them,
-the correction keeping their content. The manifests more than a day ahead of the server's clock are taken only this way,
-together with the correction, and are stored with it in one transaction. A run may also start with the account's
-genesis, under the same conditions as a single genesis (the anchor holds no manifest and an opt-in is recorded). The phone signs the correction only
-after its owner saw the run and agreed, so the server takes that signature as the agreement. A correction that is not
-the last of the new manifests is refused (`BadCorrection`), and so is a future-dated manifest sent without one
-(`ClockAhead`).
+**Correction runs.** The server splits the manifests it does not store yet exactly as the phone splits its waiting list
+(shared vector `vs1/manifest-segments.json`): a time correction ends a segment that holds every manifest since the
+previous correction, and every manifest after the last correction is a segment of its own. So `[F2, C3, G4]` is one run
+and one good manifest, and `[F1, C1, F2, C2]` two runs. Each segment is checked in order against the pin the one before
+left: a run as a whole by the correction rules (Rule 2), a single manifest by the ordinary rules. All of them are stored in
+one transaction, and nothing is if any segment fails. A run may also start with the account's genesis, under the same
+conditions as a single genesis (the anchor holds no manifest and an opt-in is recorded). The phone signs a correction
+only after its owner saw the run and agreed, so the server takes that signature as the agreement. A future-dated manifest
+outside a run gets `ClockAhead`; a run the correction rules refuse gets their reason, such as `BadCorrection`.
+
+**Two clocks.** Whether a manifest in a run is future-dated is measured against the correction's own time, so every
+verifier decides it the same way, whatever its clock. `ClockAhead` is measured against the clock of the one checking: on
+the server, the server's. So the server takes a manifest up to a day ahead of its own clock as on time, and a later
+correction may still re-date it, if it is more than a day after that correction. Every verifier does the same: a
+manifest once accepted as on time can be re-dated by a later correction.
 
 ## Test vectors
 
@@ -375,3 +382,5 @@ A third implementation writes both files. Each refused manifest names its reason
 - `vs1/no-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/no_manifest.py`
 - `vs1/phone-pin.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_pin.py`. The pin as
   bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.
+- `vs1/manifest-segments.json`: `uv run --no-project --with cryptography python test/vectors/tools/manifest_segments.py`.
+  How waiting manifests split into runs and single steps; the phone and the server both check it.
