@@ -26,6 +26,9 @@ public static class DayRouteReader
     /// <summary>Records listed per day: every record of <see cref="MaxSeries"/> full series, and some to spare.</summary>
     public const int MaxListed = 3 * SampleBrowser.MaxRows;
 
+    /// <summary>Workout records read for the routes' labels: every one of a busy day, and more.</summary>
+    public const int MaxWorkouts = 5 * SampleBrowser.MaxRows;
+
     /// <summary>How long before the day a route that runs into it may have started.</summary>
     public const long LeadUs = 24L * 3600 * 1_000_000;
 
@@ -68,13 +71,13 @@ public static class DayRouteReader
         }
 
         var workoutQuery = new SampleQuery(WorkoutType, routes.Min(r => r.StartUs) - LeadUs, beforeUs);
-        if (await browser.ReadAsync(userId, sessionId, workoutQuery, cancellationToken) is not { } workouts)
+        if (await PagesAsync(browser, userId, sessionId, workoutQuery, MaxWorkouts, cancellationToken) is not { } workouts)
         {
             return null;
         }
 
         var (thinned, cutDown) = Thin(routes);
-        return new DayRoutes([.. thinned.Select(r => WithWorkout(r, workouts.Samples))], incomplete || cutDown) { FromUs = fromUs, BeforeUs = beforeUs };
+        return new DayRoutes([.. thinned.Select(r => WithWorkout(r, workouts.Listed))], incomplete || cutDown) { FromUs = fromUs, BeforeUs = beforeUs };
     }
 
     /// <summary>The routes the samples hold, oldest first, and whether any of their points are missing.</summary>
@@ -87,10 +90,12 @@ public static class DayRouteReader
         var routes = new List<WorkoutRoute>();
         foreach (var series in chunks.Where(c => c.Chunk is not null).GroupBy(c => c.Chunk!.Series))
         {
-            var parts = series.OrderBy(c => c.Chunk!.Index).ToList();
+            // A chunk index seen twice counts once; a gap in the indexes is a missing chunk.
+            var parts = series.GroupBy(c => c.Chunk!.Index).Select(g => g.First()).OrderBy(c => c.Chunk!.Index).ToList();
             var expected = summaries.FirstOrDefault(s => s.Uuid == series.Key).Summary?.Chunks;
             List<RoutePoint> points = [.. parts.SelectMany(c => c.Chunk!.Points)];
-            incomplete |= parts.Any(c => c.Chunk!.Unreadable > 0) || (expected is { } count && count > parts.Count);
+            incomplete |= parts.Any(c => c.Chunk!.Unreadable > 0) || (expected is { } count && count > parts.Count)
+                || parts[^1].Chunk!.Index != parts.Count - 1;
             if (points.Count > 0)
             {
                 routes.Add(new WorkoutRoute(parts[0].Sample.StartUs, parts.Max(c => c.Sample.EndUs), points));
@@ -129,18 +134,28 @@ public static class DayRouteReader
         return match.Kind is null ? route : route with { Activity = match.Kind, WorkoutSpan = (match.Sample.StartUs, match.Sample.EndUs) };
     }
 
-    // The records of the routes that start from a day before the day to its end, newest first, page by page; null when
-    // the session is locked. Chunks come back sealed, as they are over a view's limit. Cut says some were left out.
-    private static async Task<(List<DecryptedSample> Listed, bool Cut)?> ListAsync(
+    // The records of the routes that start from a day before the day to its end; chunks come back sealed, as they are
+    // over a view's limit.
+    private static Task<(List<DecryptedSample> Listed, bool Cut)?> ListAsync(
         SampleBrowser browser,
         Guid userId,
         Guid sessionId,
         long fromUs,
         long beforeUs,
+        CancellationToken cancellationToken) =>
+        PagesAsync(browser, userId, sessionId, new SampleQuery(RouteType, fromUs - LeadUs, beforeUs), MaxListed, cancellationToken);
+
+    // The query's records, newest first, page by page up to about max; null when the session is locked. Cut says some
+    // were left out.
+    private static async Task<(List<DecryptedSample> Listed, bool Cut)?> PagesAsync(
+        SampleBrowser browser,
+        Guid userId,
+        Guid sessionId,
+        SampleQuery query,
+        int max,
         CancellationToken cancellationToken)
     {
         var listed = new List<DecryptedSample>();
-        var query = new SampleQuery(RouteType, fromUs - LeadUs, beforeUs);
         while (true)
         {
             if (await browser.ReadAsync(userId, sessionId, query, cancellationToken) is not { } page)
@@ -154,7 +169,7 @@ public static class DayRouteReader
                 return (listed, false);
             }
 
-            if (listed.Count >= MaxListed)
+            if (listed.Count >= max)
             {
                 return (listed, true);
             }

@@ -46,6 +46,12 @@ public sealed class Webhook
     /// <summary>Gets or sets the same for track points (<c>VitalStreamContextTrack</c>); null by default.</summary>
     public long? TracksAfter { get; set; }
 
+    /// <summary>
+    /// Gets or sets the same for a workout's start and end (<c>VitalStreamContextWorkout</c>). On for a new hook by
+    /// default; null for every hook made before the type existed, whose receivers have not seen it.
+    /// </summary>
+    public long? WorkoutsAfter { get; set; }
+
     /// <summary>Gets or sets how many minutes records are collected before a message goes (0 to 30); only with track points.</summary>
     public int CollectMinutes { get; set; }
 

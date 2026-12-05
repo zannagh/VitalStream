@@ -95,6 +95,50 @@ public sealed class RouteMapPageTests
     }
 
     [PostgresFact]
+    public async Task ThePhonesWorkoutEvents_AndTheRoute_GiveOneStartAndOneEndRow_AndTheEventsStayOnTheMap()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        (await browser.PostAsync("/account/context/enable")).EnsureSuccessStatusCode();
+        await UploadRouteAsync(host, userId, phone);
+        foreach (var (source, atUs) in new[] { ("workoutStart", Minute), ("workoutEnd", 20 * Minute) })
+        {
+            var payload = $$$"""{"location":{"latitude":0.0401,"longitude":0.002,"accuracyMeters":5,"source":"{{{source}}}"}}""";
+            await UploadAsync(host, userId, phone, "location", DayLocationReader.WorkoutType, payload, atUs, atUs);
+        }
+
+        var page = await ShowAsync(browser);
+
+        Assert.Equal(1, Count(page.Text, "Workout started"));
+        Assert.Equal(1, Count(page.Text, "Workout ended"));
+        Assert.Contains("data-kind=\"workoutStart\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("data-kind=\"workoutEnd\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("Workout route, 00:00 to 00:30, 3 route points", page.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task AWorkoutPastTheFirstPageOfWorkouts_StillNamesItsRoute()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadRouteAsync(host, userId, phone);
+        await UploadAsync(host, userId, phone, "workouts", "HKWorkoutTypeIdentifier", """{"kind":"workout","workoutActivityType":52}""", 0, 40 * Minute);
+        for (var batch = 0; batch < 2; batch++)
+        {
+            var first = (600 + (batch * 120)) * Minute;
+            var (later, key) = await SyntheticBatch.SealAsync(
+                host, userId, [.. Enumerable.Range(0, 110).Select(_ => Guid.NewGuid())], group: "workouts", type: DayRouteReader.WorkoutType,
+                payload: _ => """{"kind":"workout","workoutActivityType":13}""", firstUs: first);
+            using var owned = key;
+            await UploadTests.UploadAsync(phone, later);
+        }
+
+        var page = await ShowAsync(browser);
+
+        Assert.Contains("data-label=\"Walking, 00:00 to 00:40\"", page.Html, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task ALockedSession_ReadsNoRoute()
     {
         await using var host = IdentityHost.Start();

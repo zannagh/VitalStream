@@ -251,6 +251,7 @@ public sealed class WebhookIssuer(
                 SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhooks.Tag(webhook),
                 CreatedBy = webhook.CreatedBy, StartSeq = webhook.StartSeq, Cursor = webhook.StartSeq, CaughtUpAt = webhook.CaughtUpAt,
                 VisitsAfter = webhook.VisitsAfter, MovesAfter = webhook.MovesAfter, TracksAfter = webhook.TracksAfter,
+                WorkoutsAfter = webhook.WorkoutsAfter,
                 CollectMinutes = webhook.CollectMinutes,
             });
             return WebhookOutcome.Done;

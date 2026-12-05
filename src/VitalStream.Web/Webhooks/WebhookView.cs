@@ -5,7 +5,7 @@ namespace VitalStream.Web.Webhooks;
 
 /// <summary>One webhook of the list; never its secret or key material. <see cref="CreatedByKey"/> names the management key
 /// that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.
-/// <c>locationEvents</c> (visit, move, track) and <c>collectMinutes</c> say which location records it sends;
+/// <c>locationEvents</c> (visit, move, track, workout) and <c>collectMinutes</c> say which location records it sends;
 /// null and 0 without the location group. <c>waitingFor</c> is <c>context-unconfirmed</c> while an active webhook with the
 /// location or device group sends no records because the server cannot confirm context data; else null.</summary>
 public sealed record WebhookView(

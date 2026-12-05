@@ -51,7 +51,7 @@ else
                 <p class="map-credit">@Background.Attribution</p>
             }
         </div>
-        <p class="meta">● significant change · ■ arrived · ▲ left · ◆ Wi-Fi changed · • other. A circle shows how exact a point is.</p>
+        <p class="meta">● significant change · ■ arrived · ▲ left · ◆ Wi-Fi changed · • other; a running figure where a workout started, a walking figure where it ended. A circle shows how exact a point is.</p>
         @if (Routes.Routes.Count > 0)
         {
             <p class="meta">A workout route is the thick dashed line, from the running figure where the workout started to the walking figure where it ended.</p>
@@ -126,7 +126,7 @@ else
     private int Hidden => Locations.Points.Count - Shown.Count;
 
     protected override void OnParametersSet() =>
-        Shown = [.. Locations.Points.Where(p => Routes.Covering(p.AtUs) < 0)];
+        Shown = [.. Locations.Points.Where(p => Routes.HoldingBack(p) < 0)];
 
     private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 }

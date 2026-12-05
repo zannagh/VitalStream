@@ -1,6 +1,6 @@
 // The day's points as the page lists them, and what is said about one.
 
-const KINDS = { significantChange: "significant change", visitArrival: "arrived", visitDeparture: "left", wifiChange: "Wi-Fi changed", activity: "track point", regionExit: "left the area" };
+const KINDS = { significantChange: "significant change", visitArrival: "arrived", visitDeparture: "left", wifiChange: "Wi-Fi changed", activity: "track point", regionExit: "left the area", workoutStart: "workout started", workoutEnd: "workout ended" };
 
 /** The points of the page's list, in its (time) order. */
 export const readPoints = (items) => [...items].map(({ dataset }) => ({

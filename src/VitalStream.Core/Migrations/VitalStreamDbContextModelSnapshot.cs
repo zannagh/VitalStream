@@ -1133,6 +1133,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("visits_after");
 
+                    b.Property<long?>("WorkoutsAfter")
+                        .HasColumnType("bigint")
+                        .HasColumnName("workouts_after");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CredentialId")

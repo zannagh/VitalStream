@@ -14,6 +14,18 @@ tick box (with a confirmation, like workout routes) to read each of them.
 
 ## What the phone records
 
+- Workouts: when a workout with a route syncs from Health, the phone records two location events of type
+  `VitalStreamContextWorkout`, source `workoutStart` at the route's first point and `workoutEnd` at its last, at the
+  times of those fixes. They are location data: recorded only while context data is on, also when workout routes are
+  not synced, sealed and padded like every other location event (448 bytes, see
+  `test/vectors/vs1/context-location.json`), and erased with the rest when context data goes off. Only workouts that
+  start after recording was seen on count; their ids come from the route's own HealthKit id by a keyed hash, so a
+  resend is refused. A route is never read whole: only its fixes within 10 minutes of its start and of its end are
+  asked for. A route Health gives short or not in time is tried again on the next syncs, three times in all, and then
+  left out; the others go on. A route deleted in Health (with its workout) sends deletions of both events.
+- Turning context data on asks Health for workout route read access alone (nothing else, and no sync starts before the
+  owner agreed to syncing). Someone who had context data on before sees a row in its settings to allow it while Health
+  was never asked.
 - Location: significant location changes and visit monitoring (the battery-friendly way), plus one fix when the Wi-Fi
   network changes. That is the **Battery saver** preset, the default.
 - Other presets (Balanced, Detailed during activity, custom; Settings → Location detail) add activity sessions. A
@@ -113,8 +125,15 @@ A route's summary and chunks all carry the series' start and end, so the page li
 stay sealed: they are over a view's 8 KiB) and reads each series whole, its chunks in their order, at most 65 records
 of up to 64 KiB each per read. A day shows up to 8 routes and 12,000 points; past that every route is thinned evenly,
 first and last points kept. The map says "incomplete" only when something was left out: by that budget, by the phone
-(`omitted`), a missing chunk, or as unreadable. Route coordinates are never logged. Workout start and end as events of
-the location webhook are not part of this yet.
+(`omitted`), a missing chunk (also a gap in the chunk numbers; a chunk sent twice counts once), or as unreadable.
+Route coordinates are never logged.
+
+The phone's own workout events (above) show with the same figures, on the map and in the timeline, and are never
+hidden by a route's window. An event belongs to the route whose workout window (with a minute's slack) holds it, of
+several the one whose start or end is nearest, so back-to-back workouts never take each other's events. It is then
+that route's "Workout started" or "Workout ended" row and carries its detail, so there is never a second row; the route
+adds a row of its own only for an end the phone has no event for. Without a route (routes not synced, or the routes group off) they are rows of their own with their
+position.
 
 **The background is off by default**: points are drawn on a plain surface, and the browser asks nobody for anything.
 The operator may set a tile source. Even then no image is requested until the viewer taps "Load map images", on each

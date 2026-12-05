@@ -19,10 +19,13 @@ public static class DayLocationReader
 
     public const string TrackType = "VitalStreamContextTrack";
 
+    /// <summary>A workout's start and end, which the phone records at the first and last point of its route.</summary>
+    public const string WorkoutType = "VitalStreamContextWorkout";
+
     public const int MaxRecords = 10 * SampleBrowser.MaxRows;
 
     /// <summary>The types that hold positions, in the order they are read.</summary>
-    public static readonly IReadOnlyList<string> LocationTypes = [VisitType, LocationType, TrackType];
+    public static readonly IReadOnlyList<string> LocationTypes = [VisitType, WorkoutType, LocationType, TrackType];
 
     /// <summary>The locations of the records starting in the range, or null when the session is locked.</summary>
     public static async Task<DayLocations?> ReadAsync(
