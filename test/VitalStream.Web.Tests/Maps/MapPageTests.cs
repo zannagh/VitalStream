@@ -43,6 +43,23 @@ public sealed class MapPageTests
     }
 
     [PostgresFact]
+    public async Task VisitsAndTrackPoints_AreOnTheMapAndInTheList_WithTheirLabels()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        await UploadAsync(host, userId, browser, phone);
+        await UploadOneAsync(host, userId, phone, "VitalStreamContextVisit", "\"source\":\"visitDeparture\"");
+        await UploadOneAsync(host, userId, phone, "VitalStreamContextTrack", "\"source\":\"activity\",\"activityKind\":\"cycling\",\"speed\":4.2");
+
+        var page = await ShowAsync(browser);
+
+        Assert.Contains("data-kind=\"visitDeparture\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("data-kind=\"activity\"", page.Html, StringComparison.Ordinal);
+        Assert.Contains("Track point", page.Text, StringComparison.Ordinal);
+        Assert.Contains("cycling, 4.2 m/s", page.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task ALockedSession_AndAnotherAccount_GetNoPoints()
     {
         await using var host = IdentityHost.Start(On);
@@ -196,6 +213,19 @@ public sealed class MapPageTests
             group: "location",
             type: "VitalStreamContextLocation",
             payload: i => $$$"""{"location":{"latitude":{{{Latitude}}},"longitude":-30.5,"accuracyMeters":25,"source":"{{{sources[i]}}}"}}""");
+        using var owned = dataKey;
+        await UploadTests.UploadAsync(phone, batch);
+    }
+
+    private static async Task UploadOneAsync(IdentityHost host, Guid userId, SyntheticPhone phone, string type, string fields)
+    {
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(
+            host,
+            userId,
+            [Guid.NewGuid()],
+            group: "location",
+            type: type,
+            payload: _ => $$$"""{"location":{"latitude":0.002,"longitude":-30.5,"accuracyMeters":10,{{{fields}}}}}""");
         using var owned = dataKey;
         await UploadTests.UploadAsync(phone, batch);
     }

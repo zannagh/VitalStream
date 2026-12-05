@@ -1,7 +1,8 @@
 // Draws the map on a canvas: tiles or a plain surface, the accuracy circles, the line in time order and the points.
+import { isTrackLeg } from "./points.js";
 import { latitudeOf, metresPerPixel, scaleBar, visibleTiles } from "./tiles.js";
 
-const ON_TILES = { surface: "#e8eeee", ink: "#102326", halo: "#ffffff", line: "#0b4f8a", significantChange: "#0b4f8a", visitArrival: "#116b2b", visitDeparture: "#a34100", wifiChange: "#6b2d91", other: "#444444" };
+const ON_TILES = { surface: "#e8eeee", ink: "#102326", halo: "#ffffff", line: "#0b4f8a", significantChange: "#0b4f8a", visitArrival: "#116b2b", visitDeparture: "#a34100", wifiChange: "#6b2d91", activity: "#0b4f8a", regionExit: "#a34100", other: "#444444" };
 
 /** The colours: fixed ones on tiles, which are light in either theme, else the theme's own. */
 export function colours(canvas, tiled) {
@@ -12,7 +13,7 @@ export function colours(canvas, tiled) {
   const style = getComputedStyle(canvas);
   const named = (name) => style.getPropertyValue(name).trim();
   const accent = named("--accent");
-  return { ...ON_TILES, surface: named("--surface"), ink: named("--ink"), halo: named("--surface"), line: accent, significantChange: accent, visitArrival: named("--ok-ink"), visitDeparture: named("--danger"), wifiChange: named("--ink"), other: named("--muted") };
+  return { ...ON_TILES, surface: named("--surface"), ink: named("--ink"), halo: named("--surface"), line: accent, significantChange: accent, visitArrival: named("--ok-ink"), visitDeparture: named("--danger"), wifiChange: named("--ink"), activity: accent, regionExit: named("--danger"), other: named("--muted") };
 }
 
 const SHAPES = {
@@ -29,6 +30,13 @@ const SHAPES = {
     c.lineTo(x + 7, y);
     c.lineTo(x, y + 7);
     c.lineTo(x - 7, y);
+    c.closePath();
+  },
+  activity: (c, x, y) => c.arc(x, y, 2.5, 0, 2 * Math.PI),
+  regionExit: (c, x, y) => {
+    c.moveTo(x, y + 7);
+    c.lineTo(x + 6.5, y - 5);
+    c.lineTo(x - 6.5, y - 5);
     c.closePath();
   },
   other: (c, x, y) => c.arc(x, y, 3.5, 0, 2 * Math.PI),
@@ -86,16 +94,21 @@ function arrow(context, [ax, ay], [bx, by]) {
   context.stroke();
 }
 
-function track(context, { screen, colour }) {
-  for (const [style, width] of [[colour.halo, 5], [colour.line, 2]]) {
+// The line in time order; legs between two track points are thinner and carry no arrow.
+function track(context, { points, screen, colour }) {
+  context.lineCap = "round";
+  for (const [style, width, thin] of [[colour.halo, 5, 3], [colour.line, 2, 1]]) {
     context.strokeStyle = style;
-    context.lineWidth = width;
-    context.beginPath();
-    screen.forEach(([x, y], i) => (i === 0 ? context.moveTo(x, y) : context.lineTo(x, y)));
-    context.stroke();
+    screen.slice(1).forEach((to, i) => {
+      context.lineWidth = isTrackLeg(points, i) ? thin : width;
+      context.beginPath();
+      context.moveTo(...screen[i]);
+      context.lineTo(...to);
+      context.stroke();
+    });
   }
 
-  screen.slice(1).forEach((to, i) => arrow(context, screen[i], to));
+  screen.slice(1).forEach((to, i) => isTrackLeg(points, i) || arrow(context, screen[i], to));
 }
 
 function markers(context, { points, screen, selected, colour }) {

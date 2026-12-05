@@ -8,13 +8,21 @@ namespace VitalStream.Web.Maps;
 
 /// <summary>
 /// Reads a whole day of location records for the map, a page at a time through <see cref="SampleBrowser"/>, so under the
-/// same unlocked-session rule as the page's list.
+/// same unlocked-session rule as the page's list. Visits are read first and track points last, so a day too full for
+/// the map loses track points first and visits last, as the phone's log does.
 /// </summary>
 public static class DayLocationReader
 {
     public const string LocationType = "VitalStreamContextLocation";
 
+    public const string VisitType = "VitalStreamContextVisit";
+
+    public const string TrackType = "VitalStreamContextTrack";
+
     public const int MaxRecords = 10 * SampleBrowser.MaxRows;
+
+    /// <summary>The types that hold positions, in the order they are read.</summary>
+    public static readonly IReadOnlyList<string> LocationTypes = [VisitType, LocationType, TrackType];
 
     /// <summary>The locations of the records starting in the range, or null when the session is locked.</summary>
     public static async Task<DayLocations?> ReadAsync(
@@ -22,26 +30,46 @@ public static class DayLocationReader
     {
         ArgumentNullException.ThrowIfNull(browser);
         var records = new List<DecryptedSample>();
-        var query = new SampleQuery(LocationType, fromUs, beforeUs);
-        bool more;
-        do
+        var more = false;
+        foreach (var type in LocationTypes)
+        {
+            if (await ReadTypeAsync(browser, userId, sessionId, new SampleQuery(type, fromUs, beforeUs), records, cancellationToken) is not { } typeMore)
+            {
+                return null;
+            }
+
+            more |= typeMore;
+        }
+
+        var points = records.Select(ContextEventText.PointOf).OfType<LocationPoint>().OrderBy(p => p.AtUs).ToList();
+        return new DayLocations(points, records.Count - points.Count, more);
+    }
+
+    // Adds one type's records to the day's while the budget lasts. Null when the session is locked, else whether a record
+    // of the type was left out: a full budget still reads one page, to know.
+    private static async Task<bool?> ReadTypeAsync(
+        SampleBrowser browser, Guid userId, Guid sessionId, SampleQuery query, List<DecryptedSample> records, CancellationToken cancellationToken)
+    {
+        while (true)
         {
             if (await browser.ReadAsync(userId, sessionId, query, cancellationToken) is not { } page)
             {
                 return null;
             }
 
-            records.AddRange(page.Samples);
-            more = page.MoreExist && page.Samples.Count > 0;
-            if (more)
+            if (records.Count >= MaxRecords)
             {
-                // A page is in time order, so its first sample is the oldest one read.
-                query = query with { AfterUs = page.Samples[0].StartUs, AfterUuid = page.Samples[0].Uuid };
+                return page.Samples.Count > 0;
             }
-        }
-        while (more && records.Count < MaxRecords);
 
-        var points = records.Select(ContextEventText.PointOf).OfType<LocationPoint>().OrderBy(p => p.AtUs).ToList();
-        return new DayLocations(points, records.Count - points.Count, more);
+            records.AddRange(page.Samples);
+            if (!page.MoreExist || page.Samples.Count == 0)
+            {
+                return false;
+            }
+
+            // A page is in time order, so its first sample is the oldest one read.
+            query = query with { AfterUs = page.Samples[0].StartUs, AfterUuid = page.Samples[0].Uuid };
+        }
     }
 }
