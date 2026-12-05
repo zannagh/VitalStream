@@ -16,6 +16,8 @@ struct ContextDataSection: View {
                     if on {
                         AppServices.shared.context.requestWhenInUse()
                         AppServices.shared.context.apply()
+                        // Workout routes, read only for a workout's start and end: Health asks once.
+                        Task { try? await AppServices.shared.allowNewTypes() }
                     } else {
                         AppServices.shared.context.turnOff()
                     }
@@ -24,7 +26,8 @@ struct ContextDataSection: View {
             Text("""
                 Records where this iPhone is after a significant move or a visit, during walks and rides if you choose \
                 a preset below, when it joins \
-                or leaves a Wi-Fi network, and when it starts or stops charging. It is sealed on this iPhone like your \
+                or leaves a Wi-Fi network, when it starts or stops charging, and where a workout with a route started \
+                and ended (also when routes are not synced). It is sealed on this iPhone like your \
                 health data and sent with the normal sync. It also needs to be turned on for your account on the \
                 server's web page. Turning this off stops recording and erases what has not been sent; what is on the \
                 server stays until you delete it there.

@@ -28,6 +28,7 @@ public sealed class ContextDataTests
     [InlineData(LocationType)]
     [InlineData("VitalStreamContextVisit")]
     [InlineData("VitalStreamContextTrack")]
+    [InlineData("VitalStreamContextWorkout")]
     public async Task ANewAccount_RefusesContextUploads_UntilTheOwnerTurnsThemOn_AndAgainAfterTurningThemOff(string type)
     {
         await using var host = IdentityHost.Start();

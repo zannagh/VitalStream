@@ -67,6 +67,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         rules.turnOff()
         ContextSettings.isEnabled = false
         log.wipe()
+        ContextSettings.workoutMarks.reset()
         ContextSecret.forget()
         ContextSettings.lastCharging = nil
     }

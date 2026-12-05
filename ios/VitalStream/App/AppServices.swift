@@ -70,7 +70,8 @@ final class AppServices {
             device: pairing.deviceSession,
             source: ContextChangeSource(
                 base: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }), log: contextLog,
-                isEnabled: { ContextSettings.isRecording }),
+                isEnabled: { ContextSettings.isRecording },
+                marks: HealthKitWorkoutMarks(store: store, state: ContextSettings.workoutMarks)),
             states: states,
             onRotation: { await notifier.keysRotated() },
             onContextAllowed: { report in
@@ -80,6 +81,7 @@ final class AppServices {
                         // The account turned it off: nothing more is recorded or sent, and nothing recorded is kept.
                         ContextSettings.accountAllows = false
                         contextLog.wipe()
+                        ContextSettings.workoutMarks.reset()
                     },
                     storeOn: { ContextSettings.accountAllows = true },
                     // Starts or stops location and device recording by the stored switches, also when this runs late.

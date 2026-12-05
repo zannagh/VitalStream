@@ -21,12 +21,15 @@
 </p>
 
 @code {
-    /// <summary>The choices: visits only, moves (the default), every update.</summary>
+    /// <summary>
+    /// The choices: visits only, moves (the default), every update. A hook made before workout records existed shows its
+    /// "visit,move" as it is, so saving never adds them unasked.
+    /// </summary>
     public static readonly (string Value, string Text)[] Levels =
     [
         ("visit", "Visits only: arrived and left"),
-        ("visit,move", "Moves: visits, significant changes, leaving an area and Wi-Fi fixes"),
-        ("visit,move,track", "Every update: moves and track points"),
+        ("visit,move,workout", "Moves: visits, significant changes, leaving an area, Wi-Fi fixes and workout start and end"),
+        ("visit,move,track,workout", "Every update: moves and track points"),
     ];
 
     private static readonly int[] Windows = [0, 5, 10, 15, 30];
@@ -35,7 +38,7 @@
     public string Id { get; set; } = string.Empty;
 
     [Parameter]
-    public string Chosen { get; set; } = "visit,move";
+    public string Chosen { get; set; } = "visit,move,workout";
 
     [Parameter]
     public int Collect { get; set; }

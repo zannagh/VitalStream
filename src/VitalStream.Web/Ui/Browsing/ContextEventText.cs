@@ -14,6 +14,12 @@ namespace VitalStream.Web.Ui.Browsing;
 /// </summary>
 public static class ContextEventText
 {
+    /// <summary>The source of the event a phone records at a workout's first route point.</summary>
+    public const string WorkoutStart = "workoutStart";
+
+    /// <summary>The source of the event a phone records at a workout's last route point.</summary>
+    public const string WorkoutEnd = "workoutEnd";
+
     public const string Unreadable = "Not readable";
 
     private const int MaxName = 64;
@@ -103,7 +109,7 @@ public static class ContextEventText
                 ? (exact - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond
                 : sample.StartUs;
             var source = Text(location, "source");
-            var kind = source is "significantChange" or "visitArrival" or "visitDeparture" or "wifiChange" or "activity" or "regionExit"
+            var kind = source is "significantChange" or "visitArrival" or "visitDeparture" or "wifiChange" or "activity" or "regionExit" or WorkoutStart or WorkoutEnd
                 ? source
                 : "other";
             return new LocationPoint(at, latitude, longitude, Accuracy(location), kind) { Activity = Activity(location), Speed = Speed(location) };
@@ -181,6 +187,8 @@ public static class ContextEventText
         "wifiChange" => "Wi-Fi changed",
         "activity" => "track point",
         "regionExit" => "left the area",
+        WorkoutStart => "workout started",
+        WorkoutEnd => "workout ended",
         _ => "other",
     };
 
