@@ -16,13 +16,17 @@ internal sealed class KeyRing : IDisposable
 
     private readonly Dictionary<Guid, OpenedDataKey> dataKeys;
 
-    private KeyRing(Guid userId, Dictionary<Guid, OpenedDataKey> dataKeys)
+    private KeyRing(Guid userId, int openedGroups, Dictionary<Guid, OpenedDataKey> dataKeys)
     {
         UserId = userId;
+        OpenedGroups = openedGroups;
         this.dataKeys = dataKeys;
     }
 
     public Guid UserId { get; }
+
+    /// <summary>Gets how many group keys the private key opened.</summary>
+    public int OpenedGroups { get; }
 
     /// <summary>Opens what it can. Throws only when the private key opens none of the group keys it was given.</summary>
     public static KeyRing Open(SealedKeys keys, byte[] privateKey)
@@ -41,7 +45,7 @@ internal sealed class KeyRing : IDisposable
                 }
             }
 
-            return new KeyRing(keys.UserId, opened);
+            return new KeyRing(keys.UserId, groups.Count, opened);
         }
         finally
         {

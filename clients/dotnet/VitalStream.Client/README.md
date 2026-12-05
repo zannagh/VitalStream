@@ -3,6 +3,46 @@
 Client for the VitalStream API and webhooks. Records arrive sealed (suite VS1); this package opens them with your own
 private key, which never leaves your machine.
 
+## Reading with an API credential
+
+```csharp
+var client = new VitalStreamClient(
+    http, // one HttpClient per process
+    new Uri("https://your-server"),
+    ApiCredential.Parse(Environment.GetEnvironmentVariable("VITALSTREAM_TOKEN")!),
+    ReceiverKey.Parse(File.ReadAllText("vitalstream.key")));
+
+await foreach (var record in client.SamplesAsync("HKQuantityTypeIdentifierStepCount"))
+{
+    // record.Status: Opened (record.Payload is JSON), Deleted, Unavailable or Refused
+}
+
+// The change feed: keep the cursor of each page you handled, and start over on ChangeCursorExpiredException.
+await foreach (var page in client.ChangesAsync(savedCursor))
+{
+    Handle(page.Records);
+    savedCursor = page.NextCursor;
+}
+```
+
+`GetMeAsync`, `GetTypesAsync`, `GetSyncStatusAsync`, `GetSampleAsync`, and with a write scope `WriteAsync`,
+`GetWriteAsync` and `DeleteSampleAsync`. A 429 is retried with a growing delay (`VitalStreamClientOptions`); a 401 never
+is. Errors are `VitalStreamApiException` with the status, and name the path, never the credential.
+
+## Managing webhooks with a management key
+
+```csharp
+var manager = new WebhookManagementClient(
+    http, new Uri("https://your-server"),
+    ManagementKey.Parse(Environment.GetEnvironmentVariable("VITALSTREAM_MANAGEMENT_KEY")!),
+    ReceiverKey.Parse(File.ReadAllText("agent.key")));
+
+var created = await manager.CreateAsync(new WebhookSpec("Home server", "https://hooks.example.com/in", receiverPublicKey, ["activity"]));
+// created.Secret.Reveal() is the signing secret, shown once: move it into the receiver's secret store.
+```
+
+The group keys are opened with the agent's key and locked to the receiver here; VitalStream sees neither.
+
 ## Webhooks
 
 ```csharp
@@ -24,8 +64,9 @@ if (!received.IsRepeat)
 }
 ```
 
-Records come only with keys locked to this webhook's credential; the account is the one of the first message unless
-you pass `userId`. A record that does not verify, is malformed or comes with other keys is `Refused`, and the others
+Records come only with keys locked to this webhook's credential; the account is the one of the first message whose
+group key opens, unless you pass `userId`. That pin lives in the instance (`WebhookReceiver`, `VitalStreamClient`,
+`SealedRecordOpener`): keep one per process, or pass `userId` so a restart cannot pin another account. A record that does not verify, is malformed or comes with other keys is `Refused`, and the others
 still open.
 
 `ReceiverKey.Generate()` makes a key pair: paste `PublicKey` into VitalStream and keep `ExportPrivateKey()` in a file

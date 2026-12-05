@@ -10,9 +10,11 @@ internal static class Vectors
 {
     public static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
-    public static JsonElement Load(string path)
+    public static JsonElement Load(string path) => LoadFile(Path.Combine("vectors", path));
+
+    public static JsonElement LoadFile(string path)
     {
-        using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "vectors", path)));
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, path)));
         return document.RootElement.Clone();
     }
 

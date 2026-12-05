@@ -247,7 +247,8 @@ the encrypted records. Give it only the groups it needs.
 | `GET /api/v1/webhooks/{id}/deliveries` | Delivery log of the last 7 days |
 | `POST /api/v1/webhooks/{id}/deliveries/{deliveryId}/redeliver` | Send again |
 
-Creating one and making a new secret need locked group keys. [`manage.py`](snippets/manage.py) does that:
+Creating one and making a new secret need locked group keys. [`manage.py`](snippets/manage.py) does that, and so does
+`WebhookManagementClient` of the .NET package:
 
 ```sh
 python3 manage.py --server https://your-server --agent-key agent.key --name "Home server" \
