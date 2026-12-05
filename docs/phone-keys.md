@@ -320,3 +320,5 @@ A third implementation writes both files. Each refused manifest names its reason
 - `vs1/phone-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_keys.py`
 - `vs1/key-seal.json`: `uv run --no-project --with cryptography python test/vectors/tools/key_seal.py`
 - `vs1/no-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/no_manifest.py`
+- `vs1/phone-pin.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_pin.py`. The pin as
+  bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.
