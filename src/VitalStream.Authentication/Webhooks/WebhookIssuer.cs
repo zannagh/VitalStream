@@ -115,6 +115,10 @@ public sealed class WebhookIssuer(
                 CaughtUpAt = credential.CreatedAt,
                 CreatedBy = existing is null ? credential.IssuedBy : existing.CreatedBy,
             };
+
+            // A new secret keeps the row's choice; only a new hook takes the spec's.
+            WebhookLocationEvents.Apply(webhook, spec.LocationEvents, spec.CollectMinutes, newest: 0);
+
             webhook.RowMac = webhooks.Tag(webhook);
             return webhook;
         }
@@ -246,6 +250,8 @@ public sealed class WebhookIssuer(
                 Id = webhook.Id, UserId = webhook.UserId, CredentialId = webhook.CredentialId, Url = webhook.Url,
                 SealedSigningKey = webhook.SealedSigningKey, CreatedAt = webhook.CreatedAt, RowMac = webhooks.Tag(webhook),
                 CreatedBy = webhook.CreatedBy, StartSeq = webhook.StartSeq, Cursor = webhook.StartSeq, CaughtUpAt = webhook.CaughtUpAt,
+                VisitsAfter = webhook.VisitsAfter, MovesAfter = webhook.MovesAfter, TracksAfter = webhook.TracksAfter,
+                CollectMinutes = webhook.CollectMinutes,
             });
             return WebhookOutcome.Done;
         }

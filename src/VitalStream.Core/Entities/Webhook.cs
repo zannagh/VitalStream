@@ -33,6 +33,22 @@ public sealed class Webhook
     /// </summary>
     public long ContextSkippedThrough { get; set; }
 
+    /// <summary>
+    /// Gets or sets the change number after which stored visit records (<c>VitalStreamContextVisit</c>) are sent; null
+    /// when the owner chose not to get them. Choosing them again sets it to the newest change then, so records passed
+    /// over are never sent later.
+    /// </summary>
+    public long? VisitsAfter { get; set; }
+
+    /// <summary>Gets or sets the same for moves (<c>VitalStreamContextLocation</c>: significant change, region exit, Wi-Fi fix).</summary>
+    public long? MovesAfter { get; set; }
+
+    /// <summary>Gets or sets the same for track points (<c>VitalStreamContextTrack</c>); null by default.</summary>
+    public long? TracksAfter { get; set; }
+
+    /// <summary>Gets or sets how many minutes records are collected before a message goes (0 to 30); only with track points.</summary>
+    public int CollectMinutes { get; set; }
+
     /// <summary>Gets or sets when the hook last had nothing left to deliver.</summary>
     public DateTimeOffset CaughtUpAt { get; set; }
 

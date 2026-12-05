@@ -79,7 +79,7 @@ internal static class WebhookFlows
         return opened;
     }
 
-    private static async Task<(Guid Id, string Secret)> IssuedAsync(HttpResponseMessage response)
+    internal static async Task<(Guid Id, string Secret)> IssuedAsync(HttpResponseMessage response)
     {
         response.EnsureSuccessStatusCode();
         var created = await response.Content.ReadFromJsonAsync<JsonElement>();

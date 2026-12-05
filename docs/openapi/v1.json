@@ -1138,9 +1138,21 @@
               "$ref": "#/components/schemas/AgentWrap"
             },
             "nullable": true
+          },
+          "locationEvents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "collectMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int32",
+            "nullable": true
           }
         },
-        "description": "A webhook to make. The agent picks `credentialId` and the wrap ids (new random ids), and seals every epoch of each\ngroup's key (from `GET /api/v1/webhooks/keys`) to the receiver's public key itself."
+        "description": "A webhook to make. The agent picks `credentialId` and the wrap ids (new random ids), and seals every epoch of each\ngroup's key (from `GET /api/v1/webhooks/keys`) to the receiver's public key itself. With the location group,\n`locationEvents` picks visit, move and track (visit and move when left out) and `collectMinutes` (0 to 30,\nonly with track) how long records are collected before a message goes."
       },
       "ApiWebhookReissue": {
         "required": [
@@ -1625,9 +1637,21 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "locationEvents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "collectMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int32",
+            "default": 0
           }
         },
-        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered."
+        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.\n    `locationEvents` (visit, move, track) and `collectMinutes` say which location records it sends;\n    null and 0 without the location group."
       },
       "WhoAmIView": {
         "required": [

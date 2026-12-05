@@ -49,18 +49,21 @@ def call(server, method, path, body=None):
         return json.loads(response.read() or b"null")
 
 
-def create(server, private_key_text, name, url, public_key, groups):
+def create(server, private_key_text, name, url, public_key, groups, location_events=None):
     sealed = seal_for(private_key_text, call(server, "GET", "/keys"), public_key, groups)
-    return call(server, "POST", "", {"name": name, "url": url, "publicKey": public_key, "groups": groups, **sealed})
+    choice = {"locationEvents": location_events} if location_events else {}
+    return call(server, "POST", "", {"name": name, "url": url, "publicKey": public_key, "groups": groups, **choice, **sealed})
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Create a webhook. The signing secret goes to a file, not to the screen.")
     for option in ("server", "agent-key", "name", "url", "public-key", "groups", "secret-file"):
         parser.add_argument("--" + option, required=True)
+    parser.add_argument("--location-events", help="With the location group: visit,move,track; visit,move when left out")
     args = parser.parse_args()
+    events = args.location_events.split(",") if args.location_events else None
     with os.fdopen(os.open(args.secret_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as secret_file:
         with open(args.agent_key) as key_file:
-            made = create(args.server, key_file.read(), args.name, args.url, args.public_key, args.groups.split(","))
+            made = create(args.server, key_file.read(), args.name, args.url, args.public_key, args.groups.split(","), events)
         secret_file.write(made["secret"] + "\n")
     print(made["id"])

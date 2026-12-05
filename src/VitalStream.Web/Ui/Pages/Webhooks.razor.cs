@@ -41,6 +41,9 @@ public partial class Webhooks
     [SupplyParameterFromQuery(Name = "log")]
     private Guid? LogId { get; set; }
 
+    [SupplyParameterFromQuery(Name = "location")]
+    private Guid? LocationId { get; set; }
+
     [SupplyParameterFromForm(FormName = "create")]
     private string? Name { get; set; }
 
@@ -64,6 +67,7 @@ public partial class Webhooks
         "resume" => "The webhook sends again, from where it stopped.",
         "ping" => "A test ping was queued. Look at the deliveries in a few seconds.",
         "again" => "It will be sent again in a few seconds.",
+        "location" => "From now on it sends the location records you chose.",
         _ => null,
     };
 
@@ -90,7 +94,15 @@ public partial class Webhooks
         chosen = [.. Http.Request.Form["Groups"].OfType<string>()];
         var invalid = chosen.Count == 0 ? "Choose at least one data group it sends." : null;
         invalid ??= RestrictedGroups.Unconfirmed(chosen, Http.Request.Form) is { } noun ? $"Confirm that the webhook may send your {noun}." : null;
-        var request = new WebhookRequest(Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days, RestrictedGroups.Confirmed(Http.Request.Form));
+        string?[]? events = null;
+        int? collect = null;
+        if (chosen.Contains("location"))
+        {
+            (events, collect) = LocationChoice();
+        }
+
+        var request = new WebhookRequest(
+            Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days, RestrictedGroups.Confirmed(Http.Request.Form), events, collect);
         if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, Http.RequestAborted)))
         {
             (chosen, Name, Url, PublicKey) = ([], null, null, null);
@@ -163,6 +175,31 @@ public partial class Webhooks
             Http,
             () => WebhookDeliveryEndpoints.RedeliverAsync(LogId ?? Guid.Empty, Field("Delivery"), Viewer, Manual, Http.RequestAborted));
         Finish(outcome, "again", "That could not be sent again. The webhook must be active.");
+    }
+
+    private async Task SetLocationAsync()
+    {
+        var (events, collect) = LocationChoice();
+        var outcome = await Actions.PostAsync(
+            Http,
+            () => WebhookEndpoints.SetLocationEventsAsync(Field("Webhook"), new WebhookLocationChoice(events, collect), Viewer, Vault, Lifecycle, Http.RequestAborted));
+        if (outcome.Status == StatusCodes.Status403Forbidden)
+        {
+            // Adding a type needs the passphrase typed within the last 10 minutes; leaving one out does not.
+            stepUpNeeded = true;
+            return;
+        }
+
+        Finish(outcome, "location", "That could not be saved.");
+    }
+
+    // The form's choice, the default when it names none; a collect window only counts with track points.
+    private (string?[]? Events, int Collect) LocationChoice()
+    {
+        var text = Http.Request.Form["Events"].ToString();
+        string?[]? events = text.Length == 0 ? null : text.Split(',');
+        var collect = events?.Contains("track") == true && int.TryParse(Http.Request.Form["Collect"], out var minutes) ? minutes : 0;
+        return (events, collect);
     }
 
     private Guid Field(string name) => Guid.TryParse(Http.Request.Form[name], out var id) ? id : Guid.Empty;

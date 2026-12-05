@@ -69,6 +69,22 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
   is turned on again and not after a `resync`. Records stored after it is on again do come. Their deletions still
   arrive. Health records are not affected. If the server cannot confirm the switch (its signed key list does not
   match), a webhook with those groups waits until it can, and passes nothing over.
+- **Location records.** A webhook with the `location` group picks which it gets, by record type: `visit`
+  (`VitalStreamContextVisit`: arrived, left), `move` (`VitalStreamContextLocation`: significant change, leaving an
+  area, Wi-Fi fix) and `track` (`VitalStreamContextTrack`: points of an activity). The default is `visit` and `move`, no
+  track points. Set it with `locationEvents` when making the webhook (also from a management key) and change it on the
+  Webhooks page.
+  - A change works **from then on**. Records passed over are never sent later: not after a retry, not after a `resync`.
+    A type chosen again comes only for records stored after the change. Deletions always arrive.
+  - A webhook gets **no finer data than the phone records**. A phone on Battery saver records no track points, and the
+    server does not know the phone's setting.
+  - Track points arrive **with the phone's sync**, already in batches, never live.
+  - `collectMinutes` (0 to 30, only with `track`) holds a message until its oldest record waited that long, unless it is
+    full. It holds the **whole message**, health records and deletions included, not only track points. It saves
+    messages, not data.
+  - Adding a type on the Webhooks page needs your passphrase typed within the last 10 minutes; leaving one out does not.
+  - The choice decides what is sent, not what the webhook's key could open: the receiver still gets the whole
+    `location` group key.
 
 ## Check the signature first
 
@@ -233,7 +249,8 @@ Never print a key or secret, and never put one in code, logs, commits or chat. N
 1. If you have no key pair: python3 receiver.py keygen agent.key. Give me the public key it prints, and wait.
 2. On the receiving server: python3 receiver.py keygen receiver.key. Note the public key it prints.
 3. GET /api/v1/webhooks. If one with the same address exists, ask before you make another.
-4. Run manage.py with the receiver's public key and only the groups I named.
+4. Run manage.py with the receiver's public key and only the groups I named. With location, pass
+   --location-events as I said (visit, move, track); leave it out if I said nothing.
 5. Move the signing secret into the receiver's secret store as VITALSTREAM_WEBHOOK_SECRET.
 6. Install receiver.py, receiver.mjs or WebhookReceiver.cs. Check the signature before reading the body.
 7. POST /api/v1/webhooks/{id}/ping, wait 10 seconds, GET /api/v1/webhooks/{id}/deliveries.
