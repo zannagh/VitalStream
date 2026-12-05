@@ -34,6 +34,10 @@ internal sealed class SyntheticPhoneChain : IDisposable
     /// <summary>The manifest after <paramref name="previous"/>, with the same keys.</summary>
     public byte[] Next(byte[] previous, long counter, long atMs) => Sign(counter, atMs, SHA256.HashData(previous), KeyChange.None);
 
+    /// <summary>The time correction after <paramref name="previous"/>: the same content, signed at <paramref name="atMs"/>.</summary>
+    public byte[] Correction(byte[] previous, long counter, long atMs) =>
+        Sign(counter, atMs, SHA256.HashData(previous), KeyChange.TimeCorrection);
+
     /// <summary>Genesis, then each next one a second later: <paramref name="count"/> manifests in all.</summary>
     public List<byte[]> Run(int count, long startMs)
     {

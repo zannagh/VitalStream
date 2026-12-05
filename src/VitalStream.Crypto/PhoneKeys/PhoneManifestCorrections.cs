@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 
 namespace VitalStream.Crypto.PhoneKeys;
@@ -41,6 +42,36 @@ public static class PhoneManifestCorrections
         RequireShape(run, 2);
         var first = PhoneManifestSteps.Handover(run[0], oldSigned, oldPin, null);
         return Finish(run, 1, first.Pin, now);
+    }
+
+    /// <summary>
+    /// Checks a run that starts with the account's genesis where nothing else can vouch for its identity key (on the server,
+    /// once the anchor holds that the account has no manifest): the key is taken on first use, and the first manifest must
+    /// be change 1, counter 1, key epoch 1, as <see cref="PhoneManifestVerifier.VerifyGenesis"/> requires.
+    /// </summary>
+    /// <exception cref="PhoneManifestException">The run is refused.</exception>
+    public static PhoneManifestCorrection VerifyGenesis(IReadOnlyList<byte[]> run, Guid userId, DateTimeOffset now)
+    {
+        RequireShape(run, 2);
+        var first = PhoneManifestCodec.Parse(run[0]).Manifest;
+        var fingerprint = SigningKeys.Fingerprint(SigningKeys.PhoneIdentityRole, first.IdentityPublicKey);
+        var correction = VerifyFirstUse(run, new PhoneManifestFirstUse(userId, fingerprint, 1, 1), now);
+        return first is { Change: KeyChange.Genesis, Counter: 1, KeyEpoch: 1 }
+            ? correction
+            : throw new PhoneManifestException(PhoneManifestRefusal.BrokenChain);
+    }
+
+    /// <summary>Whether <paramref name="signed"/> is a well-formed time correction; false for anything else, malformed included.</summary>
+    public static bool IsCorrection(byte[] signed)
+    {
+        try
+        {
+            return PhoneManifestCodec.Parse(signed).Manifest.Change == KeyChange.TimeCorrection;
+        }
+        catch (PhoneManifestException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Checks a run that starts with the first manifest this device sees, which is never a correction.</summary>
