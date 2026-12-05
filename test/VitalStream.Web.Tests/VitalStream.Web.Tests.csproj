@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\clients\dotnet\VitalStream.Client\VitalStream.Client.csproj" />
     <ProjectReference Include="..\..\src\VitalStream.Web\VitalStream.Web.csproj" />
   </ItemGroup>
 

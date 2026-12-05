@@ -20,7 +20,10 @@ public sealed class SealedRecordOpener
     /// <summary>Initializes a new instance of the <see cref="SealedRecordOpener"/> class.</summary>
     /// <param name="key">The private key the credential's public key belongs to.</param>
     /// <param name="credentialId">The API credential, webhook or management key the keys must be locked to.</param>
-    /// <param name="userId">The account the records must belong to. When null, the first bundle's account is kept and every later one must match.</param>
+    /// <param name="userId">
+    /// The account the records must belong to. When null, this instance keeps the account of the first bundle whose group
+    /// key opens, and every later bundle must match it.
+    /// </param>
     public SealedRecordOpener(ReceiverKey key, Guid credentialId, Guid? userId = null)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -53,7 +56,7 @@ public sealed class SealedRecordOpener
             return [];
         }
 
-        using var ring = keys is not null && IsOurs(keys) ? KeyRing.Open(keys, key.PrivateKeyBytes) : null;
+        using var ring = OpenRing(keys);
         return [.. records.Select(record => OpenOne(ring, record))];
     }
 
@@ -97,17 +100,29 @@ public sealed class SealedRecordOpener
         return new OpenedRecord(record, payload is null ? RecordStatus.Refused : RecordStatus.Opened, payload);
     }
 
-    private bool IsOurs(SealedKeys keys)
+    // The account is kept only once a group key of the bundle opened, so a bundle the key cannot open pins nothing.
+    private KeyRing? OpenRing(SealedKeys? keys)
     {
-        if (keys.CredentialId != credentialId)
+        if (keys is null || keys.CredentialId != credentialId || (UserId is { } known && known != keys.UserId))
         {
-            return false;
+            return null;
         }
 
+        var ring = KeyRing.Open(keys, key.PrivateKeyBytes);
         lock (pinning)
         {
-            userId ??= keys.UserId;
-            return userId == keys.UserId;
+            if (ring.OpenedGroups > 0)
+            {
+                userId ??= keys.UserId;
+            }
+
+            if (ring.OpenedGroups > 0 && userId == keys.UserId)
+            {
+                return ring;
+            }
         }
+
+        ring.Dispose();
+        return null;
     }
 }

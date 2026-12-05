@@ -125,7 +125,22 @@ answers 410, and you start again without one.
 | JavaScript (Node) | [`fetch.mjs`](snippets/fetch.mjs), [`receiver.mjs`](snippets/receiver.mjs) | nothing else |
 | C# | [`ApiClient.cs`](snippets/ApiClient.cs), [`WebhookReceiver.cs`](snippets/WebhookReceiver.cs) | the `NSec.Cryptography` package |
 
-The test suite runs all three. Keep the credential in an environment variable that a secret manager fills, and the private
+The test suite runs all three. For .NET there is also a package,
+[`clients/dotnet/VitalStream.Client`](../clients/dotnet/VitalStream.Client) (not on NuGet yet): paging, the change
+feed, writes, retries on 429 and the opening of records, with the credential kept out of logs, exceptions and
+`ToString()`:
+
+```csharp
+var client = new VitalStreamClient(
+    http,
+    new Uri("https://your-server"),
+    ApiCredential.Parse(Environment.GetEnvironmentVariable("VITALSTREAM_TOKEN")!),
+    ReceiverKey.Parse(File.ReadAllText("vitalstream.key")));
+await foreach (var record in client.SamplesAsync("HKQuantityTypeIdentifierStepCount"))
+{
+    // record.Status is Opened, Deleted, Unavailable or Refused; record.Payload is the JSON when Opened
+}
+``` Keep the credential in an environment variable that a secret manager fills, and the private
 key in a file only you can read.
 
 Python:
