@@ -44,22 +44,55 @@ public sealed class ApiContextReadTests
     public async Task WhileNotVouchedFor_ContextPagesAre423()
     {
         await using var stage = await WebhookStage.StartAsync();
-        byte[] older;
-        await using (var read = stage.Host.Contexts.For(stage.UserId))
-        {
-            older = (await read.Users.Select(u => u.Manifest).SingleAsync())!;
-        }
-
+        var older = await ManifestAsync(stage);
         await SwitchAsync(stage, on: true);
         var (_, consumer) = await ContextConsumerAsync(stage, "location");
         await stage.UploadAsync(1, "location", LocationType);
-        await using (var writer = stage.Host.Contexts.For(stage.UserId))
-        {
-            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, older));
-        }
+        await SetManifestAsync(stage, older);
 
         Assert.Equal(HttpStatusCode.Locked, await StatusAsync(consumer, SamplesPath(LocationType)));
     }
+
+    [PostgresFact]
+    public async Task TypesAndSyncStatus_ListContextGroupsOnlyWhileTheSwitchIsOn()
+    {
+        await using var stage = await ContextStageAsync();
+        var (_, consumer) = await ContextConsumerAsync(stage, "location", "device", "activity");
+        await stage.UploadAsync(1, "location", LocationType);
+        await stage.UploadAsync(1, "device", WifiType);
+        await stage.UploadAsync(1);
+        string[] all = [StepType, LocationType, WifiType];
+
+        Assert.Equal(all.Order(StringComparer.Ordinal), await TypesAsync(consumer));
+        Assert.Equal(["activity", "device", "location"], await GroupsAsync(consumer));
+
+        await SwitchAsync(stage, on: false);
+        Assert.Equal([StepType], await TypesAsync(consumer));
+        Assert.Equal(["activity"], await GroupsAsync(consumer));
+
+        await SwitchAsync(stage, on: true);
+        Assert.Equal(all.Order(StringComparer.Ordinal), await TypesAsync(consumer));
+    }
+
+    [PostgresFact]
+    public async Task TypesAndSyncStatus_LeaveContextGroupsOut_WhileNotVouchedFor()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var older = await ManifestAsync(stage);
+        await SwitchAsync(stage, on: true);
+        var (_, consumer) = await ContextConsumerAsync(stage, "location");
+        await stage.UploadAsync(1, "location", LocationType);
+        await SetManifestAsync(stage, older);
+
+        Assert.Empty(await TypesAsync(consumer));
+        Assert.Empty(await GroupsAsync(consumer));
+    }
+
+    private static async Task<List<string?>> TypesAsync(SyntheticConsumer consumer) =>
+        [.. (await OkAsync(consumer, "/api/v1/types")).GetProperty("types").EnumerateArray().Select(t => t.GetProperty("type").GetString())];
+
+    private static async Task<List<string?>> GroupsAsync(SyntheticConsumer consumer) =>
+        [.. (await OkAsync(consumer, "/api/v1/sync-status")).GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("group").GetString())];
 
     // A read credential for context groups needs the owner's confirmation of them, as the web form asks.
     private static async Task<(Guid Id, SyntheticConsumer Consumer)> ContextConsumerAsync(WebhookStage stage, params string[] groups)

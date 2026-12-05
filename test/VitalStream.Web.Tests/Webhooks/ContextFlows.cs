@@ -46,6 +46,19 @@ internal static class ContextFlows
         return await context.Samples.Where(s => s.Uuid == uuid).Select(s => s.ChangeSeq).SingleAsync();
     }
 
+    public static async Task<byte[]> ManifestAsync(WebhookStage stage)
+    {
+        await using var context = stage.Host.Contexts.For(stage.UserId);
+        return (await context.Users.Select(u => u.Manifest).SingleAsync())!;
+    }
+
+    /// <summary>Puts a stored manifest, as a database writer or a restore would.</summary>
+    public static async Task SetManifestAsync(WebhookStage stage, byte[] manifest)
+    {
+        await using var context = stage.Host.Contexts.For(stage.UserId);
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, manifest));
+    }
+
     /// <summary>Runs SQL as the database's superuser, as a database writer (or a test's trigger) would.</summary>
     public static async Task AsSuperuserAsync(IdentityHost host, string sql)
     {
