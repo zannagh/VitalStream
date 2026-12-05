@@ -233,8 +233,8 @@ instead of signing a correction no device would accept.
 
 - **An older copy of the slot on the same phone opens.** The seal binds the phone and the account, not a version. A copy
   written back on the same phone loads, and the phone could sign a waiting counter again with other bytes. Only the
-  server's counter and hash checks stop that, by the verifier rules (shared vector "same counter, other content"). The
-  server does not accept phone manifests yet; the endpoint that will must apply them.
+  server's counter and hash checks stop that, by the verifier rules (shared vector "same counter, other content"), which
+  `POST /sync/v1/phone-manifest` applies.
 
 - **A server that never confirms stops the phone after 16 waiting manifests.** It can stop the service anyway.
 
@@ -247,8 +247,14 @@ instead of signing a correction no device would accept.
 - **A device that started on a future-dated manifest has no lower bound for a correction.** It never saw a good
   manifest, so its owner is shown "unknown" for the last good date and must judge the corrected date alone.
 
-- **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The endpoint that
-  will accept manifests must limit how often it does.
+- **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The server
+  takes at most 32 new manifests per account in any 24 hours.
+- **A reset does not clear a phone chain yet.** The server's reset removes server-made keys only. An account whose phone
+  holds the keys keeps its stored chain and pin, and the anchor keeps its head, so it gets neither a "no manifest" answer
+  nor a new genesis until the recovery path clears both.
+- **The start check does not count phone chains.** It notices a missing anchor file from accounts with server-made
+  manifests. With only phone chains, a lost anchor file shows as every phone account answering 503, never as accepted
+  manifests: no head is vouched for without its anchor.
 - **A stolen IK can move the account.** With change 3 it can name another phone, and the owner is only told, not asked.
 
 ## Locked keys
@@ -296,22 +302,52 @@ They can read and change every row, but hold neither the server's secrets nor th
 **An attacker who also captured the old IK** (the running server had it) can sign old manifests, and a rival handover for
 a phone that has not moved yet. That is why a handover always needs the owner, and why other phones pair again by QR.
 
-## The server's "no manifest" answer
+## The server
 
-`GET /sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404, and its
-`GET /sync/v1/manifest` is unchanged. For an opted-in account:
+`/sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404, and its
+`GET /sync/v1/manifest` is unchanged. No way to opt in exists yet. An opt-in is recorded in the anchor file too, and only
+while nothing is anchored for the account.
+
+### `GET`: the newest manifest, or a signed "no manifest"
 
 | Database | Anchor | Answer |
 |---|---|---|
 | A manifest made by the server | | 409: the move to phone keys comes with the recovery path |
-| No manifest | Never anchored | 200, signed "no manifest" |
-| No manifest | A reset took the keys at the committed manifest, nothing proposed since | 200, signed "no manifest" |
-| No manifest | Anything else: a committed or proposed manifest, a deleted account, a lost or unchecked anchor file | 503 |
+| Phone-signed manifests and a pin | Vouches for the newest one and the pin | 200, that manifest with a freshness statement |
+| No manifest | The opt-in, recorded while nothing was anchored | 200, signed "no manifest" |
+| No manifest | A reset took the keys at the committed manifest | 200, signed "no manifest" |
+| Anything else | A manifest in either format, proposed or committed; no entry; a deleted account; a lost or unchecked file | 503 |
 
-The 200 answer is `{"manifest": null, "issuedAtMs": t, "signature": s}`, with `s` the queue-signing key's Ed25519
-signature over `canon("VS1", "no-manifest", 2, account, t)`. It is valid while `t` lies within five minutes of the
+An account the anchor has no entry for never gets the "no manifest" answer. The anchor records an account only once it
+first checks it, so a database writer could otherwise remove the manifest of an account not checked since the anchor
+file began.
+
+The "no manifest" answer is `{"manifest": null, "issuedAtMs": t, "signature": s}`, with `s` the queue-signing key's
+Ed25519 signature over `canon("VS1", "no-manifest", 2, account, t)`. It is valid while `t` lies within five minutes of the
 verifier's clock, either way. A carried-out reset records, in the anchor, the counter of the manifest committed at that
-moment; any manifest committed or proposed later ends the answer.
+moment; any manifest proposed later, in either format, ends the answer. With a manifest, `signature` is the freshness
+statement `canon("VS1", "sync-fresh", account, SHA-256(manifest), t)`, as for server-made manifests.
+
+### `POST`: phone-signed manifests
+
+The body is `{"manifests": [base64, …]}`, oldest first, at most 17. Under the account's row lock, the server reads the
+newest stored manifest and pin, and goes on only if the anchor vouches for both. It checks each manifest in turn with the
+shared verifier against the pin. Without a pin, the first one must be the account's genesis (change 1, counter 1, key
+epoch 1), with the identity key taken on first use. A manifest the server stores byte for byte is skipped, so the phone
+may send the same bytes again. The new manifests and the new pin are written in one transaction. The new head is
+proposed in the anchor before the commit and confirmed after. Checking that the anchor still holds "no manifest" and
+proposing a genesis happen under one anchor lock, so two genesis requests cannot both pass.
+
+| Answer | When |
+|---|---|
+| 200 `{"counter", "hash"}` | Stored or already stored: the newest manifest, which confirms every one before it |
+| 400 | No manifests, or more than 17 |
+| 409 `{"reason"}` | A manifest breaks a rule (the verifier's reason: `Rollback` for a second genesis or other content at a known counter, `Gap`, …), or `Handover` for an account whose keys the server made; nothing of the request is stored |
+| 429 | More than 32 new manifests for the account in 24 hours |
+| 503 | The anchor does not vouch for what the database holds |
+
+A change for cause carries the owner's agreement in the phone's signature, so the server stores it without asking again.
+A time correction is refused here; correction runs come next.
 
 ## Test vectors
 

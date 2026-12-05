@@ -17,7 +17,13 @@ public enum NoManifestStatement {
         }
     }
 
-    public static func isValid(_ signature: Data, queueSigningKey: Data, userId: UUID, issuedAtMs: Int64, now: Date) -> Bool {
+    public static func isValid(
+        _ signature: Data,
+        queueSigningKey: Data,
+        userId: UUID,
+        issuedAtMs: Int64,
+        now: Date
+    ) -> Bool {
         let nowMs = now.timeIntervalSince1970 * 1000
         guard abs(nowMs - Double(issuedAtMs)) <= maxAge * 1000,
               let message = try? message(userId: userId, issuedAtMs: issuedAtMs)

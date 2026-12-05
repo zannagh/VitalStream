@@ -15,14 +15,52 @@ public sealed class ManifestAbsenceTests : IDisposable
     private readonly string directory = Path.Combine(Path.GetTempPath(), "vitalstream-absence-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void NeverAnchored_HoldsNoManifest_OnlyOnceTheStartCheckRan()
+    public void NeverAnchored_HoldsNoManifest_OnlyAfterAPhoneOptIn_AndOnceTheStartCheckRan()
     {
         var anchors = Open(startChecked: false);
-        Assert.False(anchors.HoldsNoManifest(Guid.NewGuid()));
+        var userId = Guid.NewGuid();
+        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
+        Assert.False(anchors.HoldsNoManifest(userId));
 
         anchors.CompleteStartCheck();
 
-        Assert.True(anchors.HoldsNoManifest(Guid.NewGuid()));
+        Assert.True(anchors.HoldsNoManifest(userId));
+        Assert.True(Open().HoldsNoManifest(userId));
+    }
+
+    [Fact]
+    public void AccountTheAnchorNeverSaw_IsNotNoManifest()
+    {
+        // A dormant anchor: the database may hold a manifest that was never checked since the anchor file began.
+        Assert.False(Open().HoldsNoManifest(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void PhoneOptIn_IsRefusedOnceAManifestIsAnchored()
+    {
+        var anchors = Open();
+        var userId = Guid.NewGuid();
+        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+
+        Assert.False(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
+        Assert.False(anchors.HoldsNoManifest(userId));
+    }
+
+    [Fact]
+    public void ManifestProposedAfterAReset_EndsTheResetsNoManifest()
+    {
+        var anchors = Open();
+        var userId = Guid.NewGuid();
+        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        var now = DateTimeOffset.UtcNow;
+        Request(anchors, userId, now - Delay);
+        anchors.BeginReset(userId);
+        anchors.FinishReset(userId, now);
+        Assert.True(anchors.HoldsNoManifest(userId));
+
+        anchors.Propose(userId, Fresh(userId, 3, epoch: 2));
+
+        Assert.False(anchors.HoldsNoManifest(userId));
     }
 
     [Fact]
@@ -90,10 +128,14 @@ public sealed class ManifestAbsenceTests : IDisposable
         anchors.BeginDelete(deleted, now);
         Assert.True(anchors.FinishDelete(deleted, now));
 
+        var optedIn = Guid.NewGuid();
+        Assert.True(anchors.RecordPhoneOptIn(optedIn, now));
+
         Assert.False(anchors.HoldsNoManifest(deleted));
-        Assert.True(anchors.HoldsNoManifest(Guid.NewGuid()));
+        Assert.False(anchors.RecordPhoneOptIn(deleted, now));
+        Assert.True(anchors.HoldsNoManifest(optedIn));
         anchors.MarkLost();
-        Assert.False(anchors.HoldsNoManifest(Guid.NewGuid()));
+        Assert.False(anchors.HoldsNoManifest(optedIn));
     }
 
     public void Dispose()

@@ -36,6 +36,19 @@ public sealed class AnchorEntry
     /// </summary>
     public long? KeysGoneAtCounter { get; set; }
 
+    /// <summary>
+    /// Gets or sets when the account opted in to phone-held keys while it had no manifest anchored. Recorded through this
+    /// server only, so a database writer who flips the account's authority and removes its manifest gets no signed "no
+    /// manifest" for an account the anchor never saw (see <see cref="ManifestAnchors.HoldsNoManifest"/>).
+    /// </summary>
+    public DateTimeOffset? PhoneOptInAt { get; set; }
+
+    /// <summary>Gets or sets the newest committed phone-signed manifest; null before the first one.</summary>
+    public PhoneAnchor? PhoneCommitted { get; set; }
+
+    /// <summary>Gets or sets phone-signed manifests proposed since, whose commit has not been confirmed yet.</summary>
+    public List<PhoneAnchor> PhonePending { get; set; } = [];
+
     /// <summary>Gets or sets when a committed account deletion request was made through this server; null when none waits.</summary>
     public DateTimeOffset? DeleteRequestedAt { get; set; }
 

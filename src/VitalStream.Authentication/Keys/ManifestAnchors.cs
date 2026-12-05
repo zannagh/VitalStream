@@ -41,7 +41,9 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
                 throw new InvalidOperationException("The manifest does not follow the anchored one.");
             }
 
+            // Any manifest proposed after a reset ends the reset's "no manifest" (see HoldsNoManifest).
             var entry = Copy(Load().GetValueOrDefault(userId));
+            entry.KeysGoneAtCounter = null;
             entry.Pending.Add(proposed);
             if (entry.Pending.Count > MaxPending)
             {
@@ -165,6 +167,9 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         ResetCarryingOut = entry?.ResetCarryingOut,
         Allowance = entry?.Allowance,
         KeysGoneAtCounter = entry?.KeysGoneAtCounter,
+        PhoneOptInAt = entry?.PhoneOptInAt,
+        PhoneCommitted = entry?.PhoneCommitted,
+        PhonePending = [.. entry?.PhonePending ?? []],
         DeleteRequestedAt = entry?.DeleteRequestedAt,
         DeleteRequestIntent = entry?.DeleteRequestIntent,
         DeleteCarryingOut = entry?.DeleteCarryingOut,

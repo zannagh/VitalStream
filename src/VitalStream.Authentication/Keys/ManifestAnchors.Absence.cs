@@ -9,11 +9,13 @@ namespace VitalStream.Authentication.Keys;
 public sealed partial class ManifestAnchors
 {
     /// <summary>
-    /// Whether an account whose database row holds no manifest really has none, as far as the anchor knows: nothing was
-    /// ever anchored for it, or a reset took its keys away at the committed manifest it still records
-    /// (<see cref="AnchorEntry.KeysGoneAtCounter"/>) and nothing was proposed since. False, so the caller must say nothing,
-    /// when the anchor vouches for a manifest the database lacks (a restore to before it), while the anchor file is lost or
-    /// not yet checked at start, for a deleted account, and for a reset recorded before the counter was kept. Changes nothing.
+    /// Whether an account whose database row holds no manifest really has none, as far as the anchor knows: it opted in to
+    /// phone keys through this server while nothing was anchored for it (<see cref="AnchorEntry.PhoneOptInAt"/>), or a
+    /// reset took its keys away at the committed manifest it still records (<see cref="AnchorEntry.KeysGoneAtCounter"/>),
+    /// and nothing, in either format, was proposed or committed since. An account the anchor has no entry for is never
+    /// taken as one without a manifest: the anchor records an account only once it is first checked, so a database writer
+    /// could otherwise remove the manifest of an account that was never checked since the anchor file began. False as well
+    /// while the anchor file is lost or not yet checked at start, and for a deleted account. Changes nothing.
     /// </summary>
     public bool HoldsNoManifest(Guid userId)
     {
@@ -26,23 +28,25 @@ public sealed partial class ManifestAnchors
         {
             try
             {
-                if (Tombstoned(userId))
-                {
-                    return false;
-                }
-
-                var entry = Load().GetValueOrDefault(userId);
-                if (entry is null || (entry.Committed is null && entry.Pending.Count == 0))
-                {
-                    return true;
-                }
-
-                return entry.Pending.Count == 0 && entry.KeysGoneAtCounter == entry.Committed!.Counter;
+                return !Tombstoned(userId) && NoManifest(Load().GetValueOrDefault(userId));
             }
             catch (Exception exception) when (exception is InvalidDataException or JsonException)
             {
                 return false;
             }
         }
+    }
+
+    // Under the lock.
+    private static bool NoManifest(AnchorEntry? entry)
+    {
+        if (entry is null || entry.Pending.Count > 0 || entry.PhoneCommitted is not null || entry.PhonePending.Count > 0)
+        {
+            return false;
+        }
+
+        return entry.Committed is null
+            ? entry.PhoneOptInAt is not null || entry.KeysGoneAtCounter == 0
+            : entry.KeysGoneAtCounter == entry.Committed.Counter;
     }
 }
