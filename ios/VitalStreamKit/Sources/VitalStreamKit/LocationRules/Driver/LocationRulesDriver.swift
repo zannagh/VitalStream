@@ -135,17 +135,18 @@ public final class LocationRulesDriver {
         await providers.regions.clearAll()
     }
 
-    /// Recording is off: everything stops and the state (with its last fix) is erased; the log stays the caller's.
+    /// Recording is off: everything stops and the state (with its last fix) is erased; the log stays the caller's. The
+    /// state goes first, before anything is waited for, so a provider that never answers cannot keep it.
     public func forget() async {
-        await stop()
         engine = LocationRulesEngine(calendar: engine.calendar)
         store.erase()
+        await stop()
     }
 
-    /// The owner or the account turned recording off: everything stops, and the log and the state are erased.
+    /// The owner or the account turned recording off: the log and the state are erased first, then everything stops.
     public func turnOff() async {
-        await forget()
         log.wipe()
+        await forget()
     }
 
     // The settings, taken into the engine; false when nothing may run. A session or a region left from before is then stopped.

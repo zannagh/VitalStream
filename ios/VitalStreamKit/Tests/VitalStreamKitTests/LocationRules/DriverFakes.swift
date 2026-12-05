@@ -15,6 +15,9 @@ final class DriverFakes: DepartureRegionMonitoring, MotionActivityReading, LiveL
     /// While set, a motion read waits until the test resumes `pending`.
     var suspends = false
     var pending: CheckedContinuation<Void, Never>?
+    /// While set, clearing the regions never returns on its own, like a monitor whose events never end.
+    var clearHangs = false
+    var hung: CheckedContinuation<Void, Never>?
 
     func set(_ region: DepartureRegion) async {
         regions.append(region)
@@ -23,6 +26,9 @@ final class DriverFakes: DepartureRegionMonitoring, MotionActivityReading, LiveL
 
     func clearAll() async {
         clears += 1
+        if clearHangs {
+            await withCheckedContinuation { hung = $0 }
+        }
         mayHaveRegion = false
     }
 

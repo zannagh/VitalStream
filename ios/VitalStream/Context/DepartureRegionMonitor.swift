@@ -43,9 +43,12 @@ final class DepartureRegionMonitor: DepartureRegionMonitoring {
         for identifier in await monitor.identifiers {
             await monitor.remove(identifier)
         }
-        // The monitor is let go only once its event task has ended.
-        events?.cancel()
-        await events?.value
+        // The monitor is let go once its event task has ended, or after two seconds if the events do not end on
+        // cancellation, so stopping can never hang.
+        if let events {
+            events.cancel()
+            await BoundedWait.end(of: events, within: .seconds(2))
+        }
         events = nil
         self.monitor = nil
         ContextSettings.regionSet = false

@@ -160,6 +160,26 @@ import Testing
         #expect(harness.fakes.motionReads == 0)
     }
 
+    @Test func aRegionClearThatNeverReturns_StillLeavesNoStateAndNoLog() async {
+        let harness = DriverHarness()
+        harness.preset = .detailed
+        harness.walking(for: 120)
+        await harness.driver.wake(.significantChange, fix: RulesHarness.point(0, 0))
+        await harness.driver.liveFix(RulesHarness.point(5, 0, speed: 1))
+        harness.fakes.clearHangs = true
+
+        let off = Task { await harness.driver.turnOff() }
+        while harness.fakes.hung == nil {
+            await Task.yield()
+        }
+
+        #expect(harness.store.stored == nil && harness.driver.state == LocationRulesState())
+        #expect(harness.tracks.isEmpty)
+        #expect(harness.fakes.stops == 1)
+        harness.fakes.hung?.resume()
+        await off.value
+    }
+
     @Test func whileRecordingIsOff_NothingRunsOrIsRecorded() async {
         let harness = DriverHarness()
         harness.preset = .detailed
