@@ -49,7 +49,9 @@ public struct ContextChangeSource: HealthChangeSource {
         guard let last = events.last else {
             return HealthChanges(added: [], deleted: [], anchor: nil)
         }
-        return HealthChanges(added: events.map(\.sample), deleted: [], anchor: Self.anchor(last.sequence))
+        return HealthChanges(
+            added: events.filter { $0.deletes == nil }.map(\.sample), deleted: events.compactMap(\.deletes),
+            anchor: Self.anchor(last.sequence))
     }
 
     public func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry {

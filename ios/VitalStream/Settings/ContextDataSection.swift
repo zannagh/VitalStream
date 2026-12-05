@@ -7,6 +7,7 @@ struct ContextDataSection: View {
     @State private var isOn = ContextSettings.isEnabled
     @State private var showsName = ContextSettings.showsNetworkName
     @State private var authorization = AppServices.shared.context.authorization
+    @State private var routesNotAsked = false
 
     var body: some View {
         Section {
@@ -16,8 +17,8 @@ struct ContextDataSection: View {
                     if on {
                         AppServices.shared.context.requestWhenInUse()
                         AppServices.shared.context.apply()
-                        // Workout routes, read only for a workout's start and end: Health asks once.
-                        Task { try? await AppServices.shared.allowNewTypes() }
+                        // Workout routes, read only for a workout's start and end: Health asks for that type alone.
+                        Task { await allowWorkoutRoutes() }
                     } else {
                         AppServices.shared.context.turnOff()
                     }
@@ -39,11 +40,23 @@ struct ContextDataSection: View {
                 Text("Off: a network is recorded as an id only this iPhone can make. On: its name is sealed with the event.")
                     .font(.footnote).foregroundStyle(.secondary)
                 backgroundRow
+                if routesNotAsked {
+                    Button("Allow workout routes for workout start/end events") {
+                        Task { await allowWorkoutRoutes() }
+                    }
+                }
                 LocationRulesRows()
             }
         } header: {
             Label("Location and device", systemImage: "location")
         }
+        .task { routesNotAsked = await AppServices.shared.workoutRoutesNotAsked() }
+    }
+
+    /// Asks Health for workout routes only, then checks again whether the row is still needed.
+    private func allowWorkoutRoutes() async {
+        try? await AppServices.shared.allowWorkoutRoutes()
+        routesNotAsked = await AppServices.shared.workoutRoutesNotAsked()
     }
 
     @ViewBuilder

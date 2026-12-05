@@ -27,6 +27,9 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
     /// The type the event was recorded with. It never changes, so an event the server may already hold under its type
     /// is never sent again under another one.
     public let type: String
+    /// The event this one deletes on the server (a workout mark whose workout went from Health); it has no payload.
+    /// Waiting in the log, a deletion is dropped like any event once the server acknowledged it.
+    public let deletes: UUID?
 
     public init(id: UUID = UUID(), time: Date, sequence: Int64 = 0, location: LocationPayload? = nil, device: DeviceEventPayload? = nil) {
         self.id = id
@@ -35,6 +38,18 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
         self.location = location
         self.device = device
         type = Self.type(location: location, device: device, visits: true)
+        deletes = nil
+    }
+
+    /// A deletion of the event `deleted` of `type`, recorded at `time`.
+    public init(deleting deleted: UUID, of type: String, time: Date) {
+        id = UUID()
+        self.time = time
+        sequence = 0
+        location = nil
+        device = nil
+        self.type = type
+        deletes = deleted
     }
 
     /// An event stored by an app from before the visit and track types has no type; it keeps the one it had then.
@@ -47,6 +62,7 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
         device = try values.decodeIfPresent(DeviceEventPayload.self, forKey: .device)
         type = try values.decodeIfPresent(String.self, forKey: .type)
             ?? Self.type(location: location, device: device, visits: false)
+        deletes = try values.decodeIfPresent(UUID.self, forKey: .deletes)
     }
 
     private static func type(location: LocationPayload?, device: DeviceEventPayload?, visits: Bool) -> String {

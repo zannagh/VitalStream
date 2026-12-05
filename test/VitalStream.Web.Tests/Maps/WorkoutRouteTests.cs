@@ -157,6 +157,23 @@ public sealed class WorkoutRouteTests
     }
 
     [Fact]
+    public void BackToBackWorkouts_EachKeepTheirOwnEvents()
+    {
+        var first = new WorkoutRoute(Start, Start + (30 * Minute), [new RoutePoint(0, 0.001, 0.002), new RoutePoint(1800, 0.002, 0.002)]) { Activity = "Running" };
+        var second = new WorkoutRoute(Start + (30 * Minute), Start + (60 * Minute), [new RoutePoint(1, 0.002, 0.002), new RoutePoint(1800, 0.003, 0.002)]) { Activity = "Walking" };
+        DecryptedSample[] day = [Mark(0, "workoutStart"), Mark(30, "workoutEnd"), MarkAt(Start + (30 * Minute) + 1_000_000, "workoutStart"), Mark(60, "workoutEnd")];
+
+        var rows = WorkoutTimelineRows.Of(day, new DayRoutes([first, second], Incomplete: false), Points(day), DayZone.Utc);
+
+        Assert.Equal(["Workout started", "Workout ended", "Workout started", "Workout ended"], rows.Select(r => r.Title));
+        Assert.StartsWith("Running, 09:00 to 09:30", rows[0].Detail, StringComparison.Ordinal);
+        Assert.StartsWith("Walking, 09:30 to 10:00", rows[2].Detail, StringComparison.Ordinal);
+        Assert.Equal("after 30 min", rows[1].Detail);
+        Assert.Equal(0, WorkoutTimelineRows.Owner([first, second], end: true, Start + (30 * Minute)));
+        Assert.Equal(-1, WorkoutTimelineRows.Owner([first, second], end: false, Start + (90 * Minute)));
+    }
+
+    [Fact]
     public void WithoutARoute_ThePhonesWorkoutEvents_AreRowsOfTheirOwn_WithTheirPosition()
     {
         DecryptedSample[] day = [Mark(1, "workoutStart"), Mark(20, "workoutEnd")];
@@ -205,10 +222,12 @@ public sealed class WorkoutRouteTests
 
     private static List<LocationPoint> Points(IEnumerable<DecryptedSample> day) => [.. day.Select(ContextEventText.PointOf).OfType<LocationPoint>()];
 
-    private static DecryptedSample Mark(int minute, string source)
+    private static DecryptedSample Mark(int minute, string source) => MarkAt(Start + (minute * Minute), source);
+
+    private static DecryptedSample MarkAt(long atUs, string source)
     {
         var payload = $$$"""{"location":{"latitude":0.001,"longitude":0.002,"accuracyMeters":5,"source":"{{{source}}}"}}""";
-        return new DecryptedSample(Start + (minute * Minute), Start + (minute * Minute), payload, Shortened: false);
+        return new DecryptedSample(atUs, atUs, payload, Shortened: false);
     }
 
     private static DecryptedSample Point(int minute)

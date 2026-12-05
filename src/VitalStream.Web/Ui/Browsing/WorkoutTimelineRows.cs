@@ -20,14 +20,15 @@ public static class WorkoutTimelineRows
 
     public const string EndStyle = "workout-end";
 
-    /// <summary>How near a phone's workout event must be to a route's window to be that route's start or end.</summary>
-    public static readonly TimeSpan EventReach = TimeSpan.FromMinutes(10);
+    /// <summary>Slack around a workout's window for its own start and end events, which are fixes of its route.</summary>
+    public static readonly TimeSpan EventSlack = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// The rows of <paramref name="events"/> with the routes'. A phone's own "workout started" or "ended" event near a
-    /// route is that route's row (it gets the route's detail), so there is never a second one. <paramref name="routeRows"/>
-    /// is false on the pages after a day's first, so that a route adds its rows once; its window still holds the phone's
-    /// points back there. <paramref name="points"/> are the day's, which the map shows: the hidden counts are of these.
+    /// The rows of <paramref name="events"/> with the routes'. A phone's own "workout started" or "ended" event is the row
+    /// of the route it belongs to (<see cref="Owner"/>) and gets that route's detail, so there is never a second one.
+    /// <paramref name="routeRows"/> is false on the pages after a day's first, so that a route adds its rows once; its
+    /// window still holds the phone's points back there. <paramref name="points"/> are the day's, which the map shows:
+    /// the hidden counts are of these.
     /// </summary>
     public static IReadOnlyList<ContextEventLine> Of(
         IReadOnlyList<DecryptedSample> events,
@@ -43,36 +44,55 @@ public static class WorkoutTimelineRows
         var hidden = routes.Hidden(points);
         var kept = events.Where(e => ContextEventText.PointOf(e) is not { } point || routes.HoldingBack(point) < 0).ToList();
         var rows = ContextTimelineRows.Of(kept, zone).ToList();
-        foreach (var (route, i) in routes.Routes.Select((r, i) => (r, i)))
+        var details = routes.Routes.Select((r, i) => (Start: StartDetail(r, zone, hidden[i]), End: Minutes(r.LastUs - r.FirstUs))).ToList();
+        for (var at = 0; at < rows.Count; at++)
         {
-            var phoneMarks = points.Any(p => p.Kind is ContextEventText.WorkoutStart or ContextEventText.WorkoutEnd && Near(route, p.AtUs));
-            Mark(rows, route, StartStyle, Line(zone, route.FirstUs, "Workout started", StartDetail(route, zone, hidden[i]), StartStyle), routeRows && !phoneMarks && routes.InDay(route.FirstUs));
-            Mark(rows, route, EndStyle, Line(zone, route.LastUs, "Workout ended", Minutes(route.LastUs - route.FirstUs), EndStyle), routeRows && !phoneMarks && routes.InDay(route.LastUs));
+            if (rows[at] is { FromRoute: false, Style: StartStyle or EndStyle } row
+                && Owner(routes.Routes, row.Style == EndStyle, row.At.ToUnixTimeMilliseconds() * 1000) is >= 0 and var i)
+            {
+                rows[at] = row with { Detail = row.Style == EndStyle ? details[i].End : details[i].Start, FromRoute = true };
+            }
+        }
+
+        foreach (var (route, i) in routes.Routes.Select((r, i) => (r, i)).Where(_ => routeRows))
+        {
+            bool PhoneHas(string kind) => points.Any(p => p.Kind == kind && Owner(routes.Routes, kind == ContextEventText.WorkoutEnd, p.AtUs) == i);
+            if (routes.InDay(route.FirstUs) && !PhoneHas(ContextEventText.WorkoutStart))
+            {
+                rows.Add(Line(zone, route.FirstUs, "Workout started", details[i].Start, StartStyle));
+            }
+
+            if (routes.InDay(route.LastUs) && !PhoneHas(ContextEventText.WorkoutEnd))
+            {
+                rows.Add(Line(zone, route.LastUs, "Workout ended", details[i].End, EndStyle));
+            }
         }
 
         // A stable sort: a row keeps its place among rows of the same time.
         return [.. rows.Select((r, i) => (r, i)).OrderBy(x => x.r.At).ThenBy(x => x.i).Select(x => x.r)];
     }
 
-    // The phone's row of this kind near the route takes the route's detail; without one, the route's own row is added
-    // when it may be.
-    private static void Mark(List<ContextEventLine> rows, WorkoutRoute route, string style, ContextEventLine routeLine, bool add)
+    /// <summary>
+    /// The route a phone's workout start (or, with <paramref name="end"/>, end) event at <paramref name="us"/> belongs
+    /// to: of the routes whose workout window holds it, the one whose start (or end) is nearest, so back-to-back workouts
+    /// never take each other's events; -1 for none.
+    /// </summary>
+    public static int Owner(IReadOnlyList<WorkoutRoute> routes, bool end, long us)
     {
-        var at = rows.FindIndex(r => r.Style == style && !r.FromRoute && Near(route, r.At.ToUnixTimeMilliseconds() * 1000));
-        if (at >= 0)
+        ArgumentNullException.ThrowIfNull(routes);
+        var slack = EventSlack.Ticks / TimeSpan.TicksPerMicrosecond;
+        var (best, gap) = (-1, long.MaxValue);
+        for (var i = 0; i < routes.Count; i++)
         {
-            rows[at] = rows[at] with { Detail = routeLine.Detail, FromRoute = true };
+            var route = routes[i];
+            var distance = Math.Abs(us - (end ? route.LastUs : route.FirstUs));
+            if (us >= Math.Min(route.Window.StartUs, route.FirstUs) - slack && us <= Math.Max(route.Window.EndUs, route.LastUs) + slack && distance < gap)
+            {
+                (best, gap) = (i, distance);
+            }
         }
-        else if (add)
-        {
-            rows.Add(routeLine);
-        }
-    }
 
-    private static bool Near(WorkoutRoute route, long us)
-    {
-        var reach = EventReach.Ticks / TimeSpan.TicksPerMicrosecond;
-        return us >= Math.Min(route.Window.StartUs, route.FirstUs) - reach && us <= Math.Max(route.Window.EndUs, route.LastUs) + reach;
+        return best;
     }
 
     private static ContextEventLine Line(DayZone zone, long us, string title, string detail, string style)

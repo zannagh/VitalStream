@@ -71,7 +71,7 @@ final class AppServices {
             source: ContextChangeSource(
                 base: HealthKitChangeSource(store: store, optedIn: { OptInStore.groups }), log: contextLog,
                 isEnabled: { ContextSettings.isRecording },
-                marks: HealthKitWorkoutMarks(store: store, state: ContextSettings.workoutMarks)),
+                marks: WorkoutMarkReader(routes: HealthKitRouteEnds(store: store), state: ContextSettings.workoutMarks)),
             states: states,
             onRotation: { await notifier.keysRotated() },
             onContextAllowed: { report in
@@ -170,6 +170,17 @@ final class AppServices {
         await health.enableBackgroundDelivery()
         background.scheduleAll()
         await coordinator.sync()
+    }
+
+    /// Read access to workout routes only, for a workout's start and end events: what context data needs from Health.
+    /// Nothing else is asked for and no sync starts here.
+    func allowWorkoutRoutes() async throws {
+        try await HealthAuthorization(store: store).requestRead([HKSeriesType.workoutRoute()])
+    }
+
+    /// Whether Health was never asked for workout routes, so the context settings offer to ask.
+    func workoutRoutesNotAsked() async -> Bool {
+        await HealthAuthorization(store: store).requestStatus(read: [HKSeriesType.workoutRoute()]) == .notAsked
     }
 
     private func requestReadAccess() async throws {
