@@ -3,7 +3,6 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Context;
-using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -25,8 +24,7 @@ internal readonly record struct WebhookContextCut(ContextSwitchState State, long
     public long? StoredAfter(TypeGroup group) => !ContextSwitch.IsContextGroup(group) ? null : On ? SkippedThrough : long.MaxValue;
 
     /// <summary>Whether the hook must wait: the switch is not vouched for and the hook carries a context group.</summary>
-    public bool Holds(ApiCredential credential) =>
-        State == ContextSwitchState.Unvouched && CredentialScopes.HookGroups(credential.Scopes).Any(ContextSwitch.IsContextGroup);
+    public bool Holds(ApiCredential credential) => WebhookGate.WaitsForContext(State, credential);
 
     /// <summary>The cut as it is now, read again from the database; null when the hook is gone.</summary>
     public static async Task<WebhookContextCut?> ReadAsync(

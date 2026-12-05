@@ -68,7 +68,9 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
   passes over those that are stored, also in a message that waits for a retry, and never sends them later: not when it
   is turned on again and not after a `resync`. Records stored after it is on again do come. Their deletions still
   arrive. Health records are not affected. If the server cannot confirm the switch (its signed key list does not
-  match), a webhook with those groups waits until it can, and passes nothing over.
+  match), a webhook with those groups waits until it can, and passes nothing over. It sends no records until then,
+  health records and deletions included; the Webhooks page says so, and the management API shows
+  `"waitingFor": "context-unconfirmed"`.
 - **Location records.** A webhook with the `location` group picks which it gets, by record type: `visit`
   (`VitalStreamContextVisit`: arrived, left), `move` (`VitalStreamContextLocation`: significant change, leaving an
   area, Wi-Fi fix) and `track` (`VitalStreamContextTrack`: points of an activity). The default is `visit` and `move`, no

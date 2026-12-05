@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Data;
@@ -28,7 +29,8 @@ public static class WebhookViews
             })
             .OrderBy(r => r.Webhook.CreatedAt)
             .ToListAsync(cancellationToken);
-        return [.. rows.Select(r => Located(r.Webhook, r.Credential, new WebhookView(
+        var switched = await gate.ContextStateAsync(context, context.CurrentUserId!.Value, cancellationToken);
+        return [.. rows.Select(r => Waiting(switched, r.Credential, Located(r.Webhook, r.Credential, new WebhookView(
             r.Webhook.Id,
             r.Credential.Name,
             r.Webhook.Url,
@@ -39,11 +41,17 @@ public static class WebhookViews
             r.Webhook.ConsecutiveFailures,
             r.Webhook.CreatedAt,
             r.Webhook.LastSuccessAt,
-            Expiry(r.Credential.ExpiresAt))))];
+            Expiry(r.Credential.ExpiresAt)))))];
     }
 
     /// <summary>The expiry to show: null for a webhook that does not expire.</summary>
     public static DateTimeOffset? Expiry(DateTimeOffset stored) => stored == WebhookPolicy.NoExpiry ? null : stored;
+
+    // Why an active hook sends no records, when the server knows.
+    private static WebhookView Waiting(ContextSwitchState switched, ApiCredential credential, WebhookView view) =>
+        view.State == "active" && WebhookGate.WaitsForContext(switched, credential)
+            ? view with { WaitingFor = WebhookView.ContextUnconfirmed }
+            : view;
 
     // The location choice, for a hook that sends the location group.
     private static WebhookView Located(Webhook webhook, ApiCredential credential, WebhookView view) =>
