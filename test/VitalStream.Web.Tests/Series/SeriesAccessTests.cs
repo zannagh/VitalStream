@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using System.Text.RegularExpressions;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Series;
@@ -16,6 +17,11 @@ namespace VitalStream.Web.Tests.Series;
 public sealed class SeriesAccessTests
 {
     private const string Canary = "vscanaryserie";
+
+    // The value as a number of its own: not after a dot (a timestamp's fraction of a second, which once held
+    // 2718281) nor inside a longer word or number (span ids, ticks, epochs).
+    private const string ValueCanary = "314159";
+    private static readonly Regex LoggedValue = new($@"(?<![\w.]){ValueCanary}(?!\w)", RegexOptions.CultureInvariant);
 
     [PostgresFact]
     public async Task WithoutASession_OrOnceLocked_NothingIsRead()
@@ -121,9 +127,12 @@ public sealed class SeriesAccessTests
     [PostgresFact]
     public async Task TypeAndValues_StayOutOfTheLogs()
     {
+        Assert.Matches(LoggedValue, "value=" + ValueCanary + ".0;");
+        Assert.DoesNotMatch(LoggedValue, "20:21:50." + ValueCanary + "1 span a" + ValueCanary + "f");
+
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await PairedAsync(host);
-        await UploadAsync(host, userId, phone, 2, _ => $$"""{"value":271828,"unit":"{{Canary}}"}""");
+        await UploadAsync(host, userId, phone, 2, _ => $$"""{"value":{{ValueCanary}},"unit":"{{Canary}}"}""");
         await browser.UseTokenAsync();
 
         var view = await browser.SeriesJsonAsync(type: Devices.SyntheticBatch.StepType);
@@ -133,6 +142,6 @@ public sealed class SeriesAccessTests
         Assert.Equal(Canary, view.GetProperty("unit").GetString());
         Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, host.Spans.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("271828", host.Logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotMatch(LoggedValue, host.Logs.Text);
     }
 }
