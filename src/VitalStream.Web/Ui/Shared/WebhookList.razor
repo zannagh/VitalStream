@@ -16,6 +16,10 @@ else
                     <p><strong><bdi>@hook.Name</bdi></strong> <span class="tag">@Label(hook.State)</span></p>
                     <p class="meta">
                         Sends <bdi>@string.Join(", ", hook.Groups)</bdi> to <bdi>@hook.Url</bdi>.
+                        @if (hook.LocationEvents is { } events)
+                        {
+                            <span>Location records: @string.Join(", ", events)@(hook.CollectMinutes > 0 ? $", collected for {hook.CollectMinutes} minutes" : string.Empty).</span>
+                        }
                         Created <Moment At="hook.CreatedAt" /> @(hook.CreatedByKey is null ? "by you" : "by the management key") <bdi>@hook.CreatedByKey</bdi>.
                         @if (hook.ExpiresAt is { } expires)
                         {
@@ -48,6 +52,10 @@ else
                             <button type="submit" name="Act" value="ping:@hook.Id">Send a test ping</button>
                         }
                         <a class="button" href="/webhooks?log=@hook.Id">Deliveries</a>
+                        @if (hook.LocationEvents is not null)
+                        {
+                            <a class="button" href="/webhooks?location=@hook.Id">Location records</a>
+                        }
                         @if (hook.State is not "tampered")
                         {
                             <a class="button" href="/webhooks?rotate=@hook.Id">@(hook.State is "stopped" ? "Create a replacement secret" : "New secret")</a>

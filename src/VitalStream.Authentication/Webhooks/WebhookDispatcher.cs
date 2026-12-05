@@ -127,11 +127,11 @@ public sealed class WebhookDispatcher(
         return (await WebhookRange.BodyAsync(context, webhook, credential, delivery, cut, cancellationToken), cut);
     }
 
-    // The gate on the rows as they are now, and context data not turned off since the body was cut.
+    // The gate on the rows as they are now, the location choice the body was cut under, and context data not turned off since.
     private async Task<bool> StillAllowedAsync(VitalStreamDbContext context, Webhook webhook, WebhookDelivery delivery, WebhookContextCut cut, CancellationToken cancellationToken)
     {
         if (await AllowedAsync(context, webhook.Id, cancellationToken) is not { } again || again.Webhook.CredentialId != webhook.CredentialId
-            || !MaySend(again.Webhook, delivery))
+            || !MaySend(again.Webhook, delivery) || !WebhookLocationEvents.SameChoice(again.Webhook, webhook))
         {
             return false;
         }
@@ -192,8 +192,8 @@ public sealed class WebhookDispatcher(
             return null;
         }
 
-        var (through, hasRecords) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, cancellationToken);
-        if (await cut.SkipAsync(context, integrity, webhook.Id, through, cancellationToken) is null)
+        var (through, hasRecords, wait) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, now, cancellationToken);
+        if (wait || await cut.SkipAsync(context, integrity, webhook.Id, through, cancellationToken) is null)
         {
             return null;
         }

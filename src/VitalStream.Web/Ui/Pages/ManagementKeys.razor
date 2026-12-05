@@ -96,7 +96,7 @@
         <CredentialChoices Groups="Groups" Chosen="chosen" Legend="Groups its webhooks may send" />
         @foreach (var (group, noun) in RestrictedGroups.All)
         {
-            <label class="check"><input type="checkbox" name="@RestrictedGroups.Field(group)" value="yes" /> I confirm that its webhooks with the @group group may send my @noun.</label>
+            <label class="check"><input type="checkbox" name="@RestrictedGroups.Field(group)" value="yes" /> I confirm that its webhooks with the @group group may send my @noun@(group == "location" ? ", and track points (the path of my walks and rides) when a webhook it makes chooses every update" : string.Empty).</label>
         }
         <label for="key-hours">Valid for</label>
         <select id="key-hours" name="Hours">

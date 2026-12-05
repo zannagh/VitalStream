@@ -11,5 +11,11 @@ public sealed record WebhookSpec(string Name, string Url, byte[] PublicKey, IRea
     /// <summary>Gets the management key that chose the public key; null when the owner did.</summary>
     public Guid? PublicKeyFrom { get; init; }
 
+    /// <summary>Gets which location records it sends (see <see cref="WebhookLocationEvents"/>).</summary>
+    public IReadOnlyList<string> LocationEvents { get; init; } = WebhookLocationEvents.Default;
+
+    /// <summary>Gets how many minutes records are collected before a message goes.</summary>
+    public int CollectMinutes { get; init; }
+
     public override string ToString() => nameof(WebhookSpec);
 }

@@ -23,6 +23,9 @@ internal sealed record ReadRow(
     bool Deleted,
     long ChangeSeq)
 {
+    /// <summary>Gets when the record was stored.</summary>
+    public DateTimeOffset UploadedAt { get; init; }
+
     public byte[]? Nonce { get; init; }
 
     public byte[]? Ciphertext { get; init; }
