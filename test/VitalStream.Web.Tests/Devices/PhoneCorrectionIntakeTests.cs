@@ -59,7 +59,23 @@ public sealed class PhoneCorrectionIntakeTests
     }
 
     [PostgresFact]
-    public async Task CorrectionOfNothingFuture_OrNotLast_IsRefused_AndNothingIsStored()
+    public async Task CorrectionRun_FollowedByAGoodManifest_IsTakenInOneRequest()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, phone) = await WithoutManifestAsync(host);
+        using var chain = new SyntheticPhoneChain(userId);
+        var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var genesis = chain.Genesis(now - 60_000);
+        var future = chain.Next(genesis, 2, now + (2 * Day));
+        var correction = chain.Correction(future, 3, now);
+        var good = chain.Next(correction, 4, now + 1000);
+
+        await AssertHeadAsync(await PostAsync(phone, genesis, future, correction, good), 4, good);
+        Assert.Equal(4, await CountAsync(host, userId));
+    }
+
+    [PostgresFact]
+    public async Task TwoCorrectionRuns_InOneRequest_AreEachCheckedAsAWhole_AndAFailingPartStoresNothing()
     {
         await using var host = IdentityHost.Start();
         var (userId, phone) = await WithoutManifestAsync(host);
@@ -67,14 +83,60 @@ public sealed class PhoneCorrectionIntakeTests
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
         var genesis = chain.Genesis(now - 60_000);
         await AssertHeadAsync(await PostAsync(phone, genesis), 1, genesis);
-        var next = chain.Next(genesis, 2, now - 30_000);
-        var correction = chain.Correction(next, 3, now - 20_000);
+        var first = chain.Next(genesis, 2, now + (2 * Day));
+        var firstCorrection = chain.Correction(first, 3, now);
+        var second = chain.Next(firstCorrection, 4, now + (3 * Day));
 
-        await AssertRefusedAsync(await PostAsync(phone, next, correction), "BadCorrection");
-        await AssertRefusedAsync(await PostAsync(phone, next, correction, chain.Next(correction, 4, now)), "BadCorrection");
+        // The second correction is dated before the first one: its run fails, and the first run is not stored either.
+        await AssertRefusedAsync(await PostAsync(phone, first, firstCorrection, second, chain.Correction(second, 5, now - 1000)), "BadCorrection");
+        Assert.Equal(1, await CountAsync(host, userId));
 
+        var secondCorrection = chain.Correction(second, 5, now + 1000);
+        await AssertHeadAsync(await PostAsync(phone, first, firstCorrection, second, secondCorrection), 5, secondCorrection);
+        Assert.Equal(5, await CountAsync(host, userId));
+    }
+
+    [PostgresFact]
+    public async Task RunOfTheLongestLength_StartingWithTheGenesis_IsTaken()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, phone) = await WithoutManifestAsync(host);
+        using var chain = new SyntheticPhoneChain(userId);
+        var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var run = chain.Run(16, now + (2 * Day));
+        run.Add(chain.Correction(run[^1], 17, now));
+
+        await AssertHeadAsync(await PostAsync(phone, [.. run]), 17, run[^1]);
+        Assert.Equal(17, await CountAsync(host, userId));
+    }
+
+    [PostgresFact]
+    public async Task DailyLimit_CountsEveryManifestOfARun()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, phone) = await WithoutManifestAsync(host);
+        using var chain = new SyntheticPhoneChain(userId);
+        var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var start = chain.Run(17, now - 60_000);
+        await AssertHeadAsync(await PostAsync(phone, [.. start]), 17, start[^1]);
+        var run = new List<byte[]>();
+        for (var counter = 18; counter <= 32; counter++)
+        {
+            run.Add(chain.Next(run.Count == 0 ? start[^1] : run[^1], counter, now + (2 * Day) + (counter * 1000)));
+        }
+
+        run.Add(chain.Correction(run[^1], 33, now));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostAsync(phone, [.. run])).StatusCode);
+        Assert.Equal(17, await CountAsync(host, userId));
+        host.Clock.Advance(TimeSpan.FromDays(1));
+        await AssertHeadAsync(await PostAsync(phone, [.. run]), 33, run[^1]);
+    }
+
+    private static async Task<int> CountAsync(IdentityHost host, Guid userId)
+    {
         await using var context = host.Contexts.For(userId);
-        Assert.Equal(1, await context.PhoneManifests.CountAsync());
+        return await context.PhoneManifests.CountAsync();
     }
 
     private static Task<HttpResponseMessage> PostAsync(SyntheticPhone phone, params byte[][] manifests) =>
