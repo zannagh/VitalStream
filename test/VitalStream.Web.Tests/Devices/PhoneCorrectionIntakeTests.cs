@@ -70,7 +70,10 @@ public sealed class PhoneCorrectionIntakeTests
         var correction = chain.Correction(future, 3, now);
         var good = chain.Next(correction, 4, now + 1000);
 
-        await AssertHeadAsync(await PostAsync(phone, genesis, future, correction, good), 4, good);
+        // Manifests on time go to the server alone first; the phone corrects only future-dated ones.
+        await AssertHeadAsync(await PostAsync(phone, genesis), 1, genesis);
+
+        await AssertHeadAsync(await PostAsync(phone, future, correction, good), 4, good);
         Assert.Equal(4, await CountAsync(host, userId));
     }
 
