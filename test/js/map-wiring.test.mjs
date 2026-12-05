@@ -28,6 +28,7 @@ globalThis.window = { devicePixelRatio: 2, matchMedia: () => ({ addEventListener
 globalThis.ResizeObserver = class { observe() {} };
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => "#000" });
 globalThis.Image = class { set src(url) { requested.push([url, this.referrerPolicy]); } };
+globalThis.Path2D = class { constructor(path) { this.path = path; } };
 
 function frame(tiles, count) {
   const parts = { canvas: Object.assign(new Element(), { getContext: () => context }), readout: new Element(), status: new Element() };
@@ -137,4 +138,19 @@ test("Try again stays in place, works only with failed images, and the pressed b
   globalThis.Image = stub;
   assert.equal(requested.length, 2 * first);
   assert.deepEqual([parts.retry.hidden, parts.retry.attributes["aria-disabled"]], [false, "true"]);
+});
+
+test("a day with only a workout route draws it, fits it, says its label, and stepping through points does nothing", async () => {
+  const strokes = [];
+  const recording = new Proxy({}, { get: (_, name) => (name === "stroke" ? (path) => strokes.push(path) : () => {}), set: () => true });
+  const { root, parts } = frame("", 0);
+  parts.canvas.getContext = () => recording;
+  parts.routes = { children: [{ dataset: { label: "Walking, 09:00 to 09:30", path: "0.001,0.002 0.004,0.005 x,1" } }] };
+  const map = createMap(root);
+  assert.match(parts.readout.textContent, /1 workout route: Walking, 09:00 to 09:30\./);
+  assert.equal(map.routes[0].points.length, 2);
+  assert.ok(map.view.zoom > 10);
+  assert.ok(strokes.some((path) => path?.path?.startsWith("M17 4")) && strokes.some((path) => path?.path?.startsWith("M15 4")));
+  parts.canvas.fire("keydown", { key: "n" });
+  assert.equal(map.selected, -1);
 });

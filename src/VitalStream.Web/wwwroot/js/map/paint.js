@@ -1,8 +1,9 @@
 // Draws the map on a canvas: tiles or a plain surface, the accuracy circles, the line in time order and the points.
 import { isTrackLeg } from "./points.js";
+import { paintRoutes } from "./routes.js";
 import { latitudeOf, metresPerPixel, scaleBar, visibleTiles } from "./tiles.js";
 
-const ON_TILES = { surface: "#e8eeee", ink: "#102326", halo: "#ffffff", line: "#0b4f8a", significantChange: "#0b4f8a", visitArrival: "#116b2b", visitDeparture: "#a34100", wifiChange: "#6b2d91", activity: "#0b4f8a", regionExit: "#a34100", other: "#444444" };
+const ON_TILES = { surface: "#e8eeee", ink: "#102326", halo: "#ffffff", line: "#0b4f8a", significantChange: "#0b4f8a", visitArrival: "#116b2b", visitDeparture: "#a34100", wifiChange: "#6b2d91", activity: "#0b4f8a", regionExit: "#a34100", other: "#444444", route: "#a3156b" };
 
 /** The colours: fixed ones on tiles, which are light in either theme, else the theme's own. */
 export function colours(canvas, tiled) {
@@ -13,7 +14,7 @@ export function colours(canvas, tiled) {
   const style = getComputedStyle(canvas);
   const named = (name) => style.getPropertyValue(name).trim();
   const accent = named("--accent");
-  return { ...ON_TILES, surface: named("--surface"), ink: named("--ink"), halo: named("--surface"), line: accent, significantChange: accent, visitArrival: named("--ok-ink"), visitDeparture: named("--danger"), wifiChange: named("--ink"), activity: accent, regionExit: named("--danger"), other: named("--muted") };
+  return { ...ON_TILES, surface: named("--surface"), ink: named("--ink"), halo: named("--surface"), line: accent, significantChange: accent, visitArrival: named("--ok-ink"), visitDeparture: named("--danger"), wifiChange: named("--ink"), activity: accent, regionExit: named("--danger"), other: named("--muted"), route: named("--route") };
 }
 
 const SHAPES = {
@@ -135,11 +136,15 @@ function ruler(context, { size, view, colour }) {
   context.fillText(text, 12, y - 5);
 }
 
-/** scene: { size, view, layer (or null), ask, colour, points, screen (their screen positions), selected }. */
+/** scene: { size, view, layer (or null), ask, colour, points, screen (their screen positions), selected, and the routes' (see routes.js) }. */
 export function paint(context, scene) {
   background(context, scene);
   circles(context, scene);
   track(context, scene);
   markers(context, scene);
+  if (scene.routes?.length > 0) {
+    paintRoutes(context, scene);
+  }
+
   ruler(context, scene);
 }

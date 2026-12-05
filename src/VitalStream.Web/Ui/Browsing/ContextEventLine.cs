@@ -22,7 +22,7 @@ public sealed record ContextEventLine(DateTimeOffset At, string Title, string De
     public string ExactTime => At.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + Offset;
 
     /// <summary>Gets a value indicating whether the detail is a position, which pages show only on request.</summary>
-    public bool IsPlace => Style is not DeviceStyle and not ContextTimelineRows.TrackStyle;
+    public bool IsPlace => Style is not DeviceStyle and not ContextTimelineRows.TrackStyle and not WorkoutTimelineRows.StartStyle and not WorkoutTimelineRows.EndStyle;
 
     /// <summary>The event's line, its time in <paramref name="zone"/> (UTC without one).</summary>
     public static ContextEventLine Of(DecryptedSample sample, DayZone? zone = null)
