@@ -1,6 +1,8 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json.Serialization;
+
 namespace VitalStream.Client.Records;
 
 /// <summary>One stored or deleted record, as the API and webhooks send it. A deleted one carries only its identity.</summary>
@@ -37,5 +39,6 @@ public sealed record SealedRecord(
     public static readonly SealedRecord Malformed = new(string.Empty, 0, Guid.Empty, string.Empty, string.Empty);
 
     /// <summary>Gets a value indicating whether the record says the sample was deleted.</summary>
+    [JsonIgnore]
     public bool IsDeleted => string.Equals(Change, Deleted, StringComparison.Ordinal);
 }

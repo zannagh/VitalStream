@@ -11,10 +11,12 @@ namespace VitalStream.Client.Webhooks;
 public sealed partial class WebhookSecret
 {
     private readonly byte[] signingKey;
+    private readonly string text;
 
-    private WebhookSecret(Guid id, byte[] secret)
+    private WebhookSecret(Guid id, byte[] secret, string text)
     {
         Id = id;
+        this.text = text;
         signingKey = Primitives.Hkdf(secret, Canon.Encode("VS1", "webhook-sign", id));
     }
 
@@ -34,8 +36,11 @@ public sealed partial class WebhookSecret
             throw new FormatException("Not a webhook signing secret (vsw_<32 hex>_<43 characters>).");
         }
 
-        return new WebhookSecret(Guid.ParseExact(match.Groups[1].Value, "N"), secret);
+        return new WebhookSecret(Guid.ParseExact(match.Groups[1].Value, "N"), secret, match.Value);
     }
+
+    /// <summary>The secret's text, to move into the receiver's secret store. Never print or log it.</summary>
+    public string Reveal() => text;
 
     /// <inheritdoc/>
     public override string ToString() => $"WebhookSecret({Id:N})";

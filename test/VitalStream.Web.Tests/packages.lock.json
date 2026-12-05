@@ -545,6 +545,12 @@
           "zxcvbn-core": "[7.0.92, )"
         }
       },
+      "vitalstream.client": {
+        "type": "Project",
+        "dependencies": {
+          "NSec.Cryptography": "[25.4.0, )"
+        }
+      },
       "vitalstream.contracts": {
         "type": "Project"
       },
