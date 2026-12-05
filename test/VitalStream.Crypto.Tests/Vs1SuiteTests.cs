@@ -24,6 +24,7 @@ public sealed class Vs1SuiteTests
             Vs1Suite.ManifestLabel,
             Vs1Suite.FingerprintLabel,
             Vs1Suite.SyncFreshnessLabel,
+            Vs1Suite.NoManifestLabel,
             Vs1Suite.BatchLabel,
             Vs1Suite.WriteItemLabel,
         ];

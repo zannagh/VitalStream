@@ -115,13 +115,15 @@ public sealed partial class ManifestAnchors
         Change(userId, entry => entry.ResetRequestedAt is not null, entry => entry.ResetCarryingOut = entry.ResetRequestedAt);
 
     /// <summary>
-    /// After the reset's transaction committed: the request is done, and the account may anchor one new identity key
-    /// without a cross-signature, bound to this reset, until <see cref="AllowanceLifetime"/> has passed.
+    /// After the reset's transaction committed: the request is done, the account may anchor one new identity key without a
+    /// cross-signature, bound to this reset, until <see cref="AllowanceLifetime"/> has passed, and the anchor records that
+    /// the keys are gone at the committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>).
     /// </summary>
     public void FinishReset(Guid userId, DateTimeOffset now) =>
         Change(userId, entry => entry.ResetCarryingOut is not null, entry =>
         {
             entry.Allowance = new NewIdentityAllowance(entry.ResetCarryingOut!.Value, now + AllowanceLifetime);
+            entry.KeysGoneAtCounter = entry.Committed?.Counter ?? 0;
             (entry.ResetRequestedAt, entry.ResetCarryingOut) = (null, null);
         });
 
@@ -153,6 +155,7 @@ public sealed partial class ManifestAnchors
             if (entry.ResetCarryingOut is { } carried)
             {
                 entry.Allowance = keysGone ? new NewIdentityAllowance(carried, now + AllowanceLifetime) : entry.Allowance;
+                entry.KeysGoneAtCounter = keysGone ? entry.Committed?.Counter ?? 0 : entry.KeysGoneAtCounter;
                 (entry.ResetRequestedAt, entry.ResetCarryingOut) = (keysGone ? null : entry.ResetRequestedAt, null);
             }
         });

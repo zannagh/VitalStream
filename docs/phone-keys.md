@@ -1,6 +1,7 @@
 # Keys held by the phone: formats
 
-Status: the code can read and check these formats. No account uses them, and no endpoint accepts them.
+Status: the code can read and check these formats. No account uses them, and no endpoint accepts them yet. The server
+gives the signed "no manifest" answer to accounts that opted in; no way to opt in exists yet.
 
 Today the server makes an account's keys. Later the phone will make and hold them, and the server will only store locked
 data. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
@@ -137,11 +138,11 @@ phone without a server time sign more future-dated manifests than one correction
 - **Lost, never new.** A copy on another phone, a backup restored to another phone, a file moved to another account or
   changed bytes do not open. The slot then counts as lost; only the recovery code helps. A missing file is lost too.
 - **A new account needs the server's word.** A slot for a new account starts only with proof that the server holds no
-  manifest for the account (`NoServerManifest`). No HTTP status is that proof: 409 also answers a device-secret conflict,
-  and the server answers "no manifest" before its anchor check. The server will later send a signed "no manifest" answer
-  that also checks its anchors; only that answer, verified, will make the proof. Until then nothing can start a new
-  account's slot. The verifier also refuses a second genesis against a pin (shared vector "second genesis against a
-  pin"). The recovery path for a lost slot comes later.
+  manifest for the account (`NoServerManifest`). No HTTP status is that proof: 409 also answers a device-secret conflict.
+  The proof is the server's signed "no manifest" answer (below), verified against the pinned queue-signing key and the
+  phone's clock. The server check exists; the phone does not build the proof from it yet, so nothing starts a new
+  account's slot so far. The verifier also refuses a second genesis against a pin (shared vector "second genesis against
+  a pin"). The recovery path for a lost slot comes later.
 - **Retry, not lost.** A key file or Secure Enclave key that cannot be used now (before the first unlock after a
   restart) throws `slotKeyUnavailable`, a folder that cannot be used now `slotStoreUnavailable`, and a key agreement that
   fails its own error. None of them makes a new key or counts as lost. If only the folder's flush fails after a write,
@@ -227,6 +228,8 @@ instead of signing a correction no device would accept.
 - **After an account reset, the old slot stays.** The server forgets the account's manifest, but the phone's slot for it
   remains (`slotExists`), and nothing removes it yet. The phone cannot sign for that account until the recovery path
   exists.
+- **A reset carried out before the anchor kept its counter** gets 503, never the signed "no manifest" answer: the anchor
+  cannot tell it from a restored database. Such an account goes the recovery path.
 
 - **An older copy of the slot on the same phone opens.** The seal binds the phone and the account, not a version. A copy
   written back on the same phone loads, and the phone could sign a waiting counter again with other bytes. Only the
@@ -293,9 +296,27 @@ They can read and change every row, but hold neither the server's secrets nor th
 **An attacker who also captured the old IK** (the running server had it) can sign old manifests, and a rival handover for
 a phone that has not moved yet. That is why a handover always needs the owner, and why other phones pair again by QR.
 
+## The server's "no manifest" answer
+
+`GET /sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404, and its
+`GET /sync/v1/manifest` is unchanged. For an opted-in account:
+
+| Database | Anchor | Answer |
+|---|---|---|
+| A manifest made by the server | | 409: the move to phone keys comes with the recovery path |
+| No manifest | Never anchored | 200, signed "no manifest" |
+| No manifest | A reset took the keys at the committed manifest, nothing proposed since | 200, signed "no manifest" |
+| No manifest | Anything else: a committed or proposed manifest, a deleted account, a lost or unchecked anchor file | 503 |
+
+The 200 answer is `{"manifest": null, "issuedAtMs": t, "signature": s}`, with `s` the queue-signing key's Ed25519
+signature over `canon("VS1", "no-manifest", 2, account, t)`. It is valid while `t` lies within five minutes of the
+verifier's clock, either way. A carried-out reset records, in the anchor, the counter of the manifest committed at that
+moment; any manifest committed or proposed later ends the answer.
+
 ## Test vectors
 
 A third implementation writes both files. Each refused manifest names its reason.
 
 - `vs1/phone-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_keys.py`
 - `vs1/key-seal.json`: `uv run --no-project --with cryptography python test/vectors/tools/key_seal.py`
+- `vs1/no-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/no_manifest.py`
