@@ -1,8 +1,25 @@
 import Foundation
 
 /// The pin and its parts in the slot file, field by field in declaration order. Lists are a count, then their items, so
-/// no field outgrows the 64 KiB limit of one canonical field.
+/// no field outgrows the 64 KiB limit of one canonical field. The server stores pins the same way (shared vector
+/// `vs1/phone-pin.json`).
 enum PhoneManifestPinCodec {
+    /// A pin on its own, as the shared vector holds it.
+    static func encode(_ pin: PhoneManifestPin) throws -> Data {
+        try CanonWriter.encode { try write(pin, &$0) }
+    }
+
+    /// Reads a pin on its own and refuses any bytes that are not exactly its encoding.
+    static func decode(_ encoded: Data) throws -> PhoneManifestPin {
+        var reader = CanonReader(encoded)
+        let pin = try read(&reader)
+        try reader.ensureEnd()
+        guard try encode(pin) == encoded else {
+            throw VS1Error.malformedEncoding
+        }
+        return pin
+    }
+
     static func write(_ pin: PhoneManifestPin, _ writer: inout CanonWriter) throws {
         try writer.add(pin.userId)
         try writer.add(pin.identityKey)
