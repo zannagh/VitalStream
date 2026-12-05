@@ -103,8 +103,10 @@ public static class ContextEventText
                 ? (exact - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond
                 : sample.StartUs;
             var source = Text(location, "source");
-            var kind = source is "significantChange" or "visitArrival" or "visitDeparture" or "wifiChange" ? source : "other";
-            return new LocationPoint(at, latitude, longitude, Accuracy(location), kind);
+            var kind = source is "significantChange" or "visitArrival" or "visitDeparture" or "wifiChange" or "activity" or "regionExit"
+                ? source
+                : "other";
+            return new LocationPoint(at, latitude, longitude, Accuracy(location), kind) { Activity = Activity(location), Speed = Speed(location) };
         }
         catch (JsonException)
         {
@@ -118,6 +120,12 @@ public static class ContextEventText
         return Number(location, "latitude", out latitude) && Number(location, "longitude", out longitude)
             && Math.Abs(latitude) <= 90 && Math.Abs(longitude) <= 180;
     }
+
+    private static string? Activity(JsonElement location) =>
+        Text(location, "activityKind") is { } kind && kind is "walking" or "running" or "cycling" or "driving" ? kind : null;
+
+    private static double? Speed(JsonElement location) =>
+        Number(location, "speed", out var speed) && speed >= 0 && speed < 1_000 ? speed : null;
 
     private static double? Accuracy(JsonElement location) =>
         Number(location, "accuracyMeters", out var meters) && meters >= 0 && meters < 1_000_000 ? meters : null;
@@ -134,8 +142,11 @@ public static class ContextEventText
             : string.Empty;
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"Location {latitude:0.00000}, {longitude:0.00000}{accuracy} ({Source(Text(location, "source"))})");
+            $"Location {latitude:0.00000}, {longitude:0.00000}{accuracy} ({Source(Text(location, "source"))}{Motion(location)})");
     }
+
+    private static string Motion(JsonElement location) =>
+        new LocationPoint(0, 0, 0, null, "other") { Activity = Activity(location), Speed = Speed(location) }.Motion;
 
     private static string Device(JsonElement device)
     {
@@ -168,6 +179,8 @@ public static class ContextEventText
         "visitArrival" => "arrived",
         "visitDeparture" => "left",
         "wifiChange" => "Wi-Fi changed",
+        "activity" => "track point",
+        "regionExit" => "left the area",
         _ => "other",
     };
 

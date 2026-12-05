@@ -2,10 +2,14 @@ import Foundation
 
 /// A location point or device event recorded on this iPhone, waiting to be sealed with the next sync.
 public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
+    /// Significant changes, region exits and Wi-Fi fixes.
     public static let locationType = "VitalStreamContextLocation"
+    public static let visitType = "VitalStreamContextVisit"
+    /// Points of an activity session.
+    public static let trackType = "VitalStreamContextTrack"
     public static let wifiType = "VitalStreamContextWifi"
     public static let chargingType = "VitalStreamContextCharging"
-    public static let types = [locationType, wifiType, chargingType]
+    public static let types = [locationType, visitType, trackType, wifiType, chargingType]
 
     public static func isContextType(_ type: String) -> Bool {
         types.contains(type)
@@ -18,6 +22,9 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
     public var sequence: Int64
     public let location: LocationPayload?
     public let device: DeviceEventPayload?
+    /// The type the event was recorded with. It never changes, so an event the server may already hold under its type
+    /// is never sent again under another one.
+    public let type: String
 
     public init(id: UUID = UUID(), time: Date, sequence: Int64 = 0, location: LocationPayload? = nil, device: DeviceEventPayload? = nil) {
         self.id = id
@@ -25,13 +32,28 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
         self.sequence = sequence
         self.location = location
         self.device = device
+        type = Self.type(location: location, device: device, visits: true)
     }
 
-    public var type: String {
+    /// An event stored by an app from before the visit and track types has no type; it keeps the one it had then.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        time = try values.decode(Date.self, forKey: .time)
+        sequence = try values.decode(Int64.self, forKey: .sequence)
+        location = try values.decodeIfPresent(LocationPayload.self, forKey: .location)
+        device = try values.decodeIfPresent(DeviceEventPayload.self, forKey: .device)
+        type = try values.decodeIfPresent(String.self, forKey: .type)
+            ?? Self.type(location: location, device: device, visits: false)
+    }
+
+    private static func type(location: LocationPayload?, device: DeviceEventPayload?, visits: Bool) -> String {
         switch (location, device?.event) {
-        case (.some, _): Self.locationType
-        case (_, .chargingStarted?), (_, .chargingStopped?): Self.chargingType
-        default: Self.wifiType
+        case let (location?, _) where visits && location.isVisit: visitType
+        case let (location?, _) where visits && location.source == .activity: trackType
+        case (.some, _): locationType
+        case (_, .chargingStarted?), (_, .chargingStopped?): chargingType
+        default: wifiType
         }
     }
 

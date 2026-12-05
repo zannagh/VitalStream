@@ -24,24 +24,50 @@ public sealed class ContextDataTests
 {
     private const string LocationType = "VitalStreamContextLocation";
 
-    [PostgresFact]
-    public async Task ANewAccount_RefusesContextUploads_UntilTheOwnerTurnsThemOn_AndAgainAfterTurningThemOff()
+    [PostgresTheory]
+    [InlineData(LocationType)]
+    [InlineData("VitalStreamContextVisit")]
+    [InlineData("VitalStreamContextTrack")]
+    public async Task ANewAccount_RefusesContextUploads_UntilTheOwnerTurnsThemOn_AndAgainAfterTurningThemOff(string type)
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await PairedAsync(host);
-        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: LocationType);
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: type);
         using var owned = dataKey;
 
         Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, batch)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
         Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/disable")).StatusCode);
-        var (second, secondKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: LocationType);
+        var (second, secondKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: type);
         using var alsoOwned = secondKey;
 
         Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, second)).StatusCode);
         await using var context = host.Contexts.For(userId);
         Assert.Equal(1, await context.Samples.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task ARecordSentAgainUnderAnotherLocationType_IsListedAsRejected_AndTheRestOfTheBatchIsStored()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PairedAsync(host);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
+        var known = Guid.NewGuid();
+        var (first, firstKey) = await SyntheticBatch.SealAsync(host, userId, [known], group: "location", type: LocationType);
+        using var owned = firstKey;
+        Assert.Equal(1, (await UploadAsync(phone, first)).GetProperty("accepted").GetInt32());
+        var (again, againKey) = await SyntheticBatch.SealAsync(
+            host, userId, [known, Guid.NewGuid()], group: "location", type: "VitalStreamContextVisit");
+        using var alsoOwned = againKey;
+
+        var answer = await UploadAsync(phone, again);
+
+        Assert.Equal(1, answer.GetProperty("accepted").GetInt32());
+        Assert.Equal(known, Assert.Single(answer.GetProperty("rejected").EnumerateArray()).GetGuid());
+        await using var context = host.Contexts.For(userId);
+        Assert.Equal(LocationType, (await context.Samples.SingleAsync(s => s.Uuid == known)).Type);
+        Assert.Equal(2, await context.Samples.CountAsync());
     }
 
     [PostgresFact]

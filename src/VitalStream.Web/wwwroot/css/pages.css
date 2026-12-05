@@ -129,6 +129,10 @@
 
 .is-wifiChange .timeline-what::before { border-radius: 0; transform: rotate(45deg); }
 
+.is-activity .timeline-what::before { width: 0.45rem; height: 0.45rem; left: -0.29rem; top: 0.6rem; }
+
+.is-regionExit .timeline-what::before { border-radius: 0; background: var(--danger); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+
 .is-device .timeline-what::before { background: var(--field-line); }
 
 .tiles {
