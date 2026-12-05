@@ -27,6 +27,13 @@ The queue-signing key's statement that the server holds no manifest for an accou
 `test/vectors/tools/no_manifest.py`. The C# tests sign and verify each accepted entry; the Swift tests verify. Every
 refused entry must fail.
 
+## Phone manifest pins (`vs1/phone-pin.json`)
+
+The pin of the last accepted phone-signed manifest as bytes, written by `test/vectors/tools/phone_pin.py`: what the
+phone's slot file holds and the server will store. Pins are described as in `vs1/phone-manifest.json`. Both languages
+encode each accepted pin to the given bytes and read it back; every refused encoding must fail to read, since a reader
+encodes what it read again and refuses any difference.
+
 ## Write-queue items (`vs1/write-item.json`)
 
 The vector fixes the signed message and the signature. The rules below are what the phone must do with every item it
