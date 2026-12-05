@@ -37,10 +37,11 @@ public sealed partial class ManifestAnchors
         }
     }
 
-    // Under the lock.
-    private static bool NoManifest(AnchorEntry? entry)
+    // Under the lock. A phone genesis proposed before as retry, whose commit never showed, is not counted.
+    private static bool NoManifest(AnchorEntry? entry, PhoneAnchor? retry = null)
     {
-        if (entry is null || entry.Pending.Count > 0 || entry.PhoneCommitted is not null || entry.PhonePending.Count > 0)
+        if (entry is null || entry.Pending.Count > 0 || entry.PhoneCommitted is not null
+            || entry.PhonePending.Any(p => retry is null || !SamePhone(p, retry)))
         {
             return false;
         }

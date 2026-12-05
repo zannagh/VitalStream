@@ -29,6 +29,7 @@ internal static class PhoneAccounts
         anchors.ConfirmResetRequest(userId, now);
         anchors.BeginReset(userId);
         anchors.FinishReset(userId, now);
+        Assert.True(anchors.RecordPhoneOptIn(userId, now));
         return (userId, phone);
     }
 

@@ -347,6 +347,12 @@ proposing a genesis happen under one anchor lock, so two genesis requests cannot
 | 503 | The anchor does not vouch for what the database holds |
 
 A change for cause carries the owner's agreement in the phone's signature, so the server stores it without asking again.
+
+A first request whose commit failed after the anchor recorded its genesis as proposed may be sent again with the same
+bytes: the same genesis (the same counter, hash and pin hash) is taken, any other one is not. A reset clears the opt-in,
+so a genesis after a reset needs an opt-in recorded after it. Only the newest stored manifest is served, since only it
+is vouched for by the anchor; an older one must be checked against the chain up to the anchored newest one before
+anything ever serves it.
 A time correction is refused here; correction runs come next.
 
 ## Test vectors

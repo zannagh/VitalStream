@@ -10,17 +10,19 @@ namespace VitalStream.Authentication.Keys;
 public sealed partial class ManifestAnchors
 {
     /// <summary>
-    /// Records that the account opted in to phone-held keys. Only while nothing is anchored for it in either format; the
-    /// caller must also have seen no manifest in the database, in the same transaction that sets the opt-in there. True
-    /// when recorded (or recorded before).
+    /// Records that the account opted in to phone-held keys. Only while nothing is anchored for it in either format, or a
+    /// reset took its keys at the committed manifest; a reset carried out later clears the opt-in, so a genesis after a
+    /// reset needs one recorded after it. The caller must also have seen no manifest in the database, in the same
+    /// transaction that sets the opt-in there. True when recorded (or recorded before).
     /// </summary>
     public bool RecordPhoneOptIn(Guid userId, DateTimeOffset now)
     {
         lock (gate)
         {
             var current = Load().GetValueOrDefault(userId);
-            if (Tombstoned(userId) || current is { Committed: not null } or { Pending.Count: > 0 } or { PhoneCommitted: not null }
-                or { PhonePending.Count: > 0 })
+            var anchored = current is { Pending.Count: > 0 } or { PhoneCommitted: not null } or { PhonePending.Count: > 0 }
+                || (current?.Committed is { } committed && current.KeysGoneAtCounter != committed.Counter);
+            if (Tombstoned(userId) || anchored)
             {
                 return false;
             }
@@ -39,25 +41,32 @@ public sealed partial class ManifestAnchors
     /// <summary>
     /// Records a phone-signed manifest about to be committed. <paramref name="expected"/> is the head the caller read and
     /// checked (<see cref="CheckPhone"/>), or null for the account's first manifest. Checked and recorded under one lock,
-    /// so two requests cannot both build on the same head, and a first manifest is taken only while the anchor still
-    /// holds that the account has none (<see cref="HoldsNoManifest"/>): reading that and anchoring the genesis cannot be
-    /// raced. Anything else throws <see cref="InvalidOperationException"/>; call before the commit, so it stops it.
+    /// so two requests cannot both build on the same head. A first manifest is taken only while the anchor still holds
+    /// that the account has none (<see cref="HoldsNoManifest"/>) and an opt-in is recorded, so reading that and anchoring
+    /// the genesis cannot be raced. The same genesis proposed again, whose earlier commit never showed, is taken too, so an
+    /// interrupted first request does not lock the account out. Anything else throws <see cref="InvalidOperationException"/>;
+    /// call before the commit, so it stops it.
     /// </summary>
     public void ProposePhone(Guid userId, PhoneAnchor proposed, PhoneAnchor? expected)
     {
         ArgumentNullException.ThrowIfNull(proposed);
-        var fresh = expected is not null || (!IsLost && StartCheck.IsCompleted);
         lock (gate)
         {
             var current = Load().GetValueOrDefault(userId);
-            var follows = expected is null ? fresh && NoManifest(current) : SamePhone(current?.PhoneCommitted, expected);
+            var follows = expected is null
+                ? !IsLost && StartCheck.IsCompleted && current?.PhoneOptInAt is not null && NoManifest(current, proposed)
+                : SamePhone(current?.PhoneCommitted, expected);
             if (Tombstoned(userId) || !follows)
             {
                 throw new InvalidOperationException("The phone manifest does not follow the anchored one.");
             }
 
+            if (current!.PhonePending.Any(p => SamePhone(p, proposed)))
+            {
+                return;
+            }
+
             var entry = Copy(current);
-            entry.KeysGoneAtCounter = null;
             entry.PhonePending.Add(proposed);
             if (entry.PhonePending.Count > MaxPending)
             {
@@ -115,6 +124,10 @@ public sealed partial class ManifestAnchors
         }
 
         entry.PhonePending.RemoveAll(p => p.Counter <= entry.PhoneCommitted.Counter);
+
+        // A committed phone-signed manifest ends a reset's "no manifest" for good. While one is only proposed, it holds that
+        // answer back by itself, and the record stays so the same genesis can be proposed again.
+        entry.KeysGoneAtCounter = null;
         return entry;
     }
 
