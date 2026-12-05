@@ -45,6 +45,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<User> Users => Set<User>();
 
+    public DbSet<PhoneManifestRow> PhoneManifests => Set<PhoneManifestRow>();
+
     public DbSet<GroupKey> GroupKeys => Set<GroupKey>();
 
     public DbSet<KeyWrap> KeyWraps => Set<KeyWrap>();
