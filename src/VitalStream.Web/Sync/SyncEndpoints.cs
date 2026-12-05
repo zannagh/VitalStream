@@ -30,6 +30,7 @@ public static class SyncEndpoints
         // Authenticated by DeviceAuthMiddleware before anything here runs.
         var device = sync.MapGroup(string.Empty);
         device.MapGet("/manifest", ManifestAsync);
+        device.MapPhoneManifests();
         device.MapGet("/notices", NoticesAsync);
         device.MapPost("/device/confirm", ConfirmAsync);
         device.MapUploads();

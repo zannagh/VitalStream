@@ -67,6 +67,9 @@ public static class Vs1Suite
     /// <summary>Label of the queue-signing key's statement that a manifest was current at a given time.</summary>
     public const string SyncFreshnessLabel = "sync-fresh";
 
+    /// <summary>Label of the queue-signing key's statement that the server holds no manifest for an account.</summary>
+    public const string NoManifestLabel = "no-manifest";
+
     /// <summary>First field of an upload batch's content hash.</summary>
     public const string BatchLabel = "batch";
 

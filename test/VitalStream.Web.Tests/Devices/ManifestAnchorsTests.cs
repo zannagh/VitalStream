@@ -134,7 +134,7 @@ public sealed class ManifestAnchorsTests : IDisposable
     }
 
     // A manifest under a brand-new identity key in key epoch <paramref name="epoch"/>, without a cross-signature (as after a reset).
-    private static byte[] Fresh(Guid userId, long counter, int epoch)
+    internal static byte[] Fresh(Guid userId, long counter, int epoch)
     {
         var (rootKey, user, groups) = SyntheticKeys.Create(userId);
         using var owned = rootKey;

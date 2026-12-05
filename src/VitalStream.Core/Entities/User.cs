@@ -48,4 +48,7 @@ public sealed class User
     /// of the location and device groups are refused.
     /// </summary>
     public bool ContextDataEnabled { get; set; }
+
+    /// <summary>Who makes and holds the account's keys; <see cref="KeyAuthority.Server"/> unless the account opted in.</summary>
+    public KeyAuthority KeyAuthority { get; set; }
 }

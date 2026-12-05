@@ -594,7 +594,8 @@ middleware: a cookie sent there is ignored. Its own middleware checks the creden
 larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET manifest` returns the signed key manifest with the queue-signing key's statement that it is current
 (`Ed25519(qsk, canon("VS1","sync-fresh",user_id,SHA-256(manifest),issued_at_ms))`), so someone who can write the
 database but lacks that key cannot serve a phone an old manifest as current; the phone checks it against its pinned
-key and its own clock. `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
+key and its own clock. `GET phone-manifest` answers only accounts whose phone holds the keys (none so far; every
+other account gets 404): with no manifest, a signed "no manifest" statement (see docs/phone-keys.md). `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
 `DELETE device` unpairs the device itself. After a reset a device may not upload until `POST device/confirm` records its
 owner's confirmation on the phone (accepted once the account has keys again; it raises a notice).
 
