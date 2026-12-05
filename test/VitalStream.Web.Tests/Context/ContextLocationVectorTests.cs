@@ -30,6 +30,29 @@ public sealed class ContextLocationVectorTests
         Assert.Equal(item.GetProperty("group").GetString(), group);
     }
 
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void EveryPayload_HasSortedKeys_ZeroPadding_AndTheTypeItsSourceGives(string name)
+    {
+        var item = Cases().Single(c => c.GetProperty("name").GetString() == name);
+        using var payload = JsonDocument.Parse(item.GetProperty("payload").GetString()!);
+        var root = payload.RootElement;
+        var location = root.GetProperty("location");
+
+        Assert.Equal(["kind", "location", "pad"], root.EnumerateObject().Select(p => p.Name));
+        var keys = location.EnumerateObject().Select(p => p.Name).ToList();
+        Assert.Equal(keys.Order(StringComparer.Ordinal), keys);
+        var pad = root.GetProperty("pad").GetString()!;
+        Assert.True(pad.Length > 0 && pad.All(c => c == '0'));
+        var expected = location.GetProperty("source").GetString() switch
+        {
+            "visitArrival" or "visitDeparture" => "VitalStreamContextVisit",
+            "activity" => "VitalStreamContextTrack",
+            _ => "VitalStreamContextLocation",
+        };
+        Assert.Equal(expected, item.GetProperty("type").GetString());
+    }
+
     [Fact]
     public void AnUnknownActivityAndAnImpossibleSpeed_AreLeftOut()
     {

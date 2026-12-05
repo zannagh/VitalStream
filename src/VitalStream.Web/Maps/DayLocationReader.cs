@@ -8,8 +8,8 @@ namespace VitalStream.Web.Maps;
 
 /// <summary>
 /// Reads a whole day of location records for the map, a page at a time through <see cref="SampleBrowser"/>, so under the
-/// same unlocked-session rule as the page's list. Track points are read last, so a day too full for the map loses
-/// them first.
+/// same unlocked-session rule as the page's list. Visits are read first and track points last, so a day too full for
+/// the map loses track points first and visits last, as the phone's log does.
 /// </summary>
 public static class DayLocationReader
 {
@@ -22,7 +22,7 @@ public static class DayLocationReader
     public const int MaxRecords = 10 * SampleBrowser.MaxRows;
 
     /// <summary>The types that hold positions, in the order they are read.</summary>
-    public static readonly IReadOnlyList<string> LocationTypes = [LocationType, VisitType, TrackType];
+    public static readonly IReadOnlyList<string> LocationTypes = [VisitType, LocationType, TrackType];
 
     /// <summary>The locations of the records starting in the range, or null when the session is locked.</summary>
     public static async Task<DayLocations?> ReadAsync(
@@ -33,12 +33,6 @@ public static class DayLocationReader
         var more = false;
         foreach (var type in LocationTypes)
         {
-            if (records.Count >= MaxRecords)
-            {
-                more = true;
-                break;
-            }
-
             if (await ReadTypeAsync(browser, userId, sessionId, new SampleQuery(type, fromUs, beforeUs), records, cancellationToken) is not { } typeMore)
             {
                 return null;
@@ -51,28 +45,31 @@ public static class DayLocationReader
         return new DayLocations(points, records.Count - points.Count, more);
     }
 
-    // Adds one type's records to the day's, while the budget lasts; null when the session is locked, else whether more remain.
+    // Adds one type's records to the day's while the budget lasts. Null when the session is locked, else whether a record
+    // of the type was left out: a full budget still reads one page, to know.
     private static async Task<bool?> ReadTypeAsync(
         SampleBrowser browser, Guid userId, Guid sessionId, SampleQuery query, List<DecryptedSample> records, CancellationToken cancellationToken)
     {
-        bool more;
-        do
+        while (true)
         {
             if (await browser.ReadAsync(userId, sessionId, query, cancellationToken) is not { } page)
             {
                 return null;
             }
 
-            records.AddRange(page.Samples);
-            more = page.MoreExist && page.Samples.Count > 0;
-            if (more)
+            if (records.Count >= MaxRecords)
             {
-                // A page is in time order, so its first sample is the oldest one read.
-                query = query with { AfterUs = page.Samples[0].StartUs, AfterUuid = page.Samples[0].Uuid };
+                return page.Samples.Count > 0;
             }
-        }
-        while (more && records.Count < MaxRecords);
 
-        return more;
+            records.AddRange(page.Samples);
+            if (!page.MoreExist || page.Samples.Count == 0)
+            {
+                return false;
+            }
+
+            // A page is in time order, so its first sample is the oldest one read.
+            query = query with { AfterUs = page.Samples[0].StartUs, AfterUuid = page.Samples[0].Uuid };
+        }
     }
 }
