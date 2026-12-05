@@ -1,4 +1,5 @@
 import Foundation
+import VitalStreamKit
 
 /// What the owner chose on this iPhone for location and device data. Local only, never uploaded. Off until turned on,
 /// and the server's account switch must be on as well (the server refuses the data otherwise).
@@ -7,6 +8,8 @@ enum ContextSettings {
     private static let nameKey = "contextShowNetworkName"
     private static let accountKey = "contextAccountAllows"
     private static let chargingKey = "contextLastCharging"
+    private static let rulesKey = "contextLocationRules"
+    private static let regionKey = "contextRegionSet"
 
     static var isEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: enabledKey) }
@@ -29,6 +32,22 @@ enum ContextSettings {
     static var showsNetworkName: Bool {
         get { UserDefaults.standard.bool(forKey: nameKey) }
         set { UserDefaults.standard.set(newValue, forKey: nameKey) }
+    }
+
+    /// How much the phone records. Battery saver until the owner picks another preset (the picker comes later); a
+    /// stored value that does not decode counts as Battery saver.
+    static var locationRules: LocationRuleSettings {
+        get {
+            UserDefaults.standard.data(forKey: rulesKey).flatMap { try? JSONDecoder().decode(LocationRuleSettings.self, from: $0) }
+                ?? .default
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: rulesKey) }
+    }
+
+    /// Whether a departure region may be set, by this run or an earlier one, so stopping knows to remove it.
+    static var regionSet: Bool {
+        get { UserDefaults.standard.bool(forKey: regionKey) }
+        set { UserDefaults.standard.set(newValue, forKey: regionKey) }
     }
 
     /// The charging state seen last, to notice a change that happened while the app was not running.

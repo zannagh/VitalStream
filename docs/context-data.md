@@ -15,7 +15,16 @@ tick box (with a confirmation, like workout routes) to read each of them.
 ## What the phone records
 
 - Location: significant location changes and visit monitoring (the battery-friendly way), plus one fix when the Wi-Fi
-  network changes. No continuous GPS and no `location` background mode in `Info.plist`.
+  network changes. That is the **Battery saver** preset, the default.
+- Other presets (Balanced, Detailed, custom; the picker comes in a later version) add activity sessions. A significant
+  change, a visit departure or leaving a 150 m departure region (`CLMonitor`) wakes the app; it reads the last 5 minutes
+  of motion (`CMMotionActivityManager`, which asks for Motion & Fitness once). A confirmed walk, run or ride starts live
+  updates (`CLLocationUpdate.liveUpdates` with a `CLBackgroundActivitySession`, the `location` background mode and the
+  blue indicator), recorded as track points at the preset's spacing. Sessions stop by the rules engine (no motion, slow,
+  3 hours, daily cap, Low Power Mode, low battery, heat). Motion values decide only and never leave the phone; a track
+  point carries only the kind of movement.
+- Turning recording off, on the phone or by the account, stops live updates and the background session, removes the
+  departure region (also one an earlier run set) and erases the rules' state.
 - Authorisation: When In Use is requested when the owner turns the feature on; Always only when they tap "Allow in the
   background" afterwards, which is what lets iOS start the app for a move or a visit.
 - Wi-Fi events: connected and disconnected. The network is a hash (HMAC-SHA256 with a 32-byte secret that is made on
@@ -26,7 +35,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - Charging changes are recorded when the app runs or wakes, comparing with the last state it saw.
 - The phone records only while its toggle is on **and** the last verified manifest lists the two groups; it checks that
   before recording and before sending. When the manifest drops them, recording stops and the unsent log is erased.
-- Events wait in one file on the phone (readable after first unlock, not backed up, 21 days and 20,000 events at most, track points dropped first and visits last;
+- Events wait on the phone in one file plus a journal of the latest ones (readable after first unlock, not backed up, 21 days and 20,000 events at most, track points dropped first and visits last;
   event numbers are never reused, even after a wipe or an unreadable file; nothing older than 21 days is sent). They are sealed and sent with the normal sync, dropped from the
   file once acknowledged, and follow "Upload over mobile data": they are small, so they go on cellular unless that
   setting is Off.
