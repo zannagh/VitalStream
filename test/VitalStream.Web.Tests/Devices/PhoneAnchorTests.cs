@@ -61,20 +61,53 @@ public sealed class PhoneAnchorTests : IDisposable
     }
 
     [Fact]
-    public void GenesisAfterAReset_NeedsNoOptIn_ButEndsTheResetsNoManifest()
+    public void GenesisAfterAReset_NeedsAnOptInRecordedAfterIt()
+    {
+        var anchors = Open();
+        var userId = Guid.NewGuid();
+        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
+        Reset(anchors, userId);
+        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhone(userId, Head(1), null));
+
+        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
+        anchors.ProposePhone(userId, Head(1), null);
+
+        Assert.False(anchors.HoldsNoManifest(userId));
+    }
+
+    [Fact]
+    public void GenesisAfterAResetOfAnAnchoredAccount_NeedsAnOptIn_AndEndsTheResetsNoManifestOnceCommitted()
     {
         var anchors = Open();
         var userId = Guid.NewGuid();
         Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
-        var now = DateTimeOffset.UtcNow;
-        anchors.IntendResetRequest(userId, now);
-        anchors.ConfirmResetRequest(userId, now);
-        anchors.BeginReset(userId);
-        anchors.FinishReset(userId, now);
+        Reset(anchors, userId);
+        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhone(userId, Head(1), null));
+        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
 
         anchors.ProposePhone(userId, Head(1), null);
+        anchors.ConfirmPhone(userId, Head(1));
 
         Assert.False(anchors.HoldsNoManifest(userId));
+        Assert.False(Open().HoldsNoManifest(userId));
+    }
+
+    [Fact]
+    public void InterruptedGenesis_IsTakenAgainWithTheSameAnchor_ButNotAnother()
+    {
+        var anchors = Open();
+        var userId = Guid.NewGuid();
+        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
+
+        // Proposed, then the commit failed: nothing confirms it, and the database does not show it.
+        anchors.ProposePhone(userId, Head(1), null);
+
+        var restarted = Open();
+        Assert.Throws<InvalidOperationException>(() => restarted.ProposePhone(userId, Head(1, "other"), null));
+        restarted.ProposePhone(userId, Head(1), null);
+        restarted.ConfirmPhone(userId, Head(1));
+        Assert.True(restarted.CheckPhone(userId, Head(1)));
+        Assert.Throws<InvalidOperationException>(() => restarted.ProposePhone(userId, Head(1), null));
     }
 
     public void Dispose()
@@ -83,6 +116,15 @@ public sealed class PhoneAnchorTests : IDisposable
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    private static void Reset(ManifestAnchors anchors, Guid userId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        anchors.IntendResetRequest(userId, now);
+        anchors.ConfirmResetRequest(userId, now);
+        anchors.BeginReset(userId);
+        anchors.FinishReset(userId, now);
     }
 
     private static PhoneAnchor Head(long counter, string pin = "pin") =>

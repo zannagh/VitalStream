@@ -6,10 +6,12 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Crypto.Sync;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
@@ -126,6 +128,27 @@ public sealed class PhoneManifestIntakeTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(Path)).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, run[2])).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task InterruptedGenesis_IsTakenWhenTheSameBytesAreSentAgain_AndNoOtherGenesisIs()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, phone) = await WithoutManifestAsync(host);
+        using var chain = new SyntheticPhoneChain(userId);
+        using var rival = new SyntheticPhoneChain(userId);
+        var start = Start(host);
+        var genesis = chain.Genesis(start);
+
+        // What a first request leaves when its commit fails after the anchor recorded the genesis: the proposal only.
+        var pin = PhoneManifestPinCodec.Encode(PhoneManifestVerifier.VerifyGenesis(genesis, userId, host.Clock.GetUtcNow()).Pin!);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        anchors.ProposePhone(userId, new PhoneAnchor(1, SHA256.HashData(genesis), SHA256.HashData(pin)), null);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(Path)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, rival.Genesis(start))).StatusCode);
+        await AssertHeadAsync(await PostAsync(phone, genesis), 1, genesis);
+        await AssertHeadAsync(await PostAsync(phone, genesis, chain.Next(genesis, 2, start + 1000)), 2, chain.Next(genesis, 2, start + 1000));
     }
 
     private static long Start(IdentityHost host) => host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 60_000;

@@ -124,6 +124,7 @@ public sealed partial class ManifestAnchors
         {
             entry.Allowance = new NewIdentityAllowance(entry.ResetCarryingOut!.Value, now + AllowanceLifetime);
             entry.KeysGoneAtCounter = entry.Committed?.Counter ?? 0;
+            entry.PhoneOptInAt = null;
             (entry.ResetRequestedAt, entry.ResetCarryingOut) = (null, null);
         });
 
@@ -156,6 +157,7 @@ public sealed partial class ManifestAnchors
             {
                 entry.Allowance = keysGone ? new NewIdentityAllowance(carried, now + AllowanceLifetime) : entry.Allowance;
                 entry.KeysGoneAtCounter = keysGone ? entry.Committed?.Counter ?? 0 : entry.KeysGoneAtCounter;
+                entry.PhoneOptInAt = keysGone ? null : entry.PhoneOptInAt;
                 (entry.ResetRequestedAt, entry.ResetCarryingOut) = (keysGone ? null : entry.ResetRequestedAt, null);
             }
         });
