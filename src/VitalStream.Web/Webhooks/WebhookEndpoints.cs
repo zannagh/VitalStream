@@ -29,6 +29,7 @@ public static class WebhookEndpoints
         account.MapPost("/webhooks/{id:guid}/resume", ResumeAsync).RequireRecentPassphrase();
         account.MapPost("/webhooks/{id:guid}/pause", PauseAsync);
         account.MapPost("/webhooks/{id:guid}/delete", DeleteAsync);
+        account.MapPost("/webhooks/{id:guid}/location-events", SetLocationEventsAsync);
     }
 
     internal static async Task<IResult> ListAsync(
@@ -125,7 +126,31 @@ public static class WebhookEndpoints
             groups.Add(group);
         }
 
-        return new WebhookSpec(name, url, publicKey, [.. groups], body.ExpiresInDays);
+        // Which location records it sends: only with the location group, and a collect window only with track points.
+        var collect = body.CollectMinutes ?? 0;
+        if (WebhookLocationEvents.Parse(body.LocationEvents) is not { } events || !WebhookLocationEvents.CollectFits(events, collect)
+            || (!groups.Contains(TypeGroup.Location) && (body.LocationEvents is not null || collect != 0)))
+        {
+            return null;
+        }
+
+        return new WebhookSpec(name, url, publicKey, [.. groups], body.ExpiresInDays) { LocationEvents = events, CollectMinutes = collect };
+    }
+
+    internal static async Task<IResult> SetLocationEventsAsync(
+        Guid id, WebhookLocationChoice? body, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+    {
+        if (user.UserId is not { } userId)
+        {
+            return Results.Unauthorized();
+        }
+
+        return await webhooks.SetLocationEventsAsync(userId, id, body?.LocationEvents, body?.CollectMinutes ?? 0, cancellationToken) switch
+        {
+            null => Results.BadRequest(),
+            PauseOutcome.Done => Results.NoContent(),
+            _ => Results.NotFound(),
+        };
     }
 
     internal static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued) => outcome switch

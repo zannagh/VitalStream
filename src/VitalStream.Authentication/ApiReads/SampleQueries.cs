@@ -27,7 +27,10 @@ internal static class SampleQueries
         s.DataKeyId,
         s.Ciphertext == null ? 0 : s.Ciphertext.Length,
         s.DeletedAt != null,
-        s.ChangeSeq);
+        s.ChangeSeq)
+    {
+        UploadedAt = s.UploadedAt,
+    };
 
     /// <summary>
     /// Up to <paramref name="take"/> live samples of the range after the position, by start time. Those that started

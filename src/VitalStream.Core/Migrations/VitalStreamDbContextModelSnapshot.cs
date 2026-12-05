@@ -1002,6 +1002,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("caught_up_at");
 
+                    b.Property<int>("CollectMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("collect_minutes");
+
                     b.Property<int>("ConsecutiveFailures")
                         .HasColumnType("integer")
                         .HasColumnName("consecutive_failures");
@@ -1042,6 +1046,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("leased_until");
 
+                    b.Property<long?>("MovesAfter")
+                        .HasColumnType("bigint")
+                        .HasColumnName("moves_after");
+
                     b.Property<DateTimeOffset?>("NextAttemptAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_attempt_at");
@@ -1064,6 +1072,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("state");
 
+                    b.Property<long?>("TracksAfter")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tracks_after");
+
                     b.Property<string>("Url")
                         .IsRequired()
                         .HasMaxLength(2048)
@@ -1074,6 +1086,10 @@ namespace VitalStream.Core.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
+
+                    b.Property<long?>("VisitsAfter")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visits_after");
 
                     b.HasKey("Id");
 

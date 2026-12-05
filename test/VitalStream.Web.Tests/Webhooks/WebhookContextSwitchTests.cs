@@ -34,7 +34,7 @@ public sealed class WebhookContextSwitchTests
         var cut = (await WebhookContextCut.ReadAsync(context, Service<ManifestAnchors>(stage), stage.UserId, id, CancellationToken.None))!.Value;
         await SwitchAsync(stage, on: true);
         var later = await stage.UploadAsync(1, "location", LocationType);
-        var (through, _) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, CancellationToken.None);
+        var (through, _, _) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, stage.Host.Clock.GetUtcNow(), CancellationToken.None);
         await cut.SkipAsync(context, Service<WebhookIntegrity>(stage), id, through, CancellationToken.None);
 
         Assert.Equal(ContextSwitchState.Off, cut.State);

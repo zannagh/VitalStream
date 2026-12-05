@@ -7,7 +7,9 @@ namespace VitalStream.Web.Api;
 
 /// <summary>
 /// A webhook to make. The agent picks <c>credentialId</c> and the wrap ids (new random ids), and seals every epoch of each
-/// group's key (from <c>GET /api/v1/webhooks/keys</c>) to the receiver's public key itself.
+/// group's key (from <c>GET /api/v1/webhooks/keys</c>) to the receiver's public key itself. With the location group,
+/// <c>locationEvents</c> picks visit, move and track (visit and move when left out) and <c>collectMinutes</c> (0 to 30,
+/// only with track) how long records are collected before a message goes.
 /// </summary>
 public sealed record ApiWebhookCreate(
     string? Name,
@@ -16,7 +18,9 @@ public sealed record ApiWebhookCreate(
     IReadOnlyList<string?>? Groups,
     int? ExpiresInDays,
     Guid CredentialId,
-    IReadOnlyList<AgentWrap>? Wraps)
+    IReadOnlyList<AgentWrap>? Wraps,
+    IReadOnlyList<string?>? LocationEvents = null,
+    int? CollectMinutes = null)
 {
     public override string ToString() => nameof(ApiWebhookCreate);
 }

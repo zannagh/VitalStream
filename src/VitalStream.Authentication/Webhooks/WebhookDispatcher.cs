@@ -192,8 +192,8 @@ public sealed class WebhookDispatcher(
             return null;
         }
 
-        var (through, hasRecords) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, cancellationToken);
-        if (await cut.SkipAsync(context, integrity, webhook.Id, through, cancellationToken) is null)
+        var (through, hasRecords, wait) = await WebhookRange.NextAsync(context, webhook, credential, cut, newest, now, cancellationToken);
+        if (wait || await cut.SkipAsync(context, integrity, webhook.Id, through, cancellationToken) is null)
         {
             return null;
         }

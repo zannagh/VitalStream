@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -9,7 +10,7 @@ using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Webhooks;
 
-/// <summary>New secret, pause and resume of an existing webhook.</summary>
+/// <summary>New secret, pause and resume of an existing webhook, and which location records it sends.</summary>
 public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer issuer, WebhookGate gate, ManifestAnchors anchors)
 {
     /// <summary>
@@ -90,6 +91,30 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         }
 
         return await RefusalAsync(userId, webhookId, paused, cancellationToken) ?? await ChangeStateAsync(userId, webhookId, paused, cancellationToken);
+    }
+
+    /// <summary>
+    /// Sets which location records the hook sends, forward only (<see cref="WebhookLocationEvents"/>). Null when the choice
+    /// does not fit: nothing or anything unknown chosen, or a collect window it cannot have.
+    /// </summary>
+    public async Task<PauseOutcome?> SetLocationEventsAsync(
+        Guid userId, Guid webhookId, IReadOnlyList<string?>? names, int collectMinutes, CancellationToken cancellationToken)
+    {
+        if (names is null || WebhookLocationEvents.Parse(names) is not { } chosen || !WebhookLocationEvents.CollectFits(chosen, collectMinutes))
+        {
+            return null;
+        }
+
+        await using var context = contexts.For(userId);
+        var webhook = await context.Webhooks.SingleOrDefaultAsync(h => h.Id == webhookId, cancellationToken);
+        if (webhook is null)
+        {
+            return PauseOutcome.NotFound;
+        }
+
+        WebhookLocationEvents.Apply(webhook, chosen, collectMinutes, await SampleQueries.NewestChangeAsync(context, cancellationToken));
+        await context.SaveChangesAsync(cancellationToken);
+        return PauseOutcome.Done;
     }
 
     /// <summary>What may be believed about the hook's rows; null when there is no such hook.</summary>
