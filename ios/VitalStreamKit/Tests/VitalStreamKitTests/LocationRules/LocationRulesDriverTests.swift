@@ -126,6 +126,40 @@ import Testing
         #expect(harness.tracks.count == 1)
     }
 
+    @Test(arguments: [false, true])
+    func recordingTurnedOffWhileMotionIsRead_StartsNothing_AndStopsWhatRuns(running: Bool) async {
+        let harness = DriverHarness()
+        harness.preset = .balanced
+        harness.walking(for: 120)
+        if running {
+            await harness.driver.wake(.significantChange, fix: RulesHarness.point(0, 0))
+        }
+        let (saves, started) = (harness.store.saves, harness.fakes.started.count)
+        harness.fakes.suspends = true
+
+        let waking = Task { await harness.driver.wake(.significantChange, fix: RulesHarness.point(0, 0)) }
+        while harness.fakes.pending == nil {
+            await Task.yield()
+        }
+        harness.recording = false
+        harness.fakes.pending?.resume()
+        await waking.value
+
+        #expect(harness.store.saves == saves && harness.fakes.started.count == started)
+        #expect(harness.fakes.stops == (running ? 1 : 0))
+        #expect(harness.fakes.regions.isEmpty)
+    }
+
+    @Test func aRegionLeftFromAnEarlierChoice_IsClearedOnTheNextWake_UnderBatterySaver() async {
+        let harness = DriverHarness()
+        harness.fakes.mayHaveRegion = true
+
+        await harness.driver.wake(.significantChange, fix: RulesHarness.point(0, 0))
+
+        #expect(harness.fakes.clears == 1)
+        #expect(harness.fakes.motionReads == 0)
+    }
+
     @Test func whileRecordingIsOff_NothingRunsOrIsRecorded() async {
         let harness = DriverHarness()
         harness.preset = .detailed

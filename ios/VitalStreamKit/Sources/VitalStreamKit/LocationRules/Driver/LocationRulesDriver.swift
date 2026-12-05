@@ -2,7 +2,9 @@ import Foundation
 
 /// Runs `LocationRulesEngine` on the phone: feeds it what the providers report, carries out its decisions, records
 /// region exits and track points, and keeps its state. Under Battery saver (the default) or while recording is off it
-/// asks no provider for anything, so nothing new runs. Location and motion values are never logged.
+/// asks no provider for anything, so nothing new runs, and stops what an earlier choice left running. Recording is
+/// checked again after every wait, so turning it off meanwhile is never followed by a start, a record or a region.
+/// Location and motion values are never logged.
 @MainActor
 public final class LocationRulesDriver {
     /// How far back the motion history is read on a wake and before a tick.
@@ -53,6 +55,9 @@ public final class LocationRulesDriver {
             record(fix, source: .regionExit, kind: nil)
         }
         let history = await providers.motion.samples(from: now().addingTimeInterval(-Self.historyWindow), to: now())
+        guard await prepared() else {
+            return
+        }
         await apply(engine.handle(.wake(reason, fix: fix, motionHistory: history), at: now()))
     }
 
@@ -87,7 +92,11 @@ public final class LocationRulesDriver {
         guard await prepared() else {
             return
         }
-        if let latest = await providers.motion.samples(from: now().addingTimeInterval(-Self.historyWindow), to: now()).last {
+        let latest = await providers.motion.samples(from: now().addingTimeInterval(-Self.historyWindow), to: now()).last
+        guard await prepared() else {
+            return
+        }
+        if let latest {
             _ = engine.handle(.motion(latest), at: now())
         }
         await apply(engine.handle(.tick, at: now()))
@@ -139,19 +148,23 @@ public final class LocationRulesDriver {
         log.wipe()
     }
 
-    // The settings, taken into the engine; false when nothing may run. A session still running then is stopped.
+    // The settings, taken into the engine; false when nothing may run. A session or a region left from before is then stopped.
     private func prepared() async -> Bool {
-        let chosen = settings()
-        guard isRecording(), chosen.activeRule != nil else {
-            if livePlan != nil {
+        guard mayRun else {
+            if livePlan != nil || providers.regions.mayHaveRegion {
                 await stop()
             }
             return false
         }
+        let chosen = settings()
         if engine.state.settings != chosen {
             _ = engine.handle(.settings(chosen), at: now())
         }
         return true
+    }
+
+    private var mayRun: Bool {
+        isRecording() && settings().activeRule != nil
     }
 
     private func apply(_ decision: LocationRulesDecision) async {
@@ -167,6 +180,11 @@ public final class LocationRulesDriver {
         }
         if let region = decision.region {
             await providers.regions.set(region)
+            // Turned off while the region was being set: it goes again at once.
+            guard mayRun else {
+                await stop()
+                return
+            }
         }
         providers.ticks.schedule(at: decision.nextCheck)
         store.save(engine.state)

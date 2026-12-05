@@ -28,10 +28,10 @@ struct ContextJournal {
         try? handle.write(contentsOf: line)
     }
 
-    /// The events in the order they were written; unreadable lines are left out.
-    func read() -> [ContextEvent] {
-        guard let data = try? Data(contentsOf: url) else {
-            return []
+    /// The events in the order they were written; unreadable lines are left out. Nil when the file cannot be read now.
+    func read() -> [ContextEvent]? {
+        guard let data = ProtectedFile.contents(of: url) else {
+            return nil
         }
         let decoder = JSONDecoder()
         return data.split(separator: UInt8(ascii: "\n")).compactMap { try? decoder.decode(ContextEvent.self, from: Data($0)) }

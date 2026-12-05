@@ -59,6 +59,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     /// Everything stops and everything recorded here is forgotten.
     func turnOff() {
         stop()
+        rules.turnOff()
         ContextSettings.isEnabled = false
         log.wipe()
         ContextSecret.forget()
