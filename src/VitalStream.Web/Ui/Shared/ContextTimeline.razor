@@ -4,7 +4,7 @@
 @using VitalStream.Web.Ui.Browsing
 
 <ol class="timeline" role="list">
-    @foreach (var line in WorkoutTimelineRows.Of(Events, Routes, Zone))
+    @foreach (var line in WorkoutTimelineRows.Of(Events, Routes, Routes.Hidden(Points), Zone, RouteRows))
     {
         <li class="@("is-" + line.Style)">
             <span class="timeline-time">@line.Time</span>
@@ -39,6 +39,14 @@
 
     [Parameter]
     public DayRoutes Routes { get; set; } = DayRoutes.None;
+
+    /// <summary>Gets or sets the day's location points, which the map shows: the routes' hidden counts are of these.</summary>
+    [Parameter]
+    public IReadOnlyList<LocationPoint> Points { get; set; } = [];
+
+    /// <summary>Gets or sets a value indicating whether the routes' start and end rows are on this page (the day's first).</summary>
+    [Parameter]
+    public bool RouteRows { get; set; } = true;
 
     [Parameter]
     public DayZone Zone { get; set; } = DayZone.Utc;

@@ -15,6 +15,9 @@ public sealed record RouteChunk(Guid Series, long Index, IReadOnlyList<RoutePoin
     /// <summary>The latest time a point may have after its route's start: a week, longer than any workout.</summary>
     public const double MaxSeconds = 7 * 24 * 3600;
 
+    /// <summary>How long before its route's start a fix may be: a phone may keep one recorded just before.</summary>
+    public const double MaxLeadSeconds = 10 * 60;
+
     public static RouteChunk? Read(string? payload)
     {
         if (payload is null)
@@ -79,7 +82,7 @@ public sealed record RouteChunk(Guid Series, long Index, IReadOnlyList<RoutePoin
         }
 
         var (seconds, latitude, longitude) = (row[0].GetDouble(), row[1].GetDouble(), row[2].GetDouble());
-        return seconds is >= 0 and <= MaxSeconds && latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180
+        return seconds is >= -MaxLeadSeconds and <= MaxSeconds && latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180
             ? new RoutePoint(seconds, latitude, longitude)
             : null;
     }

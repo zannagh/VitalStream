@@ -61,8 +61,8 @@ else if (events is not null)
             <ContextMap Locations="locations" Routes="routes" Zone="Zone" />
         }
         <details class="fold" open="@(Before is not null)">
-            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events")@(routes.Routes.Count == 0 ? string.Empty : ", " + (routes.Routes.Count == 1 ? "1 workout" : routes.Routes.Count + " workouts")), times in @Zone.Name</span></summary>
-            <ContextTimeline Events="events" Routes="routes" Zone="Zone" />
+            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events")@(routes.Routes.Count == 0 || Before is not null ? string.Empty : ", " + (routes.Routes.Count == 1 ? "1 workout" : routes.Routes.Count + " workouts")), times in @Zone.Name</span></summary>
+            <ContextTimeline Events="events" Routes="routes" Points="@(locations?.Points ?? Array.Empty<LocationPoint>())" RouteRows="@(Before is null)" Zone="Zone" />
         </details>
     }
     @if (olderBefore is { } before)

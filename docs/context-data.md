@@ -99,16 +99,22 @@ there are more or when some could not be read. The list below it stays, and is a
 
 **Workout routes** are on the same page and map, but they are health data, not context data: they show when the
 account has the opt-in `routes` group in its anchored key manifest, **also while context data is off**, and under the
-same unlocked-session rule as the rest of the page. Each route that starts on the chosen day (in the viewer's zone) is
-a layer of its own: a thick dashed line from a running figure where the workout started to a walking figure where it
-ended, labelled with the workout's kind and time when its workout sample can be read, else "Workout route" and the
-route's own time. The timeline has a "Workout started" row at the route's first point and a "Workout ended" row at its
-last. Between them the route takes precedence over the phone, which may have stayed at home: the phone's location
-points in that window are left off the map and folded into the start row ("phone points hidden during the workout");
-Wi-Fi and charging events keep their rows. A day reads at most 16 route records (a chunk is up to 64 KiB) and 6,000
-route points; the map says "incomplete" only when something was left out: by that budget, by the phone (`omitted`), or
-as unreadable. Route coordinates are never logged. Workout start and end as events of the location webhook are not
-part of this yet.
+same unlocked-session rule as the rest of the page. Each route that runs on the chosen day (in the viewer's zone; one
+that started up to a day earlier counts too) is a layer of its own: a thick dashed line from a running figure at its
+first point to a walking figure at its last, labelled with the workout's kind and time when its workout sample can be
+read (of overlapping workouts, the one overlapping the route most), else "Workout route" and the route's own time. The
+timeline has a "Workout started" row at the route's first point and a "Workout ended" row at its last, each on the day
+it falls in and once per day (not again on "Show earlier ones" pages). During the workout (the workout sample's start to
+end, both included, else the route's first to last point) the route takes precedence over the phone, which may have
+stayed at home: the phone's location points in that window are left off the map and out of the timeline, and the start
+row says how many, the same count the map gives; Wi-Fi and charging events keep their rows.
+
+A route's summary and chunks all carry the series' start and end, so the page lists the day's route records (chunks
+stay sealed: they are over a view's 8 KiB) and reads each series whole, its chunks in their order, at most 65 records
+of up to 64 KiB each per read. A day shows up to 8 routes and 12,000 points; past that every route is thinned evenly,
+first and last points kept. The map says "incomplete" only when something was left out: by that budget, by the phone
+(`omitted`), a missing chunk, or as unreadable. Route coordinates are never logged. Workout start and end as events of
+the location webhook are not part of this yet.
 
 **The background is off by default**: points are drawn on a plain surface, and the browser asks nobody for anything.
 The operator may set a tile source. Even then no image is requested until the viewer taps "Load map images", on each

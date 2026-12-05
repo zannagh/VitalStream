@@ -29,6 +29,9 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
     /// <summary>The largest ciphertext <see cref="ReadWholeAsync"/> opens: a sample of the server's 64 KiB limit and the tag.</summary>
     public const int MaxWholeCiphertextBytes = (64 * 1024) + SamplePayloadCipher.TagSize;
 
+    /// <summary>The most rows <see cref="ReadWholeAsync"/> opens: one full series, its summary and its 64 chunks.</summary>
+    public const int MaxWholeRows = 65;
+
     public static readonly TimeSpan TypesTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
@@ -81,8 +84,8 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
 
     /// <summary>
     /// Like <see cref="ReadAsync"/>, but the newest <paramref name="take"/> samples with their whole payloads, up to
-    /// <see cref="MaxWholeCiphertextBytes"/> each (a workout route's chunks are larger than a view's limit). The caller
-    /// keeps <paramref name="take"/> small, as every row may carry that much.
+    /// <see cref="MaxWholeCiphertextBytes"/> each (a workout route's chunks are larger than a view's limit), and at most
+    /// <see cref="MaxWholeRows"/> of them, as every row may carry that much.
     /// </summary>
     public async Task<DecryptedSamples?> ReadWholeAsync(
         Guid userId,
@@ -97,6 +100,7 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
             return null;
         }
 
+        take = Math.Clamp(take, 1, MaxWholeRows);
         await using var context = contexts.For(userId);
         var rows = await Newest(Live(context.Samples, userId), query, take + 1, MaxWholeCiphertextBytes).ToListAsync(cancellationToken);
         var shown = rows.Take(take).Reverse().ToList();
