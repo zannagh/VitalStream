@@ -16,8 +16,12 @@ tick box (with a confirmation, like workout routes) to read each of them.
 
 - Location: significant location changes and visit monitoring (the battery-friendly way), plus one fix when the Wi-Fi
   network changes. That is the **Battery saver** preset, the default.
-- Other presets (Balanced, Detailed, custom) add activity sessions. They come with the preset picker, together with
-  the `location` background mode; until then every preset counts as Battery saver. A significant
+- Other presets (Balanced, Detailed during activity, custom; Settings → Location detail) add activity sessions. A
+  custom rule comes from fixed choices within the engine's limits (never more than Detailed). Motion & Fitness is asked
+  for only when such a preset is chosen, after the app explains why.
+- A diagnostics row shows today's minutes of activity recording, the battery when the last session started and stopped,
+  and the minutes iOS counted at high accuracy (MetricKit). Numbers only, on the phone, never uploaded, erased when
+  recording is turned off. A significant
   change, a visit departure or leaving a 150 m departure region (`CLMonitor`) wakes the app; it reads the last 5 minutes
   of motion (`CMMotionActivityManager`, which asks for Motion & Fitness once). A confirmed walk, run or ride starts live
   updates (`CLLocationUpdate.liveUpdates` with a `CLBackgroundActivitySession` and the blue indicator; a session that

@@ -30,6 +30,11 @@ final class LocationRulesRunner {
         ticker.onTick = { [weak self] in await self?.driver.tick() }
     }
 
+    /// Session minutes counted today, as the engine counts them against the daily cap.
+    var minutesToday: Int {
+        Int(driver.state.usage.seconds(on: LocalDay(Date(), calendar: driver.calendar)) / 60)
+    }
+
     /// Whether the app may keep location updates going in the background.
     static let backgroundLocation = (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("location") == true
 
