@@ -1649,9 +1649,13 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "format": "int32",
             "default": 0
+          },
+          "waitingFor": {
+            "type": "string",
+            "nullable": true
           }
         },
-        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.\n    `locationEvents` (visit, move, track) and `collectMinutes` say which location records it sends;\n    null and 0 without the location group."
+        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.\n    `locationEvents` (visit, move, track) and `collectMinutes` say which location records it sends;\n    null and 0 without the location group. `waitingFor` is `context-unconfirmed` while an active webhook with the\n    location or device group sends no records because the server cannot confirm context data; else null."
       },
       "WhoAmIView": {
         "required": [

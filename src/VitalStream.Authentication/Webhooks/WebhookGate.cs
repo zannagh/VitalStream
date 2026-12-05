@@ -1,8 +1,10 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
+using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Webhooks;
@@ -40,6 +42,20 @@ public sealed class WebhookGate(WebhookIntegrity webhooks, CredentialGuard crede
         return standing is KeyStanding.Sound or KeyStanding.Leaked && anchors.IsManagementKeyLeaked(webhook.UserId, webhook.CreatedBy)
             ? KeyStanding.Ended
             : standing;
+    }
+
+    /// <summary>Where the context switch stands for the account of <paramref name="context"/>.</summary>
+    public Task<ContextSwitchState> ContextStateAsync(VitalStreamDbContext context, Guid userId, CancellationToken cancellationToken) =>
+        ContextSwitch.ReadAsync(context, anchors, userId, cancellationToken);
+
+    /// <summary>
+    /// Whether the hook's records wait, health records too: it carries a context group while the switch is not vouched
+    /// for (<see cref="ContextSwitchState.Unvouched"/>).
+    /// </summary>
+    public static bool WaitsForContext(ContextSwitchState state, ApiCredential credential)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        return state == ContextSwitchState.Unvouched && CredentialScopes.HookGroups(credential.Scopes).Any(ContextSwitch.IsContextGroup);
     }
 
     /// <summary>Whether the owner paused it, whatever its row says.</summary>

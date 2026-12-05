@@ -73,6 +73,12 @@ one more (the deleted rows by user, group and change, for feeds without stored c
 table until it is done: uploads and deletes wait for it (or time out), reads go on. The time grows with the number
 of samples, so on a large database apply it at a quiet time.
 
+A later migration that adds an index to `samples` should build it with `CREATE INDEX CONCURRENTLY`, so that uploads go
+on meanwhile. PostgreSQL does not allow that inside a transaction: run it with
+`migrationBuilder.Sql(…, suppressTransaction: true)` in a migration that holds nothing else. A build that fails or is
+interrupted leaves an invalid index of that name behind, so run `DROP INDEX CONCURRENTLY IF EXISTS` first, the same way.
+Migrations that have shipped stay as they are.
+
 Every row belongs to one user. A database context is bound to the signed-in user (`ICurrentUser`): queries only return
 that user's rows, saves can only change them, and with nobody signed in nothing is visible. Code that has to look across
 users, such as finding a credential by its hash, must say so with `IgnoreQueryFilters()`. Purge jobs use bulk
