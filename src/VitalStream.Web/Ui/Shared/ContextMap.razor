@@ -1,11 +1,11 @@
-@* The map of a day's locations, with a message in its place until the script draws it. The table below it holds the same positions and is the form without script. *@
+@* The map of a day's locations and workout routes, with a message in its place until the script draws it. The table below it holds the same positions and is the form without script. *@
 @using System.Globalization
 @using VitalStream.Web.Maps
 @using VitalStream.Web.Ui.Browsing
 @using Microsoft.AspNetCore.Components.Web
 @inject MapBackground Background
 
-@if (Locations.Points.Count == 0)
+@if (Shown.Count == 0 && Routes.Routes.Count == 0)
 {
     <p class="hint">@(Locations.Unreadable == 0 ? "No location points on this day, so there is no map." : "No readable location points on this day, so there is no map.")</p>
 }
@@ -52,6 +52,18 @@ else
             }
         </div>
         <p class="meta">● significant change · ■ arrived · ▲ left · ◆ Wi-Fi changed · • other. A circle shows how exact a point is.</p>
+        @if (Routes.Routes.Count > 0)
+        {
+            <p class="meta">A workout route is the thick dashed line, from the running figure where the workout started to the walking figure where it ended.</p>
+        }
+        @if (Hidden > 0)
+        {
+            <p>@Hidden phone @(Hidden == 1 ? "point" : "points") hidden during the workout: its route takes precedence there.</p>
+        }
+        @if (Routes.Incomplete)
+        {
+            <p>Incomplete: some points of this day's workout routes are not on the map.</p>
+        }
         @if (Locations.Unreadable > 0)
         {
             <p>@Locations.Unreadable location @(Locations.Unreadable == 1 ? "record" : "records") could not be read and @(Locations.Unreadable == 1 ? "is" : "are") not on the map.</p>
@@ -78,9 +90,15 @@ else
         }
         </details>
         <ol data-part="points" hidden>
-            @foreach (var point in Locations.Points)
+            @foreach (var point in Shown)
             {
                 <li data-latitude="@Number(point.Latitude)" data-longitude="@Number(point.Longitude)" data-accuracy="@(point.AccuracyMeters is { } meters ? Number(meters) : string.Empty)" data-kind="@point.Kind" data-time="@Zone.Text(point.AtUs) @Zone.Name"></li>
+            }
+        </ol>
+        <ol data-part="routes" hidden>
+            @foreach (var route in Routes.Routes)
+            {
+                <li data-label="@route.Label(Zone)" data-path="@route.Path()"></li>
             }
         </ol>
         </div>
@@ -97,7 +115,18 @@ else
     public DayLocations Locations { get; set; } = null!;
 
     [Parameter]
+    public DayRoutes Routes { get; set; } = DayRoutes.None;
+
+    [Parameter]
     public DayZone Zone { get; set; } = DayZone.Utc;
+
+    // Inside a workout's window its route takes precedence over the phone's points.
+    private List<LocationPoint> Shown { get; set; } = [];
+
+    private int Hidden => Locations.Points.Count - Shown.Count;
+
+    protected override void OnParametersSet() =>
+        Shown = [.. Locations.Points.Where(p => Routes.Covering(p.AtUs) < 0)];
 
     private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 }

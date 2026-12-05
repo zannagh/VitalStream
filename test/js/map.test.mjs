@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { keyAction } from "../../src/VitalStream.Web/wwwroot/js/map/input.js";
 import { createLayer } from "../../src/VitalStream.Web/wwwroot/js/map/layer.js";
 import { describe, hit, isTrackLeg, readPoints } from "../../src/VitalStream.Web/wwwroot/js/map/points.js";
+import { describeRoute, readRoutes } from "../../src/VitalStream.Web/wwwroot/js/map/routes.js";
 import {
   fit, latitudeOf, metresPerPixel, pan, project, projectAll, scaleBar, tileUrl, toScreen, toWorld, visibleTiles, zoomAt,
 } from "../../src/VitalStream.Web/wwwroot/js/map/tiles.js";
@@ -141,4 +142,14 @@ test("browser shortcuts are left alone", () => {
   assert.equal(keyAction({ key: "+", metaKey: true }), null);
   assert.equal(keyAction({ key: "Tab" }), null);
   assert.notEqual(keyAction({ key: "n" }), null);
+});
+
+test("a route's path reads as positions in order, skipping unusable pairs, and a route without any is left out", () => {
+  const routes = readRoutes([
+    { dataset: { label: "Running, 07:00 to 07:30", path: "0.001,-0.002 bad 0.003,0.004" } },
+    { dataset: { label: "Workout route, 08:00 to 08:10", path: "" } },
+  ]);
+  assert.equal(routes.length, 1);
+  assert.deepEqual(routes[0].points.map((p) => [p.latitude, p.longitude]), [[0.001, -0.002], [0.003, 0.004]]);
+  assert.match(describeRoute(routes[0]), /^Workout route: Running, 07:00 to 07:30, 2 points\./);
 });

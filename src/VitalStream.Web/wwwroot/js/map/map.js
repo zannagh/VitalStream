@@ -4,6 +4,7 @@ import { listen } from "./input.js";
 import { createLayer } from "./layer.js";
 import { colours, paint } from "./paint.js";
 import { describe, hit, readPoints } from "./points.js";
+import { describeRoute, readRoutes } from "./routes.js";
 import { imageStatus } from "./status.js";
 import { fit, pan, projectAll, tileUrl, toScreen, zoomAt } from "./tiles.js";
 
@@ -15,10 +16,16 @@ class LocationMap {
   size = [1, 1];
   timer = null;
 
-  constructor(parts, points, template) {
+  constructor(parts, points, template, routes = []) {
     this.parts = parts;
     this.points = points;
-    this.world = projectAll(points);
+    this.routes = routes;
+    // One projection for both, so that a day across the date line wraps them alike.
+    this.everything = [...points, ...routes.flatMap((route) => route.points)];
+    const world = projectAll(this.everything);
+    this.world = world.slice(0, points.length);
+    let at = points.length;
+    this.routeWorld = routes.map((route) => world.slice(at, (at += route.points.length)));
     this.template = template;
     this.host = template === "" ? "" : new URL(template).host;
     this.layer = null;
@@ -46,7 +53,7 @@ class LocationMap {
     this.size = [Math.max(1, box.width), Math.max(1, box.height)];
     [canvas.width, canvas.height] = this.size.map((length) => Math.round(length * ratio));
     canvas.getContext("2d").setTransform(ratio, 0, 0, ratio, 0, 0);
-    this.view ??= fit(this.points, this.size);
+    this.view ??= fit(this.everything, this.size);
     this.moved();
   }
 
@@ -66,6 +73,7 @@ class LocationMap {
     paint(canvas.getContext("2d"), {
       size: this.size, view: this.view, layer: this.layer, ask, colour: colours(canvas, this.layer !== null),
       points: this.points, screen: this.screen(), selected: this.selected,
+      routes: this.routes, routeScreen: this.routeWorld.map((line) => line.map((position) => toScreen(this.view, this.size, position))),
     });
     const text = imageStatus(this.layer, this.host);
     if (text !== null && status.textContent !== text) {
@@ -90,7 +98,7 @@ class LocationMap {
   }
 
   fit() {
-    this.view = fit(this.points, this.size);
+    this.view = fit(this.everything, this.size);
     this.moved();
   }
 
@@ -105,11 +113,21 @@ class LocationMap {
     const found = hit(this.screen(), at);
     if (found >= 0 && found !== this.selected) {
       this.select(found);
+      return;
+    }
+
+    const route = hit(this.routeWorld.map((line) => toScreen(this.view, this.size, line[0])), at);
+    if (found < 0 && route >= 0) {
+      this.parts.readout.textContent = describeRoute(this.routes[route]);
     }
   }
 
   // The next or previous point in time, brought into view.
   step(direction) {
+    if (this.points.length === 0) {
+      return;
+    }
+
     const first = direction > 0 ? 0 : this.points.length - 1;
     const next = this.selected < 0 ? first : Math.min(this.points.length - 1, Math.max(0, this.selected + direction));
     const [x, y] = toScreen(this.view, this.size, this.world[next]);
@@ -126,8 +144,9 @@ class LocationMap {
 export function createMap(root) {
   const find = (name) => root.querySelector(`[data-part="${name}"]`);
   const points = readPoints(find("points").children);
+  const routes = readRoutes(find("routes")?.children ?? []);
   const parts = { canvas: find("canvas"), readout: find("readout"), status: find("status"), retry: find("retry") };
-  const map = new LocationMap(parts, points, root.dataset.tiles ?? "");
+  const map = new LocationMap(parts, points, root.dataset.tiles ?? "", routes);
   map.resize();
   listen(parts.canvas, root.querySelectorAll("button[data-do]"), map);
   find("load")?.addEventListener("click", () => {
@@ -139,6 +158,7 @@ export function createMap(root) {
   find("retry")?.addEventListener("click", () => map.retryImages());
   new ResizeObserver(() => map.resize()).observe(parts.canvas);
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => map.draw(false));
-  parts.readout.textContent = points.length === 1 ? describe(points, 0) : `${points.length} points. Point at one to read it.`;
+  const said = routes.length === 0 ? "" : ` ${routes.length === 1 ? "1 workout route" : `${routes.length} workout routes`}: ${routes.map((r) => r.label).join("; ")}.`;
+  parts.readout.textContent = (points.length === 1 ? describe(points, 0) : `${points.length} points. Point at one to read it.`) + said;
   return map;
 }

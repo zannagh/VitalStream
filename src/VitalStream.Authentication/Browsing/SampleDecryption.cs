@@ -13,18 +13,19 @@ using OpenedDataKey = VitalStream.Crypto.DataKeys.DataKey;
 namespace VitalStream.Authentication.Browsing;
 
 /// <summary>Opens stored samples with a session's keys. Each data key is opened once and dropped when this is disposed.</summary>
-internal sealed class SampleDecryption(Guid userId, UnlockedKeys keys, IReadOnlyDictionary<Guid, DataKey> dataKeys) : IDisposable
+internal sealed class SampleDecryption(
+    Guid userId, UnlockedKeys keys, IReadOnlyDictionary<Guid, DataKey> dataKeys, int maxChars = SampleBrowser.MaxPayloadChars) : IDisposable
 {
     private readonly Dictionary<Guid, OpenedDataKey?> opened = [];
 
     public DecryptedSample Read(SampleRow sample)
     {
         var payload = sample.TooLarge ? null : Open(sample);
-        var shortened = payload?.Length > SampleBrowser.MaxPayloadChars;
+        var shortened = payload?.Length > maxChars;
         return new DecryptedSample(
             sample.StartUs,
             sample.EndUs,
-            shortened ? PayloadText.Prefix(payload!, SampleBrowser.MaxPayloadChars) : payload,
+            shortened ? PayloadText.Prefix(payload!, maxChars) : payload,
             shortened,
             sample.TooLarge,
             sample.Uuid);
