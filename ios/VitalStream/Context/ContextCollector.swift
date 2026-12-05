@@ -51,6 +51,11 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         manager.requestAlwaysAuthorization()
     }
 
+    /// Session minutes at high accuracy today, for the diagnostics row.
+    var locationMinutesToday: Int {
+        rules.minutesToday
+    }
+
     /// The owner picked another preset; Battery saver stops everything it started.
     func locationRulesChanged() {
         rules.settingsChanged()
@@ -60,6 +65,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     func turnOff() {
         stop()
         rules.turnOff()
+        LocationDiagnostics.forget()
         ContextSettings.isEnabled = false
         log.wipe()
         ContextSecret.forget()
