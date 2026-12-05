@@ -8,6 +8,10 @@
     <File Path="global.json" />
     <File Path="nuget.config" />
   </Folder>
+  <Folder Name="/clients/">
+    <Project Path="clients/dotnet/VitalStream.Client/VitalStream.Client.csproj" />
+    <Project Path="clients/dotnet/VitalStream.Client.Tests/VitalStream.Client.Tests.csproj" />
+  </Folder>
   <Folder Name="/test/">
     <Project Path="test/VitalStream.Core.Tests/VitalStream.Core.Tests.csproj" />
     <Project Path="test/VitalStream.Crypto.Tests/VitalStream.Crypto.Tests.csproj" />
