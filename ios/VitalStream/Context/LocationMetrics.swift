@@ -16,6 +16,7 @@ final class LocationMetrics: NSObject, MXMetricManagerSubscriber, Sendable {
             location.cumulativeNearestTenMetersAccuracyTime,
         ]
         let minutes = high.reduce(0) { $0 + $1.converted(to: .minutes).value }
-        LocationDiagnostics.recordMetric(minutes: minutes, day: payload.timeStampEnd)
+        // Written only while recording is on, so a report arriving after it was turned off leaves nothing.
+        ContextSettings.diagnostics.recordMetric(minutes: minutes, day: payload.timeStampEnd)
     }
 }

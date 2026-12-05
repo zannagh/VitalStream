@@ -14,7 +14,6 @@ final class ActivitySessionUpdates: LiveLocationUpdating {
     private var updates: Task<Void, Never>?
     private var background: CLBackgroundActivitySession?
     private let fallback = StandardLocationUpdates()
-    private var running = false
 
     init() {
         fallback.onFix = { [weak self] fix in self?.onFix?(fix) }
@@ -22,8 +21,6 @@ final class ActivitySessionUpdates: LiveLocationUpdating {
 
     func start(accuracy: TrackingAccuracy) {
         stop()
-        running = true
-        LocationDiagnostics.sessionStarted()
         guard UIApplication.shared.applicationState != .background else {
             _ = fallback.start(accuracy: accuracy)
             return
@@ -54,10 +51,6 @@ final class ActivitySessionUpdates: LiveLocationUpdating {
     }
 
     func stop() {
-        if running {
-            running = false
-            LocationDiagnostics.sessionStopped()
-        }
         fallback.stop()
         updates?.cancel()
         updates = nil

@@ -44,6 +44,9 @@ enum ContextSettings {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: rulesKey) }
     }
 
+    /// The diagnostics row's numbers; written only while recording, erased when it is turned off.
+    static let diagnostics = LocationDiagnosticsStore(defaults: .standard, isRecording: { ContextSettings.isRecording })
+
     /// Whether a departure region may be set, by this run or an earlier one, so stopping knows to remove it.
     static var regionSet: Bool {
         get { UserDefaults.standard.bool(forKey: regionKey) }

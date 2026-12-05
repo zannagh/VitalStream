@@ -17,35 +17,45 @@ public static class ContextTimelineRows
 
     public static readonly TimeSpan SessionGap = TimeSpan.FromMinutes(10);
 
-    /// <summary>The rows of <paramref name="events"/>, which are in time order.</summary>
+    /// <summary>
+    /// The rows of <paramref name="events"/>, which are in time order. A Wi-Fi or charging event between track points
+    /// keeps its own row and does not end the session; the session's row stands where its first point was.
+    /// </summary>
     public static IReadOnlyList<ContextEventLine> Of(IEnumerable<DecryptedSample> events, DayZone? zone = null)
     {
         ArgumentNullException.ThrowIfNull(events);
         var rows = new List<ContextEventLine>();
         var session = new List<(ContextEventLine Line, string? Activity)>();
+        var at = -1;
         foreach (var sample in events)
         {
             var line = ContextEventLine.Of(sample, zone);
             var point = line.Style == "activity" ? ContextEventText.PointOf(sample) : null;
-            if (session.Count > 0 && (point is null || line.At - session[^1].Line.At > SessionGap))
+            var device = !line.IsPlace;
+            if (session.Count > 0 && !device && (point is null || line.At - session[^1].Line.At > SessionGap))
             {
-                rows.Add(Collapse(session));
+                rows[at] = Collapse(session);
                 session.Clear();
             }
 
-            if (point is not null)
-            {
-                session.Add((line, point.Activity));
-            }
-            else
+            if (point is null)
             {
                 rows.Add(line);
+                continue;
             }
+
+            if (session.Count == 0)
+            {
+                at = rows.Count;
+                rows.Add(line);
+            }
+
+            session.Add((line, point.Activity));
         }
 
         if (session.Count > 0)
         {
-            rows.Add(Collapse(session));
+            rows[at] = Collapse(session);
         }
 
         return rows;
