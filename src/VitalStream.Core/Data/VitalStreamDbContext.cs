@@ -107,6 +107,7 @@ public partial class VitalStreamDbContext : DbContext
         configurationBuilder.Properties<WebhookDeliveryStatus>().HaveConversion<string>();
         configurationBuilder.Properties<WebhookEvent>().HaveConversion<string>();
         configurationBuilder.Properties<WebhookMeter>().HaveConversion<string>();
+        configurationBuilder.Properties<KeyAuthority>().HaveConversion<string>();
 
         // Groups are the exception: their stored names come from the crypto suite.
         configurationBuilder.Properties<TypeGroup>().HaveConversion<TypeGroupConverter>();
