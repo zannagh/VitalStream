@@ -87,9 +87,6 @@ public sealed class ApiClientTests
     [Fact]
     public async Task TheChangeFeed_CarriesTheCursor_UntilNothingIsLeft()
     {
-        var page = JsonSerializer.Deserialize<JsonElement>(Pages[1]);
-        string Changes(string next, bool more) =>
-            $$"""{"keys":{{page.GetProperty("keys").GetRawText()}},"records":{{page.GetProperty("records").GetRawText()}},"nextCursor":"{{next}}","hasMore":{{(more ? "true" : "false")}}}""";
         var server = new FakeServer((request, _) =>
             (HttpStatusCode.OK, request.RequestUri!.Query.Contains("cursor=c1", StringComparison.Ordinal) ? Changes("c2", false) : Changes("c1", true)));
 
@@ -105,11 +102,89 @@ public sealed class ApiClientTests
     }
 
     [Fact]
-    public async Task AMissingSample_IsNull()
+    public async Task AMissingSample_IsNull_OnlyForTheApisOwnNotFound()
     {
-        var server = new FakeServer((_, _) => (HttpStatusCode.NotFound, "{}"));
+        var bare = new FakeServer((_, _) => (HttpStatusCode.NotFound, string.Empty));
+        var other = new FakeServer((_, _) => (HttpStatusCode.NotFound, "<html>not here</html>"));
 
-        Assert.Null(await Client(server).GetSampleAsync(Guid.NewGuid()));
+        Assert.Null(await Client(bare).GetSampleAsync(Guid.NewGuid()));
+        var thrown = await Assert.ThrowsAsync<VitalStreamApiException>(() => Client(other).GetSampleAsync(Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.NotFound, thrown.StatusCode);
+    }
+
+    [Fact]
+    public async Task SamplePaging_Throws_WhenTheCursorDoesNotAdvance()
+    {
+        var server = new FakeServer((_, _) => (HttpStatusCode.OK, Pages[0]));
+
+        await Assert.ThrowsAsync<VitalStreamApiException>(async () =>
+        {
+            await foreach (var record in Client(server).SamplesAsync(Vector.Text("type")))
+            {
+                Assert.NotNull(record);
+            }
+        });
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("c0")]
+    public async Task TheChangeFeed_Throws_WhenMoreIsPromisedWithoutANewCursor(string? next)
+    {
+        var server = new FakeServer((request, _) =>
+            (HttpStatusCode.OK, request.RequestUri!.Query.Contains("cursor=", StringComparison.Ordinal) ? Changes(next, true) : Changes("c0", true)));
+
+        await Assert.ThrowsAsync<VitalStreamApiException>(async () =>
+        {
+            await foreach (var page in Client(server).ChangesAsync())
+            {
+                Assert.NotNull(page);
+            }
+        });
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("86400", 60)]
+    [InlineData("3", 3)]
+    [InlineData("-5", 2)]
+    [InlineData(null, 2)]
+    public async Task RetryAfter_IsHonoured_UpToTheLongestWait(string? retryAfter, int seconds)
+    {
+        var calls = 0;
+        var server = new FakeServer((_, _) => ++calls < 2 ? (HttpStatusCode.TooManyRequests, "{}") : (HttpStatusCode.OK, Pages[0])) { RetryAfter = retryAfter };
+        var delays = new List<TimeSpan>();
+
+        await Client(server, delays).GetSamplePageAsync("HKQuantityTypeIdentifierStepCount");
+
+        Assert.Equal([TimeSpan.FromSeconds(seconds)], delays);
+    }
+
+    [Fact]
+    public async Task WithoutRetryAfter_TheWaitDoubles_AndStopsAtTheCap()
+    {
+        var server = new FakeServer((_, _) => (HttpStatusCode.TooManyRequests, "{}"));
+        var delays = new List<TimeSpan>();
+        var options = new VitalStreamClientOptions { MaxRetries = VitalStreamClientOptions.RetryLimit, FirstRetryDelay = TimeSpan.FromSeconds(10) };
+
+        await Assert.ThrowsAsync<VitalStreamApiException>(() => Client(server, delays, options).GetTypesAsync());
+
+        Assert.Equal([10, 20, 40, 60, 60, 60, 60, 60, 60, 60], delays.Select(d => (int)d.TotalSeconds));
+        Assert.Equal(VitalStreamClientOptions.RetryLimit + 1, server.Requests.Count);
+    }
+
+    [Fact]
+    public void Options_RefuseValuesThatCouldOverflowTheBackoff()
+    {
+        var options = new VitalStreamClientOptions { FirstRetryDelay = TimeSpan.MaxValue / 2 };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.MaxRetries = VitalStreamClientOptions.RetryLimit + 1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.MaxRetries = -1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.FirstRetryDelay = TimeSpan.Zero);
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.MaxRetryDelay = TimeSpan.FromSeconds(-1));
+        Assert.Equal(options.MaxRetryDelay, options.DelayFor(VitalStreamClientOptions.RetryLimit, null));
+        Assert.Equal(TimeSpan.Zero, options.DelayFor(0, TimeSpan.FromSeconds(-5)));
     }
 
     [Fact]
@@ -121,12 +196,31 @@ public sealed class ApiClientTests
 
         var write = await Client(server).WriteAsync(new WriteRequest("synthetic-1", "HKQuantityTypeIdentifierStepCount", 0, 1_000_000, 12, "count"));
 
+        var category = await Client(server).WriteAsync(new WriteRequest("synthetic-2", "HKCategoryTypeIdentifierMindfulSession", 0, 1, 0));
+
         Assert.Equal((id, "Pending"), (write.Id, write.Status));
+        Assert.Contains("\"unit\":null", server.Requests[1].Body, StringComparison.Ordinal);
+        Assert.NotNull(category);
         Assert.Equal(
             """{"idempotencyKey":"synthetic-1","type":"HKQuantityTypeIdentifierStepCount","startUs":0,"endUs":1000000,"value":12,"unit":"count"}""",
             server.Requests[0].Body);
     }
 
-    private static VitalStreamClient Client(FakeServer server) =>
-        new(server.Client(), new Uri(FakeServer.Origin), ApiCredential.Parse(Token), ReceiverKey.Parse(Vector.Text("privateKey")), options: new VitalStreamClientOptions { FirstRetryDelay = TimeSpan.Zero });
+    private static string Changes(string? next, bool more)
+    {
+        var page = JsonSerializer.Deserialize<JsonElement>(Pages[1]);
+        var cursor = next is null ? "null" : $"\"{next}\"";
+        return $$"""{"keys":{{page.GetProperty("keys").GetRawText()}},"records":{{page.GetProperty("records").GetRawText()}},"nextCursor":{{cursor}},"hasMore":{{(more ? "true" : "false")}}}""";
+    }
+
+    private static VitalStreamClient Client(FakeServer server, List<TimeSpan>? delays = null, VitalStreamClientOptions? options = null)
+    {
+        options ??= new VitalStreamClientOptions();
+        options.Sleep = (delay, _) =>
+        {
+            delays?.Add(delay);
+            return Task.CompletedTask;
+        };
+        return new(server.Client(), new Uri(FakeServer.Origin), ApiCredential.Parse(Token), ReceiverKey.Parse(Vector.Text("privateKey")), options: options);
+    }
 }

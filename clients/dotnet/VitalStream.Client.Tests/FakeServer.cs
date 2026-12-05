@@ -11,6 +11,9 @@ internal sealed class FakeServer(Func<HttpRequestMessage, string?, (HttpStatusCo
 {
     public const string Origin = "https://vitalstream.test";
 
+    /// <summary>Gets or sets the raw Retry-After value sent with a 429; none when null.</summary>
+    public string? RetryAfter { get; set; }
+
     public List<(HttpMethod Method, string PathAndQuery, string? Authorization, string? Body)> Requests { get; } = [];
 
     public HttpClient Client() => new(this, disposeHandler: false);
@@ -21,9 +24,9 @@ internal sealed class FakeServer(Func<HttpRequestMessage, string?, (HttpStatusCo
         Requests.Add((request.Method, request.RequestUri!.PathAndQuery, request.Headers.Authorization?.ToString(), body));
         var (status, text) = answer(request, body);
         var response = new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
-        if (status == HttpStatusCode.TooManyRequests)
+        if (status == HttpStatusCode.TooManyRequests && RetryAfter is not null)
         {
-            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
+            response.Headers.TryAddWithoutValidation("Retry-After", RetryAfter);
         }
 
         return response;

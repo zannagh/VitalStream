@@ -64,8 +64,9 @@ if (!received.IsRepeat)
 }
 ```
 
-Records come only with keys locked to this webhook's credential; the account is the one of the first message unless
-you pass `userId`. A record that does not verify, is malformed or comes with other keys is `Refused`, and the others
+Records come only with keys locked to this webhook's credential; the account is the one of the first message whose
+group key opens, unless you pass `userId`. That pin lives in the instance (`WebhookReceiver`, `VitalStreamClient`,
+`SealedRecordOpener`): keep one per process, or pass `userId` so a restart cannot pin another account. A record that does not verify, is malformed or comes with other keys is `Refused`, and the others
 still open.
 
 `ReceiverKey.Generate()` makes a key pair: paste `PublicKey` into VitalStream and keep `ExportPrivateKey()` in a file

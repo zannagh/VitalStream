@@ -6,12 +6,45 @@ namespace VitalStream.Client;
 /// <summary>How the clients retry a 429. Nothing else is retried; a 401 never is.</summary>
 public sealed class VitalStreamClientOptions
 {
-    /// <summary>Gets or sets how often a 429 is retried before it is thrown.</summary>
-    public int MaxRetries { get; set; } = 4;
+    /// <summary>The most retries a client makes.</summary>
+    public const int RetryLimit = 10;
 
-    /// <summary>Gets or sets the first wait when the answer names none; it doubles each time.</summary>
-    public TimeSpan FirstRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
+    private int maxRetries = 4;
+    private TimeSpan firstRetryDelay = TimeSpan.FromSeconds(2);
+    private TimeSpan maxRetryDelay = TimeSpan.FromMinutes(1);
 
-    /// <summary>Gets or sets the longest wait.</summary>
-    public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromMinutes(1);
+    /// <summary>Gets or sets how often a 429 is retried before it is thrown, 0 to <see cref="RetryLimit"/>.</summary>
+    public int MaxRetries
+    {
+        get => maxRetries;
+        set => maxRetries = value is >= 0 and <= RetryLimit ? value : throw new ArgumentOutOfRangeException(nameof(value), $"0 to {RetryLimit} retries.");
+    }
+
+    /// <summary>Gets or sets the first wait when the answer names none; it doubles each time. Positive.</summary>
+    public TimeSpan FirstRetryDelay
+    {
+        get => firstRetryDelay;
+        set => firstRetryDelay = Positive(value);
+    }
+
+    /// <summary>Gets or sets the longest wait, also for a longer Retry-After. Positive.</summary>
+    public TimeSpan MaxRetryDelay
+    {
+        get => maxRetryDelay;
+        set => maxRetryDelay = Positive(value);
+    }
+
+    /// <summary>Gets or sets how the client waits; tests replace it.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Sleep { get; set; } = Task.Delay;
+
+    /// <summary>The wait before retry <paramref name="attempt"/> (from 0): the server's value or the doubled one, at most <see cref="MaxRetryDelay"/>.</summary>
+    internal TimeSpan DelayFor(int attempt, TimeSpan? retryAfter)
+    {
+        var grown = firstRetryDelay.Ticks * Math.Pow(2, attempt);
+        var ticks = retryAfter is { } named ? Math.Max(named.Ticks, 0) : grown;
+        return TimeSpan.FromTicks((long)Math.Min(ticks, maxRetryDelay.Ticks));
+    }
+
+    private static TimeSpan Positive(TimeSpan value) =>
+        value > TimeSpan.Zero ? value : throw new ArgumentOutOfRangeException(nameof(value), "A delay must be positive.");
 }
