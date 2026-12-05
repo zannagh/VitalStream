@@ -21,13 +21,19 @@ final class LocationRulesRunner {
             log: log,
             providers: LocationRulesProviders(regions: regions, motion: MotionActivityHistory(), live: session, ticks: ticker),
             store: FileLocationRulesStateStore.standard(), calendar: .current,
-            settings: { Self.backgroundLocation ? ContextSettings.locationRules : .default }, isRecording: { ContextSettings.isRecording })
+            settings: { Self.backgroundLocation ? ContextSettings.locationRules : .default }, isRecording: { ContextSettings.isRecording },
+            diagnostics: ContextSettings.diagnostics)
         self.lastLocation = lastLocation
         regions.onExit = { [weak self] in self?.regionExited() }
         session.onFix = { [weak self] fix in Task { await self?.driver.liveFix(fix) } }
         session.onStationary = { [weak self] in Task { await self?.driver.liveStationary() } }
         power.onChange = { [weak self] state in Task { await self?.driver.power(state) } }
         ticker.onTick = { [weak self] in await self?.driver.tick() }
+    }
+
+    /// Session minutes counted today, as the engine counts them against the daily cap.
+    var minutesToday: Int {
+        Int(driver.state.usage.seconds(on: LocalDay(Date(), calendar: driver.calendar)) / 60)
     }
 
     /// Whether the app may keep location updates going in the background.

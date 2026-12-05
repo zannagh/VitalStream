@@ -1,5 +1,6 @@
 import CryptoKit
 import HealthKit
+import MetricKit
 import VitalStreamKit
 
 /// The app's long-lived objects, shared by the window and by background launches.
@@ -52,6 +53,7 @@ final class AppServices {
         let conditions = NetworkConditions()
         let contextLog = FileContextEventLog.standard()
         context = ContextCollector(log: contextLog)
+        MXMetricManager.shared.add(LocationMetrics.shared)
         self.conditions = conditions
         let consent = SyncConsent(credentials: credentials)
         pairing = PairingStore.system(credentials: credentials)
