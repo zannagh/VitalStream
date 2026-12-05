@@ -90,7 +90,7 @@ public static class ApiWebhookEndpoints
         }
 
         // The owner confirmed location and device data, if any, when making the management key.
-        if (WebhookEndpoints.Spec(new WebhookRequest(body.Name, body.Url, body.PublicKey, body.Groups, body.ExpiresInDays, body.Groups)) is not { } spec
+        if (WebhookEndpoints.Spec(new WebhookRequest(body.Name, body.Url, body.PublicKey, body.Groups, body.ExpiresInDays, body.Groups, body.LocationEvents, body.CollectMinutes)) is not { } spec
             || Source(caller, body.CredentialId, body.Wraps) is not { } source)
         {
             return Results.BadRequest();

@@ -1,0 +1,41 @@
+@* Which location records a webhook sends, and the collect window. Form fields Events and Collect. *@
+
+<label for="@($"{Id}-events")">Location records it sends</label>
+<select id="@($"{Id}-events")" name="Events">
+    @foreach (var (value, text) in Levels)
+    {
+        <option value="@value" selected="@(value == Chosen)">@text</option>
+    }
+</select>
+<label for="@($"{Id}-collect")">With every update, collect for</label>
+<select id="@($"{Id}-collect")" name="Collect">
+    @foreach (var minutes in Windows)
+    {
+        <option value="@minutes" selected="@(minutes == Collect)">@(minutes == 0 ? "No collecting: send as they arrive" : $"{minutes} minutes")</option>
+    }
+</select>
+<p class="meta">
+    A webhook gets no finer data than the phone records: a phone on Battery saver sends no track points. Track points
+    arrive with the phone's sync, in batches, never live. A change applies from now on; records passed over are not sent later.
+</p>
+
+@code {
+    /// <summary>The choices: visits only, moves (the default), every update.</summary>
+    public static readonly (string Value, string Text)[] Levels =
+    [
+        ("visit", "Visits only: arrived and left"),
+        ("visit,move", "Moves: visits, significant changes, leaving an area and Wi-Fi fixes"),
+        ("visit,move,track", "Every update: moves and track points"),
+    ];
+
+    private static readonly int[] Windows = [0, 5, 10, 15, 30];
+
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Chosen { get; set; } = "visit,move";
+
+    [Parameter]
+    public int Collect { get; set; }
+}

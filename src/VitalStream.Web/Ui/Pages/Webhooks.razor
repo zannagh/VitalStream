@@ -76,6 +76,22 @@
     </section>
 }
 
+@if (Find(LocationId) is { LocationEvents: { } events } locating)
+{
+    <section aria-labelledby="location-title">
+        <h2 id="location-title">Location records of <bdi>@locating.Name</bdi></h2>
+        <form method="post" @formname="location" @onsubmit="SetLocationAsync">
+            <AntiforgeryToken />
+            <input type="hidden" name="Webhook" value="@locating.Id" />
+            <LocationEventChoices Id="change" Chosen="@string.Join(",", events)" Collect="locating.CollectMinutes" />
+            <div class="choices">
+                <button type="submit" class="primary">Save</button>
+                <a class="button" href="/webhooks">Cancel</a>
+            </div>
+        </form>
+    </section>
+}
+
 @if (Find(LogId) is { } logged && log is not null)
 {
     <section aria-labelledby="log-title">
@@ -105,6 +121,7 @@
         {
             <label class="check"><input type="checkbox" name="@RestrictedGroups.Field(group)" value="yes" /> I confirm that a webhook with the @group group may send my @noun.</label>
         }
+        <LocationEventChoices Id="webhook" />
         <label for="webhook-days">Expires</label>
         <select id="webhook-days" name="Days">
             <option value="0" selected="@(Days is null or 0)">Never</option>

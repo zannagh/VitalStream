@@ -28,7 +28,7 @@ public static class WebhookViews
             })
             .OrderBy(r => r.Webhook.CreatedAt)
             .ToListAsync(cancellationToken);
-        return [.. rows.Select(r => new WebhookView(
+        return [.. rows.Select(r => Located(r.Webhook, r.Credential, new WebhookView(
             r.Webhook.Id,
             r.Credential.Name,
             r.Webhook.Url,
@@ -39,11 +39,17 @@ public static class WebhookViews
             r.Webhook.ConsecutiveFailures,
             r.Webhook.CreatedAt,
             r.Webhook.LastSuccessAt,
-            Expiry(r.Credential.ExpiresAt)))];
+            Expiry(r.Credential.ExpiresAt))))];
     }
 
     /// <summary>The expiry to show: null for a webhook that does not expire.</summary>
     public static DateTimeOffset? Expiry(DateTimeOffset stored) => stored == WebhookPolicy.NoExpiry ? null : stored;
+
+    // The location choice, for a hook that sends the location group.
+    private static WebhookView Located(Webhook webhook, ApiCredential credential, WebhookView view) =>
+        CredentialScopes.HookGroups(credential.Scopes).Contains(TypeGroup.Location)
+            ? view with { LocationEvents = WebhookLocationEvents.Of(webhook), CollectMinutes = webhook.CollectMinutes }
+            : view;
 
     private static string State(Webhook webhook, ApiCredential credential, WebhookGate gate, int epoch, DateTimeOffset now)
     {
