@@ -18,6 +18,9 @@ public final class LocationRulesDriver {
     private let isRecording: () -> Bool
     private let now: () -> Date
     private var livePlan: SessionPlan?
+    private let diagnostics: LocationDiagnosticsStore?
+    /// The start of the session the diagnostics last saw begin; a relaxed session that steps up again is the same one.
+    private var diagnosedStart: Date?
     private var lastTrack: (time: Date, fix: LocationFix)?
 
     public init(
@@ -27,9 +30,12 @@ public final class LocationRulesDriver {
         calendar: Calendar,
         settings: @escaping () -> LocationRuleSettings,
         isRecording: @escaping () -> Bool,
+        diagnostics: LocationDiagnosticsStore? = nil,
         now: @escaping () -> Date = { Date() }
     ) {
         engine = LocationRulesEngine(state: store.load() ?? LocationRulesState(), calendar: calendar)
+        self.diagnostics = diagnostics
+        diagnosedStart = engine.state.session?.start
         self.log = log
         self.providers = providers
         self.store = store
@@ -140,7 +146,10 @@ public final class LocationRulesDriver {
     public func forget() async {
         engine = LocationRulesEngine(calendar: engine.calendar)
         store.erase()
+        diagnosedStart = nil
         await stop()
+        // After the stop, so nothing it reports is written after the erasing.
+        diagnostics?.forget()
     }
 
     /// The owner or the account turned recording off: the log and the state are erased first, then everything stops.
@@ -189,6 +198,23 @@ public final class LocationRulesDriver {
         }
         providers.ticks.schedule(at: decision.nextCheck)
         store.save(engine.state)
+        noteSession()
+    }
+
+    // The battery when a session begins and when it ends, from the power state the engine was given.
+    private func noteSession() {
+        let start = engine.state.session?.start
+        guard start != diagnosedStart else {
+            return
+        }
+        let battery = engine.state.power.batteryLevel
+        if diagnosedStart != nil {
+            diagnostics?.sessionStopped(battery: battery)
+        }
+        if start != nil {
+            diagnostics?.sessionStarted(battery: battery)
+        }
+        diagnosedStart = start
     }
 
     private func recordTrack(_ fix: LocationFix, spacing: TrackingSpacing) {

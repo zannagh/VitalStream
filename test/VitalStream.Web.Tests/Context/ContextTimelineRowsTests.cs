@@ -40,6 +40,23 @@ public sealed class ContextTimelineRowsTests
         Assert.True(rows[1].IsPlace);
     }
 
+    [Fact]
+    public void AWifiEventBetweenTrackPoints_KeepsItsRow_AndDoesNotSplitTheSession()
+    {
+        DecryptedSample[] day = [Point(0, "activity", "walking"), Device(1), Point(2, "activity", "walking"), Point(3, "activity", "walking")];
+
+        var rows = ContextTimelineRows.Of(day);
+
+        Assert.Equal(["Walking, 3 track points", "Wi-Fi connected"], rows.Select(r => r.Title));
+        Assert.Equal("09:00 to 09:03", rows[0].Detail);
+    }
+
+    private static DecryptedSample Device(int minute)
+    {
+        const string payload = """{"device":{"event":"wifiConnected"}}""";
+        return new DecryptedSample(Start + (minute * 60_000_000L), Start + (minute * 60_000_000L), payload, Shortened: false);
+    }
+
     private static DecryptedSample Point(int minute, string source, string? activity = null)
     {
         var kind = activity is null ? string.Empty : $",\"activityKind\":\"{activity}\"";

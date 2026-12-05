@@ -39,7 +39,11 @@ struct CustomRuleEditor: View {
                     Text("1 km").tag(TrackingAccuracy.kilometer)
                 }
                 Stepper("A point every \(seconds) s", value: $seconds, in: TrackingSpacing.secondsRange, step: 5)
-                Stepper("or every \(meters) m", value: $meters, in: TrackingSpacing.metersRange, step: 5)
+                Picker("or every", selection: $meters) {
+                    ForEach(meterSteps, id: \.self) { value in
+                        Text(value >= 1000 ? "\(value / 1000) km" : "\(value) m").tag(value)
+                    }
+                }
                 Stepper("Stop after \(stopAfter) min without motion", value: $stopAfter, in: ActivityRule.stopAfterRange)
                 Stepper("At most \(cap) min a day", value: $cap, in: ActivityRule.dailyCapRange, step: 5)
             }
@@ -51,6 +55,11 @@ struct CustomRuleEditor: View {
             }
         }
         .navigationTitle("Custom rule")
+    }
+
+    // Sensible steps, and the rule's own value if it is none of them.
+    private var meterSteps: [Int] {
+        Set([15, 25, 50, 100, 250, 500, 1000, meters]).sorted()
     }
 
     private func save() {

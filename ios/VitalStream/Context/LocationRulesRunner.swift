@@ -21,7 +21,8 @@ final class LocationRulesRunner {
             log: log,
             providers: LocationRulesProviders(regions: regions, motion: MotionActivityHistory(), live: session, ticks: ticker),
             store: FileLocationRulesStateStore.standard(), calendar: .current,
-            settings: { Self.backgroundLocation ? ContextSettings.locationRules : .default }, isRecording: { ContextSettings.isRecording })
+            settings: { Self.backgroundLocation ? ContextSettings.locationRules : .default }, isRecording: { ContextSettings.isRecording },
+            diagnostics: ContextSettings.diagnostics)
         self.lastLocation = lastLocation
         regions.onExit = { [weak self] in self?.regionExited() }
         session.onFix = { [weak self] fix in Task { await self?.driver.liveFix(fix) } }

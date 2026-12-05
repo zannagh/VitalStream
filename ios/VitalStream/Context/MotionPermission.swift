@@ -1,5 +1,6 @@
 import CoreMotion
 import Foundation
+import VitalStreamKit
 
 /// Motion & Fitness: asked only when a preset needs it, after the app explained why.
 @MainActor
@@ -17,10 +18,10 @@ enum MotionPermission {
         guard isAvailable else {
             return false
         }
-        let manager = CMMotionActivityManager()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        // The manager is kept until it answers: released early, it never would.
+        await HeldUntilAnswered.ask(CMMotionActivityManager()) { manager, answered in
             manager.queryActivityStarting(from: Date().addingTimeInterval(-60), to: Date(), to: .main) { _, _ in
-                continuation.resume()
+                answered()
             }
         }
         return status == .authorized

@@ -1,5 +1,6 @@
 import CoreMotion
 import SwiftUI
+import UIKit
 import VitalStreamKit
 
 /// How much location the phone records: the preset picker with a battery note, the custom rule, the Motion & Fitness
@@ -23,12 +24,17 @@ struct LocationRulesRows: View {
         }
         if motionOff && preset != .batterySaver {
             Label("""
-                Motion & Fitness is off for VitalStream in Settings, so walks and rides are not noticed and only \
-                Battery saver runs.
+                Motion & Fitness is off for VitalStream in iOS Settings, so walks and rides are never noticed: only \
+                moves, visits and Wi-Fi fixes are recorded, as with Battery saver. Turn it on under Privacy & Security \
+                → Motion & Fitness.
                 """, systemImage: "exclamationmark.triangle")
                 .font(.footnote)
         }
         LocationDiagnosticsRow()
+            // The owner may change the permission in iOS Settings and come back.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                motionOff = MotionPermission.status == .denied || MotionPermission.status == .restricted
+            }
             .alert("Motion & Fitness", isPresented: Binding(get: { asksMotion != nil }, set: { if !$0 { asksMotion = nil } }), presenting: asksMotion) { chosen in
                 Button("Continue") {
                     Task {

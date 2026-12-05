@@ -21,7 +21,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
   for only when such a preset is chosen, after the app explains why.
 - A diagnostics row shows today's minutes of activity recording, the battery when the last session started and stopped,
   and the minutes iOS counted at high accuracy (MetricKit). Numbers only, on the phone, never uploaded, erased when
-  recording is turned off. A significant
+  recording is turned off. Turning recording off and on again also starts today's minutes (and the daily cap) at zero,
+  since turning off erases the rules' state. A significant
   change, a visit departure or leaving a 150 m departure region (`CLMonitor`) wakes the app; it reads the last 5 minutes
   of motion (`CMMotionActivityManager`, which asks for Motion & Fitness once). A confirmed walk, run or ride starts live
   updates (`CLLocationUpdate.liveUpdates` with a `CLBackgroundActivitySession` and the blue indicator; a session that
