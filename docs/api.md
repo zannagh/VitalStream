@@ -63,7 +63,7 @@ All requests are `GET`. Times are microseconds since the Unix epoch, UTC.
 | --- | --- |
 | `/api/v1/me` | The credential's id, name, scopes, expiry and readable groups |
 | `/api/v1/types` | The readable types that have samples, with their earliest start and latest end |
-| `/api/v1/sync-status` | Per readable group: the latest sample end and when it was uploaded |
+| `/api/v1/sync-status` | Per readable group (see below for `location` and `device`): the latest sample end and when it was uploaded |
 | `/api/v1/samples?type=&fromUs=&toUs=&limit=&cursor=` | Samples of one type overlapping `[fromUs, toUs)`, by start time |
 | `/api/v1/samples/{uuid}` | One sample, as a page with one record |
 | `/api/v1/changes?limit=&cursor=` | Stores and deletes since the cursor, oldest first |
@@ -75,7 +75,8 @@ All requests are `GET`. Times are microseconds since the Unix epoch, UTC.
 and the files below do them for you. The server does not decrypt anything to answer.
 
 `location` and `device` are read only while the account has [context data](context-data.md) on. Otherwise a page or a
-single sample of them answers 423, and `changes` leaves out their stored records but still lists their deletions.
+single sample of them answers 423, `types` and `sync-status` leave out their types and groups, and `changes` leaves out
+their stored records but still lists their deletions.
 
 A record with `"change": "deleted"` carries only its identity. A stored record without `ciphertext` is too large for the
 API, or its stored keys are damaged; the page still comes back.

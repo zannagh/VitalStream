@@ -8,6 +8,8 @@ using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Ui;
+using VitalStream.Web.Webhooks;
 using static VitalStream.Web.Tests.Webhooks.ContextFlows;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
@@ -63,6 +65,30 @@ public sealed class WebhookContextSwitchTests
         await SetManifestAsync(stage, current);
         Assert.Equal(1, await stage.RunAsync());
         Assert.Equal(places.Concat(steps).Order(), Uuids(stage, 1).Order());
+    }
+
+    [PostgresFact]
+    public async Task AHookHeldForAnUnconfirmedSwitch_SaysSoToItsOwner_AndAHealthOnlyHookDoesNot()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var older = await ManifestAsync(stage);
+        await SwitchAsync(stage, on: true);
+        var current = await ManifestAsync(stage);
+        var (held, _) = await CreatedAsync(stage.Browser, "activity", "location");
+        var (health, _) = await CreatedAsync(stage.Browser, "activity");
+        Assert.Null(await WaitingForAsync(stage, held));
+
+        await SetManifestAsync(stage, older);
+        Assert.Equal(WebhookView.ContextUnconfirmed, await WaitingForAsync(stage, held));
+        Assert.Null(await WaitingForAsync(stage, health));
+        Assert.Contains("health records included", (await stage.Browser.OpenAsync("/webhooks")).Text, StringComparison.Ordinal);
+
+        await SetManifestAsync(stage, current);
+        Assert.Null(await WaitingForAsync(stage, held));
+        Assert.DoesNotContain("health records included", (await stage.Browser.OpenAsync("/webhooks")).Text, StringComparison.Ordinal);
+
+        await SwitchAsync(stage, on: false);
+        Assert.Null(await WaitingForAsync(stage, held));
     }
 
     [PostgresFact]
@@ -142,18 +168,9 @@ public sealed class WebhookContextSwitchTests
         Assert.Single(stage.Sender.Messages);
     }
 
+    private static async Task<string?> WaitingForAsync(WebhookStage stage, Guid id) =>
+        (await ListedAsync(stage.Browser)).EnumerateArray().Single(h => h.GetProperty("id").GetGuid() == id).GetProperty("waitingFor").GetString();
+
     private static T Service<T>(WebhookStage stage)
         where T : notnull => stage.Host.Factory.Services.GetRequiredService<T>();
-
-    private static async Task<byte[]> ManifestAsync(WebhookStage stage)
-    {
-        await using var context = stage.Host.Contexts.For(stage.UserId);
-        return (await context.Users.Select(u => u.Manifest).SingleAsync())!;
-    }
-
-    private static async Task SetManifestAsync(WebhookStage stage, byte[] manifest)
-    {
-        await using var context = stage.Host.Contexts.For(stage.UserId);
-        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, manifest));
-    }
 }
