@@ -5,8 +5,9 @@ import UIKit
 import VitalStreamKit
 
 /// Records location points and device events on this iPhone while the owner has them on. Location comes from
-/// significant location changes and visit monitoring, never continuous GPS, plus one fix when the Wi-Fi network changes.
-/// Charging changes are recorded when the app runs or wakes. Events wait in `ContextEventLog` for the normal sync.
+/// significant location changes and visit monitoring, plus one fix when the Wi-Fi network changes; a preset beyond
+/// Battery saver adds activity sessions (`LocationRulesRunner`), which these wakes start. Charging changes are recorded
+/// when the app runs or wakes. Events wait in `ContextEventLog` for the normal sync.
 @MainActor
 final class ContextCollector: NSObject, CLLocationManagerDelegate {
     private let log: any ContextEventLog
@@ -18,6 +19,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     private var wifiUp: Bool?
     private var wifiFixPending = false
     private var running = false
+    private lazy var rules = LocationRulesRunner(log: log, lastLocation: { [weak self] in self?.manager.location })
 
     init(log: any ContextEventLog) {
         self.log = log
@@ -49,9 +51,15 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         manager.requestAlwaysAuthorization()
     }
 
+    /// The owner picked another preset; Battery saver stops everything it started.
+    func locationRulesChanged() {
+        rules.settingsChanged()
+    }
+
     /// Everything stops and everything recorded here is forgotten.
     func turnOff() {
         stop()
+        rules.turnOff()
         ContextSettings.isEnabled = false
         log.wipe()
         ContextSecret.forget()
@@ -77,6 +85,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         }
         monitor.start(queue: DispatchQueue(label: "me.zannagh.vitalstream.context"))
         startLocation()
+        rules.start()
         noteCharging()
     }
 
@@ -85,6 +94,8 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         // just before the app died must still end it.
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
+        // Regions, the live session and the rules' state end here too, also those of an earlier run.
+        rules.stop()
         guard running else {
             return
         }
@@ -171,10 +182,14 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
             return
         }
         let (coordinate, accuracy, time) = (location.coordinate, location.horizontalAccuracy, location.timestamp)
+        let fix = LocationFix(location)
         Task { @MainActor in
             let source: LocationPayload.Source = wifiFixPending ? .wifiChange : .significantChange
             wifiFixPending = false
             record(coordinate, accuracy: accuracy, at: time, source: source)
+            if source == .significantChange, running {
+                rules.woke(.significantChange, fix: fix)
+            }
         }
     }
 
@@ -185,6 +200,9 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         let time = arrived ? visit.arrivalDate : visit.departureDate
         Task { @MainActor in
             record(coordinate, accuracy: accuracy, at: time, source: arrived ? .visitArrival : .visitDeparture)
+            if !arrived, running {
+                rules.woke(.visitDeparture, fix: LocationFix(latitude: coordinate.latitude, longitude: coordinate.longitude, accuracy: accuracy))
+            }
         }
     }
 
