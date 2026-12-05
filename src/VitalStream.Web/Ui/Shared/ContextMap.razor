@@ -126,7 +126,7 @@ else
     private int Hidden => Locations.Points.Count - Shown.Count;
 
     protected override void OnParametersSet() =>
-        Shown = [.. Locations.Points.Where(p => WorkoutTimelineRows.Covering(Routes.Routes, p.AtUs) < 0)];
+        Shown = [.. Locations.Points.Where(p => Routes.Covering(p.AtUs) < 0)];
 
     private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 }

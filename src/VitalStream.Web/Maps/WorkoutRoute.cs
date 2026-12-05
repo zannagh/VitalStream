@@ -24,8 +24,11 @@ public sealed record WorkoutRoute(long StartUs, long EndUs, IReadOnlyList<RouteP
     /// <summary>Gets when the last point was recorded.</summary>
     public long LastUs => At(Points[^1]);
 
-    /// <summary>Whether <paramref name="us"/> is in the route's window, where it takes precedence over the phone's points.</summary>
-    public bool Covers(long us) => us >= FirstUs && us <= LastUs;
+    /// <summary>Gets the window in which the route takes precedence over the phone: its workout's, else its own points'.</summary>
+    public (long StartUs, long EndUs) Window => WorkoutSpan ?? (FirstUs, LastUs);
+
+    /// <summary>Whether <paramref name="us"/> is in <see cref="Window"/>, both ends included.</summary>
+    public bool Covers(long us) => us >= Window.StartUs && us <= Window.EndUs;
 
     /// <summary>The points as "latitude,longitude" pairs separated by spaces, to about 0.1 m, for the map's script.</summary>
     public string Path() => string.Join(' ', Points.Select(p => string.Create(CultureInfo.InvariantCulture, $"{p.Latitude:0.######},{p.Longitude:0.######}")));
