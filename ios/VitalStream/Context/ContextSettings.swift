@@ -53,6 +53,15 @@ enum ContextSettings {
         set { UserDefaults.standard.set(newValue, forKey: regionKey) }
     }
 
+    /// Where the workout marks reader keeps its place; erased whenever recording goes off.
+    static let workoutMarks = WorkoutMarkStore(defaults: .standard)
+
+    /// Health read access includes workout routes also while context data is on and routes are not synced: a workout's
+    /// start and end are recorded at its route's first and last point.
+    static var healthOptIns: Set<String> {
+        OptInStore.groups.union(isEnabled ? ["routes"] : [])
+    }
+
     /// The charging state seen last, to notice a change that happened while the app was not running.
     static var lastCharging: Bool? {
         get { UserDefaults.standard.object(forKey: chargingKey) as? Bool }

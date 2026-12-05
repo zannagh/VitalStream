@@ -7,9 +7,11 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
     public static let visitType = "VitalStreamContextVisit"
     /// Points of an activity session.
     public static let trackType = "VitalStreamContextTrack"
+    /// A workout's start and end, at the first and last point of its route (`WorkoutMarks`).
+    public static let workoutType = "VitalStreamContextWorkout"
     public static let wifiType = "VitalStreamContextWifi"
     public static let chargingType = "VitalStreamContextCharging"
-    public static let types = [locationType, visitType, trackType, wifiType, chargingType]
+    public static let types = [locationType, visitType, trackType, workoutType, wifiType, chargingType]
 
     public static func isContextType(_ type: String) -> Bool {
         types.contains(type)
@@ -50,6 +52,7 @@ public struct ContextEvent: Equatable, Sendable, Codable, Identifiable {
     private static func type(location: LocationPayload?, device: DeviceEventPayload?, visits: Bool) -> String {
         switch (location, device?.event) {
         case let (location?, _) where visits && location.isVisit: visitType
+        case let (location?, _) where visits && location.isWorkoutMark: workoutType
         case let (location?, _) where visits && location.source == .activity: trackType
         case (.some, _): locationType
         case (_, .chargingStarted?), (_, .chargingStopped?): chargingType

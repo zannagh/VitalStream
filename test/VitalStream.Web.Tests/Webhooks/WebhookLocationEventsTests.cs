@@ -23,11 +23,15 @@ public sealed class WebhookLocationEventsTests
 
     private const string TrackType = "VitalStreamContextTrack";
 
+    private const string WorkoutType = "VitalStreamContextWorkout";
+
     [PostgresTheory]
-    [InlineData(null, "visit,move")]
+    [InlineData(null, "visit,move,workout")]
     [InlineData("visit", "visit")]
     [InlineData("track", "track")]
+    [InlineData("workout", "workout")]
     [InlineData("visit,move,track", "visit,move,track")]
+    [InlineData("visit,move,track,workout", "visit,move,track,workout")]
     public async Task EachChoice_SendsItsTypes_InTheOrderTheyWereStored(string? asked, string sent)
     {
         await using var stage = await ContextStageAsync();
@@ -38,6 +42,28 @@ public sealed class WebhookLocationEventsTests
 
         Assert.Equal(sent.Split(',').Select(name => stored[name]), Uuids(stage, 0));
         Assert.Equal(0, await stage.RunAsync());
+    }
+
+    [PostgresFact]
+    public async Task AHookFromBeforeWorkoutRecords_GetsNoneUntilItsOwnerAddsThem_ThenOnlyLaterOnes()
+    {
+        await using var stage = await ContextStageAsync();
+        var id = await CreateAsync(stage, ["visit", "move"]);
+        await using (var context = stage.Host.Contexts.For(stage.UserId))
+        {
+            // As the migration leaves every existing hook: no workout records.
+            Assert.Null(await context.Webhooks.Where(h => h.Id == id).Select(h => h.WorkoutsAfter).SingleAsync());
+        }
+
+        var early = await stage.UploadAsync(1, "location", WorkoutType);
+        Assert.Equal(0, await stage.RunAsync());
+        Assert.Equal(HttpStatusCode.NoContent, await ChooseAsync(stage, id, ["visit", "move", "workout"]));
+        var later = await stage.UploadAsync(1, "location", WorkoutType);
+
+        Assert.Equal(1, await stage.RunAsync());
+
+        Assert.Equal(later, Uuids(stage, 0));
+        Assert.DoesNotContain(early[0], Uuids(stage, 0));
     }
 
     [PostgresFact]
@@ -287,6 +313,7 @@ public sealed class WebhookLocationEventsTests
         ["visit"] = (await stage.UploadAsync(1, "location", VisitType))[0],
         ["move"] = (await stage.UploadAsync(1, "location", LocationType))[0],
         ["track"] = (await stage.UploadAsync(1, "location", TrackType))[0],
+        ["workout"] = (await stage.UploadAsync(1, "location", WorkoutType))[0],
     };
 
     private static async Task QueueAsync(WebhookStage stage, Guid webhookId)

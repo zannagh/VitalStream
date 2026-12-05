@@ -1,6 +1,8 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Web.Ui.Browsing;
+
 namespace VitalStream.Web.Maps;
 
 /// <summary>
@@ -35,12 +37,22 @@ public sealed record DayRoutes(IReadOnlyList<WorkoutRoute> Routes, bool Incomple
         return -1;
     }
 
+    /// <summary>
+    /// The route that holds <paramref name="point"/> back, or -1: one whose window holds it, unless it marks a workout's
+    /// start or end, which is never hidden.
+    /// </summary>
+    public int HoldingBack(LocationPoint point)
+    {
+        ArgumentNullException.ThrowIfNull(point);
+        return point.Kind is ContextEventText.WorkoutStart or ContextEventText.WorkoutEnd ? -1 : Covering(point.AtUs);
+    }
+
     /// <summary>How many of <paramref name="points"/> each route's window hides: the one count map and timeline show.</summary>
     public int[] Hidden(IEnumerable<LocationPoint> points)
     {
         ArgumentNullException.ThrowIfNull(points);
         var hidden = new int[Routes.Count];
-        foreach (var at in points.Select(p => Covering(p.AtUs)).Where(i => i >= 0))
+        foreach (var at in points.Select(HoldingBack).Where(i => i >= 0))
         {
             hidden[at]++;
         }

@@ -1,6 +1,6 @@
 // Draws the map on a canvas: tiles or a plain surface, the accuracy circles, the line in time order and the points.
 import { isTrackLeg } from "./points.js";
-import { paintRoutes } from "./routes.js";
+import { figure, figureOf, paintRoutes } from "./routes.js";
 import { latitudeOf, metresPerPixel, scaleBar, visibleTiles } from "./tiles.js";
 
 const ON_TILES = { surface: "#e8eeee", ink: "#102326", halo: "#ffffff", line: "#0b4f8a", significantChange: "#0b4f8a", visitArrival: "#116b2b", visitDeparture: "#a34100", wifiChange: "#6b2d91", activity: "#0b4f8a", regionExit: "#a34100", other: "#444444", route: "#a3156b" };
@@ -115,6 +115,11 @@ function track(context, { points, screen, colour }) {
 function markers(context, { points, screen, selected, colour }) {
   const order = points.map((_, i) => i).filter((i) => i !== selected);
   for (const i of selected >= 0 ? [...order, selected] : order) {
+    if (figureOf(points[i].kind) !== null) {
+      figure(context, figureOf(points[i].kind), screen[i], colour);
+      continue;
+    }
+
     context.beginPath();
     (SHAPES[points[i].kind] ?? SHAPES.other)(context, ...screen[i]);
     context.fillStyle = colour[points[i].kind] ?? colour.other;

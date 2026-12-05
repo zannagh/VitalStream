@@ -12,6 +12,10 @@ public struct LocationPayload: Equatable, Sendable, Codable {
         case activity
         /// The phone left the departure region.
         case regionExit
+        /// The first point of a workout's route.
+        case workoutStart
+        /// The last point of a workout's route.
+        case workoutEnd
     }
 
     public let latitude: Double
@@ -46,6 +50,11 @@ public struct LocationPayload: Equatable, Sendable, Codable {
     /// Whether this is an arrival or a departure, which the server sees as its own type.
     public var isVisit: Bool {
         source == .visitArrival || source == .visitDeparture
+    }
+
+    /// Whether this marks a workout's start or end, which the server sees as its own type.
+    public var isWorkoutMark: Bool {
+        source == .workoutStart || source == .workoutEnd
     }
 
     func at(_ micros: Int64) -> LocationPayload {

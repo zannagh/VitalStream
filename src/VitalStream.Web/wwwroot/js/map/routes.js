@@ -15,8 +15,11 @@ export const readRoutes = (items) => [...items].map(({ dataset }) => ({
 /** What the readout says of a route's start, for a hit on it. */
 export const describeRoute = (route) => `Workout route: ${route.label}, ${route.points.length} points. Running figure: start; walking figure: end.`;
 
-// A figure on a disc, centred on the point.
-function figure(context, path, [x, y], colour) {
+/** The figure a phone's workout event is drawn with, or null for any other kind. */
+export const figureOf = (kind) => ({ workoutStart: RUNNING, workoutEnd: WALKING })[kind] ?? null;
+
+/** A figure on a disc, centred on the point. */
+export function figure(context, path, [x, y], colour) {
   context.beginPath();
   context.arc(x, y, 13, 0, 2 * Math.PI);
   context.fillStyle = colour.halo;

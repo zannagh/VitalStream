@@ -24,7 +24,7 @@ struct ContextLocationVectorTests {
 
     @Test func everyCaseSealsToTheVectorsBytesAndType() throws {
         let cases = try vector["cases"].array
-        #expect(cases.count == 8)
+        #expect(cases.count == 10)
         for item in cases {
             let name = try item["name"].string
             let place = try location(item)
@@ -44,6 +44,7 @@ struct ContextLocationVectorTests {
         #expect(ContextEvent.types.allSatisfy { VS1TypeGroups.group(of: $0) != nil })
         #expect(VS1TypeGroups.group(of: ContextEvent.trackType) == "location")
         #expect(VS1TypeGroups.group(of: ContextEvent.visitType) == "location")
+        #expect(VS1TypeGroups.group(of: ContextEvent.workoutType) == "location")
     }
 
     @Test func anUnknownOrNegativeSpeedIsLeftOut() {

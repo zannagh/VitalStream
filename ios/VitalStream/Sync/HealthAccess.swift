@@ -19,7 +19,7 @@ final class HealthAccess {
             throw HKError(.errorHealthDataUnavailable)
         }
         try await HealthAuthorization(store: store)
-            .requestRead(Set(HealthTypeCatalog.requestable(optedIn: OptInStore.groups)))
+            .requestRead(Set(HealthTypeCatalog.requestable(optedIn: ContextSettings.healthOptIns)))
     }
 
     /// Replaces the observers; one started before authorization only ever reports an error.

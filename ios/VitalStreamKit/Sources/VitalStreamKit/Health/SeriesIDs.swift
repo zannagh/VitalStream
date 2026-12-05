@@ -16,6 +16,12 @@ enum SeriesIDs {
         derive("chunk", series, index: index)
     }
 
+    /// The context event at a workout route's first (`end` false) or last point: the same on every sync, so the server
+    /// refuses it when it holds it already.
+    static func workoutMark(of series: UUID, end: Bool) -> UUID {
+        derive(end ? "workoutEnd" : "workoutStart", series, index: nil)
+    }
+
     private static func derive(_ label: String, _ series: UUID, index: Int?) -> UUID {
         var message = Data("VS1/series/\(label)".utf8)
         if let index {

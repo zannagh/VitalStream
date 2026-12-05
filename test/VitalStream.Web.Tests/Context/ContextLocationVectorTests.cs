@@ -48,6 +48,7 @@ public sealed class ContextLocationVectorTests
         {
             "visitArrival" or "visitDeparture" => "VitalStreamContextVisit",
             "activity" => "VitalStreamContextTrack",
+            "workoutStart" or "workoutEnd" => "VitalStreamContextWorkout",
             _ => "VitalStreamContextLocation",
         };
         Assert.Equal(expected, item.GetProperty("type").GetString());

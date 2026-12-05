@@ -1,5 +1,5 @@
 {
-  "description": "VS1 context location payloads: the plaintext of a location event before sealing (see sample-payload.json for sealing). JSON with sorted keys, no spaces, slashes not escaped, whole numbers without a fraction; latitude and longitude rounded to 1e-5 degrees, accuracyMeters to 1 m, speed to 0.1 m/s; activityKind and speed only when known. pad is ASCII zeros that bring every payload to exactly 448 bytes. The type follows the source: visitArrival and visitDeparture are VitalStreamContextVisit, activity is VitalStreamContextTrack, the rest VitalStreamContextLocation; all three are in group location. An event keeps the type it was recorded with: an app from before these types sent visits as VitalStreamContextLocation, and readers accept every source under each of the three types. title and text are what the web pages show. Synthetic test vector: every point lies near 0,0 or is made up.",
+  "description": "VS1 context location payloads: the plaintext of a location event before sealing (see sample-payload.json for sealing). JSON with sorted keys, no spaces, slashes not escaped, whole numbers without a fraction; latitude and longitude rounded to 1e-5 degrees, accuracyMeters to 1 m, speed to 0.1 m/s; activityKind and speed only when known. pad is ASCII zeros that bring every payload to exactly 448 bytes. The type follows the source: visitArrival and visitDeparture are VitalStreamContextVisit, activity is VitalStreamContextTrack, workoutStart and workoutEnd (recorded at the first and last point of a workout's route) are VitalStreamContextWorkout, the rest VitalStreamContextLocation; all four are in group location. An event keeps the type it was recorded with: an app from before these types sent visits as VitalStreamContextLocation, and readers accept every source under each of the three types. title and text are what the web pages show. Synthetic test vector: every point lies near 0,0 or is made up.",
   "size": 448,
   "cases": [
     {
@@ -110,6 +110,32 @@
       "payload": "{\"kind\":\"location\",\"location\":{\"accuracyMeters\":1000,\"activityKind\":\"cycling\",\"latitude\":-89.99999,\"longitude\":-179.99999,\"source\":\"activity\",\"speed\":99.9,\"timeMicros\":1780050427123456},\"pad\":\"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}",
       "title": "Track point",
       "text": "Location -89.99999, -179.99999, within 1000 m (track point, cycling, 99.9 m/s)"
+    },
+    {
+      "name": "workout start",
+      "time_micros": 1780053600123456,
+      "latitude": 0.00131,
+      "longitude": 0.00462,
+      "accuracy_meters": 6,
+      "source": "workoutStart",
+      "type": "VitalStreamContextWorkout",
+      "group": "location",
+      "payload": "{\"kind\":\"location\",\"location\":{\"accuracyMeters\":6,\"latitude\":0.00131,\"longitude\":0.00462,\"source\":\"workoutStart\",\"timeMicros\":1780053600123456},\"pad\":\"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}",
+      "title": "Workout started",
+      "text": "Location 0.00131, 0.00462, within 6 m (workout started)"
+    },
+    {
+      "name": "workout end",
+      "time_micros": 1780056000654321,
+      "latitude": 0.00141,
+      "longitude": 0.00472,
+      "accuracy_meters": 4,
+      "source": "workoutEnd",
+      "type": "VitalStreamContextWorkout",
+      "group": "location",
+      "payload": "{\"kind\":\"location\",\"location\":{\"accuracyMeters\":4,\"latitude\":0.00141,\"longitude\":0.00472,\"source\":\"workoutEnd\",\"timeMicros\":1780056000654321},\"pad\":\"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}",
+      "title": "Workout ended",
+      "text": "Location 0.00141, 0.00472, within 4 m (workout ended)"
     }
   ]
 }

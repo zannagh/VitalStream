@@ -4,7 +4,7 @@
 @using VitalStream.Web.Ui.Browsing
 
 <ol class="timeline" role="list">
-    @foreach (var line in WorkoutTimelineRows.Of(Events, Routes, Routes.Hidden(Points), Zone, RouteRows))
+    @foreach (var line in WorkoutTimelineRows.Of(Events, Routes, Points, Zone, RouteRows))
     {
         <li class="@("is-" + line.Style)">
             <span class="timeline-time">@line.Time</span>
