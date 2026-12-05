@@ -24,7 +24,7 @@
     "generate": "node scripts/generate-type-groups.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
-    "test": "tsc -p tsconfig.test.json && node --test build/test/",
+    "test": "tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
     "check:browser": "npm run build && node scripts/check-browser-bundle.mjs"
   },
   "dependencies": {
