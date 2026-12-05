@@ -28,6 +28,14 @@ public sealed class AnchorEntry
     /// <summary>Gets or sets the leave a carried-out reset gives to anchor a new identity key without a cross-signature.</summary>
     public NewIdentityAllowance? Allowance { get; set; }
 
+    /// <summary>
+    /// Gets or sets the counter of the committed manifest (0 when none) at the moment a reset was carried out and the
+    /// account's keys were gone; null when no reset was recorded this way. While the committed manifest still has this
+    /// counter and nothing is proposed, an account with no stored manifest really has none: the server may say so, signed
+    /// (<see cref="ManifestAnchors.HoldsNoManifest"/>), instead of taking the missing manifest for a restored database.
+    /// </summary>
+    public long? KeysGoneAtCounter { get; set; }
+
     /// <summary>Gets or sets when a committed account deletion request was made through this server; null when none waits.</summary>
     public DateTimeOffset? DeleteRequestedAt { get; set; }
 

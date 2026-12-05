@@ -21,6 +21,12 @@ At first pairing the web page and the phone show the identity key's fingerprint 
 compares. Word `i` is number `u32_be(fingerprint[4i..4i+3]) mod 7776` (from 0) of the EFF large wordlist the server
 embeds. Every implementation must give the vector's words.
 
+## Signed "no manifest" (`vs1/no-manifest.json`)
+
+The queue-signing key's statement that the server holds no manifest for an account, written by
+`test/vectors/tools/no_manifest.py`. The C# tests sign and verify each accepted entry; the Swift tests verify. Every
+refused entry must fail.
+
 ## Write-queue items (`vs1/write-item.json`)
 
 The vector fixes the signed message and the signature. The rules below are what the phone must do with every item it

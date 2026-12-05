@@ -164,6 +164,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         ResetRequestIntent = entry?.ResetRequestIntent,
         ResetCarryingOut = entry?.ResetCarryingOut,
         Allowance = entry?.Allowance,
+        KeysGoneAtCounter = entry?.KeysGoneAtCounter,
         DeleteRequestedAt = entry?.DeleteRequestedAt,
         DeleteRequestIntent = entry?.DeleteRequestIntent,
         DeleteCarryingOut = entry?.DeleteCarryingOut,

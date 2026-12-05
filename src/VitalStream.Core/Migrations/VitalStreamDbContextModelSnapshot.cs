@@ -951,6 +951,13 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_owner");
 
+                    b.Property<string>("KeyAuthority")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Server")
+                        .HasColumnName("key_authority");
+
                     b.Property<int>("KeyEpoch")
                         .HasColumnType("integer")
                         .HasColumnName("key_epoch");
