@@ -72,6 +72,53 @@ struct ContextJournalTests {
         #expect(tracks.map(\.sequence) == [6, 7, 8, 9])
     }
 
+    @Test func aLogThatCannotBeReadAtLaunch_IsNeitherTakenForEmptyNorWrittenOver() throws {
+        let first = log()
+        for second in 0..<FileContextEventLog.compactEvery {
+            first.record(event(.activity, second))
+        }
+        first.record(event(.visitArrival, 300))
+
+        // A relaunch before the first unlock: the files exist but cannot be read.
+        let journal = url.deletingPathExtension().appendingPathExtension("journal")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        let locked = log()
+        locked.record(event(.activity, 400))
+        #expect(locked.events(of: ContextEvent.trackType, after: 0, limit: 1000).isEmpty)
+
+        // Unlocked: everything is there, a drop and a full write keep it, and the numbers go on.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        #expect(locked.events(of: ContextEvent.trackType, after: 0, limit: 1000).count == FileContextEventLog.compactEvery)
+        locked.drop(type: ContextEvent.trackType, upTo: 10)
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        for second in 0..<FileContextEventLog.compactEvery {
+            locked.record(event(.activity, 500 + second))
+        }
+
+        let again = log()
+        #expect(again.events(of: ContextEvent.trackType, after: 0, limit: 1000).count == 2 * FileContextEventLog.compactEvery - 10)
+        #expect(again.events(of: ContextEvent.visitType, after: 0, limit: 10).map(\.sequence) == [257])
+        #expect(again.events(of: ContextEvent.trackType, after: 257, limit: 1).first?.sequence == 258)
+    }
+
+    @Test func aWipeAndADrop_DeleteTheJournal_EvenWhenTheLogCannotBeWritten() throws {
+        let log = log()
+        log.record(event(.activity))
+        log.record(event(.visitArrival, 1))
+        let journal = url.deletingPathExtension().appendingPathExtension("journal")
+        // A directory where the log file goes: writing it fails.
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+
+        log.drop(type: ContextEvent.trackType, upTo: 1)
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        #expect(log.events(of: ContextEvent.visitType, after: 0, limit: 10).count == 1)
+
+        log.record(event(.activity, 2))
+        log.wipe()
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        #expect(log.events(of: ContextEvent.trackType, after: 0, limit: 10).isEmpty)
+    }
+
     @Test func aWipeEmptiesTheJournalToo_AndKeepsTheCounter() {
         let log = log()
         log.record(event(.activity))

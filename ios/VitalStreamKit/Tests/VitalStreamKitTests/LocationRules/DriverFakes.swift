@@ -11,17 +11,26 @@ final class DriverFakes: DepartureRegionMonitoring, MotionActivityReading, LiveL
     var started: [TrackingAccuracy] = []
     var stops = 0
     var ticks: [Date?] = []
+    var mayHaveRegion = false
+    /// While set, a motion read waits until the test resumes `pending`.
+    var suspends = false
+    var pending: CheckedContinuation<Void, Never>?
 
     func set(_ region: DepartureRegion) async {
         regions.append(region)
+        mayHaveRegion = true
     }
 
     func clearAll() async {
         clears += 1
+        mayHaveRegion = false
     }
 
     func samples(from start: Date, to end: Date) async -> [MotionSample] {
         motionReads += 1
+        if suspends {
+            await withCheckedContinuation { pending = $0 }
+        }
         return history.filter { $0.start <= end }
     }
 

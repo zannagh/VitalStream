@@ -15,6 +15,10 @@ final class DepartureRegionMonitor: DepartureRegionMonitoring {
     private var monitor: CLMonitor?
     private var events: Task<Void, Never>?
 
+    var mayHaveRegion: Bool {
+        ContextSettings.regionSet || monitor != nil
+    }
+
     /// Reads the events of a region an earlier run set.
     func resume() async {
         if ContextSettings.regionSet {
@@ -39,7 +43,9 @@ final class DepartureRegionMonitor: DepartureRegionMonitoring {
         for identifier in await monitor.identifiers {
             await monitor.remove(identifier)
         }
+        // The monitor is let go only once its event task has ended.
         events?.cancel()
+        await events?.value
         events = nil
         self.monitor = nil
         ContextSettings.regionSet = false

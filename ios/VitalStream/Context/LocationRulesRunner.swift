@@ -3,7 +3,9 @@ import Foundation
 import VitalStreamKit
 
 /// The location rules on this iPhone: the engine's driver with the region monitor, motion history, live session,
-/// power conditions and ticker, and the time zone it counts days in. Under Battery saver nothing of it runs.
+/// power conditions and ticker, and the time zone it counts days in. Under Battery saver nothing of it runs, and every
+/// preset counts as Battery saver while the app lacks the `location` background mode (it comes with the preset picker).
+/// A stored preset that does not decode is Battery saver too, which removes a region left from it.
 @MainActor
 final class LocationRulesRunner {
     private let regions = DepartureRegionMonitor()
@@ -19,7 +21,7 @@ final class LocationRulesRunner {
             log: log,
             providers: LocationRulesProviders(regions: regions, motion: MotionActivityHistory(), live: session, ticks: ticker),
             store: FileLocationRulesStateStore.standard(), calendar: .current,
-            settings: { ContextSettings.locationRules }, isRecording: { ContextSettings.isRecording })
+            settings: { Self.backgroundLocation ? ContextSettings.locationRules : .default }, isRecording: { ContextSettings.isRecording })
         self.lastLocation = lastLocation
         regions.onExit = { [weak self] in self?.regionExited() }
         session.onFix = { [weak self] fix in Task { await self?.driver.liveFix(fix) } }
@@ -27,6 +29,9 @@ final class LocationRulesRunner {
         power.onChange = { [weak self] state in Task { await self?.driver.power(state) } }
         ticker.onTick = { [weak self] in await self?.driver.tick() }
     }
+
+    /// Whether the app may keep location updates going in the background.
+    static let backgroundLocation = (Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("location") == true
 
     func start() {
         power.start()
@@ -49,6 +54,12 @@ final class LocationRulesRunner {
         zoneObserver.map(NotificationCenter.default.removeObserver)
         zoneObserver = nil
         Task { await driver.forget() }
+    }
+
+    /// The owner turned recording off: as `stop()`, and the log is wiped too.
+    func turnOff() {
+        stop()
+        Task { await driver.turnOff() }
     }
 
     /// The owner picked another preset.
