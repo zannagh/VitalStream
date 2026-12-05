@@ -1,20 +1,35 @@
 import Foundation
 
-/// The event log in one JSON file. Writes are atomic; an unreadable file counts as empty.
+/// The event log: a JSON snapshot, and a journal of the events recorded since, appended one line each (see
+/// `ContextJournal`). The log is held in memory after the first read. Every `compactEvery` events, when it holds more
+/// than `capacity`, and on every drop or wipe, it is pruned and written whole (atomically) and the journal starts again.
+/// An unreadable file counts as empty.
 public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
     /// Nothing older is sent. Shorter than the shortest life of a tombstone on the server: 30 days, of which deleting
     /// context data uses up the 7-day undo window at once, which leaves 23.
     public static let retention: TimeInterval = 21 * 24 * 3600
     /// About 55 hours of Detailed tracking. When full, track points go first and visits last.
     public static let capacity = 20_000
+    /// Journal lines before the log is written whole again.
+    static let compactEvery = 256
 
     private let url: URL
     private let now: @Sendable () -> Date
+    private let capacity: Int
+    private let journal: ContextJournal
     private let lock = NSLock()
+    private var cache: Stored?
+    private var journalLines = 0
 
-    public init(url: URL, now: @escaping @Sendable () -> Date = { Date() }) {
+    public convenience init(url: URL, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.init(url: url, now: now, capacity: Self.capacity)
+    }
+
+    init(url: URL, now: @escaping @Sendable () -> Date, capacity: Int) {
         self.url = url
         self.now = now
+        self.capacity = capacity
+        journal = ContextJournal(url: url.deletingPathExtension().appendingPathExtension("journal"))
     }
 
     public static func standard() -> FileContextEventLog {
@@ -30,9 +45,13 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
             stored.last = max(stored.last, highWater()) + 1
             next.sequence = stored.last
             stored.events.append(next)
-            let oldest = now().addingTimeInterval(-Self.retention)
-            stored.events = Self.pruned(stored.events.filter { $0.time >= oldest }, to: Self.capacity)
-            save(stored)
+            writeHighWater(stored.last)
+            journal.append(next)
+            journalLines += 1
+            cache = stored
+            if journalLines >= Self.compactEvery || stored.events.count > capacity {
+                save(stored)
+            }
         }
     }
 
@@ -94,13 +113,21 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
         var events: [ContextEvent] = []
     }
 
+    // The snapshot and the journal after it, read once; events the snapshot already holds are not taken twice.
     private func load() -> Stored {
+        if let cache {
+            return cache
+        }
         var stored = Stored()
         if let data = try? Data(contentsOf: url), let decoded = try? JSONDecoder().decode(Stored.self, from: data) {
             stored = decoded
         }
+        let journaled = journal.read().filter { $0.sequence > stored.last }
+        stored.events += journaled
+        journalLines = journaled.count
         // An unreadable or lost file does not send the numbers back to zero: the highest one lives in a file of its own.
-        stored.last = max(stored.last, highWater())
+        stored.last = max(stored.last, journaled.last?.sequence ?? 0, highWater())
+        cache = stored
         return stored
     }
 
@@ -112,15 +139,30 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
         (try? String(contentsOf: highWaterURL, encoding: .utf8)).flatMap { Int64($0) } ?? 0
     }
 
+    private func writeHighWater(_ last: Int64) {
+        try? Data(String(last).utf8).write(to: highWaterURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    // Prunes, writes the whole log, and starts the journal again only once that is written. A full log is pruned to
+    // leave room for a journal's worth, so it is not written whole again for every new point.
     private func save(_ stored: Stored) {
-        try? Data(String(stored.last).utf8).write(to: highWaterURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        guard let data = try? JSONEncoder().encode(stored) else {
+        var pruned = stored
+        let oldest = now().addingTimeInterval(-Self.retention)
+        let room = capacity > Self.compactEvery * 2 ? capacity - Self.compactEvery : capacity
+        pruned.events = Self.pruned(stored.events.filter { $0.time >= oldest }, to: stored.events.count > capacity ? room : capacity)
+        cache = pruned
+        writeHighWater(pruned.last)
+        guard let data = try? JSONEncoder().encode(pruned) else {
             return
         }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else {
+            return
+        }
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var excluded = url
         try? excluded.setResourceValues(values)
+        journal.clear()
+        journalLines = 0
     }
 }
