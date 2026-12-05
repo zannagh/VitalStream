@@ -3,7 +3,7 @@
 @using VitalStream.Web.Ui.Browsing
 
 <ol class="timeline" role="list">
-    @foreach (var line in Events.Select(e => ContextEventLine.Of(e, Zone)))
+    @foreach (var line in ContextTimelineRows.Of(Events, Zone))
     {
         <li class="@("is-" + line.Style)">
             <span class="timeline-time">@line.Time</span>

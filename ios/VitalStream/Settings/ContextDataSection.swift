@@ -22,7 +22,8 @@ struct ContextDataSection: View {
                     Task { await AppServices.shared.coordinator.sync() }
                 }
             Text("""
-                Records where this iPhone is after a significant move or a visit (no continuous tracking), when it joins \
+                Records where this iPhone is after a significant move or a visit, during walks and rides if you choose \
+                a preset below, when it joins \
                 or leaves a Wi-Fi network, and when it starts or stops charging. It is sealed on this iPhone like your \
                 health data and sent with the normal sync. It also needs to be turned on for your account on the \
                 server's web page. Turning this off stops recording and erases what has not been sent; what is on the \
@@ -35,6 +36,7 @@ struct ContextDataSection: View {
                 Text("Off: a network is recorded as an id only this iPhone can make. On: its name is sealed with the event.")
                     .font(.footnote).foregroundStyle(.secondary)
                 backgroundRow
+                LocationRulesRows()
             }
         } header: {
             Label("Location and device", systemImage: "location")
