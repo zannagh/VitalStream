@@ -162,6 +162,30 @@ if (message.GetProperty("event").GetString() == "records")
 }
 ```
 
+### The .NET package
+
+[`clients/dotnet/VitalStream.Client`](../clients/dotnet/VitalStream.Client) (not on NuGet yet) does all three steps:
+it checks the signature and the age, opens the records, and answers a repeat of a finished message without the work.
+
+```csharp
+var receiver = new WebhookReceiver(
+    WebhookSecret.Parse(Environment.GetEnvironmentVariable("VITALSTREAM_WEBHOOK_SECRET")!),
+    ReceiverKey.Parse(File.ReadAllText("receiver.key"))); // keep one per process: it remembers finished ids
+
+var received = receiver.Receive(name => request.Headers[name], body); // throws WebhookRejectedException
+if (!received.IsRepeat)
+{
+    foreach (var record in received.Records)
+    {
+        // record.Status: Opened (record.Payload), Deleted, Unavailable or Refused
+    }
+
+    receiver.Complete(received);
+}
+```
+
+Several instances behind a load balancer pass a shared `ISeenDeliveries`.
+
 ## How a record is opened
 
 Everything needed is in the message and the private key. `canon(…)` joins fields, each with a 2-byte length before it.
