@@ -1,15 +1,16 @@
-@* Which location records a webhook sends, and the collect window. Form fields Events and Collect. *@
+@* Which location records a webhook sends, and the collect window. Form fields Events and Collect. A hook's current
+   choice is always offered, also when it is none of the presets, so saving never changes it unasked. *@
 
 <label for="@($"{Id}-events")">Location records it sends</label>
 <select id="@($"{Id}-events")" name="Events">
-    @foreach (var (value, text) in Levels)
+    @foreach (var (value, text) in ShownLevels)
     {
         <option value="@value" selected="@(value == Chosen)">@text</option>
     }
 </select>
 <label for="@($"{Id}-collect")">With every update, collect for</label>
 <select id="@($"{Id}-collect")" name="Collect">
-    @foreach (var minutes in Windows)
+    @foreach (var minutes in ShownWindows)
     {
         <option value="@minutes" selected="@(minutes == Collect)">@(minutes == 0 ? "No collecting: send as they arrive" : $"{minutes} minutes")</option>
     }
@@ -38,4 +39,9 @@
 
     [Parameter]
     public int Collect { get; set; }
+
+    private IEnumerable<(string Value, string Text)> ShownLevels =>
+        Levels.Any(l => l.Value == Chosen) ? Levels : [.. Levels, (Chosen, "As now: " + Chosen.Replace(",", ", ", StringComparison.Ordinal))];
+
+    private IEnumerable<int> ShownWindows => Windows.Contains(Collect) ? Windows : Windows.Append(Collect).Order();
 }

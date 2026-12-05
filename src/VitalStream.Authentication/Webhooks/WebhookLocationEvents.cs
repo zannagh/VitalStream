@@ -64,7 +64,21 @@ public static class WebhookLocationEvents
         webhook.CollectMinutes = collectMinutes;
     }
 
-    /// <summary>Whether a row of the hook's range goes: deletions and other groups always, a location record by its type.</summary>
+    /// <summary>Whether two reads of a hook carry the same choice, so a body cut under one may go under the other.</summary>
+    public static bool SameChoice(Webhook one, Webhook other)
+    {
+        ArgumentNullException.ThrowIfNull(one);
+        ArgumentNullException.ThrowIfNull(other);
+        return one.VisitsAfter == other.VisitsAfter && one.MovesAfter == other.MovesAfter && one.TracksAfter == other.TracksAfter;
+    }
+
+    /// <summary>Whether <paramref name="chosen"/> adds a type the hook does not send now.</summary>
+    public static bool Widens(Webhook webhook, IReadOnlyList<string> chosen) => chosen.Except(Of(webhook)).Any();
+
+    /// <summary>
+    /// Whether a row of the hook's range goes: deletions and other groups always, a location record by its type. A
+    /// location type no choice names yet is not sent.
+    /// </summary>
     internal static bool Goes(Webhook webhook, ReadRow row) =>
         row.Deleted || row.Group != TypeGroup.Location || (After(webhook, NameOf(row.Type)) is { } after && row.ChangeSeq > after);
 
@@ -81,6 +95,6 @@ public static class WebhookLocationEvents
         Visit => webhook.VisitsAfter,
         Move => webhook.MovesAfter,
         Track => webhook.TracksAfter,
-        _ => 0,
+        _ => null,
     };
 }

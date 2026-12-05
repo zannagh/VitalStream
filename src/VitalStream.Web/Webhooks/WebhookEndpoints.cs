@@ -137,18 +137,21 @@ public static class WebhookEndpoints
         return new WebhookSpec(name, url, publicKey, [.. groups], body.ExpiresInDays) { LocationEvents = events, CollectMinutes = collect };
     }
 
+    // Leaving a type out needs nothing more; adding one needs the passphrase typed recently, as making the hook did.
     internal static async Task<IResult> SetLocationEventsAsync(
-        Guid id, WebhookLocationChoice? body, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        Guid id, WebhookLocationChoice? body, RequestUser user, KeyVault vault, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId)
+        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
             return Results.Unauthorized();
         }
 
-        return await webhooks.SetLocationEventsAsync(userId, id, body?.LocationEvents, body?.CollectMinutes ?? 0, cancellationToken) switch
+        var mayWiden = vault.HasRecentPassphrase(sessionId, userId);
+        return await webhooks.SetLocationEventsAsync(userId, id, body?.LocationEvents, body?.CollectMinutes ?? 0, mayWiden, cancellationToken) switch
         {
             null => Results.BadRequest(),
             PauseOutcome.Done => Results.NoContent(),
+            PauseOutcome.Refused => Results.StatusCode(StatusCodes.Status403Forbidden),
             _ => Results.NotFound(),
         };
     }

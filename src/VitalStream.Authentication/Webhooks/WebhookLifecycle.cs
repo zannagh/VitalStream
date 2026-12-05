@@ -95,10 +95,11 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
 
     /// <summary>
     /// Sets which location records the hook sends, forward only (<see cref="WebhookLocationEvents"/>). Null when the choice
-    /// does not fit: nothing or anything unknown chosen, or a collect window it cannot have.
+    /// does not fit: nothing or anything unknown chosen, a collect window it cannot have, or a hook without the location
+    /// group. Adding a type needs <paramref name="mayWiden"/> (the owner's recent passphrase); else it is refused.
     /// </summary>
     public async Task<PauseOutcome?> SetLocationEventsAsync(
-        Guid userId, Guid webhookId, IReadOnlyList<string?>? names, int collectMinutes, CancellationToken cancellationToken)
+        Guid userId, Guid webhookId, IReadOnlyList<string?>? names, int collectMinutes, bool mayWiden, CancellationToken cancellationToken)
     {
         if (names is null || WebhookLocationEvents.Parse(names) is not { } chosen || !WebhookLocationEvents.CollectFits(chosen, collectMinutes))
         {
@@ -110,6 +111,17 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
         if (webhook is null)
         {
             return PauseOutcome.NotFound;
+        }
+
+        var scopes = await context.ApiCredentials.Where(c => c.Id == webhook.CredentialId).Select(c => c.Scopes).SingleOrDefaultAsync(cancellationToken);
+        if (scopes is null || !CredentialScopes.HookGroups(scopes).Contains(TypeGroup.Location))
+        {
+            return null;
+        }
+
+        if (!mayWiden && WebhookLocationEvents.Widens(webhook, chosen))
+        {
+            return PauseOutcome.Refused;
         }
 
         WebhookLocationEvents.Apply(webhook, chosen, collectMinutes, await SampleQueries.NewestChangeAsync(context, cancellationToken));
