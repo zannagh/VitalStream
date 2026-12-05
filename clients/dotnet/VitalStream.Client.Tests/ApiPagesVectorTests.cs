@@ -15,7 +15,7 @@ public sealed class ApiPagesVectorTests
     [Fact]
     public void BothPages_OpenToTheVectorsPayloads_InOrder()
     {
-        var opener = new SealedRecordOpener(ReceiverKey.Parse(Vector.Text("privateKey")));
+        var opener = Opener();
 
         var opened = Pages().SelectMany(page => opener.Open(page.Keys, page.Records)).ToList();
 
@@ -28,7 +28,7 @@ public sealed class ApiPagesVectorTests
     [Fact]
     public void AnotherPrivateKey_OpensNothing()
     {
-        var opener = new SealedRecordOpener(ReceiverKey.Generate());
+        var opener = new SealedRecordOpener(ReceiverKey.Generate(), Pages()[0].Keys.CredentialId);
         var page = Pages()[0];
 
         Assert.ThrowsAny<CryptographicException>(() => opener.Open(page.Keys, page.Records));
@@ -37,7 +37,7 @@ public sealed class ApiPagesVectorTests
     [Fact]
     public void AChangedRecordField_IsRefused_AndTheOthersStillOpen()
     {
-        var opener = new SealedRecordOpener(ReceiverKey.Parse(Vector.Text("privateKey")));
+        var opener = Opener();
         var page = Pages()[0];
         var records = page.Records.ToList();
         records[0] = records[0] with { EndUs = records[0].EndUs + 1 };
@@ -52,7 +52,7 @@ public sealed class ApiPagesVectorTests
     [Fact]
     public void ARecordClaimingAnotherGroup_IsRefused()
     {
-        var opener = new SealedRecordOpener(ReceiverKey.Parse(Vector.Text("privateKey")));
+        var opener = Opener();
         var page = Pages()[0];
 
         var opened = opener.Open(page.Keys, [page.Records[0] with { Group = "vitals" }]);
@@ -63,7 +63,7 @@ public sealed class ApiPagesVectorTests
     [Fact]
     public void DeletedAndCiphertextlessRecords_ComeBackWithoutPayload()
     {
-        var opener = new SealedRecordOpener(ReceiverKey.Parse(Vector.Text("privateKey")));
+        var opener = Opener();
         var page = Pages()[0];
 
         var opened = opener.Open(page.Keys, [page.Records[0] with { Change = "deleted" }, page.Records[1] with { Ciphertext = null }]);
@@ -72,8 +72,11 @@ public sealed class ApiPagesVectorTests
         Assert.All(opened, r => Assert.Null(r.Payload));
     }
 
-    private static List<Page> Pages() =>
+    internal static SealedRecordOpener Opener(Guid? userId = null) =>
+        new(ReceiverKey.Parse(Vector.Text("privateKey")), Pages()[0].Keys.CredentialId, userId);
+
+    internal static List<Page> Pages() =>
         [.. Vector.GetProperty("pages").EnumerateArray().Select(p => JsonSerializer.Deserialize<Page>(p.GetString()!, Vectors.Web)!)];
 
-    private sealed record Page(SealedKeys Keys, IReadOnlyList<SealedRecord> Records, string? NextCursor);
+    internal sealed record Page(SealedKeys Keys, IReadOnlyList<SealedRecord> Records, string? NextCursor);
 }

@@ -90,8 +90,27 @@ public sealed class WebhookDeliveryVectorTests
         Assert.False(seen.Contains(Guid.Parse(Vector.Text("deliveryId"))));
     }
 
+    [Fact]
+    public void ReplayProtection_IsOnWithoutAStore()
+    {
+        var receiver = Receiver();
+        receiver.Complete(receiver.Receive(Headers(), Body()));
+
+        Assert.True(receiver.Receive(Headers(), Body()).IsRepeat);
+    }
+
+    [Fact]
+    public void ARecordsOfAnotherAccount_AreRefused()
+    {
+        var receiver = new WebhookReceiver(WebhookSecret.Parse(Vector.Text("secret")), ReceiverKey.Parse(Vector.Text("privateKey")), userId: Guid.NewGuid(), time: time);
+
+        var received = receiver.Receive(Headers(), Body());
+
+        Assert.Equal([RecordStatus.Refused, RecordStatus.Refused, RecordStatus.Refused, RecordStatus.Deleted], received.Records.Select(r => r.Status));
+    }
+
     private WebhookReceiver Receiver(ISeenDeliveries? seen = null) =>
-        new(WebhookSecret.Parse(Vector.Text("secret")), ReceiverKey.Parse(Vector.Text("privateKey")), seen, time);
+        new(WebhookSecret.Parse(Vector.Text("secret")), ReceiverKey.Parse(Vector.Text("privateKey")), seen, time: time);
 
     private static Func<string, string?> Headers() => name => name switch
     {

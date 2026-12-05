@@ -19,7 +19,14 @@ internal static class Hpke
         using var key = ImportPrivate(privateKey);
         var own = key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
         var schedule = Derive(Agree(key, enc), enc, own, info);
-        return Primitives.Open(schedule.Key, schedule.BaseNonce, ciphertext, aad ?? []);
+        try
+        {
+            return Primitives.Open(schedule.Key, schedule.BaseNonce, ciphertext, aad ?? []);
+        }
+        finally
+        {
+            Forget(schedule);
+        }
     }
 
     /// <summary>Seals to <paramref name="publicKey"/> with a fresh ephemeral key, or the given one in tests.</summary>
@@ -35,17 +42,28 @@ internal static class Hpke
             : ImportPrivate(ephemeralPrivateKey);
         var enc = ephemeral.PublicKey.Export(KeyBlobFormat.RawPublicKey);
         var schedule = Derive(Agree(ephemeral, publicKey), enc, publicKey, info);
-        return (enc, Primitives.Seal(schedule.Key, schedule.BaseNonce, plaintext, aad ?? []));
+        try
+        {
+            return (enc, Primitives.Seal(schedule.Key, schedule.BaseNonce, plaintext, aad ?? []));
+        }
+        finally
+        {
+            Forget(schedule);
+        }
     }
 
-    /// <summary>The shared secret and the key schedule of base mode, from the Diffie-Hellman result.</summary>
+    /// <summary>The shared secret and the key schedule of base mode, from the Diffie-Hellman result, which it overwrites.</summary>
     internal static (byte[] SharedSecret, byte[] Key, byte[] BaseNonce) Derive(byte[] dh, byte[] enc, byte[] recipientPublic, byte[] info)
     {
         var eae = Extract(Kem, [], "eae_prk", dh);
         var shared = Expand(Kem, eae, "shared_secret", [.. enc, .. recipientPublic], 32);
         byte[] context = [0, .. Extract(Suite, [], "psk_id_hash", []), .. Extract(Suite, [], "info_hash", info)];
         var secret = Extract(Suite, shared, "secret", []);
-        return (shared, Expand(Suite, secret, "key", context, 32), Expand(Suite, secret, "base_nonce", context, Primitives.NonceLength));
+        var result = (shared, Expand(Suite, secret, "key", context, 32), Expand(Suite, secret, "base_nonce", context, Primitives.NonceLength));
+        CryptographicOperations.ZeroMemory(dh);
+        CryptographicOperations.ZeroMemory(eae);
+        CryptographicOperations.ZeroMemory(secret);
+        return result;
     }
 
     internal static Key ImportPrivate(byte[] privateKey)
@@ -59,6 +77,12 @@ internal static class Hpke
     }
 
     internal static KeyCreationParameters Exportable() => new() { ExportPolicy = KeyExportPolicies.AllowPlaintextExport };
+
+    private static void Forget((byte[] SharedSecret, byte[] Key, byte[] BaseNonce) schedule)
+    {
+        CryptographicOperations.ZeroMemory(schedule.SharedSecret);
+        CryptographicOperations.ZeroMemory(schedule.Key);
+    }
 
     private static byte[] Agree(Key key, byte[] peerPublic)
     {

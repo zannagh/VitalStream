@@ -18,7 +18,7 @@ internal static class Primitives
     public static byte[] Open(byte[] key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> sealedText, ReadOnlySpan<byte> aad)
     {
         var algorithm = AeadAlgorithm.ChaCha20Poly1305;
-        if (nonce.Length != algorithm.NonceSize || sealedText.Length < algorithm.TagSize)
+        if (key.Length != algorithm.KeySize || nonce.Length != algorithm.NonceSize || sealedText.Length < algorithm.TagSize)
         {
             throw new CryptographicException("Sealed data is malformed.");
         }

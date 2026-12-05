@@ -6,9 +6,14 @@ using VitalStream.Client.Records;
 
 namespace VitalStream.Client.Crypto;
 
-/// <summary>Opens the group keys of an answer with the private key, and the data keys with the group keys.</summary>
-internal sealed class KeyRing
+/// <summary>
+/// Opens the group keys of an answer with the private key, and the data keys with the group keys. Disposing it
+/// overwrites the opened data keys; group keys are overwritten as soon as the data keys are open.
+/// </summary>
+internal sealed class KeyRing : IDisposable
 {
+    public const int KeyLength = 32;
+
     private readonly Dictionary<Guid, OpenedDataKey> dataKeys;
 
     private KeyRing(Guid userId, Dictionary<Guid, OpenedDataKey> dataKeys)
@@ -22,53 +27,105 @@ internal sealed class KeyRing
     /// <summary>Opens what it can. Throws only when the private key opens none of the group keys it was given.</summary>
     public static KeyRing Open(SealedKeys keys, byte[] privateKey)
     {
-        var groups = new Dictionary<(string Group, int Epoch), byte[]>();
-        foreach (var sealedGroup in keys.Groups)
+        var groups = OpenGroups(keys, privateKey);
+        try
         {
-            var info = Canon.Encode(
-                "VS1", "receiver-wrap", keys.UserId, sealedGroup.WrapId, keys.CredentialId, (long)keys.KeyEpoch, sealedGroup.Group, (long)sealedGroup.GroupEpoch);
-            if (TryOpen(() => Hpke.Open(privateKey, sealedGroup.Enc, info, sealedGroup.Ciphertext), out var groupKey))
+            var opened = new Dictionary<Guid, OpenedDataKey>();
+            foreach (var dataKey in keys.DataKeys ?? [])
             {
-                groups[(sealedGroup.Group, sealedGroup.GroupEpoch)] = groupKey;
+                if (dataKey?.Group is { } group
+                    && groups.TryGetValue((group, dataKey.GroupEpoch), out var groupKey)
+                    && OpenDataKey(dataKey, keys.UserId, groupKey) is { } key)
+                {
+                    opened[dataKey.Id] = key;
+                }
+            }
+
+            return new KeyRing(keys.UserId, opened);
+        }
+        finally
+        {
+            foreach (var groupKey in groups.Values)
+            {
+                CryptographicOperations.ZeroMemory(groupKey);
             }
         }
-
-        if (groups.Count == 0 && keys.Groups.Count > 0)
-        {
-            throw new CryptographicException("The private key opens none of the group keys; is it the one of this credential?");
-        }
-
-        var opened = new Dictionary<Guid, OpenedDataKey>();
-        foreach (var dataKey in keys.DataKeys)
-        {
-            if (groups.TryGetValue((dataKey.Group, dataKey.GroupEpoch), out var groupKey) && OpenDataKey(dataKey, keys.UserId, groupKey) is { } key)
-            {
-                opened[dataKey.Id] = key;
-            }
-        }
-
-        return new KeyRing(keys.UserId, opened);
     }
 
     public bool TryGet(Guid id, out OpenedDataKey key) => dataKeys.TryGetValue(id, out key!);
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        foreach (var key in dataKeys.Values)
+        {
+            CryptographicOperations.ZeroMemory(key.Key);
+        }
+    }
 
     /// <summary>The commit tag a data key must carry: HMAC(HKDF(key, canon("VS1","commit")), canon("VS1","commit")).</summary>
     internal static byte[] CommitTag(byte[] dataKey)
     {
         var commit = Canon.Encode("VS1", "commit");
-        return HMACSHA256.HashData(Primitives.Hkdf(dataKey, commit), commit);
+        var commitKey = Primitives.Hkdf(dataKey, commit);
+        try
+        {
+            return HMACSHA256.HashData(commitKey, commit);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(commitKey);
+        }
     }
 
+    /// <summary>The data key, or null when it does not open, is not 32 bytes, or carries another commit tag.</summary>
     internal static OpenedDataKey? OpenDataKey(SealedRecordKey sealedKey, Guid userId, byte[] groupKey)
     {
-        var info = Canon.Encode("VS1", "dek", userId, sealedKey.Group, (long)sealedKey.GroupEpoch);
-        if (!TryOpen(() => Hpke.Open(groupKey, sealedKey.Enc, info, sealedKey.Wrapped), out var key)
-            || !CryptographicOperations.FixedTimeEquals(CommitTag(key), sealedKey.CommitTag))
+        if (sealedKey is not { Enc: { } enc, Wrapped: { } wrapped, CommitTag: { } tag })
         {
             return null;
         }
 
-        return new OpenedDataKey(sealedKey.Id, sealedKey.Group, key, sealedKey.CommitTag);
+        if (!TryOpen(() => Hpke.Open(groupKey, enc, Canon.Encode("VS1", "dek", userId, sealedKey.Group, (long)sealedKey.GroupEpoch), wrapped), out var key))
+        {
+            return null;
+        }
+
+        if (key.Length != KeyLength || !CryptographicOperations.FixedTimeEquals(CommitTag(key), tag))
+        {
+            CryptographicOperations.ZeroMemory(key);
+            return null;
+        }
+
+        return new OpenedDataKey(sealedKey.Id, sealedKey.Group, key, tag);
+    }
+
+    private static Dictionary<(string Group, int Epoch), byte[]> OpenGroups(SealedKeys keys, byte[] privateKey)
+    {
+        var groups = new Dictionary<(string Group, int Epoch), byte[]>();
+        var offered = 0;
+        foreach (var sealedGroup in keys.Groups ?? [])
+        {
+            offered++;
+            if (sealedGroup is not { Group: { } group, Enc: { } enc, Ciphertext: { } ciphertext })
+            {
+                continue;
+            }
+
+            byte[] Info() => Canon.Encode(
+                "VS1", "receiver-wrap", keys.UserId, sealedGroup.WrapId, keys.CredentialId, (long)keys.KeyEpoch, group, (long)sealedGroup.GroupEpoch);
+            if (TryOpen(() => Hpke.Open(privateKey, enc, Info(), ciphertext), out var groupKey) && groupKey.Length == KeyLength)
+            {
+                groups[(group, sealedGroup.GroupEpoch)] = groupKey;
+            }
+        }
+
+        if (groups.Count == 0 && offered > 0)
+        {
+            throw new CryptographicException("The private key opens none of the group keys; is it the one of this credential?");
+        }
+
+        return groups;
     }
 
     private static bool TryOpen(Func<byte[]> open, out byte[] result)
@@ -78,7 +135,7 @@ internal sealed class KeyRing
             result = open();
             return true;
         }
-        catch (CryptographicException)
+        catch (Exception exception) when (exception is CryptographicException or ArgumentException or FormatException)
         {
             result = [];
             return false;
