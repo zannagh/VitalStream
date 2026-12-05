@@ -16,8 +16,10 @@ struct NoManifestVectorTests {
         #expect(entries.count == 3)
         for entry in entries {
             let message = try NoManifestStatement.message(userId: try entry["user_id"].uuid, issuedAtMs: try entry["issued_at_ms"].int64)
+            let name = try entry["name"].string
+            let valid = try isValid(entry)
             #expect(message == (try entry["message"].hex))
-            #expect(try isValid(entry), "\(try entry["name"].string)")
+            #expect(valid, "\(name)")
         }
     }
 
@@ -25,7 +27,9 @@ struct NoManifestVectorTests {
         let entries = try vector["refused"].array
         #expect(entries.count == 9)
         for entry in entries {
-            #expect(try !isValid(entry), "\(try entry["name"].string)")
+            let name = try entry["name"].string
+            let valid = try isValid(entry)
+            #expect(!valid, "\(name)")
         }
     }
 
