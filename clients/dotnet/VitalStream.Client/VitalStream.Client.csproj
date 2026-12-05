@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>VitalStream.Client</RootNamespace>
+    <PackageId>VitalStream.Client</PackageId>
+    <Description>Client for the VitalStream API and webhooks: reads, the change feed, webhook signature checks and opening of VS1-sealed records with your own private key.</Description>
+    <PackageTags>vitalstream;healthkit;webhooks;hpke</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NSec.Cryptography" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <!-- The server's own type-to-group list, so a record cannot claim a type of another group. -->
+    <EmbeddedResource Include="../../../src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json" Link="Crypto/vs1-type-groups.json" LogicalName="VitalStream.Client.vs1-type-groups.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="VitalStream.Client.Tests" />
+  </ItemGroup>
+
+</Project>
