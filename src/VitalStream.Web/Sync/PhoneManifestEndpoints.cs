@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Sync;
@@ -18,12 +19,14 @@ public static class PhoneManifestEndpoints
     public static void MapPhoneManifests(this RouteGroupBuilder device)
     {
         device.MapGet("/phone-manifest", GetAsync);
+        device.MapPost("/phone-manifest", PostAsync);
     }
 
     /// <summary>
-    /// The signed "no manifest" answer, given only when the database holds no manifest and the anchor agrees
-    /// (<see cref="ManifestAnchors.HoldsNoManifest"/>); 503 when the anchor vouches for a manifest the database lacks.
-    /// An account that still has server-made keys gets 409: moving it to phone keys comes with the recovery path.
+    /// The newest phone-signed manifest with the queue-signing key's freshness statement, once the account has one and the
+    /// anchor vouches for it; before that, the signed "no manifest" answer, only when the database holds no manifest and the
+    /// anchor agrees (<see cref="ManifestAnchors.HoldsNoManifest"/>). 503 whenever the anchor does not vouch for what the
+    /// database holds. An account that still has server-made keys gets 409: moving it comes with the recovery path.
     /// </summary>
     private static async Task<IResult> GetAsync(
         DeviceCaller caller,
@@ -36,7 +39,7 @@ public static class PhoneManifestEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         await using var context = contexts.For(caller.UserId);
-        var account = await context.Users.Select(u => new { u.KeyAuthority, u.Manifest }).SingleAsync(cancellationToken);
+        var account = await context.Users.Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin }).SingleAsync(cancellationToken);
         if (account.KeyAuthority != KeyAuthority.Phone)
         {
             return Results.NotFound();
@@ -47,13 +50,46 @@ public static class PhoneManifestEndpoints
             return Results.Conflict();
         }
 
-        if (!anchors.HoldsNoManifest(caller.UserId))
+        var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, caller.UserId, account.PhonePin, cancellationToken);
+        var issuedAt = time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (vouched && head is not null)
+        {
+            var freshness = SyncFreshness.Sign(instance.QueueSigningKey, caller.UserId, head.Row.Signed, issuedAt);
+            return Results.Ok(new PhoneManifestView(head.Row.Signed, issuedAt, freshness));
+        }
+
+        if (!vouched || !anchors.HoldsNoManifest(caller.UserId))
         {
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        var issuedAt = time.GetUtcNow().ToUnixTimeMilliseconds();
         var signature = NoManifestStatement.Sign(instance.QueueSigningKey, caller.UserId, issuedAt);
         return Results.Ok(new PhoneManifestView(null, issuedAt, signature));
+    }
+
+    /// <summary>
+    /// Phone-signed manifests, oldest first: each one checked against the one before by the shared verifier, the new ones
+    /// stored and anchored together. 200 with the newest counter and hash; 409 with the rule that refused one (nothing of the
+    /// request is stored); 400 without manifests or with more than <see cref="PhoneManifestIntake.MaxPerRequest"/>; 429
+    /// past <see cref="PhoneManifestIntake.MaxPerDay"/> new ones a day.
+    /// </summary>
+    private static async Task<IResult> PostAsync(
+        PhoneManifestUpload body,
+        DeviceCaller caller,
+        PhoneManifestIntake intake,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var result = await intake.AcceptAsync(caller.UserId, body.Manifests, cancellationToken);
+        return result.Outcome switch
+        {
+            PhoneIntakeOutcome.Accepted => Results.Ok(new PhoneManifestReceipt(result.Counter, result.Hash!)),
+            PhoneIntakeOutcome.Refused => Results.Json(new PhoneManifestRefused(result.Reason!), statusCode: StatusCodes.Status409Conflict),
+            PhoneIntakeOutcome.BadRequest => Results.BadRequest(),
+            PhoneIntakeOutcome.TooMany => Results.StatusCode(StatusCodes.Status429TooManyRequests),
+            PhoneIntakeOutcome.NotPhoneAccount => Results.NotFound(),
+            _ => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+        };
     }
 }

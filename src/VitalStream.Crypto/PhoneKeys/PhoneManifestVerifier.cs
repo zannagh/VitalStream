@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Security.Cryptography;
+using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 
 namespace VitalStream.Crypto.PhoneKeys;
@@ -23,6 +24,23 @@ public static class PhoneManifestVerifier
         ArgumentNullException.ThrowIfNull(firstUse);
         var verified = PhoneManifestSteps.FirstUse(signed, firstUse, now);
         return new PhoneManifestCheck(verified.Manifest, verified.Pin, ManifestOutcome.Accepted);
+    }
+
+    /// <summary>
+    /// Checks an account's first manifest where nothing else can vouch for its identity key: on the server, once the anchor
+    /// holds that the account has no manifest. The key is taken on first use; only a genesis (change 1, counter 1, key
+    /// epoch 1) is accepted, so a later manifest cannot start a chain somewhere in the middle.
+    /// </summary>
+    /// <exception cref="PhoneManifestException">The manifest is refused.</exception>
+    public static PhoneManifestCheck VerifyGenesis(byte[] signed, Guid userId, DateTimeOffset now)
+    {
+        var parsed = PhoneManifestCodec.Parse(signed).Manifest;
+        var fingerprint = SigningKeys.Fingerprint(SigningKeys.PhoneIdentityRole, parsed.IdentityPublicKey);
+        var check = VerifyFirstUse(signed, new PhoneManifestFirstUse(userId, fingerprint, 1, 1), now);
+        var manifest = check.Manifest;
+        return manifest is { Change: KeyChange.Genesis, Counter: 1, KeyEpoch: 1 }
+            ? check
+            : throw new PhoneManifestException(PhoneManifestRefusal.BrokenChain);
     }
 
     /// <summary>Checks a manifest against the pin of the last accepted one.</summary>

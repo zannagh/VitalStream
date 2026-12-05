@@ -19,6 +19,7 @@ public static class NoManifestStatement
     /// <summary>How far the statement's time may lie from the verifier's clock, either way.</summary>
     public static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(5);
 
+    /// <summary>Signs the statement that the server holds no manifest for <paramref name="userId"/> at <paramref name="issuedAtMs"/>.</summary>
     public static byte[] Sign(Key queueSigningKey, Guid userId, long issuedAtMs)
     {
         SigningKeys.RequireEd25519(queueSigningKey);
@@ -29,7 +30,12 @@ public static class NoManifestStatement
     /// True when <paramref name="signature"/> is the QSK's statement for this account and time, and that time lies within
     /// <see cref="MaxAge"/> of <paramref name="now"/>.
     /// </summary>
-    public static bool Verify(ReadOnlySpan<byte> queueSigningPublicKey, Guid userId, long issuedAtMs, ReadOnlySpan<byte> signature, DateTimeOffset now) =>
+    public static bool Verify(
+        ReadOnlySpan<byte> queueSigningPublicKey,
+        Guid userId,
+        long issuedAtMs,
+        ReadOnlySpan<byte> signature,
+        DateTimeOffset now) =>
         Math.Abs(now.ToUnixTimeMilliseconds() - issuedAtMs) <= (long)MaxAge.TotalMilliseconds
         && SigningKeys.Verify(queueSigningPublicKey, Message(userId, issuedAtMs), signature);
 

@@ -27,6 +27,9 @@ public static class SyncPaths
     {
         [Version + "/batches"] = 2 * 1024 * 1024,
         [Version + "/deletes"] = 64 * 1024,
+
+        // Up to 17 manifests of at most about 14 KiB each (256 grants), as base64 inside JSON.
+        [Version + "/phone-manifest"] = 512 * 1024,
     };
 
     public static bool IsSync(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);

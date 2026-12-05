@@ -16,6 +16,7 @@ using VitalStream.Authentication.Export;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Passphrases;
+using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
@@ -147,6 +148,7 @@ public static class AuthenticationSetup
         services.AddScoped<PassphraseChange>();
         services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<RotationWriter>();
+        services.AddScoped<PhoneManifestIntake>();
         services.AddScoped<KeyRotations>();
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();
