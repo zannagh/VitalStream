@@ -561,6 +561,37 @@ namespace VitalStream.Core.Migrations
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
 
+            modelBuilder.Entity("VitalStream.Core.Entities.PhoneManifestRow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Counter")
+                        .HasColumnType("bigint")
+                        .HasColumnName("counter");
+
+                    b.Property<byte[]>("Hash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("hash");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<byte[]>("Signed")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("signed");
+
+                    b.HasKey("UserId", "Counter");
+
+                    b.ToTable("phone_manifests", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
             modelBuilder.Entity("VitalStream.Core.Entities.QueuedWrite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -975,6 +1006,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<byte[]>("PhonePin")
+                        .HasColumnType("bytea")
+                        .HasColumnName("phone_pin");
+
                     b.Property<DateTimeOffset?>("ResetDueAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reset_due_at");
@@ -1342,6 +1377,15 @@ namespace VitalStream.Core.Migrations
                     b.HasOne("VitalStream.Core.Entities.Sample", null)
                         .WithMany()
                         .HasForeignKey("UserId", "SampleUuid")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.PhoneManifestRow", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

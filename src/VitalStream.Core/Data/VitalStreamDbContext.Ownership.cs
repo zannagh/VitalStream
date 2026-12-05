@@ -13,6 +13,7 @@ public partial class VitalStreamDbContext
     {
         // The explicit null check matters: without it, a null user would match rows whose owner is null.
         model.Entity<User>().OwnedBy(nameof(User.Id), e => CurrentUserId != null && e.Id == CurrentUserId);
+        model.Entity<PhoneManifestRow>().OwnedBy(nameof(PhoneManifestRow.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<GroupKey>().OwnedBy(nameof(GroupKey.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<KeyWrap>().OwnedBy(nameof(KeyWrap.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<Passkey>().OwnedBy(nameof(Passkey.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);

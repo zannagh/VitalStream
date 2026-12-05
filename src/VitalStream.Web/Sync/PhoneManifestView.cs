@@ -4,9 +4,10 @@
 namespace VitalStream.Web.Sync;
 
 /// <summary>
-/// The answer of <c>GET /sync/v1/phone-manifest</c>. <paramref name="Manifest"/> is null when the server holds no manifest
-/// for the account; <paramref name="Signature"/> is then the queue-signing key's statement of that at
-/// <paramref name="IssuedAtMs"/> (unix milliseconds), see <c>NoManifestStatement</c>. Only that statement, verified, lets a
-/// phone start a new account's keys.
+/// The answer of <c>GET /sync/v1/phone-manifest</c>. With a <paramref name="Manifest"/>, the account's newest phone-signed
+/// manifest, and <paramref name="Signature"/> is the queue-signing key's freshness statement for it at
+/// <paramref name="IssuedAtMs"/> (unix milliseconds), see <c>SyncFreshness</c>. With none, the server holds no manifest for
+/// the account, and <paramref name="Signature"/> is the queue-signing key's statement of that (<c>NoManifestStatement</c>);
+/// only that statement, verified, lets a phone start a new account's keys.
 /// </summary>
 public sealed record PhoneManifestView(byte[]? Manifest, long IssuedAtMs, byte[] Signature);

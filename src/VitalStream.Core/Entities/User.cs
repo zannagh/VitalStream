@@ -51,4 +51,10 @@ public sealed class User
 
     /// <summary>Who makes and holds the account's keys; <see cref="KeyAuthority.Server"/> unless the account opted in.</summary>
     public KeyAuthority KeyAuthority { get; set; }
+
+    /// <summary>
+    /// The pin of the newest phone-signed manifest (<c>PhoneManifestPinCodec</c>), for accounts whose phone holds the keys;
+    /// null before the first one. The next manifest is checked against it. Opaque here.
+    /// </summary>
+    public byte[]? PhonePin { get; set; }
 }
