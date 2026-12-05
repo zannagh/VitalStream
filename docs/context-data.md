@@ -17,10 +17,15 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - Workouts: when a workout with a route syncs from Health, the phone records two location events of type
   `VitalStreamContextWorkout`, source `workoutStart` at the route's first point and `workoutEnd` at its last, at the
   times of those fixes. They are location data: recorded only while context data is on, also when workout routes are
-  not synced (the app then asks Health for route access once, and reads a route only for these two points), sealed
-  and padded like every other location event (448 bytes, see `test/vectors/vs1/context-location.json`), and erased
-  with the rest when context data goes off. Only workouts that start after recording was seen on count; their ids come
-  from the route's own HealthKit id by a keyed hash, so a resend is refused.
+  not synced, sealed and padded like every other location event (448 bytes, see
+  `test/vectors/vs1/context-location.json`), and erased with the rest when context data goes off. Only workouts that
+  start after recording was seen on count; their ids come from the route's own HealthKit id by a keyed hash, so a
+  resend is refused. A route is never read whole: only its fixes within 10 minutes of its start and of its end are
+  asked for. A route Health gives short or not in time is tried again on the next syncs, three times in all, and then
+  left out; the others go on. A route deleted in Health (with its workout) sends deletions of both events.
+- Turning context data on asks Health for workout route read access alone (nothing else, and no sync starts before the
+  owner agreed to syncing). Someone who had context data on before sees a row in its settings to allow it while Health
+  was never asked.
 - Location: significant location changes and visit monitoring (the battery-friendly way), plus one fix when the Wi-Fi
   network changes. That is the **Battery saver** preset, the default.
 - Other presets (Balanced, Detailed during activity, custom; Settings → Location detail) add activity sessions. A
@@ -124,9 +129,10 @@ first and last points kept. The map says "incomplete" only when something was le
 Route coordinates are never logged.
 
 The phone's own workout events (above) show with the same figures, on the map and in the timeline, and are never
-hidden by a route's window. Near a route (within 10 minutes of its window) they are its "Workout started" and "Workout
-ended" rows and carry its detail, so there is never a second row; the route adds rows of its own only when the day has
-no such event. Without a route (routes not synced, or the routes group off) they are rows of their own with their
+hidden by a route's window. An event belongs to the route whose workout window (with a minute's slack) holds it, of
+several the one whose start or end is nearest, so back-to-back workouts never take each other's events. It is then
+that route's "Workout started" or "Workout ended" row and carries its detail, so there is never a second row; the route
+adds a row of its own only for an end the phone has no event for. Without a route (routes not synced, or the routes group off) they are rows of their own with their
 position.
 
 **The background is off by default**: points are drawn on a plain surface, and the browser asks nobody for anything.

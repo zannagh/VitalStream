@@ -64,6 +64,60 @@ import Testing
         #expect(changes.isEmpty)
     }
 
+    // MARK: reader
+
+    private func makeReader(_ routes: FakeRoutes) throws -> (WorkoutMarkReader, WorkoutMarkStore) {
+        let store = WorkoutMarkStore(defaults: try #require(UserDefaults(suiteName: "marks-\(UUID().uuidString)")))
+        store.since = start
+        return (WorkoutMarkReader(routes: routes, state: store, now: { Date() }), store)
+    }
+
+    @Test func aTimedOutAndAShortRoute_DoNotHoldUpAGoodOne_AndTheAnchorMovesOn() async throws {
+        let (slow, short, good) = (UUID(), UUID(), UUID())
+        let routes = FakeRoutes(pages: [[slow, short, good]], ends: [slow: [nil], short: [.short], good: [.found(start: start, first: fixes[0], last: fixes[2])]])
+        let (reader, store) = try makeReader(routes)
+
+        let marks = try await reader.newMarks()
+
+        #expect(Set(marks.map(\.id)) == [SeriesIDs.workoutMark(of: good, end: false), SeriesIDs.workoutMark(of: good, end: true)])
+        #expect(store.anchor == Data([1]))
+        #expect(store.pending.map(\.route) == [slow, short])
+    }
+
+    @Test func aRouteIsTriedAtMostThreeTimes_AndOneThatComesRightIsMarkedLate() async throws {
+        let (never, later) = (UUID(), UUID())
+        let found = RouteEnds.found(start: start, first: fixes[0], last: fixes[2])
+        let routes = FakeRoutes(pages: [[never, later], [], [], []], ends: [never: [.short, .short, .short, found], later: [.short, found]])
+        let (reader, store) = try makeReader(routes)
+
+        #expect(try await reader.newMarks().isEmpty)
+        #expect(try await reader.newMarks().map(\.id).contains(SeriesIDs.workoutMark(of: later, end: true)))
+        #expect(try await reader.newMarks().isEmpty)
+        #expect(store.pending.isEmpty)
+        #expect(try await reader.newMarks().isEmpty)
+        #expect(routes.asked.withLock { $0 }.filter { $0 == never }.count == 3)
+    }
+
+    @Test func aDeletedRoute_DeletesBothItsEvents_AndTheyGoAsDeletionsWithTheSync() async throws {
+        let gone = UUID()
+        let routes = FakeRoutes(pages: [[]], ends: [:], deleted: [gone])
+        let (reader, _) = try makeReader(routes)
+        let source = ContextChangeSource(base: FakeHealthSource([:]), log: log(), isEnabled: { true }, marks: reader)
+
+        let changes = try await source.changes(of: ContextEvent.workoutType, in: .startingFrom(.distantPast), after: nil, limit: 10)
+
+        #expect(changes.added.isEmpty)
+        #expect(changes.deleted == [SeriesIDs.workoutMark(of: gone, end: false), SeriesIDs.workoutMark(of: gone, end: true)])
+    }
+
+    @Test func theFirstCallOnlyNotesWhenRecordingWasSeenOn() async throws {
+        let store = WorkoutMarkStore(defaults: try #require(UserDefaults(suiteName: "marks-\(UUID().uuidString)")))
+        let routes = FakeRoutes(pages: [[UUID()]], ends: [:])
+
+        #expect(try await WorkoutMarkReader(routes: routes, state: store).newMarks().isEmpty)
+        #expect(store.since != nil && routes.asked.withLock { $0 }.isEmpty)
+    }
+
     @Test func theStoreForgetsItsPlace() throws {
         let defaults = try #require(UserDefaults(suiteName: "marks-\(UUID().uuidString)"))
         let store = WorkoutMarkStore(defaults: defaults)
@@ -91,5 +145,33 @@ private final class FakeMarks: WorkoutMarkReading, @unchecked Sendable {
             throw SyncStop.healthTimedOut
         }
         return marks
+    }
+}
+
+/// Pages of new routes in turn, and for each route its ends in turn (nil: Health does not answer in time).
+private final class FakeRoutes: WorkoutRouteEnds, @unchecked Sendable {
+    let asked = Locked<[UUID]>([])
+    private let pages: Locked<[[UUID]]>
+    private let ends: Locked<[UUID: [RouteEnds?]]>
+    private let deleted: [UUID]
+
+    init(pages: [[UUID]], ends: [UUID: [RouteEnds?]], deleted: [UUID] = []) {
+        self.pages = Locked(pages)
+        self.ends = Locked(ends)
+        self.deleted = deleted
+    }
+
+    func page(since: Date, after anchor: Data?) async throws -> WorkoutRoutePage {
+        let added = pages.withLock { $0.isEmpty ? [] : $0.removeFirst() }
+        return WorkoutRoutePage(added: added, deleted: deleted, anchor: Data([1]))
+    }
+
+    func ends(of route: UUID) async throws -> RouteEnds {
+        asked.withLock { $0.append(route) }
+        let next = ends.withLock { $0[route]?.isEmpty == false ? $0[route]!.removeFirst() : RouteEnds?.some(.gone) }
+        guard let next else {
+            throw SyncStop.healthTimedOut
+        }
+        return next
     }
 }

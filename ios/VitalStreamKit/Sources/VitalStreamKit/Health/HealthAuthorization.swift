@@ -14,7 +14,7 @@ public struct HealthAuthorization: Sendable {
     }
 
     /// Whether Health would show its sheet for `types`; unknown when none of them can be asked for.
-    func requestStatus(read types: Set<HKSampleType>) async -> HealthRequestStatus {
+    public func requestStatus(read types: Set<HKSampleType>) async -> HealthRequestStatus {
         let types = Self.acceptable(types)
         guard !types.isEmpty,
               let status = try? await Deadline.run(
