@@ -14,4 +14,9 @@ public sealed record SealedKeys(
     Guid CredentialId,
     int KeyEpoch,
     IReadOnlyList<SealedGroupKey> Groups,
-    IReadOnlyList<SealedRecordKey> DataKeys);
+    IReadOnlyList<SealedRecordKey> DataKeys)
+{
+    /// <summary>Names the credential and counts the keys; leaves out the account.</summary>
+    public override string ToString() =>
+        $"SealedKeys(credential {CredentialId:N}, epoch {KeyEpoch}, {Groups?.Count ?? 0} group keys, {DataKeys?.Count ?? 0} data keys)";
+}

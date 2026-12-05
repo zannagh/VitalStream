@@ -12,7 +12,7 @@ internal static class SamplePayload
     /// <summary>The unpadded payload, or null when it does not verify or claims a type of another group.</summary>
     public static byte[]? Open(OpenedDataKey key, Guid userId, SealedRecord record)
     {
-        if (record is not { StartUs: { } start, EndUs: { } end, SourceId: { } source, PayloadVersion: { } version, Nonce: { } nonce, Ciphertext: { } ciphertext }
+        if (record is not { Type: not null, Group: not null, StartUs: { } start, EndUs: { } end, SourceId: { } source, PayloadVersion: { } version, Nonce: { } nonce, Ciphertext: { } ciphertext }
             || !string.Equals(record.Group, key.Group, StringComparison.Ordinal)
             || TypeGroups.Contradicts(record.Type, key.Group))
         {
@@ -20,13 +20,18 @@ internal static class SamplePayload
         }
 
         var aad = Canon.Encode("VS1", "sample", userId, key.Group, record.Uuid, record.Type, start, end, source, (long)version, key.CommitTag);
+        byte[] padded;
         try
         {
-            return Padding.Remove(Primitives.Open(key.Key, nonce, ciphertext, aad));
+            padded = Primitives.Open(key.Key, nonce, ciphertext, aad);
         }
         catch (CryptographicException)
         {
             return null;
         }
+
+        var payload = Padding.Remove(padded);
+        CryptographicOperations.ZeroMemory(padded);
+        return payload;
     }
 }

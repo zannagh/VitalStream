@@ -33,6 +33,9 @@ public sealed record SealedRecord(
     /// <summary>The value of <see cref="Change"/> for a deletion.</summary>
     public const string Deleted = "deleted";
 
+    /// <summary>Stands in for a record that arrived as null; it is always refused.</summary>
+    public static readonly SealedRecord Malformed = new(string.Empty, 0, Guid.Empty, string.Empty, string.Empty);
+
     /// <summary>Gets a value indicating whether the record says the sample was deleted.</summary>
     public bool IsDeleted => string.Equals(Change, Deleted, StringComparison.Ordinal);
 }

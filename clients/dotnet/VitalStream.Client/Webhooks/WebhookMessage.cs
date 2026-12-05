@@ -12,4 +12,4 @@ public sealed record WebhookMessage(
     Guid WebhookId,
     Guid DeliveryId,
     SealedKeys? Keys = null,
-    IReadOnlyList<SealedRecord>? Records = null);
+    IReadOnlyList<SealedRecord?>? Records = null);

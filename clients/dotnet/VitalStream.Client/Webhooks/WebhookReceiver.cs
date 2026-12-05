@@ -23,17 +23,23 @@ public sealed class WebhookReceiver
 
     private readonly WebhookSecret secret;
     private readonly SealedRecordOpener opener;
-    private readonly ISeenDeliveries? seen;
+    private readonly ISeenDeliveries seen;
     private readonly TimeProvider clock;
 
-    public WebhookReceiver(WebhookSecret secret, ReceiverKey key, ISeenDeliveries? seen = null, TimeProvider? time = null)
+    /// <summary>Initializes a new instance of the <see cref="WebhookReceiver"/> class.</summary>
+    /// <param name="secret">The webhook's signing secret.</param>
+    /// <param name="key">The receiver's private key.</param>
+    /// <param name="seen">Where finished message ids are kept; in memory of this instance when null.</param>
+    /// <param name="userId">The account the records must belong to; the first message's account is kept when null.</param>
+    /// <param name="time">The clock; the system's when null.</param>
+    public WebhookReceiver(WebhookSecret secret, ReceiverKey key, ISeenDeliveries? seen = null, Guid? userId = null, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(secret);
         ArgumentNullException.ThrowIfNull(key);
         this.secret = secret;
-        opener = new SealedRecordOpener(key);
-        this.seen = seen;
         clock = time ?? TimeProvider.System;
+        opener = new SealedRecordOpener(key, secret.Id, userId);
+        this.seen = seen ?? new MemorySeenDeliveries(clock);
     }
 
     /// <summary>Checks the signature and the age. Throws <see cref="WebhookRejectedException"/> unless both are right.</summary>
@@ -80,20 +86,20 @@ public sealed class WebhookReceiver
             throw new WebhookRejectedException(WebhookRejection.Malformed, "The body names another message than the header.");
         }
 
-        if (seen?.Contains(message.DeliveryId) == true)
+        if (seen.Contains(message.DeliveryId))
         {
             return new ReceivedWebhook(message, [], IsRepeat: true);
         }
 
-        var records = message.Records is { Count: > 0 } list ? opener.Open(message.Keys, list) : [];
+        var records = opener.Open(message.Keys, message.Records);
         return new ReceivedWebhook(message, records, IsRepeat: false);
     }
 
-    /// <summary>Remembers a finished message for ten minutes, so a repeat is not worked on again.</summary>
+    /// <summary>Remembers a finished message for ten minutes, so a repeat is not worked on again. Call it after the work, not before.</summary>
     public void Complete(ReceivedWebhook received)
     {
         ArgumentNullException.ThrowIfNull(received);
-        seen?.Add(received.Message.DeliveryId, clock.GetUtcNow() + RememberFor);
+        seen.Add(received.Message.DeliveryId, clock.GetUtcNow() + RememberFor);
     }
 
     private static WebhookMessage Parse(byte[] body)
