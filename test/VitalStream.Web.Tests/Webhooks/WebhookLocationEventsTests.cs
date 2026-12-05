@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
@@ -178,6 +179,75 @@ public sealed class WebhookLocationEventsTests
         var (_, view) = await ManagementFlows.SendAsync(agent, HttpMethod.Get, ManagementFlows.ApiPath + "/" + made.GetProperty("id").GetGuid());
 
         Assert.Equal(["track"], view.GetProperty("locationEvents").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [PostgresFact]
+    public async Task AChoiceChangedBetweenBodyAndSend_SendsNothing_AndTheNextAttemptFollowsTheNewChoice()
+    {
+        await using var stage = await ContextStageAsync();
+        await CreateAsync(stage, ["visit", "move", "track"]);
+        var stored = await UploadEachAsync(stage);
+
+        // Counting the attempt's bytes comes after the body is built and before the last check: the choice narrows then.
+        const string narrowMidAttempt = """
+            CREATE FUNCTION test_narrow() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS
+              $$ BEGIN UPDATE webhooks SET tracks_after = NULL; RETURN NEW; END $$;
+            CREATE TRIGGER test_narrow AFTER INSERT OR UPDATE ON webhook_usage FOR EACH ROW
+              WHEN (NEW.meter = 'BytesPerDay') EXECUTE FUNCTION test_narrow();
+            """;
+        await AsSuperuserAsync(stage.Host, narrowMidAttempt);
+        Assert.Equal(0, await stage.RunAsync());
+        Assert.Empty(stage.Sender.Messages);
+
+        await AsSuperuserAsync(stage.Host, "DROP TRIGGER test_narrow ON webhook_usage; DROP FUNCTION test_narrow();");
+        Assert.Equal(1, await stage.RunAsync());
+        Assert.Equal([stored["visit"], stored["move"]], Uuids(stage, 0));
+    }
+
+    [PostgresFact]
+    public async Task AddingAType_NeedsARecentPassphrase_LeavingOneOutDoesNot()
+    {
+        await using var stage = await ContextStageAsync();
+        var id = await CreateAsync(stage, ["visit", "move"]);
+        stage.Host.Clock.Advance(TimeSpan.FromMinutes(11));
+
+        Assert.Equal(HttpStatusCode.Forbidden, await ChooseAsync(stage, id, ["visit", "move", "track"]));
+        Assert.Equal(HttpStatusCode.NoContent, await ChooseAsync(stage, id, ["visit"]));
+        Assert.Equal(HttpStatusCode.Forbidden, await ChooseAsync(stage, id, ["visit", "move"]));
+    }
+
+    [PostgresFact]
+    public async Task AHookWithoutTheLocationGroup_HasNoChoiceToChange()
+    {
+        await using var stage = await ContextStageAsync();
+        var id = await CreateAsync(stage, null, "activity");
+
+        Assert.Equal(HttpStatusCode.BadRequest, await ChooseAsync(stage, id, ["visit"]));
+    }
+
+    [PostgresFact]
+    public async Task TheChangeForm_OffersTheCurrentChoiceAndWindow_AlsoWhenTheyAreNoPreset()
+    {
+        await using var stage = await ContextStageAsync();
+        var id = await CreateAsync(stage, ["move", "track"], collect: 7);
+
+        using var page = await stage.Browser.GetAsync($"/webhooks?location={id}");
+        var html = await page.Content.ReadAsStringAsync();
+
+        Assert.Contains("<option value=\"move,track\" selected", html, StringComparison.Ordinal);
+        Assert.Contains("As now: move, track", html, StringComparison.Ordinal);
+        Assert.Contains("<option value=\"7\" selected", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALocationTypeNoChoiceNames_IsNotSent_ButItsDeletionIs()
+    {
+        var webhook = new Webhook { Url = Url, SealedSigningKey = [], VisitsAfter = 0, MovesAfter = 0, TracksAfter = 0 };
+        static ReadRow Row(bool deleted) =>
+            new(Guid.NewGuid(), "VitalStreamContextFuture", TypeGroup.Location, 0, 0, Guid.Empty, 1, Guid.Empty, 10, deleted, 5);
+
+        Assert.False(WebhookLocationEvents.Goes(webhook, Row(deleted: false)));
+        Assert.True(WebhookLocationEvents.Goes(webhook, Row(deleted: true)));
     }
 
     private static async Task<Guid> CreateAsync(WebhookStage stage, string[]? events, params string[] groups) =>

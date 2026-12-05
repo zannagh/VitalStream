@@ -182,7 +182,14 @@ public partial class Webhooks
         var (events, collect) = LocationChoice();
         var outcome = await Actions.PostAsync(
             Http,
-            () => WebhookEndpoints.SetLocationEventsAsync(Field("Webhook"), new WebhookLocationChoice(events, collect), Viewer, Lifecycle, Http.RequestAborted));
+            () => WebhookEndpoints.SetLocationEventsAsync(Field("Webhook"), new WebhookLocationChoice(events, collect), Viewer, Vault, Lifecycle, Http.RequestAborted));
+        if (outcome.Status == StatusCodes.Status403Forbidden)
+        {
+            // Adding a type needs the passphrase typed within the last 10 minutes; leaving one out does not.
+            stepUpNeeded = true;
+            return;
+        }
+
         Finish(outcome, "location", "That could not be saved.");
     }
 
