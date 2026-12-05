@@ -7,6 +7,7 @@ struct ContextDataSection: View {
     @State private var isOn = ContextSettings.isEnabled
     @State private var showsName = ContextSettings.showsNetworkName
     @State private var authorization = AppServices.shared.context.authorization
+    @State private var routesNotAsked = false
 
     var body: some View {
         Section {
@@ -16,6 +17,8 @@ struct ContextDataSection: View {
                     if on {
                         AppServices.shared.context.requestWhenInUse()
                         AppServices.shared.context.apply()
+                        // Workout routes, read only for a workout's start and end: Health asks for that type alone.
+                        Task { await allowWorkoutRoutes() }
                     } else {
                         AppServices.shared.context.turnOff()
                     }
@@ -24,7 +27,8 @@ struct ContextDataSection: View {
             Text("""
                 Records where this iPhone is after a significant move or a visit, during walks and rides if you choose \
                 a preset below, when it joins \
-                or leaves a Wi-Fi network, and when it starts or stops charging. It is sealed on this iPhone like your \
+                or leaves a Wi-Fi network, when it starts or stops charging, and where a workout with a route started \
+                and ended (also when routes are not synced). It is sealed on this iPhone like your \
                 health data and sent with the normal sync. It also needs to be turned on for your account on the \
                 server's web page. Turning this off stops recording and erases what has not been sent; what is on the \
                 server stays until you delete it there.
@@ -36,11 +40,23 @@ struct ContextDataSection: View {
                 Text("Off: a network is recorded as an id only this iPhone can make. On: its name is sealed with the event.")
                     .font(.footnote).foregroundStyle(.secondary)
                 backgroundRow
+                if routesNotAsked {
+                    Button("Allow workout routes for workout start/end events") {
+                        Task { await allowWorkoutRoutes() }
+                    }
+                }
                 LocationRulesRows()
             }
         } header: {
             Label("Location and device", systemImage: "location")
         }
+        .task { routesNotAsked = await AppServices.shared.workoutRoutesNotAsked() }
+    }
+
+    /// Asks Health for workout routes only, then checks again whether the row is still needed.
+    private func allowWorkoutRoutes() async {
+        try? await AppServices.shared.allowWorkoutRoutes()
+        routesNotAsked = await AppServices.shared.workoutRoutesNotAsked()
     }
 
     @ViewBuilder

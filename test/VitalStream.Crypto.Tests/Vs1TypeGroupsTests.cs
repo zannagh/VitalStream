@@ -32,6 +32,7 @@ public sealed class Vs1TypeGroupsTests
     [InlineData("VitalStreamContextLocation", "location")]
     [InlineData("VitalStreamContextVisit", "location")]
     [InlineData("VitalStreamContextTrack", "location")]
+    [InlineData("VitalStreamContextWorkout", "location")]
     [InlineData("VitalStreamContextWifi", "device")]
     [InlineData("VitalStreamContextCharging", "device")]
     [InlineData("HKCategoryTypeIdentifierAudioExposureEvent", "vitals")]

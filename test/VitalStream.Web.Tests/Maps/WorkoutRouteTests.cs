@@ -109,7 +109,7 @@ public sealed class WorkoutRouteTests
         var route = DayRouteReader.Assemble([Chunk(Guid.NewGuid(), 0, (60, 0.001), (1200, 0.002))]).Routes[0] with { Activity = "Running" };
         DecryptedSample[] day = [Point(0), Point(5), Point(10), Device(15), Point(40)];
 
-        var rows = WorkoutTimelineRows.Of(day, new DayRoutes([route], Incomplete: false), [2], DayZone.Utc);
+        var rows = WorkoutTimelineRows.Of(day, new DayRoutes([route], Incomplete: false), Points(day), DayZone.Utc);
 
         Assert.Equal(["Location", "Workout started", "Wi-Fi connected", "Workout ended", "Location"], rows.Select(r => r.Title));
         Assert.Equal(WorkoutTimelineRows.StartStyle, rows[1].Style);
@@ -124,7 +124,7 @@ public sealed class WorkoutRouteTests
     {
         var route = DayRouteReader.Assemble([Chunk(Guid.NewGuid(), 0, (60, 0.001), (1200, 0.002))]).Routes[0];
 
-        var rows = WorkoutTimelineRows.Of([Point(0), Point(5)], new DayRoutes([route], Incomplete: false), [1], DayZone.Utc, routeRows: false);
+        var rows = WorkoutTimelineRows.Of([Point(0), Point(5)], new DayRoutes([route], Incomplete: false), Points([Point(0), Point(5)]), DayZone.Utc, routeRows: false);
 
         Assert.Equal(["Location"], rows.Select(r => r.Title));
     }
@@ -135,10 +135,66 @@ public sealed class WorkoutRouteTests
         var route = DayRouteReader.Assemble([Chunk(Guid.NewGuid(), 0, (0, 0.001), (1800, 0.002))]).Routes[0];
         var nextDay = new DayRoutes([route], Incomplete: false) { FromUs = Start + (10 * Minute), BeforeUs = Start + (24 * 60 * Minute) };
 
-        var rows = WorkoutTimelineRows.Of([Point(20), Point(40)], nextDay, [1], DayZone.Utc);
+        var rows = WorkoutTimelineRows.Of([Point(20), Point(40)], nextDay, Points([Point(20), Point(40)]), DayZone.Utc);
 
         Assert.Equal(["Workout ended", "Location"], rows.Select(r => r.Title));
         Assert.Equal(new[] { 1 }, nextDay.Hidden([new LocationPoint(Start + (20 * Minute), 0, 0, null, "other"), new LocationPoint(Start + (40 * Minute), 0, 0, null, "other")]));
+    }
+
+    [Fact]
+    public void ThePhonesWorkoutEvents_AreTheRoutesRows_NeverASecondOne_AndAreNeverHidden()
+    {
+        var route = DayRouteReader.Assemble([Chunk(Guid.NewGuid(), 0, (60, 0.001), (1200, 0.002))]).Routes[0] with { Activity = "Running" };
+        DecryptedSample[] day = [Mark(1, "workoutStart"), Point(5), Mark(20, "workoutEnd")];
+
+        var rows = WorkoutTimelineRows.Of(day, new DayRoutes([route], Incomplete: false), Points(day), DayZone.Utc);
+        var later = WorkoutTimelineRows.Of([Point(30)], new DayRoutes([route], Incomplete: false), Points(day), DayZone.Utc);
+
+        Assert.Equal(["Workout started", "Workout ended"], rows.Select(r => r.Title));
+        Assert.Equal([WorkoutTimelineRows.StartStyle, WorkoutTimelineRows.EndStyle], rows.Select(r => r.Style));
+        Assert.Contains("Running, 09:00 to 09:30, 2 route points; 1 phone point hidden during the workout", rows[0].Detail, StringComparison.Ordinal);
+        Assert.Equal(["Location"], later.Select(r => r.Title));
+    }
+
+    [Fact]
+    public void BackToBackWorkouts_EachKeepTheirOwnEvents()
+    {
+        var first = new WorkoutRoute(Start, Start + (30 * Minute), [new RoutePoint(0, 0.001, 0.002), new RoutePoint(1800, 0.002, 0.002)]) { Activity = "Running" };
+        var second = new WorkoutRoute(Start + (30 * Minute), Start + (60 * Minute), [new RoutePoint(1, 0.002, 0.002), new RoutePoint(1800, 0.003, 0.002)]) { Activity = "Walking" };
+        DecryptedSample[] day = [Mark(0, "workoutStart"), Mark(30, "workoutEnd"), MarkAt(Start + (30 * Minute) + 1_000_000, "workoutStart"), Mark(60, "workoutEnd")];
+
+        var rows = WorkoutTimelineRows.Of(day, new DayRoutes([first, second], Incomplete: false), Points(day), DayZone.Utc);
+
+        Assert.Equal(["Workout started", "Workout ended", "Workout started", "Workout ended"], rows.Select(r => r.Title));
+        Assert.StartsWith("Running, 09:00 to 09:30", rows[0].Detail, StringComparison.Ordinal);
+        Assert.StartsWith("Walking, 09:30 to 10:00", rows[2].Detail, StringComparison.Ordinal);
+        Assert.Equal("after 30 min", rows[1].Detail);
+        Assert.Equal(0, WorkoutTimelineRows.Owner([first, second], end: true, Start + (30 * Minute)));
+        Assert.Equal(-1, WorkoutTimelineRows.Owner([first, second], end: false, Start + (90 * Minute)));
+    }
+
+    [Fact]
+    public void WithoutARoute_ThePhonesWorkoutEvents_AreRowsOfTheirOwn_WithTheirPosition()
+    {
+        DecryptedSample[] day = [Mark(1, "workoutStart"), Mark(20, "workoutEnd")];
+
+        var rows = WorkoutTimelineRows.Of(day, DayRoutes.None, Points(day), DayZone.Utc);
+
+        Assert.Equal(["Workout started", "Workout ended"], rows.Select(r => r.Title));
+        Assert.True(rows[0].IsPlace);
+        Assert.Equal(WorkoutTimelineRows.StartStyle, rows[0].Style);
+    }
+
+    [Fact]
+    public void AGapInTheChunks_IsIncomplete_AndAChunkSentTwice_CountsOnce()
+    {
+        var (gap, series, twice) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.True(DayRouteReader.Assemble([Chunk(gap, 0, (0, 0.001)), Chunk(gap, 2, (120, 0.003))]).Incomplete);
+        var (routes, incomplete) = DayRouteReader.Assemble([Chunk(twice, 0, (0, 0.001)), Chunk(twice, 0, (0, 0.001)), Chunk(twice, 1, (60, 0.002))]);
+        Assert.False(incomplete);
+        Assert.Equal(2, Assert.Single(routes).Points.Count);
+        Assert.False(DayRouteReader.Assemble([Summary(series, chunks: 1), Chunk(series, 0, (0, 0.001))]).Incomplete);
     }
 
     [Fact]
@@ -146,7 +202,7 @@ public sealed class WorkoutRouteTests
     {
         DecryptedSample[] day = [Point(0), Device(1)];
 
-        var rows = WorkoutTimelineRows.Of(day, DayRoutes.None, [], DayZone.Utc);
+        var rows = WorkoutTimelineRows.Of(day, DayRoutes.None, Points(day), DayZone.Utc);
 
         Assert.Equal(ContextTimelineRows.Of(day).Select(r => r.Title), rows.Select(r => r.Title));
     }
@@ -162,6 +218,16 @@ public sealed class WorkoutRouteTests
         var rows = string.Join(',', points.Select(p => FormattableString.Invariant($"[{p.Seconds},{p.Latitude},0.002,5,4]")));
         var payload = $$$"""{"kind":"seriesChunk","chunk":{"series":"{{{series}}}","index":{{{index}}},"points":[{{{rows}}}]},"pad":"00"}""";
         return new DecryptedSample(Start, Start + (30 * Minute), payload, Shortened: false, Uuid: Guid.NewGuid());
+    }
+
+    private static List<LocationPoint> Points(IEnumerable<DecryptedSample> day) => [.. day.Select(ContextEventText.PointOf).OfType<LocationPoint>()];
+
+    private static DecryptedSample Mark(int minute, string source) => MarkAt(Start + (minute * Minute), source);
+
+    private static DecryptedSample MarkAt(long atUs, string source)
+    {
+        var payload = $$$"""{"location":{"latitude":0.001,"longitude":0.002,"accuracyMeters":5,"source":"{{{source}}}"}}""";
+        return new DecryptedSample(atUs, atUs, payload, Shortened: false);
     }
 
     private static DecryptedSample Point(int minute)

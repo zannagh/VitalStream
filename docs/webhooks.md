@@ -73,9 +73,13 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
   `"waitingFor": "context-unconfirmed"`.
 - **Location records.** A webhook with the `location` group picks which it gets, by record type: `visit`
   (`VitalStreamContextVisit`: arrived, left), `move` (`VitalStreamContextLocation`: significant change, leaving an
-  area, Wi-Fi fix) and `track` (`VitalStreamContextTrack`: points of an activity). The default is `visit` and `move`, no
-  track points. Set it with `locationEvents` when making the webhook (also from a management key) and change it on the
-  Webhooks page.
+  area, Wi-Fi fix), `track` (`VitalStreamContextTrack`: points of an activity) and `workout`
+  (`VitalStreamContextWorkout`: where a workout with a route started and ended). The default for a new webhook is
+  `visit`, `move` and `workout`, no track points. Set it with `locationEvents` when making the webhook (also from a
+  management key) and change it on the Webhooks page.
+  - Webhooks made **before `workout` existed do not get it** until their owner adds it: their receivers were written
+    without the type, and a choice only ever widens with the owner's passphrase. Adding it works forward like any
+    other type.
   - A change works **from then on**. Records passed over are never sent later: not after a retry, not after a `resync`.
     A type chosen again comes only for records stored after the change. Deletions always arrive.
   - A webhook gets **no finer data than the phone records**. A phone on Battery saver records no track points, and the

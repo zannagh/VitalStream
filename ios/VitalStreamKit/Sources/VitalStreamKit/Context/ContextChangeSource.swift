@@ -10,11 +10,17 @@ public struct ContextChangeSource: HealthChangeSource {
     private let log: any ContextEventLog
     /// The owner turned it on here, and the account's signed manifest lists the groups (see `SyncEngine`).
     private let isEnabled: @Sendable () -> Bool
+    /// Where a workout's start and end come from; they are recorded into the log when their type is synced.
+    private let marks: (any WorkoutMarkReading)?
 
-    public init(base: any HealthChangeSource, log: any ContextEventLog, isEnabled: @escaping @Sendable () -> Bool) {
+    public init(
+        base: any HealthChangeSource, log: any ContextEventLog, isEnabled: @escaping @Sendable () -> Bool,
+        marks: (any WorkoutMarkReading)? = nil
+    ) {
         self.base = base
         self.log = log
         self.isEnabled = isEnabled
+        self.marks = marks
     }
 
     public var types: [String] {
@@ -28,6 +34,12 @@ public struct ContextChangeSource: HealthChangeSource {
         guard isEnabled(), case .startingFrom = window else {
             return HealthChanges(added: [], deleted: [], anchor: nil)
         }
+        if type == ContextEvent.workoutType, let marks {
+            // A failed read (Health locked, slow) leaves the marks for the next sync; it never holds up this one.
+            for mark in (try? await marks.newMarks()) ?? [] where isEnabled() {
+                log.record(mark)
+            }
+        }
         // The anchor is what the server acknowledged: those events are done with.
         let acknowledged = Self.sequence(of: anchor)
         if acknowledged > 0 {
@@ -37,7 +49,9 @@ public struct ContextChangeSource: HealthChangeSource {
         guard let last = events.last else {
             return HealthChanges(added: [], deleted: [], anchor: nil)
         }
-        return HealthChanges(added: events.map(\.sample), deleted: [], anchor: Self.anchor(last.sequence))
+        return HealthChanges(
+            added: events.filter { $0.deletes == nil }.map(\.sample), deleted: events.compactMap(\.deletes),
+            anchor: Self.anchor(last.sequence))
     }
 
     public func retrySeries(of type: String, uuid: UUID) async throws -> SeriesRetry {

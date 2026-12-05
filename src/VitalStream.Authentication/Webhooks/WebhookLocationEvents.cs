@@ -21,11 +21,18 @@ public static class WebhookLocationEvents
 
     public const string Track = "track";
 
+    /// <summary>A workout's start and end (<c>VitalStreamContextWorkout</c>), at the first and last point of its route.</summary>
+    public const string Workout = "workout";
+
     public const int MaxCollectMinutes = 30;
 
-    public static readonly IReadOnlyList<string> All = [Visit, Move, Track];
+    public static readonly IReadOnlyList<string> All = [Visit, Move, Track, Workout];
 
-    public static readonly IReadOnlyList<string> Default = [Visit, Move];
+    /// <summary>
+    /// The choice of a new hook that names none. It holds the workout records; hooks made before they existed do not get
+    /// them until their owner adds them, so that a receiver never meets a record type it was not made for.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Default = [Visit, Move, Workout];
 
     /// <summary>The choice in a fixed order, <see cref="Default"/> when nothing is named; null when it is empty or names anything else.</summary>
     public static IReadOnlyList<string>? Parse(IReadOnlyList<string?>? names)
@@ -61,6 +68,7 @@ public static class WebhookLocationEvents
         webhook.VisitsAfter = Next(webhook.VisitsAfter, Visit);
         webhook.MovesAfter = Next(webhook.MovesAfter, Move);
         webhook.TracksAfter = Next(webhook.TracksAfter, Track);
+        webhook.WorkoutsAfter = Next(webhook.WorkoutsAfter, Workout);
         webhook.CollectMinutes = collectMinutes;
     }
 
@@ -69,7 +77,8 @@ public static class WebhookLocationEvents
     {
         ArgumentNullException.ThrowIfNull(one);
         ArgumentNullException.ThrowIfNull(other);
-        return one.VisitsAfter == other.VisitsAfter && one.MovesAfter == other.MovesAfter && one.TracksAfter == other.TracksAfter;
+        return one.VisitsAfter == other.VisitsAfter && one.MovesAfter == other.MovesAfter && one.TracksAfter == other.TracksAfter
+            && one.WorkoutsAfter == other.WorkoutsAfter;
     }
 
     /// <summary>Whether <paramref name="chosen"/> adds a type the hook does not send now.</summary>
@@ -87,6 +96,7 @@ public static class WebhookLocationEvents
         "VitalStreamContextVisit" => Visit,
         "VitalStreamContextLocation" => Move,
         "VitalStreamContextTrack" => Track,
+        "VitalStreamContextWorkout" => Workout,
         _ => null,
     };
 
@@ -95,6 +105,7 @@ public static class WebhookLocationEvents
         Visit => webhook.VisitsAfter,
         Move => webhook.MovesAfter,
         Track => webhook.TracksAfter,
+        Workout => webhook.WorkoutsAfter,
         _ => null,
     };
 }

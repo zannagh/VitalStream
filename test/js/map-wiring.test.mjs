@@ -154,3 +154,16 @@ test("a day with only a workout route draws it, fits it, says its label, and ste
   parts.canvas.fire("keydown", { key: "n" });
   assert.equal(map.selected, -1);
 });
+
+test("the phone's workout start and end points are drawn as the running and walking figures", () => {
+  const strokes = [];
+  const recording = new Proxy({}, { get: (_, name) => (name === "stroke" ? (path) => strokes.push(path) : () => {}), set: () => true });
+  const { root, parts } = frame("", 0);
+  parts.canvas.getContext = () => recording;
+  parts.points = {
+    children: ["workoutStart", "workoutEnd"].map((kind, i) => ({ dataset: { latitude: "0", longitude: String(0.001 * i), accuracy: "", kind, time: `t${i} UTC` } })),
+  };
+  createMap(root);
+  assert.ok(strokes.some((path) => path?.path?.startsWith("M17 4")) && strokes.some((path) => path?.path?.startsWith("M15 4")));
+  assert.match(parts.readout.textContent, /^2 points/);
+});

@@ -1152,7 +1152,7 @@
             "nullable": true
           }
         },
-        "description": "A webhook to make. The agent picks `credentialId` and the wrap ids (new random ids), and seals every epoch of each\ngroup's key (from `GET /api/v1/webhooks/keys`) to the receiver's public key itself. With the location group,\n`locationEvents` picks visit, move and track (visit and move when left out) and `collectMinutes` (0 to 30,\nonly with track) how long records are collected before a message goes."
+        "description": "A webhook to make. The agent picks `credentialId` and the wrap ids (new random ids), and seals every epoch of each\ngroup's key (from `GET /api/v1/webhooks/keys`) to the receiver's public key itself. With the location group,\n`locationEvents` picks visit, move, track and workout (visit, move and workout when left out) and `collectMinutes` (0 to 30,\nonly with track) how long records are collected before a message goes."
       },
       "ApiWebhookReissue": {
         "required": [
@@ -1655,7 +1655,7 @@
             "nullable": true
           }
         },
-        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.\n    `locationEvents` (visit, move, track) and `collectMinutes` say which location records it sends;\n    null and 0 without the location group. `waitingFor` is `context-unconfirmed` while an active webhook with the\n    location or device group sends no records because the server cannot confirm context data; else null."
+        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.\n    `locationEvents` (visit, move, track, workout) and `collectMinutes` say which location records it sends;\n    null and 0 without the location group. `waitingFor` is `context-unconfirmed` while an active webhook with the\n    location or device group sends no records because the server cannot confirm context data; else null."
       },
       "WhoAmIView": {
         "required": [
