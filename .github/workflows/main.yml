@@ -90,6 +90,10 @@ jobs:
           VITALSTREAM_TEST_PG: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Username=postgres
         run: dotnet test -c Release --no-build
 
+      # The client package is not published yet; packing checks that it still makes one.
+      - name: Pack the .NET client
+        run: dotnet pack clients/dotnet/VitalStream.Client -c Release --no-build -o "$RUNNER_TEMP/packages"
+
   openapi:
     name: OpenAPI breaking changes
     if: github.event_name == 'pull_request'
