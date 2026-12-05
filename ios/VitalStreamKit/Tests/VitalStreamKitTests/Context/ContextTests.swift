@@ -190,11 +190,14 @@ import Testing
         let log = log()
         log.record(Self.place())
         log.record(Self.place())
+        // At the next launch the file cannot be read and the journal is gone: the numbers still go on.
         try Data("not json".utf8).write(to: directory.appendingPathComponent("events.json"))
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("events.journal"))
+        let again = self.log()
 
-        log.record(Self.place())
+        again.record(Self.place())
 
-        #expect(log.events(of: ContextEvent.locationType, after: 0, limit: 10).map(\.sequence) == [3])
+        #expect(again.events(of: ContextEvent.locationType, after: 0, limit: 10).map(\.sequence) == [3])
     }
 
     @Test func nothingOlderThanTheRetentionIsSent_EvenIfItIsStillInTheFile() {
