@@ -6,6 +6,7 @@
 @using VitalStream.Web.Ui.Browsing
 @inject RequestUser Viewer
 @inject SampleBrowser Browser
+@inject RoutesGroup RoutesGroup
 @inject KeyVault Vault
 @inject PageActions Actions
 @inject MapBackground Background
@@ -49,7 +50,7 @@ else
 }
 else if (events is not null)
 {
-    @if (events.Count == 0)
+    @if (events.Count == 0 && routes.Routes.Count == 0)
     {
         <p class="empty">Nothing was recorded on this day.</p>
     }
@@ -57,11 +58,11 @@ else if (events is not null)
     {
         @if (locations is not null)
         {
-            <ContextMap Locations="locations" Zone="Zone" />
+            <ContextMap Locations="locations" Routes="routes" Zone="Zone" />
         }
         <details class="fold" open="@(Before is not null)">
-            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events"), times in @Zone.Name</span></summary>
-            <ContextTimeline Events="events" Zone="Zone" />
+            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events")@(routes.Routes.Count == 0 ? string.Empty : ", " + (routes.Routes.Count == 1 ? "1 workout" : routes.Routes.Count + " workouts")), times in @Zone.Name</span></summary>
+            <ContextTimeline Events="events" Routes="routes" Zone="Zone" />
         </details>
     }
     @if (olderBefore is { } before)
@@ -80,7 +81,7 @@ else if (events is not null)
 
 <details class="fold">
     <summary>About this page and your privacy</summary>
-    <p>Points and events one phone sent for one day (@Zone.Name), in time order. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
+    <p>Points and events one phone sent for one day (@Zone.Name), in time order, with the routes of that day's workouts when you have turned workout routes on. Routes are health data: they show here also while context data is off. During a workout its route takes precedence over the phone's points. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
     <p>Days and times are in your browser's time zone, whose name a script puts in a cookie. Without script, before the script has run, or with a zone this server does not know, they are in UTC. Moving between days keeps the zone the page was opened in.</p>
     <p><a href="/security/context">Turn this on or off, or delete it</a></p>
 </details>
@@ -90,6 +91,8 @@ else if (events is not null)
 
     private IReadOnlyList<DecryptedSample>? events;
     private DayLocations? locations;
+    private DayRoutes routes = DayRoutes.None;
+    private bool routesOn;
     private (long Us, Guid Uuid)? olderBefore;
     private string? dayText;
     private DayZone? zone;
@@ -154,9 +157,15 @@ else if (events is not null)
         olderBefore = cutoff;
         var shown = all.Where(x => cutoff is not { } c || Position((x.StartUs, x.Uuid), c) <= 0)
             .OrderBy(x => ContextEventText.TimeOf(x.Payload)?.ToUnixTimeMilliseconds() * 1000 ?? x.StartUs).ToList();
-        return await DayLocationReader.ReadAsync(Browser, userId, sessionId, range.FromUs, range.BeforeUs, Http.RequestAborted) is { } day
-            ? Results.Ok((Events: shown, Day: day))
-            : Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (await DayLocationReader.ReadAsync(Browser, userId, sessionId, range.FromUs, range.BeforeUs, Http.RequestAborted) is not { } day)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var routesOfDay = routesOn ? await DayRouteReader.ReadAsync(Browser, userId, sessionId, range.FromUs, range.BeforeUs, Http.RequestAborted) : DayRoutes.None;
+        return routesOfDay is null
+            ? Results.StatusCode(StatusCodes.Status403Forbidden)
+            : Results.Ok((Events: shown, Day: day, Routes: routesOfDay));
     }
 
     // Opening the page shows the newest day with locations, or else with any event. A form post says its own day.
@@ -172,8 +181,10 @@ else if (events is not null)
         var limit = (Time.GetUtcNow().AddDays(1) - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
         await LoadAsync(async () =>
         {
+            routesOn = await RoutesGroup.IsOnAsync(userId, Http.RequestAborted);
+            string[] positions = routesOn ? [.. DayLocationReader.LocationTypes, DayRouteReader.RouteType] : [.. DayLocationReader.LocationTypes];
             long? newest = null;
-            foreach (var type in Types)
+            foreach (var type in positions.Concat(Types.Except(positions)))
             {
                 // Null means locked, which is not the same as empty.
                 if (await Browser.NewestStartAsync(userId, sessionId, type, limit, Http.RequestAborted) is not { } found)
@@ -183,7 +194,7 @@ else if (events is not null)
 
                 newest = found.StartUs is { } start && (newest is null || start > newest) ? start : newest;
                 // The newest position decides the day; device events only when there is none.
-                if (type == DayLocationReader.LocationTypes[^1] && newest is not null)
+                if (type == positions[^1] && newest is not null)
                 {
                     break;
                 }
@@ -205,9 +216,10 @@ else if (events is not null)
     private async Task LoadAsync(Func<Task<IResult>> read)
     {
         var outcome = await Actions.PostAsync(Http, read);
-        var result = outcome.Value as (List<DecryptedSample> Events, DayLocations Day)?;
+        var result = outcome.Value as (List<DecryptedSample> Events, DayLocations Day, DayRoutes Routes)?;
         events = result?.Events;
         locations = result?.Day;
+        routes = result?.Routes ?? DayRoutes.None;
         if (events is null && !nothingYet)
         {
             error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
@@ -235,6 +247,10 @@ else if (events is not null)
         }
 
         var (afterUs, afterUuid) = Before is { } us && BeforeId is { } uuid ? (us, (Guid?)uuid) : (0L, null);
-        await LoadAsync(() => ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before, afterUs, afterUuid)));
+        await LoadAsync(async () =>
+        {
+            routesOn = await RoutesGroup.IsOnAsync(userId, Http.RequestAborted);
+            return await ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before, afterUs, afterUuid));
+        });
     }
 }
