@@ -10,6 +10,7 @@ import { ReadFailedError } from "./readFailedError.js";
 import type { ReaderStore } from "./readerStore.js";
 import { SealedCache } from "./sealedCache.js";
 import type { SeriesAnswer, SeriesQuery } from "./series.js";
+import { DAY_US, HOUR_US, summaryType } from "./summary.js";
 import { type SignedFetchEnv, SignedFetcher } from "./signedFetch.js";
 
 export { ReadFailedError } from "./readFailedError.js";
@@ -34,6 +35,8 @@ export class SeriesTooLargeError extends Error {
 
 /** The most samples one chart range reads: about a month of heart rate. */
 export const MAX_SERIES_ROWS = 50_000;
+/** The longest range the server lets one sample read span, and the raw part of a longer chart: 31 days. */
+export const MAX_RANGE_US = 31 * DAY_US;
 
 /** The server could not be told to stop the reader; this browser forgot its key anyway. The devices page can stop it. */
 export class ForgetFailedError extends Error {
@@ -118,17 +121,35 @@ export class BrowserReader {
     }
   }
 
+  // Up to 31 days: every sample. Longer, for a quantity type: the newest 31 days of the range as samples (from a whole
+  // hour), and before that the phone's hourly summaries of the type's group, read 31 days at a time.
   async #series(read: number, query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
+    const json = (path: string) => this.json(path);
+    const cache = await this.#ready();
+    const summaries = summaryType(query.type);
+    const long = query.beforeUs - query.fromUs > MAX_RANGE_US;
+    if (long && summaries === null) throw new RangeError("Only quantity types are summed up past 31 days.");
+    const cut = long ? Math.ceil((query.beforeUs - MAX_RANGE_US) / HOUR_US) * HOUR_US : query.fromUs;
     let rows = 0;
     signal?.throwIfAborted();
-    for await (const page of rangePages((path) => this.json(path), await this.#ready(), query.type, query.fromUs, query.beforeUs)) {
+    for await (const page of rangePages(json, cache, query.type, cut, query.beforeUs)) {
       rows += page.records?.length ?? 0;
       if (rows > MAX_SERIES_ROWS) throw new SeriesTooLargeError("The range holds too many samples.");
       signal?.throwIfAborted();
       await this.#call({ op: "seriesPage", read, page });
       signal?.throwIfAborted();
     }
-    const answer = (await this.#call({ op: "seriesEnd", read, query })).series;
+    if (long && summaries !== null) {
+      for (let from = Math.floor(query.fromUs / DAY_US) * DAY_US; from < cut; from += MAX_RANGE_US) {
+        for await (const page of rangePages(json, cache, summaries, from, Math.min(from + MAX_RANGE_US, cut))) {
+          signal?.throwIfAborted();
+          await this.#call({ op: "seriesPage", read, page, summaryOf: query.type });
+        }
+      }
+      signal?.throwIfAborted();
+    }
+    const end = long ? { op: "seriesEnd" as const, read, query, summaryBeforeUs: cut } : { op: "seriesEnd" as const, read, query };
+    const answer = (await this.#call(end)).series;
     if (!answer) throw new Error("The Worker gave no series.");
     return answer;
   }
@@ -220,7 +241,8 @@ export class BrowserReader {
 
   #call(
     message: { op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }
-      | { op: "seriesPage"; read: number; page: unknown } | { op: "seriesEnd"; read: number; query: SeriesQuery },
+      | { op: "seriesPage"; read: number; page: unknown; summaryOf?: string }
+      | { op: "seriesEnd"; read: number; query: SeriesQuery; summaryBeforeUs?: number },
   ): Promise<{ records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[] }> {
     const worker = this.#worker;
     if (!worker) return Promise.reject(new ReaderClosedError("The reader was closed."));

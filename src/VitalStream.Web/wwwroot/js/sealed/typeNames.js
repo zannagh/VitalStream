@@ -14,6 +14,9 @@ const OWN = new Map(Object.entries({
   DietaryVitaminA: "Vitamin A", DietaryVitaminB6: "Vitamin B6", DietaryVitaminB12: "Vitamin B12", DietaryVitaminC: "Vitamin C",
   DietaryVitaminD: "Vitamin D", DietaryVitaminE: "Vitamin E", DietaryVitaminK: "Vitamin K", Wifi: "Wi-Fi",
   HKWorkoutTypeIdentifier: "Workouts", HKWorkoutRouteTypeIdentifier: "Workout routes",
+  VitalStreamSummaryActivity: "Hourly summaries of activity", VitalStreamSummaryBody: "Hourly summaries of body measurements",
+  VitalStreamSummaryVitals: "Hourly summaries of vitals", VitalStreamSummarySleep: "Hourly summaries of sleep",
+  VitalStreamSummaryNutrition: "Hourly summaries of nutrition", VitalStreamSummaryReproductive: "Hourly summaries of reproductive health",
 }));
 
 export function typeName(type) {
