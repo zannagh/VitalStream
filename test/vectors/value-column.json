@@ -1,0 +1,1079 @@
+{
+ "description": "What the data page's value and stored-content columns, its times and its type names show, so that the server's pages (C#, the reference) and the browser's (wwwroot/js/sealed) agree. Written by test/vectors/tools/value_column.mjs.",
+ "payloads": [
+  {
+   "name": "a number with a unit",
+   "payload": "{\"value\":72,\"unit\":\"count/min\"}",
+   "value": "72 count/min",
+   "content": "{\"value\":72,\"unit\":\"count/min\"}"
+  },
+  {
+   "name": "a fraction",
+   "payload": "{\"value\":1.5}",
+   "value": "1.5",
+   "content": "{\"value\":1.5}"
+  },
+  {
+   "name": "seven decimals",
+   "payload": "{\"value\":0.1234567,\"unit\":\"kg\"}",
+   "value": "0.123457 kg",
+   "content": "{\"value\":0.1234567,\"unit\":\"kg\"}"
+  },
+  {
+   "name": "half at the seventh decimal",
+   "payload": "{\"value\":1.0000005}",
+   "value": "1.000001",
+   "content": "{\"value\":1.0000005}"
+  },
+  {
+   "name": "half below a millionth",
+   "payload": "{\"value\":0.0000005}",
+   "value": "0.000001",
+   "content": "{\"value\":0.0000005}"
+  },
+  {
+   "name": "a quarter of a millionth",
+   "payload": "{\"value\":2.5e-7}",
+   "value": "0",
+   "content": "{\"value\":2.5e-7}"
+  },
+  {
+   "name": "a negative number that rounds to zero",
+   "payload": "{\"value\":-0.0000004}",
+   "value": "-0",
+   "content": "{\"value\":-0.0000004}"
+  },
+  {
+   "name": "minus zero",
+   "payload": "{\"value\":-0.0}",
+   "value": "-0",
+   "content": "{\"value\":-0.0}"
+  },
+  {
+   "name": "a negative fraction",
+   "payload": "{\"value\":-12.25,\"unit\":\"degC\"}",
+   "value": "-12.25 degC",
+   "content": "{\"value\":-12.25,\"unit\":\"degC\"}"
+  },
+  {
+   "name": "more than 15 digits",
+   "payload": "{\"value\":12345678901234567}",
+   "value": "12345678901234600",
+   "content": "{\"value\":12345678901234567}"
+  },
+  {
+   "name": "a large number",
+   "payload": "{\"value\":1e21}",
+   "value": "1000000000000000000000",
+   "content": "{\"value\":1e21}"
+  },
+  {
+   "name": "an exponent",
+   "payload": "{\"value\":6.02e23}",
+   "value": "602000000000000000000000",
+   "content": "{\"value\":6.02e23}"
+  },
+  {
+   "name": "999999.9999999",
+   "payload": "{\"value\":999999.9999999}",
+   "value": "1000000",
+   "content": "{\"value\":999999.9999999}"
+  },
+  {
+   "name": "0.1 plus 0.2",
+   "payload": "{\"value\":0.30000000000000004}",
+   "value": "0.3",
+   "content": "{\"value\":0.30000000000000004}"
+  },
+  {
+   "name": "a number too large for a double",
+   "payload": "{\"value\":1e400}",
+   "value": "No number",
+   "content": "{\"value\":1e400}"
+  },
+  {
+   "name": "a number as text",
+   "payload": "{\"value\":\"72\"}",
+   "value": "No number",
+   "content": "{\"value\":\"72\"}"
+  },
+  {
+   "name": "a unit of 33 characters",
+   "payload": "{\"value\":3,\"unit\":\"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\"}",
+   "value": "3",
+   "content": "{\"value\":3,\"unit\":\"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\"}"
+  },
+  {
+   "name": "a unit that is not text",
+   "payload": "{\"value\":3,\"unit\":5}",
+   "value": "3",
+   "content": "{\"value\":3,\"unit\":5}"
+  },
+  {
+   "name": "not JSON",
+   "payload": "hello",
+   "value": "No number",
+   "content": "hello"
+  },
+  {
+   "name": "an array",
+   "payload": "[1,2]",
+   "value": "No number",
+   "content": "[1,2]"
+  },
+  {
+   "name": "the number twice",
+   "payload": "{\"value\":1,\"value\":2}",
+   "value": "2",
+   "content": "{\"value\":1,\"value\":2}"
+  },
+  {
+   "name": "blood pressure",
+   "payload": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"HKQuantityTypeIdentifierBloodPressureSystolic\",\"value\":120,\"unit\":\"mmHg\"},{\"type\":\"HKQuantityTypeIdentifierBloodPressureDiastolic\",\"value\":80,\"unit\":\"mmHg\"}]}",
+   "value": "120/80 mmHg",
+   "content": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"HKQuantityTypeIdentifierBloodPressureSystolic\",\"value\":120,\"unit\":\"mmHg\"},{\"type\":\"HKQuantityTypeIdentifierBloodPressureDiastolic\",\"value\":80,\"unit\":\"mmHg\"}]}"
+  },
+  {
+   "name": "blood pressure without a unit",
+   "payload": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"HKQuantityTypeIdentifierBloodPressureDiastolic\",\"value\":79.5},{\"type\":\"HKQuantityTypeIdentifierBloodPressureSystolic\",\"value\":121}]}",
+   "value": "121/79.5",
+   "content": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"HKQuantityTypeIdentifierBloodPressureDiastolic\",\"value\":79.5},{\"type\":\"HKQuantityTypeIdentifierBloodPressureSystolic\",\"value\":121}]}"
+  },
+  {
+   "name": "food with left-out members",
+   "payload": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"a\"},{\"type\":\"b\"}],\"membersOmitted\":1}",
+   "value": "3 members",
+   "content": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"a\"},{\"type\":\"b\"}],\"membersOmitted\":1}"
+  },
+  {
+   "name": "one member",
+   "payload": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"a\"}]}",
+   "value": "1 member",
+   "content": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"a\"}]}"
+  },
+  {
+   "name": "left-out members as a fraction",
+   "payload": "{\"kind\":\"correlation\",\"members\":[{}],\"membersOmitted\":2.0}",
+   "value": "1 member",
+   "content": "{\"kind\":\"correlation\",\"members\":[{}],\"membersOmitted\":2.0}"
+  },
+  {
+   "name": "a correlation without members",
+   "payload": "{\"kind\":\"correlation\",\"members\":[]}",
+   "value": "No number",
+   "content": "{\"kind\":\"correlation\",\"members\":[]}"
+  },
+  {
+   "name": "a heartbeat series",
+   "payload": "{\"kind\":\"series\",\"series\":{\"count\":120,\"chunks\":2}}",
+   "value": "120 points in 2 chunks",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "one point in one chunk",
+   "payload": "{\"kind\":\"series\",\"series\":{\"count\":1,\"chunks\":1,\"omitted\":0}}",
+   "value": "1 point in 1 chunk",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "a series with points left out",
+   "payload": "{\"kind\":\"series\",\"series\":{\"count\":10,\"chunks\":3,\"omitted\":4}}",
+   "value": "10 points in 3 chunks, 4 left out",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "a count written as a fraction",
+   "payload": "{\"kind\":\"series\",\"series\":{\"count\":3.0,\"chunks\":1}}",
+   "value": "No number",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "a negative count",
+   "payload": "{\"kind\":\"series\",\"series\":{\"count\":-1,\"chunks\":1}}",
+   "value": "No number",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "a chunk",
+   "payload": "{\"kind\":\"seriesChunk\",\"chunk\":{\"index\":0,\"points\":[[1,2],[3,4]]}}",
+   "value": "chunk 1: 2 points",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "a chunk without points",
+   "payload": "{\"kind\":\"seriesChunk\",\"chunk\":{\"index\":4}}",
+   "value": "No number",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "a number beside a series",
+   "payload": "{\"value\":5,\"kind\":\"series\",\"series\":{\"count\":1,\"chunks\":1}}",
+   "value": "5",
+   "content": "Points are not shown here."
+  },
+  {
+   "name": "long text",
+   "payload": "{\"note\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+   "value": "No number",
+   "content": "{\"note\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (shortened)"
+  },
+  {
+   "name": "exactly 200 units",
+   "payload": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "value": "No number",
+   "content": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+  },
+  {
+   "name": "a pair across the cut",
+   "payload": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz😀tail",
+   "value": "No number",
+   "content": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz (shortened)"
+  },
+  {
+   "name": "markup stays text",
+   "payload": "{\"value\":1,\"unit\":\"<b>\"}",
+   "value": "1 <b>",
+   "content": "{\"value\":1,\"unit\":\"<b>\"}"
+  }
+ ],
+ "times": [
+  {
+   "us": "0",
+   "text": "1970-01-01 00:00:00"
+  },
+  {
+   "us": "-1",
+   "text": "1969-12-31 23:59:59"
+  },
+  {
+   "us": "999999",
+   "text": "1970-01-01 00:00:00"
+  },
+  {
+   "us": "1796000000123456",
+   "text": "2026-11-30 00:53:20"
+  },
+  {
+   "us": "-62135596800000000",
+   "text": "0001-01-01 00:00:00"
+  },
+  {
+   "us": "-62135596800000001",
+   "text": "0001-01-01 00:00:00"
+  },
+  {
+   "us": "253402300799999999",
+   "text": "9999-12-31 23:59:59"
+  },
+  {
+   "us": "253402300800000000",
+   "text": "9999-12-31 23:59:59"
+  }
+ ],
+ "names": [
+  {
+   "type": "HKCategoryTypeIdentifierAbdominalCramps",
+   "name": "Abdominal cramps"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierAcne",
+   "name": "Acne"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierAppetiteChanges",
+   "name": "Appetite changes"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierAppleStandHour",
+   "name": "Stand hours"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierAppleWalkingSteadinessEvent",
+   "name": "Walking steadiness event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierAudioExposureEvent",
+   "name": "Audio exposure event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierBladderIncontinence",
+   "name": "Bladder incontinence"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierBleedingAfterPregnancy",
+   "name": "Bleeding after pregnancy"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierBleedingDuringPregnancy",
+   "name": "Bleeding during pregnancy"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierBloating",
+   "name": "Bloating"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierBreastPain",
+   "name": "Breast pain"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierCervicalMucusQuality",
+   "name": "Cervical mucus quality"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierChestTightnessOrPain",
+   "name": "Chest tightness or pain"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierChills",
+   "name": "Chills"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierConstipation",
+   "name": "Constipation"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierContraceptive",
+   "name": "Contraceptive"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierCoughing",
+   "name": "Coughing"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierDiarrhea",
+   "name": "Diarrhea"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierDizziness",
+   "name": "Dizziness"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierDrySkin",
+   "name": "Dry skin"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierFainting",
+   "name": "Fainting"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierFatigue",
+   "name": "Fatigue"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierFever",
+   "name": "Fever"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierGeneralizedBodyAche",
+   "name": "Generalized body ache"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierHairLoss",
+   "name": "Hair loss"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierHandwashingEvent",
+   "name": "Handwashing event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierHeadache",
+   "name": "Headache"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierHeadphoneAudioExposureEvent",
+   "name": "Headphone audio exposure event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierHeartburn",
+   "name": "Heartburn"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierHighHeartRateEvent",
+   "name": "High heart rate event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierHotFlashes",
+   "name": "Hot flashes"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierInfrequentMenstrualCycles",
+   "name": "Infrequent menstrual cycles"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierIntermenstrualBleeding",
+   "name": "Intermenstrual bleeding"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierIrregularHeartRhythmEvent",
+   "name": "Irregular heart rhythm event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierIrregularMenstrualCycles",
+   "name": "Irregular menstrual cycles"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierLactation",
+   "name": "Lactation"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierLossOfSmell",
+   "name": "Loss of smell"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierLossOfTaste",
+   "name": "Loss of taste"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierLowCardioFitnessEvent",
+   "name": "Low cardio fitness event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierLowHeartRateEvent",
+   "name": "Low heart rate event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierLowerBackPain",
+   "name": "Lower back pain"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierMemoryLapse",
+   "name": "Memory lapse"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierMenstrualFlow",
+   "name": "Menstrual flow"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierMindfulSession",
+   "name": "Mindful session"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierMoodChanges",
+   "name": "Mood changes"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierNausea",
+   "name": "Nausea"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierNightSweats",
+   "name": "Night sweats"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierOvulationTestResult",
+   "name": "Ovulation test result"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierPelvicPain",
+   "name": "Pelvic pain"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierPersistentIntermenstrualBleeding",
+   "name": "Persistent intermenstrual bleeding"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierPregnancy",
+   "name": "Pregnancy"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierPregnancyTestResult",
+   "name": "Pregnancy test result"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierProgesteroneTestResult",
+   "name": "Progesterone test result"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierProlongedMenstrualPeriods",
+   "name": "Prolonged menstrual periods"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierRapidPoundingOrFlutteringHeartbeat",
+   "name": "Rapid pounding or fluttering heartbeat"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierRunnyNose",
+   "name": "Runny nose"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierSexualActivity",
+   "name": "Sexual activity"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierShortnessOfBreath",
+   "name": "Shortness of breath"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierSinusCongestion",
+   "name": "Sinus congestion"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierSkippedHeartbeat",
+   "name": "Skipped heartbeat"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierSleepAnalysis",
+   "name": "Sleep"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierSleepApneaEvent",
+   "name": "Sleep apnea event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierSleepChanges",
+   "name": "Sleep changes"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierSoreThroat",
+   "name": "Sore throat"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierToothbrushingEvent",
+   "name": "Toothbrushing event"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierVaginalDryness",
+   "name": "Vaginal dryness"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierVomiting",
+   "name": "Vomiting"
+  },
+  {
+   "type": "HKCategoryTypeIdentifierWheezing",
+   "name": "Wheezing"
+  },
+  {
+   "type": "HKCorrelationTypeIdentifierBloodPressure",
+   "name": "Blood pressure"
+  },
+  {
+   "type": "HKCorrelationTypeIdentifierFood",
+   "name": "Food"
+  },
+  {
+   "type": "HKDataTypeIdentifierHeartbeatSeries",
+   "name": "Heartbeat series"
+  },
+  {
+   "type": "HKQuantityTypeIdentifier",
+   "name": "HKQuantityTypeIdentifier"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierActiveEnergyBurned",
+   "name": "Active energy"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierAppleExerciseTime",
+   "name": "Exercise time"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierAppleMoveTime",
+   "name": "Move time"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierAppleSleepingBreathingDisturbances",
+   "name": "Breathing disturbances in sleep"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
+   "name": "Wrist temperature in sleep"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierAppleStandTime",
+   "name": "Stand time"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierAppleWalkingSteadiness",
+   "name": "Walking steadiness"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierAtrialFibrillationBurden",
+   "name": "Atrial fibrillation burden"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBasalBodyTemperature",
+   "name": "Basal body temperature"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBasalEnergyBurned",
+   "name": "Resting energy"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBloodAlcoholContent",
+   "name": "Blood alcohol content"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBloodGlucose",
+   "name": "Blood glucose"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBloodPressureDiastolic",
+   "name": "Blood pressure diastolic"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBloodPressureSystolic",
+   "name": "Blood pressure systolic"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBodyFatPercentage",
+   "name": "Body fat percentage"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBodyMass",
+   "name": "Weight"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBodyMassIndex",
+   "name": "Body mass index (BMI)"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierBodyTemperature",
+   "name": "Body temperature"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierCrossCountrySkiingSpeed",
+   "name": "Cross country skiing speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierCyclingCadence",
+   "name": "Cycling cadence"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierCyclingFunctionalThresholdPower",
+   "name": "Cycling functional threshold power"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierCyclingPower",
+   "name": "Cycling power"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierCyclingSpeed",
+   "name": "Cycling speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryBiotin",
+   "name": "Biotin"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryCaffeine",
+   "name": "Caffeine"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryCalcium",
+   "name": "Calcium"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryCarbohydrates",
+   "name": "Carbohydrates"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryChloride",
+   "name": "Chloride"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryCholesterol",
+   "name": "Cholesterol"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryChromium",
+   "name": "Chromium"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryCopper",
+   "name": "Copper"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryEnergyConsumed",
+   "name": "Energy eaten"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryFatMonounsaturated",
+   "name": "Fat, monounsaturated"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryFatPolyunsaturated",
+   "name": "Fat, polyunsaturated"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryFatSaturated",
+   "name": "Fat, saturated"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryFatTotal",
+   "name": "Fat, total"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryFiber",
+   "name": "Fiber"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryFolate",
+   "name": "Folate"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryIodine",
+   "name": "Iodine"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryIron",
+   "name": "Iron"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryMagnesium",
+   "name": "Magnesium"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryManganese",
+   "name": "Manganese"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryMolybdenum",
+   "name": "Molybdenum"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryNiacin",
+   "name": "Niacin"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryPantothenicAcid",
+   "name": "Pantothenic acid"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryPhosphorus",
+   "name": "Phosphorus"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryPotassium",
+   "name": "Potassium"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryProtein",
+   "name": "Protein"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryRiboflavin",
+   "name": "Riboflavin"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietarySelenium",
+   "name": "Selenium"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietarySodium",
+   "name": "Sodium"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietarySugar",
+   "name": "Sugar"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryThiamin",
+   "name": "Thiamin"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryVitaminA",
+   "name": "Vitamin A"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryVitaminB12",
+   "name": "Vitamin B12"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryVitaminB6",
+   "name": "Vitamin B6"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryVitaminC",
+   "name": "Vitamin C"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryVitaminD",
+   "name": "Vitamin D"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryVitaminE",
+   "name": "Vitamin E"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryVitaminK",
+   "name": "Vitamin K"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryWater",
+   "name": "Water"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDietaryZinc",
+   "name": "Zinc"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceCrossCountrySkiing",
+   "name": "Distance cross country skiing"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceCycling",
+   "name": "Distance cycling"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceDownhillSnowSports",
+   "name": "Distance downhill snow sports"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistancePaddleSports",
+   "name": "Distance paddle sports"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceRowing",
+   "name": "Distance rowing"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceSkatingSports",
+   "name": "Distance skating sports"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceSwimming",
+   "name": "Distance swimming"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceWalkingRunning",
+   "name": "Walking and running distance"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierDistanceWheelchair",
+   "name": "Distance wheelchair"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierElectrodermalActivity",
+   "name": "Electrodermal activity"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierEnvironmentalAudioExposure",
+   "name": "Environmental audio exposure"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierEnvironmentalSoundReduction",
+   "name": "Environmental sound reduction"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierEstimatedWorkoutEffortScore",
+   "name": "Estimated workout effort score"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierFlightsClimbed",
+   "name": "Flights climbed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierForcedExpiratoryVolume1",
+   "name": "Forced expiratory volume (FEV1)"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierForcedVitalCapacity",
+   "name": "Forced vital capacity"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierHeadphoneAudioExposure",
+   "name": "Headphone audio exposure"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierHeartRate",
+   "name": "Heart rate"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierHeartRateRecoveryOneMinute",
+   "name": "Heart rate recovery one minute"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierHeartRateVariabilitySDNN",
+   "name": "Heart rate variability (SDNN)"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierHeight",
+   "name": "Height"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierInhalerUsage",
+   "name": "Inhaler usage"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierInsulinDelivery",
+   "name": "Insulin delivery"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierLeanBodyMass",
+   "name": "Lean body mass"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierNikeFuel",
+   "name": "Nike fuel"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierNumberOfAlcoholicBeverages",
+   "name": "Number of alcoholic beverages"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierNumberOfTimesFallen",
+   "name": "Number of times fallen"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierOxygenSaturation",
+   "name": "Blood oxygen"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierPaddleSportsSpeed",
+   "name": "Paddle sports speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierPeakExpiratoryFlowRate",
+   "name": "Peak expiratory flow rate"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierPeripheralPerfusionIndex",
+   "name": "Peripheral perfusion index"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierPhysicalEffort",
+   "name": "Physical effort"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierPushCount",
+   "name": "Push count"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRespiratoryRate",
+   "name": "Respiratory rate"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRestingHeartRate",
+   "name": "Resting heart rate"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRowingSpeed",
+   "name": "Rowing speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRunningGroundContactTime",
+   "name": "Running ground contact time"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRunningPower",
+   "name": "Running power"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRunningSpeed",
+   "name": "Running speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRunningStrideLength",
+   "name": "Running stride length"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierRunningVerticalOscillation",
+   "name": "Running vertical oscillation"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierSixMinuteWalkTestDistance",
+   "name": "Six minute walk test distance"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierStairAscentSpeed",
+   "name": "Stair ascent speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierStairDescentSpeed",
+   "name": "Stair descent speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierStepCount",
+   "name": "Steps"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierSwimmingStrokeCount",
+   "name": "Swimming stroke count"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierTimeInDaylight",
+   "name": "Time in daylight"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierUVExposure",
+   "name": "UV exposure"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierUnderwaterDepth",
+   "name": "Underwater depth"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierVO2Max",
+   "name": "Cardio fitness (VO2 max)"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWaistCircumference",
+   "name": "Waist circumference"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWalkingAsymmetryPercentage",
+   "name": "Walking asymmetry percentage"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWalkingDoubleSupportPercentage",
+   "name": "Walking double support percentage"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWalkingHeartRateAverage",
+   "name": "Walking heart rate average"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWalkingSpeed",
+   "name": "Walking speed"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWalkingStepLength",
+   "name": "Walking step length"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWaterTemperature",
+   "name": "Water temperature"
+  },
+  {
+   "type": "HKQuantityTypeIdentifierWorkoutEffortScore",
+   "name": "Workout effort score"
+  },
+  {
+   "type": "HKWorkoutRouteTypeIdentifier",
+   "name": "Workout routes"
+  },
+  {
+   "type": "HKWorkoutTypeIdentifier",
+   "name": "Workouts"
+  },
+  {
+   "type": "SomethingNew",
+   "name": "SomethingNew"
+  },
+  {
+   "type": "VitalStreamContextCharging",
+   "name": "Charging"
+  },
+  {
+   "type": "VitalStreamContextLocation",
+   "name": "Location"
+  },
+  {
+   "type": "VitalStreamContextTrack",
+   "name": "Track"
+  },
+  {
+   "type": "VitalStreamContextVisit",
+   "name": "Visit"
+  },
+  {
+   "type": "VitalStreamContextWifi",
+   "name": "Wi-Fi"
+  },
+  {
+   "type": "VitalStreamContextWorkout",
+   "name": "Workout"
+  }
+ ]
+}
