@@ -97,8 +97,19 @@ internal static class Hpke
         return agreed.Export(SharedSecretBlobFormat.RawSharedSecret);
     }
 
-    private static byte[] Extract(byte[] suite, byte[] salt, string label, byte[] ikm) =>
-        HKDF.Extract(HashAlgorithmName.SHA256, [.. "HPKE-v1"u8, .. suite, .. Encoding.ASCII.GetBytes(label), .. ikm], salt);
+    // The labeled input holds the Diffie-Hellman result or a secret: it is overwritten once used.
+    private static byte[] Extract(byte[] suite, byte[] salt, string label, byte[] ikm)
+    {
+        byte[] labeled = [.. "HPKE-v1"u8, .. suite, .. Encoding.ASCII.GetBytes(label), .. ikm];
+        try
+        {
+            return HKDF.Extract(HashAlgorithmName.SHA256, labeled, salt);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(labeled);
+        }
+    }
 
     private static byte[] Expand(byte[] suite, byte[] prk, string label, byte[] info, int length) =>
         HKDF.Expand(
