@@ -1,14 +1,16 @@
+@using VitalStream.Core.Entities
 @inherits LayoutComponentBase
 @inject RequestUser Viewer
 @inject KeyVault Vault
 @inject AccountReset Reset
 @inject AccountDeletion Deletion
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
 
 <a class="skip" href="#main">Skip to content</a>
-<header class="@(unlocked ? "top is-unlocked" : "top")" data-lock="@(unlocked ? "open" : "closed")">
+<header class="@(unlocked ? "top is-unlocked" : "top")" data-lock="@LockState">
     <div class="wrap">
         <span class="brand">VitalStream</span>
-        @if (Viewer.UserId is not null)
+        @if (Viewer.UserId is not null && !phoneKeyed)
         {
             <a class="lockstate" href="/unlock">
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
@@ -65,7 +67,13 @@ else
 
 @code {
     private bool unlocked;
+
+    // The phone holds the keys: there is no passphrase lock, and the browser reader must not take this page for a
+    // closed one (lock.js forgets the reader's keys on "closed"). Signed-out pages stay "closed".
+    private bool phoneKeyed;
     private DateTimeOffset? resetDueAt;
+
+    private string LockState => phoneKeyed ? "reader" : unlocked ? "open" : "closed";
     private DateTimeOffset? deletionDueAt;
 
     // Read when the layout renders, which in static rendering is before a form handler of the page runs. Pages that
@@ -78,6 +86,11 @@ else
         }
 
         unlocked = Vault.IsUnlocked(sessionId, userId);
+        await using (var context = await Contexts.CreateDbContextAsync())
+        {
+            phoneKeyed = await context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone && u.Manifest == null);
+        }
+
         resetDueAt = await Reset.DueAsync(userId, CancellationToken.None);
         deletionDueAt = Deletion.Due(userId);
     }

@@ -29,6 +29,10 @@ public sealed class SealedDataPageTests
         Assert.Contains($"src=\"{assets.Reader.Path}\" integrity=\"{assets.Reader.Integrity}\"", page, StringComparison.Ordinal);
         Assert.Contains("src=\"/js/sealed/data.js\"", page, StringComparison.Ordinal);
         Assert.DoesNotContain("/unlock", page, StringComparison.Ordinal);
+
+        // Not "closed": lock.js would forget the browser reader's keys on every page of the account.
+        Assert.Contains("data-lock=\"reader\"", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-lock=\"closed\"", page, StringComparison.Ordinal);
     }
 
     [PostgresFact]
@@ -53,6 +57,7 @@ public sealed class SealedDataPageTests
         var data = await (await browser.GetAsync("/data")).Content.ReadAsStringAsync();
 
         Assert.DoesNotContain("data-sealed-data", data, StringComparison.Ordinal);
+        Assert.Contains("data-lock=\"closed\"", data, StringComparison.Ordinal);
         Assert.DoesNotContain("/js/sealed/data.js", data, StringComparison.Ordinal);
     }
 }
