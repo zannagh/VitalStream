@@ -4,6 +4,7 @@
 @using VitalStream.Authentication.Browsing
 @using VitalStream.Web.Maps
 @using VitalStream.Web.Ui.Browsing
+@using VitalStream.Authentication.BrowserReaders
 @inject RequestUser Viewer
 @inject SampleBrowser Browser
 @inject RoutesGroup RoutesGroup
@@ -11,13 +12,18 @@
 @inject PageActions Actions
 @inject MapBackground Background
 @inject TimeProvider Time
+@inject PhoneKeyedAccount PhoneKeys
 
 <PageTitle>Location and device · VitalStream</PageTitle>
 
 <h1>Location</h1>
 <Alert Text="@error" />
 
-@if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
+@if (phoneKeyed && Viewer.UserId is { } reader)
+{
+    <SealedContext UserId="reader" />
+}
+else if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
 {
     <div class="empty">
         <p><strong>Your data is encrypted.</strong></p>
@@ -81,7 +87,7 @@ else if (events is not null)
 
 <details class="fold">
     <summary>About this page and your privacy</summary>
-    <p>Points and events one phone sent for one day (@Zone.Name), in time order, with the routes of that day's workouts when you have turned workout routes on. Routes are health data: they show here also while context data is off. During a workout its route takes precedence over the phone's points. Read in your unlocked session only. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
+    <p>Points and events one phone sent for one day (@Zone.Name), in time order, with the routes of that day's workouts when you have turned workout routes on. Routes are health data: they show here also while context data is off. During a workout its route takes precedence over the phone's points. @(phoneKeyed ? "Read in this browser, which your phone approved; workout routes are not shown here yet." : "Read in your unlocked session only.") @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
     <p>Days and times are in your browser's time zone, whose name a script puts in a cookie. Without script, before the script has run, or with a zone this server does not know, they are in UTC. Moving between days keeps the zone the page was opened in.</p>
     <p><a href="/security/context">Turn this on or off, or delete it</a></p>
 </details>
@@ -98,6 +104,9 @@ else if (events is not null)
     private DayZone? zone;
     private string? error;
     private bool nothingYet;
+
+    // The phone holds this account's keys: the server opens nothing, and the browser reader shows the day.
+    private bool phoneKeyed;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
@@ -171,7 +180,8 @@ else if (events is not null)
     // Opening the page shows the newest day with locations, or else with any event. A form post says its own day.
     protected override async Task OnInitializedAsync()
     {
-        if (!HttpMethods.IsGet(Http.Request.Method)
+        phoneKeyed = await PhoneKeys.IsAsync();
+        if (phoneKeyed || !HttpMethods.IsGet(Http.Request.Method)
             || Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
         {
             return;
@@ -228,7 +238,7 @@ else if (events is not null)
 
     private async Task ShowAsync()
     {
-        if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
+        if (await PhoneKeys.IsAsync() || Viewer is not { UserId: { } userId, SessionId: { } sessionId })
         {
             return;
         }

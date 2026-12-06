@@ -1,8 +1,8 @@
 // The day's workout routes: each its own layer, a thick dashed line from a running figure at its start to a walking
 // figure at its end, with its label beside the start. The figures are the timeline's (Maps/WorkoutIcons.cs).
 
-const RUNNING = "M17 4a2 2 0 1 1-4 0a2 2 0 1 1 4 0ZM14 7l-3 6M7 9l4-2l3 3l3 1M11 13l4 3l-1 5M11 13l-3 4H4";
-const WALKING = "M15 4a2 2 0 1 1-4 0a2 2 0 1 1 4 0ZM13 7v7M9 12l4-4l3 4M13 14l-3 7M13 14l3 7";
+export const RUNNING = "M17 4a2 2 0 1 1-4 0a2 2 0 1 1 4 0ZM14 7l-3 6M7 9l4-2l3 3l3 1M11 13l4 3l-1 5M11 13l-3 4H4";
+export const WALKING = "M15 4a2 2 0 1 1-4 0a2 2 0 1 1 4 0ZM13 7v7M9 12l4-4l3 4M13 14l-3 7M13 14l3 7";
 
 /** The routes of the page's list: a label and "latitude,longitude" pairs separated by spaces. Unusable pairs are left out. */
 export const readRoutes = (items) => [...items].map(({ dataset }) => ({

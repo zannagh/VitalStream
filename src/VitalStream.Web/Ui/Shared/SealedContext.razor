@@ -1,0 +1,36 @@
+@* The location page of an account whose phone holds the keys. The server sees no positions: it renders this frame, and
+   the browser reader fills it in this browser (wwwroot/js/sealed/context.page.js), with text only. Its parts are named
+   "sealed-…", apart from the map's own. *@
+
+<HeadContent>
+    <link rel="stylesheet" href="/css/map.css" />
+</HeadContent>
+<section data-sealed-context data-user-id="@UserId" aria-label="Location">
+    <p class="empty" role="status" data-part="sealed-status">Opening your data in this browser…</p>
+    <noscript><p class="empty">Reading your data here needs JavaScript: the keys that open it stay in this browser.</p></noscript>
+    <form class="day-form" data-part="sealed-form" hidden>
+        <div class="day-field">
+            <label for="sealed-day">Day (<span data-part="sealed-zone"></span>)</label>
+            <input id="sealed-day" type="date" data-part="sealed-day" />
+        </div>
+        <button type="submit" class="primary">Show</button>
+        <button type="button" data-step="-1">Day before</button>
+        <button type="button" data-step="1">Day after</button>
+    </form>
+    <div data-decrypted>
+        <p class="hint" data-part="sealed-note" hidden></p>
+        <template data-part="sealed-map"><MapFrame /></template>
+        <div data-part="sealed-slot"></div>
+        <details class="fold" data-part="sealed-events" hidden>
+            <summary data-part="sealed-summary"></summary>
+            <ol class="timeline" role="list" data-part="sealed-rows"></ol>
+        </details>
+    </div>
+</section>
+<ReaderScript />
+<script type="module" src="/js/sealed/context.page.js"></script>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid UserId { get; set; }
+}
