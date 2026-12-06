@@ -42,12 +42,12 @@ export async function requestApproval(env: ApprovalEnv): Promise<PendingApproval
 }
 
 /** Asks once whether the phone answered; on "granted" the grant id is stored with the key. */
-export async function checkApproval(env: ApprovalEnv, requestId: string): Promise<"pending" | "granted" | "expired"> {
+export async function checkApproval(env: ApprovalEnv, userId: string, requestId: string): Promise<"pending" | "granted" | "expired"> {
   const response = await env.fetch(`/account/browser-readers/requests/${encodeURIComponent(requestId)}`, { credentials: "same-origin", cache: "no-store" });
   if (!response.ok) return "expired";
   const view = (await response.json()) as { state: string; grantId: string | null };
   if (view.state !== "granted" || !view.grantId) return view.state === "pending" ? "pending" : "expired";
-  const stored = await env.store.load();
+  const stored = await env.store.load(userId);
   if (stored?.requestId !== requestId) return "expired";
   await env.store.save({ ...stored, grantId: view.grantId });
   return "granted";

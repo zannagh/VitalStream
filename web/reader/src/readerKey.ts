@@ -33,10 +33,11 @@ export async function openSealed(
   if (!isAcceptableX25519(enc)) throw new Error("The encapsulated key is not acceptable.");
   const sender = await subtle.importKey("raw", enc as BufferSource, { name: "X25519" }, true, []);
   const dh = new Uint8Array(await subtle.deriveBits({ name: "X25519", public: sender }, pair.privateKey, 256));
-  const schedule = derive(dh, enc, pair.publicKey, info);
+  let schedule: ReturnType<typeof derive> | null = null;
   try {
+    schedule = derive(dh, enc, pair.publicKey, info);
     return aeadOpen(schedule.key, schedule.baseNonce, ciphertext, new Uint8Array());
   } finally {
-    wipe(schedule.sharedSecret, schedule.key);
+    wipe(dh, schedule?.sharedSecret, schedule?.key);
   }
 }

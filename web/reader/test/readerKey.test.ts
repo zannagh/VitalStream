@@ -24,7 +24,7 @@ test("reader store: the keys come back from IndexedDB as CryptoKeys that still c
   const authKey = await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]) as CryptoKey;
   await store.save({ userId: USER, requestId: crypto.randomUUID(), privateKey: pair.privateKey, publicKey: pair.publicKey, authKey });
 
-  const loaded = await store.load();
+  const loaded = await store.load(USER);
   assert.ok(loaded);
   assert.equal(loaded.privateKey.extractable, false);
   assert.equal(loaded.authKey.extractable, false);
@@ -33,6 +33,27 @@ test("reader store: the keys come back from IndexedDB as CryptoKeys that still c
   const sealed = hpkeSeal(pair.publicKey, new Uint8Array(), new Uint8Array([9]));
   assert.deepEqual(await openSealed(subtle, loaded, sealed.enc, new Uint8Array(), sealed.ciphertext), new Uint8Array([9]));
 
-  await store.clear();
-  assert.equal(await store.load(), null);
+  await store.clear(USER);
+  assert.equal(await store.load(USER), null);
+});
+
+test("reader store: two accounts in one browser profile keep apart, and clearAll forgets both", async () => {
+  const store = new IndexedDbReaderStore(new FakeIndexedDb() as unknown as IDBFactory);
+  const other = "00000000-0000-4000-8000-000000000002";
+  const reader = async (userId: string) => {
+    const pair = await generateReaderKey(subtle);
+    const authKey = await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]) as CryptoKey;
+    return { userId, requestId: crypto.randomUUID(), privateKey: pair.privateKey, publicKey: pair.publicKey, authKey };
+  };
+  const [a, b] = [await reader(USER), await reader(other)];
+  await store.save(a);
+  await store.save(b);
+
+  assert.deepEqual((await store.load(USER))?.publicKey, a.publicKey);
+  assert.deepEqual((await store.load(other))?.publicKey, b.publicKey);
+  await store.clear(USER);
+  assert.equal(await store.load(USER), null);
+  assert.deepEqual((await store.load(other))?.publicKey, b.publicKey);
+  await store.clearAll();
+  assert.equal(await store.load(other), null);
 });

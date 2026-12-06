@@ -1,5 +1,6 @@
-// The reader bundle a page loads (with integrity): it exposes the reader on globalThis.vitalStreamReader and closes
-// every open reader on the lock broadcast (lock.js) and when the page goes away. Pages build their DOM with textContent.
+// The reader bundle a page loads (with integrity): it exposes the reader on globalThis.vitalStreamReader, closes every
+// open reader when the page goes away, and on the lock broadcast (lock.js, also at sign-out) closes them and forgets every
+// account's key in this browser. Pages build their DOM with textContent.
 import { checkApproval, requestApproval } from "./approval.js";
 import { BrowserReader, type ReaderEnv, type WorkerLike } from "./browserReader.js";
 import { IndexedDbReaderStore } from "./readerStore.js";
@@ -26,22 +27,27 @@ function closeAll(): void {
   open.clear();
 }
 
-async function start(): Promise<BrowserReader | null> {
-  const reader = await BrowserReader.start(env());
+async function start(userId: string): Promise<BrowserReader | null> {
+  const reader = await BrowserReader.start(env(), userId);
   if (reader) open.add(reader);
   return reader;
 }
 
 const approvalEnv = () => ({ ...env(), random: (bytes: Uint8Array) => crypto.getRandomValues(bytes) });
 
-if (typeof BroadcastChannel === "function") new BroadcastChannel(LOCK_CHANNEL).onmessage = closeAll;
+if (typeof BroadcastChannel === "function") {
+  new BroadcastChannel(LOCK_CHANNEL).onmessage = () => {
+    closeAll();
+    void new IndexedDbReaderStore(indexedDB).clearAll();
+  };
+}
 addEventListener("pagehide", closeAll);
 
 Object.defineProperty(globalThis, "vitalStreamReader", {
   value: Object.freeze({
     start,
     requestApproval: () => requestApproval(approvalEnv()),
-    checkApproval: (requestId: string) => checkApproval(approvalEnv(), requestId),
+    checkApproval: (userId: string, requestId: string) => checkApproval(approvalEnv(), userId, requestId),
   }),
   writable: false,
   configurable: false,

@@ -29,7 +29,7 @@ export class WorkerHost {
       return;
     }
     try {
-      const records = message.op === "open" ? await this.#open(message.grant, message.manifest) : await this.#page(message.page);
+      const records = message.op === "open" ? await this.#open(message.userId, message.grant, message.manifest) : await this.#page(message.page);
       this.#touch();
       this.env.post({ id: message.id, ok: true, records });
     } catch (error) {
@@ -38,9 +38,9 @@ export class WorkerHost {
     }
   }
 
-  async #open(grant: Uint8Array, manifest: Uint8Array) {
+  async #open(userId: string, grant: Uint8Array, manifest: Uint8Array) {
     this.#drop();
-    const stored = await this.env.store.load();
+    const stored = await this.env.store.load(userId);
     if (!stored?.grantId) throw new Error("This browser holds no grant.");
     this.#session = ReaderSession.open(this.env.subtle, stored, grant, manifest, this.env.now());
     if (!stored.identityPin) await this.env.store.save({ ...stored, identityPin: this.#session.manifest.identityPublicKey });

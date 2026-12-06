@@ -22,8 +22,8 @@ async function host() {
 
 test("worker: opens the grant, pins the identity key, opens pages, and drops the keys when idle", async () => {
   const h = await host();
-  await h.worker.handle({ id: 1, op: "open", grant: h.a.grant, manifest: h.a.manifest });
-  assert.equal((await h.store.load())?.identityPin?.length, 32);
+  await h.worker.handle({ id: 1, op: "open", userId: h.a.stored.userId, grant: h.a.grant, manifest: h.a.manifest });
+  assert.equal((await h.store.load(h.a.stored.userId))?.identityPin?.length, 32);
   await h.worker.handle({ id: 2, op: "page", page: page(h.a, "activity", ["{}"]) });
   const answer = h.posted[1];
   assert.ok(answer && "id" in answer && answer.ok && answer.records[0]?.status === "opened");
@@ -38,7 +38,7 @@ test("worker: lock drops the keys and ends the Worker; a grant that does not fit
   const h = await host();
   await h.worker.handle({ op: "lock" });
   assert.equal(h.closed(), true);
-  await h.worker.handle({ id: 1, op: "open", grant: h.a.grant, manifest: (await account()).manifest });
+  await h.worker.handle({ id: 1, op: "open", userId: h.a.stored.userId, grant: h.a.grant, manifest: (await account()).manifest });
   // Another account's manifest: its identity key did not sign this grant.
   assert.deepEqual(h.posted.at(-1), { id: 1, ok: false, error: "GrantRefusedError" });
 });

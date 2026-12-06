@@ -31,14 +31,16 @@ function browser() {
 
 const page = (state) => ({ querySelector: (selector) => (selector === `header[data-lock="${state}"]` ? {} : null) });
 
-test("only a page that came up closed tells the other tabs", () => {
+test("only a page that came up closed tells the other tabs, and forgets the browser reader keys", () => {
   const Channel = browser();
   let heard = 0;
+  const deleted = [];
+  const databases = { deleteDatabase: (name) => deleted.push(name) };
   listen(Channel, () => heard++);
-  announce(page("open"), Channel);
-  assert.equal(heard, 0);
-  announce(page("closed"), Channel);
-  assert.equal(heard, 1);
+  announce(page("open"), Channel, databases);
+  assert.deepEqual([heard, deleted], [0, []]);
+  announce(page("closed"), Channel, databases);
+  assert.deepEqual([heard, deleted], [1, ["vs-reader"]]);
 });
 
 test("a chart forgets at once, before any load, when another tab is locked", async () => {
