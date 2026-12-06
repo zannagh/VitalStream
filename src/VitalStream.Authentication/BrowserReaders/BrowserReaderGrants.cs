@@ -52,7 +52,7 @@ public sealed class BrowserReaderGrants(BoundContextFactory contexts, ManifestAn
             var storedPin = await context.Users.Select(u => u.PhonePin).SingleAsync(cancellationToken);
             if (await PhoneManifestHeads.ReadAsync(context, anchors, userId, storedPin, cancellationToken) is (true, { } head))
             {
-                await BrowserGrantSweep.RunAsync(context, head.Pin, time.GetUtcNow(), cancellationToken);
+                await BrowserGrantSweep.RunAsync(context, head.Pin, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
         });

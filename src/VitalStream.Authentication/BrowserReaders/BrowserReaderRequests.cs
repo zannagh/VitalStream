@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Devices;
@@ -16,14 +17,20 @@ namespace VitalStream.Authentication.BrowserReaders;
 /// browser's public key and the SHA-256 of the QR's secret for <see cref="BrowserReaderPolicy.RequestLifetime"/>; at most
 /// <see cref="BrowserReaderPolicy.MaxOpenRequests"/> wait at once. Requests older than a day are removed when a new one comes.
 /// </summary>
-public sealed class BrowserReaderRequests(BoundContextFactory contexts, TimeProvider time)
+public sealed class BrowserReaderRequests(BoundContextFactory contexts, InstanceKeys instance, TimeProvider time)
 {
     private static readonly TimeSpan Kept = TimeSpan.FromDays(1);
 
-    public async Task<BrowserRequestResult> CreateAsync(Guid userId, byte[]? publicKey, byte[]? secretHash, CancellationToken cancellationToken)
+    /// <summary>
+    /// A new request for the browser key <paramref name="publicKey"/>, the hash of the QR's secret, and the browser's
+    /// <paramref name="authSecret"/>, from which the key its sealed reads are signed with is derived and kept sealed; the
+    /// secret itself is not kept.
+    /// </summary>
+    public async Task<BrowserRequestResult> CreateAsync(
+        Guid userId, byte[]? publicKey, byte[]? secretHash, byte[]? authSecret, CancellationToken cancellationToken)
     {
         if (publicKey is not { Length: BrowserGrant.ReceiverKeySize } || !DeviceKeys.IsAcceptable(publicKey)
-            || secretHash is not { Length: SHA256.HashSizeInBytes })
+            || secretHash is not { Length: SHA256.HashSizeInBytes } || authSecret is not { Length: ReaderAuthKey.SecretSize })
         {
             return new BrowserRequestResult(BrowserRequestOutcome.BadRequest);
         }
@@ -45,11 +52,15 @@ public sealed class BrowserReaderRequests(BoundContextFactory contexts, TimeProv
                 return new BrowserRequestResult(BrowserRequestOutcome.TooMany);
             }
 
+            var id = Guid.NewGuid();
+            var authKey = ReaderAuthKey.Derive(authSecret, userId, id);
             var request = new BrowserReaderRequest
             {
-                Id = Guid.NewGuid(), UserId = userId, PublicKey = publicKey, SecretHash = secretHash,
+                Id = id, UserId = userId, PublicKey = publicKey, SecretHash = secretHash,
+                SealedAuthKey = ReaderAuthKey.Seal(instance.Pepper, userId, id, authKey),
                 CreatedAt = now, ExpiresAt = now + BrowserReaderPolicy.RequestLifetime,
             };
+            CryptographicOperations.ZeroMemory(authKey);
             context.BrowserReaderRequests.Add(request);
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

@@ -55,6 +55,12 @@ public static class Vs1Suite
     /// <summary>Label of a grant the identity key signs for a reader, followed by its version.</summary>
     public const string GrantLabel = "key-grant";
 
+    /// <summary>HKDF <c>info</c> label of a browser reader's request-signing key.</summary>
+    public const string ReaderAuthLabel = "reader-auth";
+
+    /// <summary>Label of the message a browser reader signs for each sealed read.</summary>
+    public const string ReaderRequestLabel = "reader-request";
+
     /// <summary>Label of the old identity key's signature over a key change in a phone-signed manifest.</summary>
     public const string KeyChangeLabel = "key-change";
 

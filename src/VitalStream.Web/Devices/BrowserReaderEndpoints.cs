@@ -35,7 +35,7 @@ public static class BrowserReaderEndpoints
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var result = await requests.CreateAsync(userId, body?.PublicKey, body?.SecretHash, cancellationToken);
+        var result = await requests.CreateAsync(userId, body?.PublicKey, body?.SecretHash, body?.AuthSecret, cancellationToken);
         return result.Outcome switch
         {
             BrowserRequestOutcome.Created => Results.Ok(new BrowserRequestView(result.RequestId, "pending", null, result.ExpiresAt.ToUnixTimeMilliseconds())),

@@ -188,6 +188,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("request_id");
 
+                    b.Property<byte[]>("SealedAuthKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_auth_key");
+
                     b.Property<byte[]>("Signed")
                         .IsRequired()
                         .HasColumnType("bytea")
@@ -276,6 +280,10 @@ namespace VitalStream.Core.Migrations
                         .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("public_key");
+
+                    b.Property<byte[]>("SealedAuthKey")
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_auth_key");
 
                     b.Property<byte[]>("SecretHash")
                         .IsRequired()

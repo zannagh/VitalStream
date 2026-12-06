@@ -11,8 +11,8 @@ it. The server only passes sealed records on, as the API does.
 
 ## The flow
 
-1. The browser makes an X25519 key pair it cannot export, and asks the server for a **request id**. It sends its public key
-   and the SHA-256 of a fresh 128-bit secret.
+1. The browser makes an X25519 key pair it cannot export, and asks the server for a **request id**. It sends its public key,
+   the SHA-256 of a fresh 128-bit secret for the QR, and a second, 256-bit secret its reads will be signed with (below).
 2. The page shows a QR with the request id, the account, the browser's public key and the secret, and the key's eight
    words (fingerprint role `browser-reader`).
 3. The phone scans it. It takes the public key from the QR, never from the server. It shows the groups (location and routes
@@ -75,7 +75,7 @@ a server cannot slip it a key of its own.
 
 | Endpoint | Who | Does |
 |---|---|---|
-| `POST /account/browser-readers/requests` | Browser, signed in with a passkey within 12 hours | `{publicKey, secretHash}` (base64) gives `{requestId, state, expiresAtMs}`. Open 15 minutes, at most 5 waiting per account (429 beyond); 400 for a key of small order |
+| `POST /account/browser-readers/requests` | Browser, in a session at most 12 hours old | `{publicKey, secretHash, authSecret}` (base64) gives `{requestId, state, expiresAtMs}`. Open 15 minutes, at most 5 waiting per account (429 beyond); 400 for a key of small order or a missing secret |
 | `GET /account/browser-readers/requests/{id}` | Browser | `pending`, `granted` with the grant id, or `expired` |
 | `POST /sync/v1/browser-grants` | Phone | `{requestId, secret, grant, wraps: [{wrapId, group, groupEpoch, enc, ciphertext}]}`, after the change 0 manifest that lists the grant |
 | `GET /sync/v1/browser-grants`, `GET /account/browser-readers` | Phone, devices page | The account's browser readers: id, groups, times, `stoppedAt` |
@@ -91,25 +91,48 @@ expired (`too_many`). The same grant sent again for an answered request is accep
 as `stopped` once it was stopped or removed, and another one is `answered`. A missing field or a wrong size is 400, and
 a phone that must first be confirmed after a reset gets 403, as for uploads. The owner gets a notice.
 
-**Sweep.** Before taking a grant and before the phone's list, the server removes readers that can never read again:
-expired ones, and ones the newest vouched manifest no longer lists. A reader stopped from the web stays while the
-manifest still lists it, so the phone sees it and signs its removal.
+**Sweep.** Before taking a grant and before the phone's list, the server removes the readers the newest vouched manifest
+no longer lists. A reader the manifest still lists stays, stopped or expired, with its last use, so the phone and the
+devices page show it until the phone signs its removal.
 
 **Stopping from the web** carries no proof from the phone, so it only takes rights away: the wraps are deleted, the
 server serves nothing for the grant again, and a notice asks the owner to sign its removal on the phone, which sees
 `stoppedAt` in its list. Only the signed grant counts for access, never the other columns.
 
+### Signed reads
+
+A session cookie alone must read nothing, not even whether a grant exists. So the browser signs every sealed read:
+
+- At the request it sends a fresh 32-byte `authSecret` once. Both sides derive
+  `key = HKDF-SHA256(authSecret, salt = empty, info = canon("VS1", "reader-auth", user_id, request_id), 32)`. The browser
+  keeps only this key, as a non-extractable WebCrypto HMAC key in IndexedDB, and forgets the secret. The server keeps it
+  sealed under the instance pepper (bound to account and request), never the secret, and never lists it. The phone never
+  sees it: the QR's secret is a different one.
+- Each read carries `X-VS-Grant` (the grant id), `X-VS-Time` (unix ms) and `X-VS-Auth`, the base64url
+  `HMAC-SHA256(key, canon("VS1", "reader-request", method, path_and_query, grant_id, time_ms))`, with the request target
+  exactly as sent. The server takes times within two minutes of its clock. A read can be replayed inside that window, for
+  the same path only.
+- Vector: `vs1/reader-auth.json` (`test/vectors/tools/reader_auth.py`), checked in C# and TypeScript.
+
 ### Sealed reads
 
-`/account/sealed/types`, `/sync-status`, `/samples`, `/samples/{uuid}` and `/changes` answer exactly as `/api/v1` does,
-in the same shape; the keys are the phone's wraps, with the grant id as `credentialId`. `/account/sealed/grant` gives
-the signed grant and the newest manifest, for the browser to check against the identity key it pinned. Each request
-needs the session cookie of a passkey sign-in within 12 hours (else 403) and the grant id in `X-VS-Grant` (else 400).
-The server then checks, every time: the account's phone holds its keys and has that reader (else 404); the reader was
-not stopped from the web, the newest manifest the anchor vouches for lists the grant's id and hash, and the grant
-verifies against that manifest's identity key now, so it has not expired (else 403); 503 when the anchor does not vouch.
-Only the signed grant gives the groups and key epoch. Cursors are bound to the grant and never open for a credential,
-or back. Each grant has its own row budget.
+`/account/sealed/types`, `/sync-status`, `/samples` and `/samples/{uuid}` answer exactly as `/api/v1` does, in the same
+shape; the keys are the phone's wraps, with the grant id as `credentialId`. `/account/sealed/grant` gives the signed grant
+and the newest manifest, for the browser to check against the identity key it pinned. A sample page must name `fromUs`
+and `toUs`, at most 31 days apart (else 400): browser charts stop at 31 days. **The change feed is not served to
+browsers** (404): the data page, map and timeline read one day or one page by range, and charts at most 31 days. Only the
+optional sealed cache (W7) would need it, and asks for it when it comes.
+
+The server checks, in this order: a session (401); fewer than 30 refused checks for that session in the window (429); an
+account whose phone holds its keys (404, before anything else is told); a session at most 12 hours old (403); the three
+headers (400); a time within two minutes and a MAC under the grant's key (404, as for an unknown grant); the reader not
+stopped from the web, the newest manifest the anchor vouches for listing the grant's id and hash, and the grant verifying
+against that manifest's identity key now, so not expired (403); 503 when the anchor does not vouch. Every refusal after the
+account check counts against the session's budget. Only the signed grant gives the groups and key epoch. Cursors are bound
+to the grant and never open for a credential, or back. Each grant has its own row budget.
+
+**The 12-hour rule is session freshness.** A session's age is the time since its sign-in, which is a passkey today;
+should another sign-in method open a session, the same 12 hours apply to it.
 
 **Known limits.** A reset or account deletion removes the readers with the account's rows; a reset that keeps a phone
 chain leaves them, like the chain itself, until the recovery path.
