@@ -140,6 +140,16 @@ await foreach (var record in client.SamplesAsync("HKQuantityTypeIdentifierStepCo
 {
     // record.Status is Opened, Deleted, Unavailable or Refused; record.Payload is the JSON when Opened
 }
+```
+
+For Node and browsers, [`clients/typescript`](../clients/typescript) (`@zannagh/vitalstream-client`, not on npm yet)
+does the same with the same rules:
+
+```js
+const client = new VitalStreamClient("https://your-server", ApiCredential.parse(token), ReceiverKey.parse(key));
+for await (const record of client.samples("HKQuantityTypeIdentifierStepCount")) {
+  // record.status is "opened", "deleted", "unavailable" or "refused"; parsePayload(record) is the JSON when opened
+}
 ``` Keep the credential in an environment variable that a secret manager fills, and the private
 key in a file only you can read.
 
