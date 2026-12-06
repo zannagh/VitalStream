@@ -44,6 +44,21 @@ public sealed class ReaderAuthVectorTests
     }
 
     [Fact]
+    public void Refused_DoNotVerify()
+    {
+        var key = Vectors.Hex("key");
+        var entries = Vectors.GetProperty("refused").EnumerateArray().ToList();
+        Assert.NotEmpty(entries);
+        foreach (var entry in entries)
+        {
+            var message = ReaderAuthKey.Message(
+                entry.Text("method"), entry.Text("path_and_query"), Guid.Parse(entry.Text("grant_id")), long.Parse(entry.Text("time_ms"), CultureInfo.InvariantCulture));
+
+            Assert.False(ReaderAuthKey.Verify(key, message, entry.Hex("mac")), entry.Text("name"));
+        }
+    }
+
+    [Fact]
     public void SealedKey_OpensOnlyForItsAccountAndRequest()
     {
         using var pepper = Pepper.Create("test");
