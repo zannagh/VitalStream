@@ -50,7 +50,7 @@ public static class ContextEventText
                 return Device(device);
             }
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
         }
 
@@ -79,7 +79,7 @@ public static class ContextEventText
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
         }
 
@@ -114,7 +114,7 @@ public static class ContextEventText
                 : "other";
             return new LocationPoint(at, latitude, longitude, Accuracy(location), kind) { Activity = Activity(location), Speed = Speed(location) };
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
             return null;
         }

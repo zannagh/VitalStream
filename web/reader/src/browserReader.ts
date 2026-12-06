@@ -76,6 +76,24 @@ export class BrowserReader {
     }
   }
 
+  /**
+   * Every record of one type over [fromUs, toUs), page by page, opened in the Worker; `more` when there were more than
+   * `max` and the rest was left out.
+   */
+  async readAll(type: string, fromUs: number, toUs: number, max: number): Promise<{ records: OpenedRecord[]; more: boolean }> {
+    const records: OpenedRecord[] = [];
+    let cursor: string | null = null;
+    do {
+      const path = `/account/sealed/samples?type=${encodeURIComponent(type)}&fromUs=${fromUs}&toUs=${toUs}`
+        + `&limit=${SERIES_PAGE}${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`;
+      const page = (await this.json(path)) as { nextCursor?: string | null };
+      records.push(...(await this.#call({ op: "page", page })).records);
+      cursor = typeof page.nextCursor === "string" ? page.nextCursor : null;
+      if (records.length > max) return { records: records.slice(0, max), more: true };
+    } while (cursor !== null);
+    return { records, more: false };
+  }
+
   /** A sealed page (`/account/sealed/samples…`), opened in the Worker. */
   async read(path: string): Promise<OpenedRecord[]> {
     return (await this.#call({ op: "page", page: await this.json(path) })).records;
@@ -106,12 +124,13 @@ export class BrowserReader {
   }
 
   /**
-   * A signed read whose answer needs no opening, such as the type list. A 403 or 404 means the grant is not in force (or
-   * this browser's key is not the one the server knows): the reader closes and forgets its key for this account.
+   * A signed read whose answer needs no opening, such as the type list. When the server marks a refusal with
+   * "X-VS-Reader: forget" (the grant is gone, not in force or not this browser's), the reader closes and forgets its key
+   * for this account; any other error status, such as a 403 for a group the grant does not open, is a ReadFailedError.
    */
   async json(path: string): Promise<unknown> {
     const response = await this.fetcher.get(path);
-    if (response.status === 403 || response.status === 404) {
+    if (response.headers.get("X-VS-Reader") === "forget") {
       this.close();
       await this.env.store.clear(this.userId);
       throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
