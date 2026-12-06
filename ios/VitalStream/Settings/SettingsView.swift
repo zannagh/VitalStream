@@ -17,6 +17,7 @@ struct SettingsView: View {
                 host: record.server.host, fullURL: record.server.url.absoluteString,
                 identityKeyFingerprint: (try? FingerprintWords.words(for: record.identityKeyFingerprint))?
                     .joined(separator: " "))
+            BrowserReadersSection(serverOrigin: record.server.origin)
             AppLockSection(lock: AppServices.shared.lock)
             HealthPermissionSection(groups: groups, openSettings: openHealth, openFailed: healthOpenFailed)
             MobileDataSection()

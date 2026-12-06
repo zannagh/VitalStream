@@ -9,4 +9,6 @@ public enum KeyRole: String, Sendable {
     case queueSigning = "qsk"
     /// An identity key that only a phone holds, so its fingerprint never matches a server-made one.
     case phoneIdentity = "phone-ik"
+    /// A browser reader's X25519 key, shown as eight words on the web page and on the phone before approving it.
+    case browserReader = "browser-reader"
 }
