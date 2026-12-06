@@ -42,6 +42,12 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Refused secrets of one existing API credential (wrong, revoked or expired) per client and window.</summary>
     public const int CredentialFailuresPerWindow = 30;
 
+    /// <summary>
+    /// Sample rows a browser reader may ask for per minute: a chart reads up to 31 days at once (about 20,000 heart-rate
+    /// samples), so more than an API credential's budget, still bounded.
+    /// </summary>
+    public const int BrowserGrantRowsPerMinute = 60_000;
+
     /// <summary>Refused browser reader checks (bad grant id, MAC, time or a grant not in force) per session and window.</summary>
     public const int BrowserGrantFailuresPerWindow = 30;
 
@@ -104,6 +110,9 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Gets the per-credential failure limit; its keys are <see cref="CredentialAtClientKey"/>s.</summary>
     public ClientLimiter CredentialFailures { get; } = new(CredentialFailuresPerWindow, AccountWindow, MaxClients, time);
 
+    /// <summary>Gets the per-grant row budget of browser readers; its keys are <see cref="BrowserGrantKey"/>s.</summary>
+    public ClientLimiter BrowserGrantRows { get; } = new(BrowserGrantRowsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
+
     /// <summary>Gets the per-session limit of refused browser reader checks; its keys are <see cref="SessionKey"/>s.</summary>
     public ClientLimiter BrowserGrantFailures { get; } = new(BrowserGrantFailuresPerWindow, AccountWindow, MaxClients, time);
 
@@ -115,6 +124,9 @@ public sealed class IdentityLimiters(TimeProvider time)
 
     /// <summary>Gets the per-credential row budget; its keys are <see cref="CredentialKey"/>s.</summary>
     public ClientLimiter CredentialRows { get; } = new(CredentialRowsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
+
+    /// <summary>The limiter key of a browser reader grant, distinct from credential and session keys.</summary>
+    public static IReadOnlyList<string> BrowserGrantKey(Guid grantId) => ["browser-grant:" + grantId.ToString("N")];
 
     /// <summary>The limiter key of a signed-in session, distinct from credential, device, account and client address keys.</summary>
     public static IReadOnlyList<string> SessionKey(Guid sessionId) => ["session:" + sessionId.ToString("N")];

@@ -32,7 +32,7 @@ public static class PayloadSummary
                 && kind.ValueKind == JsonValueKind.String
                 && kind.GetString() is "series" or "seriesChunk";
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
             return false;
         }

@@ -3,5 +3,5 @@
 
 namespace VitalStream.Client.Api;
 
-/// <summary>A readable type that has samples, with its earliest start and latest end in microseconds.</summary>
-public sealed record TypeSpan(string Type, string Group, long EarliestStartUs, long LatestEndUs);
+/// <summary>A readable type that has samples, with its earliest start, latest end and newest sample's start in microseconds.</summary>
+public sealed record TypeSpan(string Type, string Group, long EarliestStartUs, long LatestEndUs, long LatestStartUs);

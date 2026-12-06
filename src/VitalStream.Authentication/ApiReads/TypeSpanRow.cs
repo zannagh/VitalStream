@@ -12,6 +12,8 @@ internal sealed class TypeSpanRow
 
     public long LatestEndUs { get; init; }
 
+    public long LatestStartUs { get; init; }
+
     public DateTimeOffset LatestUploadedAt { get; init; }
 
     public override string ToString() => nameof(TypeSpanRow);

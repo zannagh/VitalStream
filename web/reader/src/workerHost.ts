@@ -4,6 +4,7 @@
 import type { FromWorker, ToWorker } from "./protocol.js";
 import { IDLE_MS } from "./protocol.js";
 import { ReaderSession } from "./readerSession.js";
+import { buildSeries, entryOf, type SeriesEntry } from "./series.js";
 import type { ReaderStore } from "./readerStore.js";
 
 export interface WorkerEnv {
@@ -19,16 +20,41 @@ export interface WorkerEnv {
 export class WorkerHost {
   #session: ReaderSession | null = null;
   #timer: unknown = null;
+  // What each chart read's pages gave so far, by the read's id: numbers and reasons only, not the records. A read the page
+  // gave up (another type or range) is dropped and never mixes into another.
+  readonly #series = new Map<number, SeriesEntry[]>();
 
   constructor(private readonly env: WorkerEnv) {}
 
   async handle(message: ToWorker): Promise<void> {
+    if (message.op === "seriesDrop") {
+      this.#series.delete(message.read);
+      return;
+    }
     if (message.op === "lock") {
       this.#drop();
       this.env.close();
       return;
     }
     try {
+      if (message.op === "seriesPage") {
+        const entries = this.#series.get(message.read) ?? [];
+        this.#series.set(message.read, entries);
+        for (const record of await this.#page(message.page)) {
+          const entry = entryOf(record);
+          if (entry) entries.push(entry);
+        }
+        this.#touch();
+        this.env.post({ id: message.id, ok: true, records: [] });
+        return;
+      }
+      if (message.op === "seriesEnd") {
+        const series = buildSeries(this.#series.get(message.read) ?? [], message.query);
+        this.#series.delete(message.read);
+        this.#touch();
+        this.env.post({ id: message.id, ok: true, records: [], series });
+        return;
+      }
       const records = message.op === "open" ? await this.#open(message.userId, message.grant, message.manifest) : await this.#page(message.page);
       this.#touch();
       this.env.post({ id: message.id, ok: true, records });
@@ -61,6 +87,7 @@ export class WorkerHost {
   }
 
   #drop(): void {
+    this.#series.clear();
     this.#session?.wipe();
     this.#session = null;
     if (this.#timer !== null) this.env.clearTimer(this.#timer);

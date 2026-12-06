@@ -3,6 +3,7 @@
 import { fromBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
 import type { OpenedRecord } from "../../../clients/typescript/src/records/types.js";
 import type { FromWorker, ToWorker } from "./protocol.js";
+import type { SeriesAnswer, SeriesQuery } from "./series.js";
 import type { ReaderStore } from "./readerStore.js";
 import { type SignedFetchEnv, SignedFetcher } from "./signedFetch.js";
 
@@ -17,6 +18,24 @@ export interface ReaderEnv extends SignedFetchEnv {
   makeWorker: () => WorkerLike;
 }
 
+/** A signed read the server answered with an error status other than 403 or 404 (for example 401, 429 or 503). */
+export class ReadFailedError extends Error {
+  override name = "ReadFailedError";
+
+  constructor(readonly status: number) {
+    super(`The sealed read failed (${status}).`);
+  }
+}
+
+/** A chart range holds more samples than the browser reads at once; a shorter range is asked for. */
+export class SeriesTooLargeError extends Error {
+  override name = "SeriesTooLargeError";
+}
+
+/** The most samples one chart range reads: about a month of heart rate. */
+export const MAX_SERIES_ROWS = 50_000;
+const SERIES_PAGE = 500;
+
 /** The server could not be told to stop the reader; this browser forgot its key anyway. The devices page can stop it. */
 export class ForgetFailedError extends Error {
   override name = "ForgetFailedError";
@@ -29,8 +48,9 @@ export class ReaderClosedError extends Error {
 
 export class BrowserReader {
   #nextId = 1;
+  #nextRead = 1;
   #worker: WorkerLike | null;
-  readonly #waiting = new Map<number, { resolve: (records: OpenedRecord[]) => void; reject: (error: Error) => void }>();
+  readonly #waiting = new Map<number, { resolve: (message: { records: OpenedRecord[]; series?: SeriesAnswer }) => void; reject: (error: Error) => void }>();
 
   private constructor(
     private readonly env: ReaderEnv, private readonly fetcher: SignedFetcher, readonly userId: string, readonly grantId: string, worker: WorkerLike,
@@ -59,7 +79,42 @@ export class BrowserReader {
 
   /** A sealed page (`/account/sealed/samples…`), opened in the Worker. */
   async read(path: string): Promise<OpenedRecord[]> {
-    return this.#call({ op: "page", page: await this.json(path) });
+    return (await this.#call({ op: "page", page: await this.json(path) })).records;
+  }
+
+  /**
+   * A chart's series of one type over a range (at most 31 days, the server refuses longer): each page of samples, read
+   * signed, goes to the Worker as it arrives, which keeps only its numbers and sums them up at the end. Throws
+   * SeriesTooLargeError past MAX_SERIES_ROWS samples.
+   */
+  async series(query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
+    const read = this.#nextRead++;
+    try {
+      return await this.#series(read, query, signal);
+    } finally {
+      // Whatever ended the read, its pages leave the Worker; a finished read's are gone already.
+      this.#worker?.postMessage({ op: "seriesDrop", read });
+    }
+  }
+
+  async #series(read: number, query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
+    let cursor: string | null = null;
+    let rows = 0;
+    do {
+      signal?.throwIfAborted();
+      const path = `/account/sealed/samples?type=${encodeURIComponent(query.type)}&fromUs=${query.fromUs}&toUs=${query.beforeUs}`
+        + `&limit=${SERIES_PAGE}${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`;
+      const page = (await this.json(path)) as { records?: unknown[]; nextCursor?: string | null };
+      rows += page.records?.length ?? 0;
+      if (rows > MAX_SERIES_ROWS) throw new SeriesTooLargeError("The range holds too many samples.");
+      signal?.throwIfAborted();
+      await this.#call({ op: "seriesPage", read, page });
+      cursor = typeof page.nextCursor === "string" ? page.nextCursor : null;
+    } while (cursor !== null);
+    signal?.throwIfAborted();
+    const answer = (await this.#call({ op: "seriesEnd", read, query })).series;
+    if (!answer) throw new Error("The Worker gave no series.");
+    return answer;
   }
 
   /**
@@ -73,7 +128,7 @@ export class BrowserReader {
       await this.env.store.clear(this.userId);
       throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
     }
-    if (!response.ok) throw new Error(`The sealed read failed (${response.status}).`);
+    if (!response.ok) throw new ReadFailedError(response.status);
     return response.json();
   }
 
@@ -101,7 +156,10 @@ export class BrowserReader {
     if (status !== 204 && status !== 404) throw new ForgetFailedError(`The server did not stop the reader (${status}).`);
   }
 
-  #call(message: { op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }): Promise<OpenedRecord[]> {
+  #call(
+    message: { op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }
+      | { op: "seriesPage"; read: number; page: unknown } | { op: "seriesEnd"; read: number; query: SeriesQuery },
+  ): Promise<{ records: OpenedRecord[]; series?: SeriesAnswer }> {
     const worker = this.#worker;
     if (!worker) return Promise.reject(new ReaderClosedError("The reader was closed."));
     const id = this.#nextId++;
@@ -118,7 +176,7 @@ export class BrowserReader {
     }
     const waiting = this.#waiting.get(message.id);
     this.#waiting.delete(message.id);
-    if (message.ok) waiting?.resolve(message.records);
+    if (message.ok) waiting?.resolve(message);
     else waiting?.reject(new ReaderClosedError(message.error));
   }
 }

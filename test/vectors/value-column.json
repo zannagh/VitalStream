@@ -234,6 +234,48 @@
    "payload": "{\"value\":1,\"unit\":\"<b>\"}",
    "value": "1 <b>",
    "content": "{\"value\":1,\"unit\":\"<b>\"}"
+  },
+  {
+   "name": "a lone surrogate in the unit",
+   "payload": "{\"value\":3,\"unit\":\"\\ud800\"}",
+   "value": "No number",
+   "content": "{\"value\":3,\"unit\":\"\\ud800\"}"
+  },
+  {
+   "name": "a lone surrogate in the kind",
+   "payload": "{\"kind\":\"\\udc00\",\"series\":{\"count\":1,\"chunks\":1}}",
+   "value": "No number",
+   "content": "{\"kind\":\"\\udc00\",\"series\":{\"count\":1,\"chunks\":1}}"
+  },
+  {
+   "name": "a lone surrogate in a member's type",
+   "payload": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"\\ud800\",\"value\":1}]}",
+   "value": "No number",
+   "content": "{\"kind\":\"correlation\",\"members\":[{\"type\":\"\\ud800\",\"value\":1}]}"
+  },
+  {
+   "name": "a pair of surrogates in the unit",
+   "payload": "{\"value\":3,\"unit\":\"\\ud83d\\ude00\"}",
+   "value": "3 😀",
+   "content": "{\"value\":3,\"unit\":\"\\ud83d\\ude00\"}"
+  },
+  {
+   "name": "nesting 64 deep",
+   "payload": "{\"value\":4,\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+   "value": "4",
+   "content": "{\"value\":4,\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+  },
+  {
+   "name": "nesting 65 deep",
+   "payload": "{\"value\":4,\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+   "value": "No number",
+   "content": "{\"value\":4,\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+  },
+  {
+   "name": "a series nesting 65 deep",
+   "payload": "{\"kind\":\"series\",\"series\":{\"count\":1,\"chunks\":1},\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+   "value": "No number",
+   "content": "{\"kind\":\"series\",\"series\":{\"count\":1,\"chunks\":1},\"deep\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
   }
  ],
  "times": [

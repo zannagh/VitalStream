@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guard, MESSAGES, rowCells, samplesPath, start } from "../../src/VitalStream.Web/wwwroot/js/sealed/data.js";
-import { FakeElement, installDom } from "./fake-dom.mjs";
+import { sealedSource, SourceError } from "../../src/VitalStream.Web/wwwroot/js/chart/source.js";
+import { FakeElement, fakeFrame, installDom } from "./fake-dom.mjs";
 
 installDom();
 const STEPS = "HKQuantityTypeIdentifierStepCount";
@@ -14,10 +15,11 @@ function ui() {
   return { root: Object.assign(new FakeElement("section"), { dataset: { userId: "u1" } }), ...parts };
 }
 
-function reader({ types = [{ type: STEPS, latestEndUs: 1796000000000000 }], records = [], fail = null } = {}) {
+function reader({ types = [{ type: STEPS, latestEndUs: 1796100000000000, latestStartUs: 1796000000000000 }], records = [], fail = null } = {}) {
   const asked = [];
   return {
-    asked, closed: 0,
+    asked, closed: 0, charted: [],
+    series: async function (query) { this.charted.push(query); return { mode: "raw", points: [], buckets: [], omitted: {}, fromUs: query.fromUs, beforeUs: query.beforeUs }; },
     json: async (path) => { asked.push(path); if (fail) throw fail; return { types }; },
     read: async (path) => { asked.push(path); return records; },
     close() { this.closed++; },
@@ -49,6 +51,7 @@ test("an approved browser shows the newest day of a common type; markup in a pay
   await start(parts, { start: async (userId) => (assert.equal(userId, "u1"), r) }, document);
 
   assert.equal(parts.type.value, STEPS);
+  // The newest sample's start, not its end, picks the day.
   assert.equal(parts.day.value, "2026-11-30");
   assert.equal(r.asked[1], samplesPath(STEPS, "2026-11-30", 1));
   assert.equal(parts.rows.children.length, 1);
@@ -89,4 +92,40 @@ test("the lock broadcast and a page restored from the back-forward cache clear w
   assert.equal(parts.rows.children.length, 1);
   win.fire("pageshow", { persisted: true });
   assert.equal(parts.rows.children.length, 0);
+});
+
+test("the chart asks the reader for the shown type and days, and refuses open or longer ranges", async () => {
+  const parts = ui();
+  const frame = fakeFrame();
+  parts.explorer = frame.root;
+  const r = reader({ records: [opened('{"value":3}')] });
+  await start(parts, { start: async () => r }, document);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  assert.deepEqual(r.charted, [{ type: STEPS, fromUs: 1795996800000000, beforeUs: 1796083200000000 }]);
+  const source = sealedSource({ reader: r, type: () => STEPS });
+  for (const range of [{ fromUs: null, beforeUs: 1 }, { fromUs: 0, beforeUs: 31 * 86_400_000_000 + 1 }]) {
+    await assert.rejects(source(range), (error) => error instanceof SourceError && error.status === 416);
+  }
+  const ended = sealedSource({ reader: { series: async () => { throw Object.assign(new Error(), { name: "ReaderClosedError" }); } }, type: () => STEPS });
+  await assert.rejects(ended({ fromUs: 0, beforeUs: 1 }), (error) => error.status === 410);
+});
+
+test("a lock before the reader opened still empties the page once it has", async () => {
+  const { guard: listen } = await import("../../src/VitalStream.Web/wwwroot/js/sealed/data.js");
+  const closer = { page: null, closed: false, clear() { this.closed = true; this.page?.clear(); } };
+  const channels = [];
+  listen(closer, new FakeElement("window"), class { constructor() { channels.push(this); } });
+  channels[0].onmessage();
+  const parts = ui();
+  closer.page = await start(parts, { start: async () => reader({ records: [opened('{"value":2}')] }) }, document);
+  if (closer.closed) closer.page?.clear();
+  assert.deepEqual([parts.rows.children.length, parts.status.textContent], [0, MESSAGES.closed]);
+});
+
+test("the chart keeps the server's status: 401 and 429 reach the explorer", async () => {
+  for (const status of [401, 429]) {
+    const failing = sealedSource({ reader: { series: async () => { throw Object.assign(new Error(), { name: "ReadFailedError", status }); } }, type: () => STEPS });
+    await assert.rejects(failing({ fromUs: 0, beforeUs: 1 }), (error) => error.status === status);
+  }
 });

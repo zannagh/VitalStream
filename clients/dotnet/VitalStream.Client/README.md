@@ -97,3 +97,15 @@ that anyone holding the group's key sealed, such as another receiver or an agent
 webhook proves only that VitalStream sent the message.
 
 See `docs/webhooks.md` and `docs/api.md` in the repository for the formats.
+
+## Changes
+
+### 0.2.0 (next release)
+
+- **Breaking:** `TypeSpan` gains `LatestStartUs`, the start of the type's newest sample, as a fifth positional
+  parameter, because `GET /api/v1/types` now answers it. Code that reads `TypeSpan` is unaffected; code that constructs
+  one itself (in tests, for example) must pass the new value.
+
+### 0.1.0
+
+- First release.
