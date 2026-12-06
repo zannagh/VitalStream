@@ -3,5 +3,5 @@
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>A browser's request, key and secret, as its QR shows them.</summary>
-internal sealed record BrowserApproval(Guid RequestId, byte[] PublicKey, byte[] Secret);
+/// <summary>A browser's request, key and secret, as its QR shows them, and the secret its reads are signed with.</summary>
+internal sealed record BrowserApproval(Guid RequestId, byte[] PublicKey, byte[] Secret, byte[] AuthSecret);

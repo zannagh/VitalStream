@@ -54,7 +54,7 @@ public sealed class BrowserGrantIntake(BoundContextFactory contexts, ManifestAnc
         var now = time.GetUtcNow();
         if (head is not null)
         {
-            await BrowserGrantSweep.RunAsync(context, head.Pin, now, cancellationToken);
+            await BrowserGrantSweep.RunAsync(context, head.Pin, cancellationToken);
         }
 
         var request = await context.BrowserReaderRequests.SingleOrDefaultAsync(r => r.Id == upload.RequestId, cancellationToken);
@@ -109,7 +109,7 @@ public sealed class BrowserGrantIntake(BoundContextFactory contexts, ManifestAnc
     {
         context.BrowserGrants.Add(new BrowserGrantRow
         {
-            Id = grant.GrantId, UserId = userId, RequestId = request.Id, Signed = upload.Grant!,
+            Id = grant.GrantId, UserId = userId, RequestId = request.Id, Signed = upload.Grant!, SealedAuthKey = request.SealedAuthKey,
             Groups = [.. grant.Groups.Select(g => g.Group)], CreatedAt = now,
             ExpiresAt = DateTimeOffset.FromUnixTimeMilliseconds(grant.ExpiresAtMs),
         });

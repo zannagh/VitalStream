@@ -23,6 +23,12 @@ public sealed class BrowserReaderRequest
 
     public DateTimeOffset ExpiresAt { get; set; }
 
+    /// <summary>
+    /// Gets or sets the key the browser signs its sealed reads with, sealed under the instance pepper (<c>ReaderAuthKey</c>);
+    /// derived from a secret the browser sent once. Null on requests made before reads were signed.
+    /// </summary>
+    public byte[]? SealedAuthKey { get; set; }
+
     /// <summary>Gets or sets the grant that answered the request; null while it waits.</summary>
     public Guid? GrantId { get; set; }
 }
