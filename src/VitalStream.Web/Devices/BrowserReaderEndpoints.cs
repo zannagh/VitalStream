@@ -19,6 +19,7 @@ public static class BrowserReaderEndpoints
         account.MapGet("/browser-readers/requests/{id:guid}", RequestStatusAsync);
         account.MapGet("/browser-readers", ListAsync);
         account.MapDelete("/browser-readers/{id:guid}", StopAsync);
+        account.MapPut("/browser-readers/{id:guid}/cache", CacheAsync);
     }
 
     private static async Task<IResult> RequestAsync(
@@ -78,6 +79,23 @@ public static class BrowserReaderEndpoints
         }
 
         return await grants.StopAsync(user.UserId!.Value, id, cancellationToken) == BrowserStopOutcome.Stopped ? Results.NoContent() : Results.NotFound();
+    }
+
+    // The owner's setting: may this reader keep a sealed cache in its browser? 204, or 404 for no such running reader.
+    private static async Task<IResult> CacheAsync(
+        Guid id, BrowserCacheBody? body, RequestUser user, BrowserReaderGrants grants, TimeProvider time, CancellationToken cancellationToken)
+    {
+        if (Refusal(user, time) is { } refused)
+        {
+            return refused;
+        }
+
+        if (body?.On is not { } on)
+        {
+            return Results.BadRequest();
+        }
+
+        return await grants.SetCacheAsync(user.UserId!.Value, id, on, cancellationToken) == BrowserCacheOutcome.Set ? Results.NoContent() : Results.NotFound();
     }
 
     // 401 without a session, 403 for one older than the 12 hours; null when the request may go on.

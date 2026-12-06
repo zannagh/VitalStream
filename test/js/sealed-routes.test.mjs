@@ -44,8 +44,20 @@ test("a cut listing: each series is read whole, the routes are marked incomplete
     },
   };
   const day = await readRoutes(reader, { fromUs: 0, beforeUs: 100 }, ["HKWorkoutRouteTypeIdentifier"]);
-  assert.deepEqual(asked.map(([, from, to, max]) => [from, to, max]), [[-86_400_000_000, 100, 600], [10, 11, 65]]);
+  assert.deepEqual(asked.map(([, from, to, max]) => [from, to, max]), [[-86_400_000_000, 100, 5000], [10, 11, 65]]);
   assert.deepEqual([day.routes.length, day.routes[0].points.length, day.incomplete], [1, 1, true]);
   assert.equal(seriesOf(Array.from({ length: MAX_SERIES + 1 }, (_, i) => ({ startUs: i, endUs: 50 })), 0).more, true);
   assert.equal((await readRoutes(reader, { fromUs: 0, beforeUs: 100 }, [])).routes.length, 0);
+});
+
+test("the listing is kept newest first, as the server lists it: past 600 records the oldest is left out", async () => {
+  const chunk = (n, startUs) => ({ status: "opened", record: { type: "x", startUs, endUs: startUs + 5, uuid: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` },
+    payload: new TextEncoder().encode(`{"kind":"seriesChunk","chunk":{"series":"00000000-0000-4000-8000-${String(n).padStart(12, "0")}","index":0,"points":[[0,1,2]]}}`) });
+  // 601 one-record series, oldest first as the sealed pages give them: the newest 600 are kept, so the oldest (at 0) is
+  // left out, and of those the oldest eight series are read, as the server does.
+  const records = Array.from({ length: 601 }, (_, i) => chunk(i + 1, i * 10));
+  const reader = { readAll: async (_, fromUs, toUs) => ({ records: toUs - fromUs === 1 ? records.filter((r) => r.record.startUs === fromUs) : records, more: false }) };
+  const day = await readRoutes(reader, { fromUs: 0, beforeUs: 10_000 }, ["HKWorkoutRouteTypeIdentifier"]);
+  assert.deepEqual(day.routes.map((r) => r.startUs), [10, 20, 30, 40, 50, 60, 70, 80]);
+  assert.equal(day.incomplete, true);
 });

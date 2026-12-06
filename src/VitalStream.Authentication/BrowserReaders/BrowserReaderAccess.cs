@@ -77,7 +77,7 @@ public sealed class BrowserReaderAccess(BoundContextFactory contexts, ManifestAn
 
         var reader = new SealedReader(grantId, userId, (int)grant.KeyEpoch, SealedReaderKind.BrowserGrant);
         var groups = grant.Groups.Select(g => TypeGroupNames.Parse(g.Group)).ToList();
-        return new BrowserAccess(BrowserAccessOutcome.Granted, new ApiReadAccess(reader, groups), row.Signed, head.Row.Signed);
+        return new BrowserAccess(BrowserAccessOutcome.Granted, new ApiReadAccess(reader, groups), row.Signed, head.Row.Signed, row.CacheOn);
     }
 
     public override string ToString() => nameof(BrowserReaderAccess);

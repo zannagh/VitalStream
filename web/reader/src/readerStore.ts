@@ -1,5 +1,6 @@
 // What the browser keeps between visits, in IndexedDB: its key pair and signing key as CryptoKeys it cannot export, the
-// request and grant it belongs to, and the identity key it pinned. No group key, record or plaintext is ever stored.
+// request and grant it belongs to, and the identity key it pinned. No group key or plaintext is ever stored; sealed records
+// only in the cache (cacheStore.ts), when the owner turned it on for this browser.
 
 export interface StoredReader {
   userId: string;
@@ -24,6 +25,25 @@ export interface ReaderStore {
 
 export const DATABASE = "vs-reader";
 const STORE = "reader";
+/** Version 2 adds the sealed cache's stores; every opener asks for this version, so none meets a newer one. */
+const VERSION = 2;
+
+/** Opens the reader's database, creating whatever stores it lacks. */
+export function openReaderDatabase(factory: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(DATABASE, VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(STORE)) database.createObjectStore(STORE);
+      if (!database.objectStoreNames.contains("cache-records")) {
+        database.createObjectStore("cache-records").createIndex("range", ["userId", "type", "startUs"]);
+      }
+      if (!database.objectStoreNames.contains("cache-state")) database.createObjectStore("cache-state");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("The reader store did not open."));
+  });
+}
 
 /** The IndexedDB store, usable from the page and from the Worker alike, keyed by account id. */
 export class IndexedDbReaderStore implements ReaderStore {
@@ -55,7 +75,7 @@ export class IndexedDbReaderStore implements ReaderStore {
   }
 
   async #run(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest): Promise<unknown> {
-    const database = await this.#open();
+    const database = await openReaderDatabase(this.factory);
     try {
       return await new Promise((resolve, reject) => {
         const transaction = database.transaction(STORE, mode);
@@ -67,15 +87,6 @@ export class IndexedDbReaderStore implements ReaderStore {
     } finally {
       database.close();
     }
-  }
-
-  #open(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-      const request = this.factory.open(DATABASE, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error ?? new Error("The reader store did not open."));
-    });
   }
 }
 

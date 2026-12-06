@@ -115,5 +115,17 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// A changes cursor at the account's newest change now, without reading what came before: a sealed cache in a browser
+    /// starts here, after reading its ranges whole, and later reads only what changed since.
+    /// </summary>
+    public async Task<string> ChangesStartAsync(ApiReadAccess access, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        var now = time.GetUtcNow().ToUnixTimeSeconds();
+        var newest = await ApiReadScope.RunAsync(contexts, access.Reader.UserId, SampleQueries.NewestChangeAsync, cancellationToken);
+        return cursors.SealChanges(access.Reader, newest, now);
+    }
+
     public override string ToString() => nameof(ApiSampleReader);
 }
