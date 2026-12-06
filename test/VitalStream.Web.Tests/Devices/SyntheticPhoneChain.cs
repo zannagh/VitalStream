@@ -6,10 +6,11 @@ using NSec.Cryptography;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.PhoneKeys;
+using VitalStream.Crypto.ReaderGrants;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>A made-up phone that signs manifests for one account: one identity key, one phone, three groups, no grants.</summary>
+/// <summary>A made-up phone that signs manifests and browser grants for one account: one identity key, one phone, three groups.</summary>
 internal sealed class SyntheticPhoneChain : IDisposable
 {
     private readonly Key identity = SigningKeys.Create();
@@ -28,11 +29,26 @@ internal sealed class SyntheticPhoneChain : IDisposable
         groups = [.. new[] { "activity", "sleep", "vitals" }.Select(g => new ManifestGroupKey(g, 1, X25519PublicKey()))];
     }
 
+    /// <summary>Gets the groups the manifests list, all at group epoch 1.</summary>
+    public IReadOnlyList<ManifestGroupKey> Groups => groups;
+
     /// <summary>The account's first manifest, signed at <paramref name="atMs"/>.</summary>
     public byte[] Genesis(long atMs) => Sign(1, atMs, [], KeyChange.Genesis);
 
     /// <summary>The manifest after <paramref name="previous"/>, with the same keys.</summary>
     public byte[] Next(byte[] previous, long counter, long atMs) => Sign(counter, atMs, SHA256.HashData(previous), KeyChange.None);
+
+    /// <summary>The manifest after <paramref name="previous"/>, with the same keys, listing <paramref name="grants"/> (signed grants).</summary>
+    public byte[] Next(byte[] previous, long counter, long atMs, params byte[][] grants) => Sign(
+        counter,
+        atMs,
+        SHA256.HashData(previous),
+        KeyChange.None,
+        [.. grants.Select(g => new ManifestGrant(BrowserGrantVerifier.Verify(g, userId, SigningKeys.PublicKeyBytes(identity), atMs).GrantId, SHA256.HashData(g)))
+            .OrderBy(g => g.GrantId.ToString("N"), StringComparer.Ordinal)]);
+
+    /// <summary>A grant signed by this phone's identity key.</summary>
+    public byte[] SignGrant(BrowserGrant grant) => BrowserGrantSigner.Sign(grant, identity);
 
     /// <summary>The time correction after <paramref name="previous"/>: the same content, signed at <paramref name="atMs"/>.</summary>
     public byte[] Correction(byte[] previous, long counter, long atMs) =>
@@ -58,7 +74,7 @@ internal sealed class SyntheticPhoneChain : IDisposable
         return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
     }
 
-    private byte[] Sign(long counter, long atMs, byte[] previousHash, KeyChange change) => PhoneManifestSigner.Sign(
+    private byte[] Sign(long counter, long atMs, byte[] previousHash, KeyChange change, List<ManifestGrant>? grants = null) => PhoneManifestSigner.Sign(
         new PhoneManifest(
             userId,
             1,
@@ -72,6 +88,6 @@ internal sealed class SyntheticPhoneChain : IDisposable
             phone.PhoneId,
             [phone],
             groups,
-            []),
+            grants ?? []),
         identity);
 }

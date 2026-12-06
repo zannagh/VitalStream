@@ -25,7 +25,7 @@ public sealed class TypeGroupNameTests
             .ToList();
         var cryptoNames = Vs1TypeGroups.Groups.Order(StringComparer.Ordinal).ToList();
 
-        Assert.Equal(5, columns.Count);
+        Assert.Equal(6, columns.Count);
         Assert.All(columns, column =>
         {
             var converter = column.GetTypeMapping().Converter!;
