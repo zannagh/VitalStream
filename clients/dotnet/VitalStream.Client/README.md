@@ -3,6 +3,20 @@
 Client for the VitalStream API and webhooks. Records arrive sealed (suite VS1); this package opens them with your own
 private key, which never leaves your machine.
 
+## Install
+
+The package is on GitHub Packages, which needs a token even for reading: a GitHub personal access token (classic) with
+the `read:packages` scope. Keep it in an environment variable, not in a file you commit.
+
+```sh
+dotnet nuget add source https://nuget.pkg.github.com/zannagh/index.json \
+  --name vitalstream --username YOUR_GITHUB_USER --password "$GITHUB_PACKAGES_TOKEN" --store-password-in-clear-text
+dotnet add package VitalStream.Client --version 0.1.0
+```
+
+`--store-password-in-clear-text` is needed on macOS and Linux, where NuGet cannot encrypt the password; the token ends
+up in your user-level `NuGet.Config`, so use a token that can only read packages.
+
 ## Reading with an API credential
 
 ```csharp

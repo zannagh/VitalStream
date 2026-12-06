@@ -2,7 +2,22 @@
 
 Client for the VitalStream API and webhooks in Node 20.19+ and browsers. Records arrive sealed (suite VS1);
 this package opens them with your own private key, which never leaves your machine. Pure JavaScript cryptography
-(`@noble/curves`, `@noble/ciphers`, `@noble/hashes`, pinned), no Node built-ins, ESM only. Not on npm yet.
+(`@noble/curves`, `@noble/ciphers`, `@noble/hashes`, pinned), no Node built-ins, ESM only.
+
+## Install
+
+The package is on GitHub Packages, which needs a token even for reading: a GitHub personal access token (classic) with
+the `read:packages` scope. Point the `@zannagh` scope at that registry in your project's or user's `.npmrc`, and
+read the token from an environment variable instead of writing it into a file you commit:
+
+```ini
+@zannagh:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_PACKAGES_TOKEN}
+```
+
+```sh
+npm install @zannagh/vitalstream-client@0.1.0
+```
 
 ## Reading with an API credential
 

@@ -1,9 +1,20 @@
 {
   "name": "@zannagh/vitalstream-client",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Client for the VitalStream API and webhooks: webhook signature checks and opening of VS1-sealed records with your own private key, in Node and browsers.",
   "license": "MIT",
-  "private": true,
+  "homepage": "https://github.com/zannagh/VitalStream/tree/main/clients/typescript#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zannagh/VitalStream.git",
+    "directory": "clients/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/zannagh/VitalStream/issues"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.19"
