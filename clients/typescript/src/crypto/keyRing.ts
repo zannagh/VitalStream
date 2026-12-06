@@ -59,21 +59,29 @@ export class KeyRing {
     const k = object(keys);
     const groups = openGroups(k, privateKey, userId, credentialId);
     try {
-      const opened = new Map<string, OpenedDataKey>();
-      for (const sealed of list(k?.dataKeys)) {
-        const d = object(sealed);
-        const [id, group, epoch] = [uuid(d?.id), text(d?.group), whole(d?.groupEpoch)];
-        const groupKey = group !== null && epoch !== null ? groups.get(`${group}/${epoch}`) : undefined;
-        const key = id && groupKey ? openDataKey(d, userId, groupKey) : null;
-        if (id && key) {
-          wipe(opened.get(id)?.key);
-          opened.set(id, key);
-        }
-      }
-      return new KeyRing(userId, groups.size, opened);
+      return KeyRing.withGroupKeys(k, groups, userId);
     } finally {
       wipe(...groups.values());
     }
+  }
+
+  /**
+   * Opens the data keys with group keys opened elsewhere, by "group/epoch" (a browser reader's Worker opens them with a
+   * key it cannot export). The group keys stay the caller's: they are neither kept nor wiped here.
+   */
+  static withGroupKeys(keys: unknown, groups: ReadonlyMap<string, Uint8Array>, userId: string): KeyRing {
+    const opened = new Map<string, OpenedDataKey>();
+    for (const sealed of list(object(keys)?.dataKeys)) {
+      const d = object(sealed);
+      const [id, group, epoch] = [uuid(d?.id), text(d?.group), whole(d?.groupEpoch)];
+      const groupKey = group !== null && epoch !== null ? groups.get(`${group}/${epoch}`) : undefined;
+      const key = id && groupKey ? openDataKey(d, userId, groupKey) : null;
+      if (id && key) {
+        wipe(opened.get(id)?.key);
+        opened.set(id, key);
+      }
+    }
+    return new KeyRing(userId, groups.size, opened);
   }
 
   get(id: string): OpenedDataKey | undefined {

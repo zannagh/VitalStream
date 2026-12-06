@@ -42,7 +42,7 @@ export class SealedRecordOpener {
     if (items.length === 0) return [];
     const ring = this.#ring(keys);
     try {
-      return items.map((record) => openOne(ring, record));
+      return items.map((record) => openRecord(ring, record));
     } finally {
       ring?.dispose();
     }
@@ -63,7 +63,8 @@ export class SealedRecordOpener {
   }
 }
 
-function openOne(ring: KeyRing | null, record: unknown): OpenedRecord {
+/** Opens one record with the keys of its bundle; a record the ring cannot open comes back refused. */
+export function openRecord(ring: KeyRing | null, record: unknown): OpenedRecord {
   const r = object(record);
   if (r === null) return { record: null, status: "refused", payload: null };
   const sealed = r as unknown as SealedRecord;

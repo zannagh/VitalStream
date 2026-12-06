@@ -1,0 +1,26 @@
+{
+  "name": "vitalstream-web-reader",
+  "private": true,
+  "description": "The browser reader of VitalStream's web pages: a key the browser cannot export, a Worker that opens sealed records, signed reads. Built into src/VitalStream.Web/wwwroot/reader.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node scripts/test.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}
