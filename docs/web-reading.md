@@ -250,11 +250,12 @@ Every other account keeps the passphrase pages unchanged.
   empties the table and the type list and closes the reader.
 - **Charts.** The data page's chart explorer gets its series from `sealedSource` instead of the server: the browser
   reader reads the type's samples over the range page by page, signed, at most 50,000, and hands each page to its Worker
-  as it arrives; the Worker keeps only each record's time and number and at the end sums them up as the server does for
+  as it arrives, under the read's own id; the Worker keeps only each record's time and number and at the end sums them up as the server does for
   passphrase accounts (every number as a point up to 3,000, else at most 600 buckets of minimum, maximum and mean; read
   newest first, ties by uuid, the newest number's unit wins, others are counted). The shared vector
   `test/vectors/series-buckets.json` holds the bucketing, with C# `SeriesBucketing` as the reference. A refusal keeps its
-  status: 401 clears the chart, 429 asks to wait a minute. Ranges longer than 31 days or open-ended are
+  status: 401 clears the chart, 429 asks to wait a minute. Choosing another type or range aborts the read under way: it
+  stops before its next page, and the Worker drops what it had of it, so two reads never mix. Ranges longer than 31 days or open-ended are
   refused before anything is read, with "Select a range of at most 31 days"; an ended approval clears the chart. A
   browser grant has its own row budget of 60,000 samples a minute, enough for a month of heart rate.
 - **Location (`/context`).** The server renders a day form, a `<template>` of the map's frame (`MapFrame`, shared with

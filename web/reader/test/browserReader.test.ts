@@ -5,7 +5,7 @@ import { BrowserReader, ForgetFailedError, MAX_SERIES_ROWS, ReaderClosedError, S
 import type { FromWorker, ToWorker } from "../src/protocol.js";
 import { MemoryReaderStore } from "../src/readerStore.js";
 import { WorkerHost } from "../src/workerHost.js";
-import { account, NOW, subtle, USER } from "./fixtures.js";
+import { account, NOW, page, subtle, USER } from "./fixtures.js";
 
 // A Worker that runs the real host in this thread, on the same store.
 function worker(store: MemoryReaderStore): WorkerLike {
@@ -112,4 +112,31 @@ test("reader: a 403 without the forget mark (a group the grant does not open) ke
   assert.ok(reader);
   await assert.rejects(reader.read("/account/sealed/samples?type=a&fromUs=0&toUs=1"), (error: Error & { status?: number }) => error.name === "ReadFailedError" && error.status === 403);
   assert.ok(await s.store.load(USER));
+});
+
+test("reader: switching the chart mid-read stops the old read, and the new one sees only its own samples", async () => {
+  const s = await setUp({});
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  s.env.fetch = (async (target: string) => {
+    if (target.startsWith("/account/sealed/grant")) return grantView(s.a)();
+    const old = target.includes("fromUs=0&");
+    if (old && target.includes("cursor=")) await held;
+    const values = old ? (target.includes("cursor=") ? ['{"value":2}'] : ['{"value":1}']) : ['{"value":7}'];
+    return Response.json({ ...page(s.a, "activity", values), nextCursor: old && !target.includes("cursor=") ? "next" : null });
+  }) as typeof fetch;
+  const reader = await BrowserReader.start(s.env, USER);
+  assert.ok(reader);
+
+  const stop = new AbortController();
+  const first = reader.series({ type: "HKQuantityTypeIdentifierStepCount", fromUs: 0, beforeUs: 10 }, stop.signal);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  stop.abort();
+  const second = await reader.series({ type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1, beforeUs: 10 });
+  release();
+
+  await assert.rejects(first, (error: Error) => error.name === "AbortError");
+  assert.deepEqual(second.points.map((p) => p.value), [7]);
+  const again = await reader.series({ type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1, beforeUs: 10 });
+  assert.deepEqual(again.points.map((p) => p.value), [7]);
 });
