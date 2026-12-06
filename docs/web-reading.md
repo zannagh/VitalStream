@@ -1,8 +1,9 @@
 # Reading in the browser with phone-held keys
 
-Status: the grant format below is fixed, and the server (C#) and the TypeScript client read and check it. Nothing makes,
-stores or serves a grant yet, and no account uses one. Accounts whose keys the server holds keep reading through the
-passphrase, exactly as before.
+Status: the grant format is fixed, and the server (C#) and the TypeScript client read and check it. The server takes
+approval requests and grants and lets the owner stop a browser from the web; it serves no sealed reads yet, and no
+account uses a grant. Every endpoint below answers 404 to accounts whose keys the server holds: they keep reading
+through the passphrase, exactly as before.
 
 Once the phone holds an account's keys ([phone-keys.md](phone-keys.md)), the server cannot open records for the web pages
 any more. Instead a browser makes its own X25519 key, the phone approves it, and the phone wraps the chosen group keys to
@@ -34,9 +35,9 @@ the grant as `(grant id, SHA-256 of signed)` in field 16. `body` is `canon` of:
 | 4 | grant id | 16 | Not all zero |
 | 5 | `"browser"` | 7 | The kind; no other kind exists yet |
 | 6 | `"read"` | 4 | The access; no other access exists |
-| 7 | key epoch | 8 | ≥ 1, the manifest's key epoch the wraps were made under |
+| 7 | key epoch | 8 | 1 to 2^53 − 1, the manifest's key epoch the wraps were made under |
 | 8 | receiver public key | 32 | X25519, canonical and not of small order |
-| 9 | groups: (name, group epoch 8), repeated | | Known names, strictly ascending, epoch ≥ 1, at least one |
+| 9 | groups: (name, group epoch 8), repeated | | Known names, strictly ascending, epoch 1 to 2^53 − 1, at least one |
 | 10 | request id | 16 | Not all zero; the approval request the phone answered |
 | 11 | issued at, unix ms | 8 | ≥ 1 |
 | 12 | expires at, unix ms | 8 | After issued at, at most 90 days after it |
@@ -54,6 +55,9 @@ Both languages check in this order and give the same reason:
 4. Lifetime: expires after issued, at most 90 days (`bad_lifetime`).
 5. Clock: issued at most a day ahead (`clock_ahead`), and not yet expired (`expired`).
 
+Epochs stop at 2^53 − 1 so every language holds them exactly as a number. Since a grant may be signed up to a day ahead
+of the verifier's clock and run 90 days, a verifier can honour it for up to 91 days from its own clock.
+
 The caller then matches what it expects: the browser its own grant id and public key, the server the request, the
 manifest's key epoch and listed group epochs, and the grant's hash in the newest manifest.
 
@@ -64,6 +68,32 @@ credential id: HPKE with `info = canon("VS1", "receiver-wrap", user_id, wrap_id,
 So a sealed read answers in the API's shape (`keys` and `records`) and the TypeScript client opens it unchanged. The
 browser also checks that each opened group key belongs to the public key the manifest lists for that group and epoch, so
 a server cannot slip it a key of its own.
+
+## The server
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `POST /account/browser-readers/requests` | Browser, signed in with a passkey within 12 hours | `{publicKey, secretHash}` (base64) gives `{requestId, state, expiresAtMs}`. Open 15 minutes, at most 5 waiting per account (429 beyond); 400 for a key of small order |
+| `GET /account/browser-readers/requests/{id}` | Browser | `pending`, `granted` with the grant id, or `expired` |
+| `POST /sync/v1/browser-grants` | Phone | `{requestId, secret, grant, wraps: [{wrapId, group, groupEpoch, enc, ciphertext}]}`, after the change 0 manifest that lists the grant |
+| `GET /sync/v1/browser-grants`, `GET /account/browser-readers` | Phone, devices page | The account's browser readers: id, groups, times, `stoppedAt` |
+| `DELETE /account/browser-readers/{id}` | Devices page, "Forget this browser" | Stops a reader (204, also again) |
+
+The phone's post is taken under the account's row lock, against the pin of the newest manifest the anchor vouches for
+(503 otherwise). It is refused with 409 and a reason, and nothing is stored, unless: the secret hashes to the request's
+and the request is open (`unknown_request`); the grant verifies (the reasons above); it answers that request for that
+browser key (`other_request`); its key epoch and every group epoch are the manifest's (`key_epoch`, `group_epoch`); the
+manifest lists its id and hash (`not_listed`); there is one wrap per group at its epoch (`wraps`); its ids are new
+(`id_taken`); and the account has fewer than 32 readers (`too_many`). The same grant sent again for an answered request
+is accepted; another one is `answered`. A missing field or a wrong size is 400. The owner gets a notice.
+
+**Stopping from the web** carries no proof from the phone, so it only takes rights away: the wraps are deleted, the
+server serves nothing for the grant again, and a notice asks the owner to sign its removal on the phone, which sees
+`stoppedAt` in its list. Only the signed grant counts for access, never the other columns.
+
+**Known limits.** A reset or account deletion removes the readers with the account's rows; a reset that keeps a phone
+chain leaves them, like the chain itself, until the recovery path. A grant the phone left out of a newer manifest stays
+listed until a sweep removes it; sealed reads will check the manifest each time.
 
 ## Test vectors
 

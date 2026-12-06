@@ -46,5 +46,10 @@ public partial class VitalStreamDbContext
         model.Entity<AppleAccount>().OwnedBy(
             nameof(AppleAccount.UserId),
             e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<BrowserReaderRequest>().OwnedBy(
+            nameof(BrowserReaderRequest.UserId),
+            e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<BrowserGrantRow>().OwnedBy(nameof(BrowserGrantRow.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<BrowserGrantWrap>().OwnedBy(nameof(BrowserGrantWrap.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
     }
 }

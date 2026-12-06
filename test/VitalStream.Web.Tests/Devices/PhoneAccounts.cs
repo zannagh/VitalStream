@@ -19,7 +19,14 @@ internal static class PhoneAccounts
     /// </summary>
     public static async Task<(Guid UserId, SyntheticPhone Phone)> WithoutManifestAsync(IdentityHost host)
     {
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await WithBrowserAsync(host);
+        return (userId, phone);
+    }
+
+    /// <summary><see cref="WithoutManifestAsync"/>, with the signed-in browser that paired the phone.</summary>
+    public static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone)> WithBrowserAsync(IdentityHost host)
+    {
+        var (userId, browser, phone) = await PairedAsync(host);
         await SetAuthorityAsync(host, userId, KeyAuthority.Phone);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         await anchors.StartCheck;
@@ -30,7 +37,7 @@ internal static class PhoneAccounts
         anchors.BeginReset(userId);
         anchors.FinishReset(userId, now);
         Assert.True(anchors.RecordPhoneOptIn(userId, now));
-        return (userId, phone);
+        return (userId, browser, phone);
     }
 
     public static async Task SetAuthorityAsync(IdentityHost host, Guid userId, KeyAuthority authority)
