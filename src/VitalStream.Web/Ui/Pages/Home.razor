@@ -1,4 +1,5 @@
 @page "/"
+@using VitalStream.Core.Entities
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject KeyVault Vault
@@ -24,10 +25,10 @@
 else
 {
     <ul class="tiles" role="list">
-        <li><a href="/data"><strong>Data</strong><span class="meta">@(unlocked ? "Charts of what your phones uploaded" : "Encrypted until you unlock it")</span></a></li>
+        <li><a href="/data"><strong>Data</strong><span class="meta">@DataTile</span></a></li>
         <li><a href="/context"><strong>Location</strong><span class="meta">Where you were, day by day</span></a></li>
         <li><a href="/devices"><strong>Phones</strong><span class="meta">@(phones switch { 0 => "None paired yet", 1 => "1 paired", _ => phones + " paired" })</span></a></li>
-        @if (!unlocked)
+        @if (!unlocked && !phoneKeyed)
         {
             <li class="tile-action"><a href="/unlock"><strong>Unlock your data</strong><span class="meta">With your passphrase, for this session</span></a></li>
         }
@@ -71,6 +72,7 @@ else
     private string name = string.Empty;
     private bool needsSetup;
     private bool unlocked;
+    private bool phoneKeyed;
     private int phones;
     private string? error;
 
@@ -88,10 +90,17 @@ else
         await using var context = await Contexts.CreateDbContextAsync();
         var account = await context.Users.AsNoTracking().SingleAsync();
         (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
+        phoneKeyed = account.KeyAuthority == KeyAuthority.Phone && account.Manifest is null;
+        needsSetup &= !phoneKeyed;
         unlocked = Viewer is { UserId: { } userId, SessionId: { } sessionId } && Vault.IsUnlocked(sessionId, userId);
         phones = await context.Devices.CountAsync(d => d.RevokedAt == null);
         feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);
     }
+
+    // An account whose phone holds the keys has no passphrase to unlock with: a browser the phone approved reads it.
+    private string DataTile => phoneKeyed ? "Read in a browser your phone approved"
+        : unlocked ? "Charts of what your phones uploaded"
+        : "Encrypted until you unlock it";
 
     private async Task MarkReadAsync()
     {
