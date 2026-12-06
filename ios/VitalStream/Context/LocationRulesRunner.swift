@@ -8,7 +8,10 @@ import VitalStreamKit
 /// A stored preset that does not decode is Battery saver too, which removes a region left from it.
 @MainActor
 final class LocationRulesRunner {
-    private let regions = DepartureRegionMonitor()
+    private let regions = DepartureRegionKeeper(
+        open: { await CLRegionMonitorHandle.open() },
+        isSet: { ContextSettings.regionSet },
+        storeSet: { ContextSettings.regionSet = $0 })
     private let session = ActivitySessionUpdates()
     private let power = PowerConditions()
     private let ticker = RulesTicker()
