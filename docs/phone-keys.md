@@ -64,7 +64,7 @@ The fingerprint of a phone-held IK uses the role `phone-ik`, so it never matches
 | 13 | signing phone's id | 16 | Must be the listed phone |
 | 14 | phones: (id 16, X25519 sealing key 32, Ed25519 upload key 32) | 88 | Exactly one |
 | 15 | groups: (name, epoch 8, X25519 key 32), repeated | | Known names, ascending, epoch ≥ 1 |
-| 16 | grants: (id 16, SHA-256 of the signed grant 32), repeated | | Ids ascending, hashes distinct, at most 256 |
+| 16 | grants: (id 16, SHA-256 of the signed grant 32), repeated | | Ids ascending, hashes distinct, at most 256; grants in [web-reading.md](web-reading.md) |
 
 Fields 14 to 16 are themselves `canon` lists; their sizes include the 2-byte lengths. Every public key must be canonical and
 not of small order. No signing key and no sealing key may appear twice.

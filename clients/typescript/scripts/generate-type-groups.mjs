@@ -21,6 +21,9 @@ const text = [
   ...lines,
   "});",
   "",
+  "/** Every key group, also those that no type belongs to yet. */",
+  `export const GROUPS: readonly string[] = Object.freeze(${JSON.stringify(Object.keys(groups).sort())});`,
+  "",
 ].join("\n");
 fs.writeFileSync(target, text);
 console.log(`${entries.length} types`);
