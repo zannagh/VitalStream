@@ -13,7 +13,8 @@ namespace VitalStream.Client;
 
 /// <summary>
 /// Reads your data with an API credential and opens it with the credential's private key. The server never sees that
-/// key. A 429 is retried with a growing delay; every other failure throws <see cref="VitalStreamApiException"/>.
+/// key. A 429 is retried with a growing delay. Every failure throws <see cref="VitalStreamApiException"/> (status 0 when
+/// there was no answer, with the network error inside), except a cancellation, which stays an <see cref="OperationCanceledException"/>.
 /// </summary>
 public sealed class VitalStreamClient
 {
@@ -56,7 +57,7 @@ public sealed class VitalStreamClient
     public async Task<RecordPage> GetSamplePageAsync(
         string type, long? fromUs = null, long? toUs = null, int? limit = null, string? cursor = null, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(type);
+        ArgumentException.ThrowIfNullOrWhiteSpace(type);
         var path = Query("samples", ("type", type), ("fromUs", Text(fromUs)), ("toUs", Text(toUs)), ("limit", Text(limit)), ("cursor", cursor));
         var page = await transport.GetAsync(path, ClientJsonContext.Default.SamplePageBody, cancellationToken).ConfigureAwait(false);
         return new RecordPage(opener.Open(page.Keys, page.Records), page.NextCursor);
