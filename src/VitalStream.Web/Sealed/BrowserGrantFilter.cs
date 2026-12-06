@@ -17,9 +17,11 @@ namespace VitalStream.Web.Sealed;
 /// order: a session (401); fewer than <see cref="IdentityLimiters.BrowserGrantFailuresPerWindow"/> refused checks for it
 /// (429); an account whose phone holds its keys (404, before anything else is told); a session at most
 /// <see cref="BrowserReaderPolicy.MaxSignInAge"/> old (403); the grant id, time and MAC headers (400); a time within
-/// <see cref="MaxSkew"/> of the server's and a MAC under the grant's signing key over the method, the request target as
-/// sent, the grant id and that time (404, as for an unknown grant); a grant in force (403); 503 when the anchor does not
-/// vouch for the manifest. Every refusal after the account check counts against the session's budget.
+/// <see cref="MaxSkew"/> of the server's (else 401 with the server's time in <see cref="ServerTimeHeader"/> and the body,
+/// so a browser with a wrong clock can sign again; it says nothing about the grant and is not counted); a MAC under the
+/// grant's signing key over the method, the request target as sent, the grant id and that time (404, as for an unknown
+/// grant); a grant in force (403); 503 when the anchor does not vouch for the manifest. Every other refusal after the
+/// account check counts against the session's budget.
 /// </summary>
 public sealed class BrowserGrantFilter : IEndpointFilter
 {
@@ -28,6 +30,8 @@ public sealed class BrowserGrantFilter : IEndpointFilter
     public const string TimeHeader = "X-VS-Time";
 
     public const string AuthHeader = "X-VS-Auth";
+
+    public const string ServerTimeHeader = "X-VS-Server-Time";
 
     public static readonly TimeSpan MaxSkew = TimeSpan.FromMinutes(2);
 
@@ -66,9 +70,11 @@ public sealed class BrowserGrantFilter : IEndpointFilter
             return Refuse(limiters, budget, StatusCodes.Status400BadRequest);
         }
 
-        if (Math.Abs(now.ToUnixTimeMilliseconds() - timeMs) > (long)MaxSkew.TotalMilliseconds)
+        var nowMs = now.ToUnixTimeMilliseconds();
+        if (Int128.Abs((Int128)nowMs - timeMs) > (long)MaxSkew.TotalMilliseconds)
         {
-            return Refuse(limiters, budget, StatusCodes.Status404NotFound);
+            http.Response.Headers[ServerTimeHeader] = nowMs.ToString(CultureInfo.InvariantCulture);
+            return Results.Json(new ServerTimeView(nowMs), statusCode: StatusCodes.Status401Unauthorized);
         }
 
         var message = ReaderAuthKey.Message(http.Request.Method, Target(http), grantId, timeMs);

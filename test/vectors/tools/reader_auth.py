@@ -33,11 +33,34 @@ def signed(name, method, path, grant=GRANT, at=AT):
             "message": message.hex(), "mac": hmac.new(KEY, message, hashlib.sha256).hexdigest()}
 
 
+def refused(name, method="GET", path="/account/sealed/types", grant=GRANT, at=AT, mac=None):
+    """A request whose MAC must not verify for the fields given."""
+    return {"name": name, "method": method, "path_and_query": path, "grant_id": str(grant), "time_ms": str(at), "mac": mac.hex()}
+
+
+def mac_of(method="GET", path="/account/sealed/types", grant=GRANT, at=AT, key=KEY):
+    return hmac.new(key, canon("VS1", "reader-request", method, path, grant, at), hashlib.sha256).digest()
+
+
+REFUSED = [
+    refused("MAC of another path", path="/account/sealed/sync-status", mac=mac_of()),
+    refused("MAC of another query", path="/account/sealed/samples?type=a&fromUs=0&toUs=2", mac=mac_of(path="/account/sealed/samples?type=a&fromUs=0&toUs=1")),
+    refused("MAC of the unescaped query", path="/account/sealed/samples?cursor=a%2Bb", mac=mac_of(path="/account/sealed/samples?cursor=a+b")),
+    refused("MAC of another method", method="DELETE", mac=mac_of()),
+    refused("MAC of another grant", grant=uuid.UUID("00000000-0000-4000-8000-0000000000b2"), mac=mac_of()),
+    refused("MAC of another time", at=AT + 1, mac=mac_of()),
+    refused("MAC under the key of another request", mac=mac_of(key=derive(SECRET, USER, uuid.UUID("00000000-0000-4000-8000-0000000000c2")))),
+    refused("MAC one byte short", mac=mac_of()[:-1]),
+    refused("MAC with one bit changed", mac=bytes([mac_of()[0] ^ 1]) + mac_of()[1:]),
+]
+
+
 write("reader-auth.json", {
     "description": "A browser reader's request signing, see docs/web-reading.md. key = HKDF-SHA256(secret, salt = empty, "
                    "info = canon(\"VS1\", \"reader-auth\", user_id, request_id), 32); message = canon(\"VS1\", "
                    "\"reader-request\", method, path_and_query, grant_id, time_ms) with path_and_query exactly as sent; "
-                   "mac = HMAC-SHA256(key, message). The server accepts time_ms within 120000 of its clock.",
+                   "mac = HMAC-SHA256(key, message). The server accepts time_ms within 120000 of its clock. Each refused entry's "
+                   "mac must not verify under key for its own fields.",
     "secret": SECRET.hex(),
     "user_id": str(USER),
     "request_id": str(REQUEST),
@@ -52,4 +75,5 @@ write("reader-auth.json", {
         signed("another grant", "GET", "/account/sealed/types", grant=uuid.UUID("00000000-0000-4000-8000-0000000000b2")),
         signed("another time", "GET", "/account/sealed/types", at=AT + 1),
     ],
+    "refused": REFUSED,
 })
