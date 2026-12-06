@@ -9,6 +9,12 @@ key wraps, key manifests, write-queue items and fingerprint words.
 Not part of suite VS1: for each writable quantity type, the unit of the write catalogue and the unit the phone stores
 an uploaded sample in. The data page shows the stored one. Tests on both sides check the file.
 
+## Value column (`value-column.json`)
+
+Not part of suite VS1: what the data page's value and stored-content columns, its times and its type names show, written
+by `test/vectors/tools/value_column.mjs`. The server's pages are the reference: the C# tests check every entry against
+them, and the browser's port (`wwwroot/js/sealed`) is tested against the same file.
+
 ## Context locations (`vs1/context-location.json`)
 
 The exact plaintext the phone seals for each location source, padded to 448 bytes, with its type and group, and the
