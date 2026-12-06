@@ -1,11 +1,18 @@
 // The page's side of a browser reader: signed reads go out, sealed answers go to the Worker, opened records come back.
-// The page never holds a group key. close() ends the Worker; the lock broadcast and leaving the page call it.
+// The page never holds a group key. close() ends the Worker; the lock broadcast and leaving the page call it. When the
+// owner lets this browser keep a sealed cache, ranges read whole come from it the next time (rangePages.ts).
 import { fromBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
 import type { OpenedRecord } from "../../../clients/typescript/src/records/types.js";
+import type { CacheStore } from "./cacheStore.js";
 import type { FromWorker, ToWorker } from "./protocol.js";
+import { rangePages, syncCache } from "./rangePages.js";
+import { ReadFailedError } from "./readFailedError.js";
 import type { ReaderStore } from "./readerStore.js";
+import { SealedCache } from "./sealedCache.js";
 import type { SeriesAnswer, SeriesQuery } from "./series.js";
 import { type SignedFetchEnv, SignedFetcher } from "./signedFetch.js";
+
+export { ReadFailedError } from "./readFailedError.js";
 
 export interface WorkerLike {
   postMessage(message: ToWorker): void;
@@ -16,18 +23,8 @@ export interface WorkerLike {
 export interface ReaderEnv extends SignedFetchEnv {
   store: ReaderStore;
   makeWorker: () => WorkerLike;
-}
-
-/**
- * A signed read the server answered with an error status it did not mark with "X-VS-Reader: forget": for example 401,
- * 403 for a group the grant does not open, 423, 429 or 503. The reader keeps its key.
- */
-export class ReadFailedError extends Error {
-  override name = "ReadFailedError";
-
-  constructor(readonly status: number) {
-    super(`The sealed read failed (${status}).`);
-  }
+  /** Where a sealed cache is kept; without one this browser never keeps one. */
+  cache?: CacheStore;
 }
 
 /** A chart range holds more samples than the browser reads at once; a shorter range is asked for. */
@@ -37,7 +34,6 @@ export class SeriesTooLargeError extends Error {
 
 /** The most samples one chart range reads: about a month of heart rate. */
 export const MAX_SERIES_ROWS = 50_000;
-const SERIES_PAGE = 500;
 
 /** The server could not be told to stop the reader; this browser forgot its key anyway. The devices page can stop it. */
 export class ForgetFailedError extends Error {
@@ -54,6 +50,10 @@ export class BrowserReader {
   #nextRead = 1;
   /** The groups the signed grant opens, as the Worker checked it (not as the server says). */
   groups: readonly string[] = [];
+  /** Whether the owner lets this browser keep a sealed cache, as the server says. */
+  cacheOn = false;
+  #cache: SealedCache | null = null;
+  #synced: Promise<void> | null = null;
   #worker: WorkerLike | null;
   readonly #waiting = new Map<number, { resolve: (message: { records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[] }) => void; reject: (error: Error) => void }>();
 
@@ -74,9 +74,10 @@ export class BrowserReader {
     if (!stored?.grantId) return null;
     const reader = new BrowserReader(env, new SignedFetcher(env, stored.authKey, stored.grantId), userId, stored.grantId, env.makeWorker());
     try {
-      const view = (await reader.json("/account/sealed/grant")) as { grant: string; manifest: string };
+      const view = (await reader.json("/account/sealed/grant")) as { grant: string; manifest: string; cache?: unknown };
       const opened = await reader.#call({ op: "open", userId, grant: fromBase64(view.grant), manifest: fromBase64(view.manifest) });
       reader.groups = opened.groups ?? [];
+      await reader.#useCache(view.cache === true);
       return reader;
     } catch (error) {
       reader.close();
@@ -90,15 +91,10 @@ export class BrowserReader {
    */
   async readAll(type: string, fromUs: number, toUs: number, max: number): Promise<{ records: OpenedRecord[]; more: boolean }> {
     const records: OpenedRecord[] = [];
-    let cursor: string | null = null;
-    do {
-      const path = `/account/sealed/samples?type=${encodeURIComponent(type)}&fromUs=${fromUs}&toUs=${toUs}`
-        + `&limit=${SERIES_PAGE}${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`;
-      const page = (await this.json(path)) as { nextCursor?: string | null };
+    for await (const page of rangePages((path) => this.json(path), await this.#ready(), type, fromUs, toUs)) {
       records.push(...(await this.#call({ op: "page", page })).records);
-      cursor = typeof page.nextCursor === "string" ? page.nextCursor : null;
       if (records.length > max) return { records: records.slice(0, max), more: true };
-    } while (cursor !== null);
+    }
     return { records, more: false };
   }
 
@@ -123,23 +119,58 @@ export class BrowserReader {
   }
 
   async #series(read: number, query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
-    let cursor: string | null = null;
     let rows = 0;
-    do {
-      signal?.throwIfAborted();
-      const path = `/account/sealed/samples?type=${encodeURIComponent(query.type)}&fromUs=${query.fromUs}&toUs=${query.beforeUs}`
-        + `&limit=${SERIES_PAGE}${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`;
-      const page = (await this.json(path)) as { records?: unknown[]; nextCursor?: string | null };
+    signal?.throwIfAborted();
+    for await (const page of rangePages((path) => this.json(path), await this.#ready(), query.type, query.fromUs, query.beforeUs)) {
       rows += page.records?.length ?? 0;
       if (rows > MAX_SERIES_ROWS) throw new SeriesTooLargeError("The range holds too many samples.");
       signal?.throwIfAborted();
       await this.#call({ op: "seriesPage", read, page });
-      cursor = typeof page.nextCursor === "string" ? page.nextCursor : null;
-    } while (cursor !== null);
-    signal?.throwIfAborted();
+      signal?.throwIfAborted();
+    }
     const answer = (await this.#call({ op: "seriesEnd", read, query })).series;
     if (!answer) throw new Error("The Worker gave no series.");
     return answer;
+  }
+
+  /**
+   * The owner's setting for this browser's sealed cache (needs a fresh session). Off drops what the cache holds here at once;
+   * on starts it at the next read. Returns the server's status.
+   */
+  async setCache(on: boolean): Promise<number> {
+    const status = (await this.env.fetch(`/account/browser-readers/${encodeURIComponent(this.grantId)}/cache`, {
+      method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }),
+    })).status;
+    if (status === 204) await this.#useCache(on);
+    return status;
+  }
+
+  // Opens this account's cache when the owner lets this browser keep one, else drops whatever it holds here.
+  async #useCache(on: boolean): Promise<void> {
+    this.cacheOn = on;
+    this.#synced = null;
+    const store = this.env.cache;
+    if (!store) return;
+    try {
+      this.#cache = on ? await SealedCache.open(store, this.userId, this.grantId) : null;
+      if (!on) await store.drop(this.userId);
+    } catch {
+      this.#cache = null;
+    }
+  }
+
+  // The cache, brought up to date once per page; null when there is none or it could not be (then reads go to the server).
+  async #ready(): Promise<SealedCache | null> {
+    const cache = this.#cache;
+    if (!cache) return null;
+    this.#synced ??= syncCache((path) => this.json(path), cache).catch(async (error: unknown) => {
+      if (error instanceof ReaderClosedError) throw error;
+      this.#cache = null;
+      // The owner turned the cache off meanwhile: what it held goes.
+      if (error instanceof ReadFailedError && error.status === 404) await this.env.cache?.drop(this.userId).catch(() => undefined);
+    });
+    await this.#synced;
+    return this.#cache;
   }
 
   /**
@@ -152,6 +183,7 @@ export class BrowserReader {
     if (!response.ok && response.headers.get("X-VS-Reader") === "forget") {
       this.close();
       await this.env.store.clear(this.userId);
+      await this.env.cache?.drop(this.userId).catch(() => undefined);
       throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
     }
     if (!response.ok) throw new ReadFailedError(response.status);
@@ -178,6 +210,7 @@ export class BrowserReader {
       status = (await this.env.fetch(`/account/browser-readers/${encodeURIComponent(this.grantId)}`, { method: "DELETE", credentials: "same-origin" })).status;
     } finally {
       await this.env.store.clear(this.userId);
+      await this.env.cache?.drop(this.userId).catch(() => undefined);
     }
     if (status !== 204 && status !== 404) throw new ForgetFailedError(`The server did not stop the reader (${status}).`);
   }

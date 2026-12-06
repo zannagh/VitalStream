@@ -39,4 +39,10 @@ public sealed class BrowserGrantRow
     /// the server serves nothing for it from then on.
     /// </summary>
     public DateTimeOffset? StoppedAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the owner lets this browser keep a sealed copy of what it read (docs/web-reading.md): only then is
+    /// the change feed served to it. Off unless the owner turns it on; it gives the reader nothing a range read would not.
+    /// </summary>
+    public bool CacheOn { get; set; }
 }

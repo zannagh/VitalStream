@@ -167,9 +167,9 @@ A session cookie alone must read nothing, not even whether a grant exists. So th
 `/account/sealed/types`, `/sync-status`, `/samples` and `/samples/{uuid}` answer exactly as `/api/v1` does, in the same
 shape; the keys are the phone's wraps, with the grant id as `credentialId`. `/account/sealed/grant` gives the signed grant
 and the newest manifest, for the browser to check against the identity key it pinned. A sample page must name `fromUs`
-and `toUs`, at most 31 days apart (else 400): browser charts stop at 31 days. **The change feed is not served to
-browsers** (404): the data page, map and timeline read one day or one page by range, and charts at most 31 days. Only the
-optional sealed cache (W7) would need it, and asks for it when it comes.
+and `toUs`, at most 31 days apart (else 400): browser charts stop at 31 days. **The change feed is served only to
+a browser whose owner turned its sealed cache on** (else 404, see below): the data page, map and timeline read one day or
+one page by range, and charts at most 31 days.
 
 The server checks, in this order: a session (401); fewer than 30 refused checks for that session in the window (429); an
 account whose phone holds its keys (404, before anything else is told); a session at most 12 hours old (403); the three
@@ -185,6 +185,31 @@ stolen stale cookie sees no reader and no request.
 
 **The 12-hour rule is session freshness.** A session's age is the time since its sign-in, which is a passkey today;
 should another sign-in method open a session, the same 12 hours apply to it.
+
+### Sealed cache (owner setting, off by default)
+
+The owner can let one approved browser keep a sealed copy of what it read, so a later visit loads only what changed. It
+is a setting of that browser reader on the server (`browser_grants.cache_on`), off unless turned on, set from the data
+page of that browser (`PUT /account/browser-readers/{id}/cache` with `{"on": true|false}`, a sign-in of the last 12
+hours; 404 for a stopped or unknown reader). `/account/sealed/grant` says whether it is on.
+
+- **Only then the feed.** `/account/sealed/changes` (the API's change feed, same shape and limits) and
+  `/account/sealed/changes/start` (a cursor at the account's newest change, so the browser never reads the history
+  before it) answer only a reader with the setting on; any other gets 404, as before. The feed gives the reader nothing
+  a range read of its groups would not.
+- **What is kept.** Sealed records exactly as the server sent them, with the data key each names and the page's group
+  wraps, in the reader's IndexedDB database (`cache-records`, `cache-state`, version 2), per account and bound to the
+  grant id and key epoch: another grant or a new epoch starts the cache over. No plaintext, no group key. Location and
+  device records are never kept, so the context switch stays in force. Types and times are visible to whoever uses the
+  computer's account; the setting's text says so.
+- **When it is used.** A range is served from the cache only once it was read whole from the server (`rangePages.ts`);
+  what the cache held of it before is dropped first, and a read cut short or aborted leaves it not held. Once per page
+  the reader applies what changed since its cursor: deletions leave, stored records in ranges held replace their copies.
+  A cursor too old (410, after 29 days) starts the cache over; a 404 (the owner turned it off) drops it; any other
+  error leaves this page reading from the server.
+- **When it goes.** Turning the setting off, forgetting the reader, a refusal marked to forget, the lock broadcast and
+  sign-out (the whole database) delete it.
+- The IndexedDB code path is checked in a browser only; the tests run the same rules on an in-memory store.
 
 **Forgetting the key.** The browser forgets its reader key only on refusals (non-2xx answers) the grant check marks
 with `X-VS-Reader: forget` (an account whose phone does not hold the keys, an unknown grant, a wrong MAC, a grant not in

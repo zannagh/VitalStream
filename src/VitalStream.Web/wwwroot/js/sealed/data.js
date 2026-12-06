@@ -3,6 +3,7 @@
 // shown goes when the data closes (the lock broadcast) and when the page comes back from the back-forward cache.
 import { createExplorer } from "../chart/explorer.js";
 import { sealedSource } from "../chart/source.js";
+import { cacheSetting } from "./cache.js";
 import { contentText, timeText, valueText } from "./format.js";
 import { typeName } from "./typeNames.js";
 
@@ -65,6 +66,7 @@ export async function start(ui, api, doc) {
     return null;
   }
   const page = new SealedDataPage(ui, reader, doc, say);
+  cacheSetting(ui, reader);
   await page.loadTypes();
   return page;
 }
@@ -180,7 +182,8 @@ if (root) {
   // The page's own parts are "sealed-…": the chart inside it has parts of its own (status, table, …).
   const part = (name) => root.querySelector(`[data-part="sealed-${name}"]`);
   const ui = { root, status: part("status"), form: part("form"), type: part("type"), day: part("day"), days: part("days"),
-    title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]") };
+    title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]"),
+    cache: part("cache"), cacheOn: part("cache-on"), cacheStatus: part("cache-status") };
   // The clears listen before anything is read, so a lock while the reader opens still empties the page.
   const closer = { page: null, closed: false, clear() { this.closed = true; this.page?.clear(); } };
   guard(closer, globalThis, globalThis.BroadcastChannel);
