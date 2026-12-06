@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { MemorySeenDeliveries, ReceiverKey, WebhookReceiver, WebhookRejectedError, WebhookSecret } from "../src/index.js";
 import { load, utf8 } from "./vectors.js";
 
@@ -70,4 +72,31 @@ test("replay protection is on without a store, and a finished message is a repea
 test("records of another account are refused", () => {
   const received = receiver({ userId: crypto.randomUUID() }).receive(headers(), body());
   assert.deepEqual(received.records.map((r) => r.status), ["refused", "refused", "refused", "deleted"]);
+});
+
+const sign = (text: string, deliveryId: string) => {
+  const secret = WebhookSecret.parse(vector.secret);
+  const bytes = new TextEncoder().encode(text);
+  const mac = hmac(sha256, secret.signingKey(), new Uint8Array([...new TextEncoder().encode(`${deliveryId}.${vector.timestamp}.`), ...bytes]));
+  return { bytes, signature: `v1=${Buffer.from(mac).toString("hex")}` };
+};
+
+test("a body that names another message than the header is refused, though signed", () => {
+  const other = crypto.randomUUID();
+  const { bytes, signature } = sign(vector.body.replace(vector.deliveryId, other), vector.deliveryId);
+  assert.throws(() => receiver().receive({ ...headers(), "x-vitalstream-signature": signature }, bytes), rejection("malformed"));
+});
+
+test("a replay reaches no second receiver that shares the store", () => {
+  const seen = new MemorySeenDeliveries(() => signedAt);
+  const firstReceiver = receiver({ seen });
+  firstReceiver.complete(firstReceiver.receive(headers(), body()));
+  const replay = receiver({ seen }).receive(headers(), body());
+  assert.equal(replay.isRepeat, true);
+  assert.deepEqual(replay.records, []);
+});
+
+test("a body that is not JSON is refused without its text", () => {
+  const { bytes, signature } = sign("not json Zcanaryq8", vector.deliveryId);
+  assert.throws(() => receiver().receive({ ...headers(), "x-vitalstream-signature": signature }, bytes), (e: unknown) => rejection("malformed")(e) && !String((e as Error).message).includes("Zcanaryq8"));
 });

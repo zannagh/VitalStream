@@ -65,7 +65,10 @@ export class KeyRing {
         const [id, group, epoch] = [uuid(d?.id), text(d?.group), whole(d?.groupEpoch)];
         const groupKey = group !== null && epoch !== null ? groups.get(`${group}/${epoch}`) : undefined;
         const key = id && groupKey ? openDataKey(d, userId, groupKey) : null;
-        if (id && key) opened.set(id, key);
+        if (id && key) {
+          wipe(opened.get(id)?.key);
+          opened.set(id, key);
+        }
       }
       return new KeyRing(userId, groups.size, opened);
     } finally {
@@ -94,8 +97,12 @@ function openGroups(k: Record<string, unknown> | null, privateKey: Uint8Array, u
     try {
       const info = canon("VS1", "receiver-wrap", uuidBytes(userId), uuidBytes(wrapId), uuidBytes(credentialId), epoch, group, groupEpoch);
       const key = hpkeOpen(privateKey, enc, info, ciphertext);
-      if (key.length === KEY_LENGTH) groups.set(`${group}/${groupEpoch}`, key);
-      else wipe(key);
+      if (key.length === KEY_LENGTH) {
+        wipe(groups.get(`${group}/${groupEpoch}`));
+        groups.set(`${group}/${groupEpoch}`, key);
+      } else {
+        wipe(key);
+      }
     } catch {
       // A group key that does not open leaves its records refused.
     }

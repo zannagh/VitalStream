@@ -75,8 +75,15 @@ function checked(key: Uint8Array): Uint8Array {
   return key;
 }
 
-const labeledExtract = (suite: Uint8Array, salt: Uint8Array, label: string, ikm: Uint8Array): Uint8Array =>
-  extract(sha256, concat(VERSION, suite, utf8(label), ikm), salt);
+// The labeled input holds the Diffie-Hellman result or a secret: it is overwritten once used.
+function labeledExtract(suite: Uint8Array, salt: Uint8Array, label: string, ikm: Uint8Array): Uint8Array {
+  const labeled = concat(VERSION, suite, utf8(label), ikm);
+  try {
+    return extract(sha256, labeled, salt);
+  } finally {
+    wipe(labeled);
+  }
+}
 
 const labeledExpand = (suite: Uint8Array, prk: Uint8Array, label: string, info: Uint8Array, length: number): Uint8Array =>
   expand(sha256, prk, concat(new Uint8Array([length >> 8, length & 0xff]), VERSION, suite, utf8(label), info), length);
