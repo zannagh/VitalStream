@@ -8,17 +8,17 @@ using VitalStream.Crypto.PhoneKeys;
 namespace VitalStream.Authentication.BrowserReaders;
 
 /// <summary>
-/// Removes browser readers that can never read again: expired ones, and ones the newest vouched manifest no longer lists
-/// (the phone removed them, after a stop from the web or on its own). A reader stopped from the web stays while the
-/// manifest still lists it, so the phone sees it and signs its removal. Wraps go with their grant.
+/// Removes browser readers the newest vouched manifest no longer lists: the phone removed them, after a stop from the web,
+/// at expiry or on its own. A reader the manifest still lists stays, stopped or expired, with its last use, so the phone
+/// and the devices page still show it until the phone signs its removal. Wraps go with their grant.
 /// </summary>
 internal static class BrowserGrantSweep
 {
     /// <summary>Runs in the caller's transaction, against the pin the anchor vouched for.</summary>
-    public static async Task RunAsync(VitalStreamDbContext context, PhoneManifestPin pin, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task RunAsync(VitalStreamDbContext context, PhoneManifestPin pin, CancellationToken cancellationToken)
     {
         var listed = pin.Grants.Select(g => g.GrantId).ToList();
-        await context.BrowserGrants.Where(g => g.ExpiresAt <= now || !listed.Contains(g.Id)).ExecuteDeleteAsync(cancellationToken);
+        await context.BrowserGrants.Where(g => !listed.Contains(g.Id)).ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>The readers that count against <see cref="BrowserReaderPolicy.MaxGrants"/>: neither stopped nor expired.</summary>

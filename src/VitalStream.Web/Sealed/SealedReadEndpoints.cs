@@ -10,10 +10,15 @@ namespace VitalStream.Web.Sealed;
 /// <summary>
 /// <c>/account/sealed</c>: the API's sealed reads for a browser reader (docs/web-reading.md), with the session cookie and
 /// the grant id in <see cref="BrowserGrantFilter.GrantHeader"/> instead of a credential. Answers have the <c>/api/v1</c>
-/// shape; the keys are the phone's wraps to the browser key, under the grant id. Each grant has its own row budget.
+/// shape; the keys are the phone's wraps to the browser key, under the grant id. Each grant has its own row budget. A
+/// sample page must name its range, at most <see cref="MaxRangeUs"/> long. The change feed is not served to browsers: no
+/// page needs it (docs/web-reading.md).
 /// </summary>
 public static class SealedReadEndpoints
 {
+    /// <summary>The longest range of one sample page for a browser reader: 31 days.</summary>
+    public const long MaxRangeUs = 31L * 24 * 60 * 60 * 1_000_000;
+
     public static void MapSealedReads(this RouteGroupBuilder account)
     {
         var sealedReads = account.MapGroup("/sealed").AddEndpointFilter<BrowserGrantFilter>();
@@ -25,8 +30,6 @@ public static class SealedReadEndpoints
         sealedReads.MapGet("/samples", SamplesAsync);
         sealedReads.MapGet("/samples/{uuid:guid}", (BrowserCaller caller, IdentityLimiters limiters, ApiSampleReader reader, Guid uuid, CancellationToken cancellationToken) =>
             SealedReadAnswers.SampleAsync(Read(caller), Charge(caller, limiters), reader, uuid, cancellationToken));
-        sealedReads.MapGet("/changes", (BrowserCaller caller, IdentityLimiters limiters, ApiSampleReader reader, int? limit, string? cursor, CancellationToken cancellationToken) =>
-            SealedReadAnswers.ChangesAsync(Read(caller), Charge(caller, limiters), reader, limit, cursor, cancellationToken));
     }
 
     private static Task<IResult> SamplesAsync(
@@ -39,7 +42,9 @@ public static class SealedReadEndpoints
         int? limit,
         string? cursor,
         CancellationToken cancellationToken) =>
-        SealedReadAnswers.SamplesAsync(Read(caller), Charge(caller, limiters), reader, new SampleQuery(type, fromUs, toUs, limit, cursor), cancellationToken);
+        fromUs is { } from && toUs is { } to && to > from && (Int128)to - from <= MaxRangeUs
+            ? SealedReadAnswers.SamplesAsync(Read(caller), Charge(caller, limiters), reader, new SampleQuery(type, from, to, limit, cursor), cancellationToken)
+            : Task.FromResult(Results.Problem(title: "A range of at most 31 days is needed.", statusCode: StatusCodes.Status400BadRequest));
 
     private static ApiReadAccess Read(BrowserCaller caller) => caller.Access.Read!;
 

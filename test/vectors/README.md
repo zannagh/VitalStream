@@ -40,6 +40,12 @@ A grant the identity key signs for one browser reader key, written by `test/vect
 `docs/web-reading.md`). The C# tests verify, read back and sign each accepted entry; the TypeScript client's tests verify
 and read back each one. Every refused entry must fail with its reason, checked in the same order in both.
 
+## Browser reader request signing (`vs1/reader-auth.json`)
+
+The key a browser reader signs each sealed read with, derived from its 32-byte secret, and the MAC of several requests,
+written by `test/vectors/tools/reader_auth.py` (format in `docs/web-reading.md`). The C# tests derive, sign and verify
+each; the TypeScript client's tests derive the key with WebCrypto and sign each request to the same MAC.
+
 ## Manifest segments (`vs1/manifest-segments.json`)
 
 How a list of phone-signed manifests splits into the steps every verifier checks, written by

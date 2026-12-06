@@ -7,6 +7,7 @@ using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 using VitalStream.Crypto.ReaderGrants;
 
 namespace VitalStream.Authentication.BrowserReaders;
@@ -15,14 +16,27 @@ namespace VitalStream.Authentication.BrowserReaders;
 /// Decides, for each sealed read, whether a browser reader's grant is in force (docs/web-reading.md): the reader is not
 /// stopped from the web, the newest manifest the anchor vouches for lists the grant's id with the SHA-256 of its signed
 /// bytes, and the grant verifies against that manifest's identity key now. Only the signed grant gives the groups and key
-/// epoch; no other column of the row counts. The session's sign-in age is the caller's check.
+/// epoch; no other column of the row counts. Before anything about the grant is told, the request's MAC must verify under
+/// the grant's signing key (<see cref="ReaderAuthKey"/>): without it the grant counts as unknown, so a session cookie alone
+/// learns nothing. The session's age and the MAC's time window are the caller's checks.
 /// </summary>
-public sealed class BrowserReaderAccess(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
+public sealed class BrowserReaderAccess(BoundContextFactory contexts, ManifestAnchors anchors, InstanceKeys instance, TimeProvider time)
 {
     /// <summary>The last-use time is written at most this often.</summary>
     private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
 
-    public async Task<BrowserAccess> AuthorizeAsync(Guid userId, Guid grantId, CancellationToken cancellationToken)
+    /// <summary>Whether the account's phone holds its keys; every other account gets 404 before any other check.</summary>
+    public async Task<bool> IsPhoneAccountAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        return await BrowserReaderRequests.IsPhoneAccountAsync(context, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the read may go on for <paramref name="grantId"/>: <paramref name="mac"/> must be the grant's MAC over
+    /// <paramref name="message"/>, the request's <see cref="ReaderAuthKey.Message"/> built from what was sent.
+    /// </summary>
+    public async Task<BrowserAccess> AuthorizeAsync(Guid userId, Guid grantId, byte[] message, byte[] mac, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
         if (!await BrowserReaderRequests.IsPhoneAccountAsync(context, cancellationToken))
@@ -31,9 +45,14 @@ public sealed class BrowserReaderAccess(BoundContextFactory contexts, ManifestAn
         }
 
         var row = await context.BrowserGrants.AsNoTracking().SingleOrDefaultAsync(g => g.Id == grantId, cancellationToken);
-        if (row is null || row.StoppedAt is not null)
+        if (row is null || !Signed(row, message, mac))
         {
-            return BrowserAccess.Of(row is null ? BrowserAccessOutcome.Unknown : BrowserAccessOutcome.NotInForce);
+            return BrowserAccess.Of(BrowserAccessOutcome.Unknown);
+        }
+
+        if (row.StoppedAt is not null)
+        {
+            return BrowserAccess.Of(BrowserAccessOutcome.NotInForce);
         }
 
         var storedPin = await context.Users.Select(u => u.PhonePin).SingleAsync(cancellationToken);
@@ -62,6 +81,19 @@ public sealed class BrowserReaderAccess(BoundContextFactory contexts, ManifestAn
     }
 
     public override string ToString() => nameof(BrowserReaderAccess);
+
+    private bool Signed(BrowserGrantRow row, byte[] message, byte[] mac)
+    {
+        var key = ReaderAuthKey.TryOpen(instance.Pepper, row.UserId, row.RequestId, row.SealedAuthKey);
+        try
+        {
+            return key is not null && ReaderAuthKey.Verify(key, message, mac);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
 
     // Group keys of a key epoch beyond an int never reach a reader: SealedKeys carries the key epoch as an int.
     private static BrowserGrant? Verified(byte[] signed, Guid userId, byte[] identity, DateTimeOffset now)

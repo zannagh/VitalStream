@@ -22,6 +22,12 @@ public sealed class BrowserGrantRow
     /// <summary>Gets or sets the groups it opens, by name, for lists.</summary>
     public required string[] Groups { get; set; }
 
+    /// <summary>
+    /// Gets or sets the request's sealed signing key, taken over when the grant answered it: every sealed read must carry
+    /// its MAC, so a session cookie alone reads nothing. Never listed.
+    /// </summary>
+    public byte[]? SealedAuthKey { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset ExpiresAt { get; set; }

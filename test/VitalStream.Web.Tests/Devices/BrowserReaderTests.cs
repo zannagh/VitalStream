@@ -152,6 +152,8 @@ public sealed class BrowserReaderTests
         var smallOrder = new byte[32];
         smallOrder[0] = 1;
         Assert.Equal(HttpStatusCode.BadRequest, (await AskAsync(browser, smallOrder, RandomNumberGenerator.GetBytes(16))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await AskAsync(browser, publicKey, RandomNumberGenerator.GetBytes(16), new byte[31])).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync(Requests, new { publicKey, secretHash = new byte[32] })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await AskAsync(browser, publicKey, RandomNumberGenerator.GetBytes(16))).StatusCode);
     }
 

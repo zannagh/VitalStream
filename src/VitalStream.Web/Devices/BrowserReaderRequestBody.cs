@@ -3,5 +3,8 @@
 
 namespace VitalStream.Web.Devices;
 
-/// <summary>A browser's approval request: its X25519 public key and the SHA-256 of the QR's secret, both in base64.</summary>
-public sealed record BrowserReaderRequestBody(byte[]? PublicKey, byte[]? SecretHash);
+/// <summary>
+/// A browser's approval request, in base64: its X25519 public key, the SHA-256 of the QR's secret, and the 32-byte secret
+/// its sealed reads will be signed with (never shown anywhere, and kept by the server only as a sealed derived key).
+/// </summary>
+public sealed record BrowserReaderRequestBody(byte[]? PublicKey, byte[]? SecretHash, byte[]? AuthSecret);
