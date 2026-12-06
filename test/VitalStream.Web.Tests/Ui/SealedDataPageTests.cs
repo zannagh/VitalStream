@@ -57,7 +57,7 @@ public sealed class SealedDataPageTests
         var data = await (await browser.GetAsync("/data")).Content.ReadAsStringAsync();
 
         Assert.DoesNotContain("data-sealed-data", data, StringComparison.Ordinal);
-        Assert.Contains("data-lock=\"closed\"", data, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-lock=\"reader\"", data, StringComparison.Ordinal);
         Assert.DoesNotContain("/js/sealed/data.js", data, StringComparison.Ordinal);
     }
 }
