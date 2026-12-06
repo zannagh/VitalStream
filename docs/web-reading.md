@@ -243,6 +243,9 @@ Every other account keeps the passphrase pages unchanged.
   empties the table and the type list and closes the reader.
 - **Home.** The data tile says the data is read in a browser the phone approved; there is no unlock tile and no setup
   prompt.
+- **Header.** Every page of such an account says `data-lock="reader"` and has no lock link: there is no passphrase lock,
+  and `lock.js` must not take the page for a closed one, or it would forget the reader's keys on every page. Signed-out
+  and locked pages of other accounts stay `closed`.
 - **Same columns as the server's pages.** `wwwroot/js/sealed/format.js` and `typeNames.js` port the value column
   (`PayloadSummary`, `SampleValue`, `CorrelationSummary`, `SeriesSummary`), the stored-content column, the times and the
   type names. The shared fixture `test/vectors/value-column.json` (`test/vectors/tools/value_column.mjs`) holds 39
