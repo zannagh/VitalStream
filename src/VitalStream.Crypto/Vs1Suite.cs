@@ -52,6 +52,9 @@ public static class Vs1Suite
     /// <summary>Label of a phone-signed key manifest, followed by its version.</summary>
     public const string PhoneManifestLabel = "key-manifest";
 
+    /// <summary>Label of a grant the identity key signs for a reader, followed by its version.</summary>
+    public const string GrantLabel = "key-grant";
+
     /// <summary>Label of the old identity key's signature over a key change in a phone-signed manifest.</summary>
     public const string KeyChangeLabel = "key-change";
 
