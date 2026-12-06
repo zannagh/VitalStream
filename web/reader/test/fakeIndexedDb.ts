@@ -12,11 +12,13 @@ class FakeRequest {
 
 export class FakeIndexedDb {
   readonly #rows = new Map<string, unknown>();
+  readonly #stores = new Set<string>();
   #created = false;
 
   deleteDatabase(): FakeRequest {
     const request = new FakeRequest();
     this.#rows.clear();
+    this.#stores.clear();
     this.#created = false;
     queueMicrotask(() => request.onsuccess?.());
     return request;
@@ -25,8 +27,10 @@ export class FakeIndexedDb {
   open(): FakeRequest {
     const request = new FakeRequest();
     const rows = this.#rows;
+    const stores = this.#stores;
     request.result = {
-      createObjectStore: () => undefined,
+      objectStoreNames: { contains: (name: string) => stores.has(name) },
+      createObjectStore: (name: string) => (stores.add(name), { createIndex: () => undefined }),
       close: () => undefined,
       transaction: () => {
         const transaction = { oncomplete: null as Done, onerror: null as Done, onabort: null as Done, error: null, objectStore: () => store };

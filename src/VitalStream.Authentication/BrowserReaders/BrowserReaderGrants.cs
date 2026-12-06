@@ -29,7 +29,7 @@ public sealed class BrowserReaderGrants(BoundContextFactory contexts, ManifestAn
 
         return await context.BrowserGrants.AsNoTracking()
             .OrderByDescending(g => g.CreatedAt).ThenBy(g => g.Id)
-            .Select(g => new BrowserReaderView(g.Id, g.Groups, g.CreatedAt, g.ExpiresAt, g.LastUsedAt, g.StoppedAt))
+            .Select(g => new BrowserReaderView(g.Id, g.Groups, g.CreatedAt, g.ExpiresAt, g.LastUsedAt, g.StoppedAt, g.CacheOn))
             .ToListAsync(cancellationToken);
     }
 
@@ -88,6 +88,24 @@ public sealed class BrowserReaderGrants(BoundContextFactory contexts, ManifestAn
             await transaction.CommitAsync(cancellationToken);
             return BrowserStopOutcome.Stopped;
         });
+    }
+
+    /// <summary>
+    /// Lets the reader keep a sealed cache in its browser, or not (the owner's setting, off by default). A stopped reader
+    /// is not found.
+    /// </summary>
+    public async Task<BrowserCacheOutcome> SetCacheAsync(Guid userId, Guid grantId, bool on, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        if (!await BrowserReaderRequests.IsPhoneAccountAsync(context, cancellationToken))
+        {
+            return BrowserCacheOutcome.NotPhoneAccount;
+        }
+
+        var changed = await context.BrowserGrants
+            .Where(g => g.Id == grantId && g.StoppedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(g => g.CacheOn, on), cancellationToken);
+        return changed == 1 ? BrowserCacheOutcome.Set : BrowserCacheOutcome.NotFound;
     }
 
     public override string ToString() => nameof(BrowserReaderGrants);

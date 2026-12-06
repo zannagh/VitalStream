@@ -32,7 +32,7 @@ public sealed class SealedDataPageTests
         Assert.DoesNotContain("/unlock", page, StringComparison.Ordinal);
 
         // Every part data.js looks up is there exactly once, apart from the chart's own parts.
-        foreach (var name in new[] { "status", "form", "type", "day", "days", "title", "more", "table", "rows" })
+        foreach (var name in new[] { "status", "form", "type", "day", "days", "title", "more", "table", "rows", "cache", "cache-on", "cache-status" })
         {
             Assert.Equal(1, Regex.Count(page, $"data-part=\"sealed-{name}\""));
         }

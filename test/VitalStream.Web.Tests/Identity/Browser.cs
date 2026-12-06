@@ -55,6 +55,9 @@ internal sealed class Browser(HttpClient client) : IDisposable
         return SendAsync(request);
     }
 
+    public Task<HttpResponseMessage> PutAsync(string path, object body) =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Put, path) { Content = JsonContent.Create(body) });
+
     public Task<HttpResponseMessage> PostContentAsync(string path, HttpContent content) =>
         SendAsync(new HttpRequestMessage(HttpMethod.Post, path) { Content = content });
 

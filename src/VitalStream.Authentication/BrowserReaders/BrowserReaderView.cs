@@ -10,7 +10,8 @@ public sealed record BrowserReaderView(
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
     DateTimeOffset? LastUsedAt,
-    DateTimeOffset? StoppedAt)
+    DateTimeOffset? StoppedAt,
+    bool CacheOn)
 {
     public override string ToString() => nameof(BrowserReaderView);
 }
