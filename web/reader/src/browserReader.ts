@@ -170,6 +170,7 @@ export class BrowserReader {
       if (error instanceof ReadFailedError && error.status === 404) await this.env.cache?.drop(this.userId).catch(() => undefined);
     });
     await this.#synced;
+    if (this.#cache?.failed) this.#cache = null;
     return this.#cache;
   }
 
@@ -192,6 +193,8 @@ export class BrowserReader {
 
   /** Ends the Worker, and with it every opened group key. */
   close(): void {
+    // Nothing is written to the cache once the reader closed: the lock may be deleting it right now.
+    this.#cache?.close();
     this.#worker?.postMessage({ op: "lock" });
     this.#worker?.terminate();
     this.#worker = null;

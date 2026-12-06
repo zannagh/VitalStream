@@ -166,3 +166,58 @@ test("a page of a new key epoch or another grant: the cache starts over, or keep
   assert.equal(t.cache.entries.size, 0);
   assert.equal(other.cursor, null);
 });
+
+test("a failed write (a full quota): the cache is dropped and the read goes on from the server, now and later", async () => {
+  const t = await setUp();
+  t.cache.put = async () => {
+    throw new DOMException("The quota was exceeded.", "QuotaExceededError");
+  };
+  t.s.samples.push(page(t.a, "activity", ['{"value":1}']), page(t.a, "activity", ['{"value":1}']));
+  const reader = await BrowserReader.start(t.env, USER);
+  assert.deepEqual(values((await reader!.readAll(STEPS, 0, 10, 100)).records), ['{"value":1}']);
+  assert.equal(t.cache.states.size, 0);
+  assert.equal((await reader!.readAll(STEPS, 0, 10, 100)).records.length, 1);
+  assert.equal(t.s.asked.filter((p) => p.startsWith("samples")).length, 2);
+});
+
+test("once the reader closed, a read still under way writes nothing to the cache", async () => {
+  const t = await setUp();
+  let release: () => void = () => undefined;
+  let reached: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const atRead = new Promise<void>((resolve) => { reached = resolve; });
+  const fetchFirst = t.env.fetch;
+  t.env.fetch = (async (target: string, init?: RequestInit) => {
+    if (target.startsWith("/account/sealed/samples")) {
+      reached();
+      await held;
+    }
+    return fetchFirst(target, init);
+  }) as typeof fetch;
+  t.s.samples.push(page(t.a, "activity", ['{"value":1}']));
+  const reader = await BrowserReader.start(t.env, USER);
+  const reading = assert.rejects(reader!.readAll(STEPS, 0, 10, 100));
+  await atRead;
+  reader!.close();
+  release();
+  await reading;
+  assert.equal(t.cache.entries.size, 0);
+  assert.deepEqual((await t.cache.state(USER))?.ranges, {});
+});
+
+test("location and device wraps never enter the cache; a record whose start moved out of a range held leaves it", async () => {
+  const t = await setUp();
+  const grantId = t.a.stored.grantId!;
+  const first = page(t.a, "activity", ['{"value":1}']);
+  const locationWrap = { ...first.keys.groups[0]!, wrapId: "00000000-0000-4000-8000-00000000aaaa", group: "location" };
+  await t.cache.saveState({ userId: USER, grantId, keyEpoch: 1, cursor: "c", ranges: {}, groups: [locationWrap] });
+  const cache = await SealedCache.open(t.cache, USER, grantId);
+  await cache.put({ ...first, keys: { ...first.keys, groups: [...first.keys.groups, { ...locationWrap, wrapId: "00000000-0000-4000-8000-00000000bbbb", group: "device" }] } });
+  await cache.cover(STEPS, 0, 10);
+  assert.deepEqual((await t.cache.state(USER))?.groups.map((g) => g.group), ["activity"]);
+  assert.deepEqual(((await cache.page(STEPS, 0, 10)).keys.groups ?? []).map((g) => g.group), ["activity"]);
+
+  await cache.apply({ keys: first.keys, records: [{ ...first.records[0]!, startUs: 50, seq: 9 }] });
+  assert.equal(t.cache.entries.size, 0);
+  assert.equal((await cache.page(STEPS, 0, 10)).records.length, 0);
+});

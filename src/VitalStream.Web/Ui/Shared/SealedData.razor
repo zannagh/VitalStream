@@ -44,8 +44,10 @@
         <p class="meta">
             With this on, this browser keeps the samples it read, still sealed, and a later visit loads only what changed.
             Anyone who can use this computer's account sees which kinds of data you have and when they were recorded, though
-            not their values, which stay sealed under this browser's key. Location, Wi-Fi and charging are never kept. Locking
-            or signing out deletes the copy, and so does turning this off.
+            not their values, which stay sealed under this browser's key. But someone with a copy of this browser's profile
+            can open the copied samples without the server, until this browser reaches the server again and learns that its
+            approval was stopped. Location, Wi-Fi and charging are never kept. Locking or signing out deletes the copy, and
+            so does turning this off.
         </p>
         <label><input type="checkbox" data-part="sealed-cache-on" /> Keep a sealed copy here</label>
         <p class="meta" role="status" data-part="sealed-cache-status"></p>
