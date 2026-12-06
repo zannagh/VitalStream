@@ -110,8 +110,14 @@ A session cookie alone must read nothing, not even whether a grant exists. So th
   sees it: the QR's secret is a different one.
 - Each read carries `X-VS-Grant` (the grant id), `X-VS-Time` (unix ms) and `X-VS-Auth`, the base64url
   `HMAC-SHA256(key, canon("VS1", "reader-request", method, path_and_query, grant_id, time_ms))`, with the request target
-  exactly as sent. The server takes times within two minutes of its clock. A read can be replayed inside that window, for
-  the same path only.
+  exactly as sent. The server takes times within two minutes of its clock; outside them it answers 401 with its time in
+  `X-VS-Server-Time` and the body, and the browser signs once more with its offset to it. That answer says nothing about
+  the grant and does not count against the session's budget. A read can be replayed inside the window, for the same path
+  only.
+- **Proxies must pass the request target unchanged.** The MAC covers the path and query exactly as the browser sent
+  them; a proxy in front of the server that decodes, re-encodes or reorders them makes every read fail with 404.
+- **Changing the instance pepper stops every browser reader.** The signing keys are sealed under it; after a rotation
+  none opens, and each browser must be approved again on the phone.
 - Vector: `vs1/reader-auth.json` (`test/vectors/tools/reader_auth.py`), checked in C# and TypeScript.
 
 ### Sealed reads
@@ -125,17 +131,45 @@ optional sealed cache (W7) would need it, and asks for it when it comes.
 
 The server checks, in this order: a session (401); fewer than 30 refused checks for that session in the window (429); an
 account whose phone holds its keys (404, before anything else is told); a session at most 12 hours old (403); the three
-headers (400); a time within two minutes and a MAC under the grant's key (404, as for an unknown grant); the reader not
+headers (400); a time within two minutes (401 with the server's time, not counted); a MAC under the grant's key (404, as
+for an unknown grant); the reader not
 stopped from the web, the newest manifest the anchor vouches for listing the grant's id and hash, and the grant verifying
 against that manifest's identity key now, so not expired (403); 503 when the anchor does not vouch. Every refusal after the
 account check counts against the session's budget. Only the signed grant gives the groups and key epoch. Cursors are bound
 to the grant and never open for a credential, or back. Each grant has its own row budget.
+
+The reader list, the stop, and a request's status need the same fresh session as making a request (403 otherwise), so a
+stolen stale cookie sees no reader and no request.
 
 **The 12-hour rule is session freshness.** A session's age is the time since its sign-in, which is a passkey today;
 should another sign-in method open a session, the same 12 hours apply to it.
 
 **Known limits.** A reset or account deletion removes the readers with the account's rows; a reset that keeps a phone
 chain leaves them, like the chain itself, until the recovery path.
+
+## The reader in the browser
+
+`web/reader` builds two files into `wwwroot/reader`, each named by its content and served as immutable: the module a page
+loads (`<ReaderScript />`, with its SHA-384 integrity from `reader-assets.json`) and the Worker it starts. CI checks that
+the committed files are exactly what the sources build (`npm run check`). The noble packages are pinned, and the bundle
+reuses the TypeScript client's sources.
+
+- **Keys.** WebCrypto makes the X25519 key pair (`extractable: false`) and the HMAC signing key; both are kept as
+  `CryptoKey`s in IndexedDB (`vs-reader`), which cannot be exported from there either. A browser without X25519 in
+  WebCrypto is refused rather than given a key that could be read out. `deriveBits` gives the Diffie-Hellman result, and
+  the client's HPKE code does the rest.
+- **The Worker** loads the key from IndexedDB itself, checks the grant and the newest manifest (`/account/sealed/grant`)
+  against the identity key it pinned at first use, opens each group key the phone wrapped and keeps it only if it
+  belongs to the public key the manifest lists for that group and epoch, then opens records. Group keys exist only in
+  the Worker, and go on the `vs-lock` broadcast, when the page goes away, on "Forget this browser", and after 15 minutes
+  without a read.
+- **The page** signs every read (`X-VS-Grant`, `X-VS-Time`, `X-VS-Auth`), passes sealed answers to the Worker and gets
+  opened records back. It exposes `globalThis.vitalStreamReader` (`start`, `requestApproval`, `checkApproval`); pages
+  build their DOM with `textContent` only.
+- **CSP.** `worker-src 'self'`, `require-trusted-types-for 'script'` and `trusted-types vs-reader`: the one Trusted Types
+  policy turns exactly the Worker's URL into a script URL. `script-src` and `connect-src` stay `'self'`. Integrity on a
+  same-origin script does not protect from the server itself; it pins what this server build serves.
+- **Not yet:** the approval page (QR and eight words) and the pages that show values come with the next web steps.
 
 ## Test vectors
 

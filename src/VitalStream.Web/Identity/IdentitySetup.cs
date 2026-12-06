@@ -13,6 +13,7 @@ using VitalStream.Web.Credentials;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Reader;
 using VitalStream.Web.Sealed;
 using VitalStream.Web.Series;
 using VitalStream.Web.Sync;
@@ -40,6 +41,7 @@ public static class IdentitySetup
         builder.Services.AddScoped<DeviceCaller>();
         builder.Services.AddScoped<ApiCaller>();
         builder.Services.AddScoped<BrowserCaller>();
+        builder.Services.AddSingleton<ReaderAssets>();
 
         // Every page form carries a token, and linking Apple sends one in the header (GET /auth/antiforgery hands it
         // out). Apple's sign-in state has a key ring of its own and leaves the default data protection alone. The cookie follows the same rules as the session cookie. Development serves
@@ -61,7 +63,17 @@ public static class IdentitySetup
     /// </summary>
     public static void UseVitalStreamIdentity(this WebApplication app)
     {
-        app.UseStaticFiles();
+        // The browser reader's files are named by their content (ReaderAssets), so a browser may keep them for good.
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = file =>
+            {
+                if (ReaderAssets.IsImmutable(file.Context.Request.Path))
+                {
+                    file.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+                }
+            },
+        });
         app.UseWhen(
             http => !SyncPaths.IsSync(http.Request.Path) && !ApiPaths.IsApi(http.Request.Path),
             branch => branch.UseMiddleware<SessionLookupLimitMiddleware>().UseMiddleware<SessionMiddleware>());

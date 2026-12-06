@@ -51,7 +51,7 @@ jobs:
         with:
           global-json-file: "global.json"
 
-      # Only for the test runner of the data page's chart script; there is no package to install.
+      # For the data page's chart script tests and the browser reader (web/reader).
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -60,6 +60,15 @@ jobs:
 
       - name: Test the chart script
         run: node --test "test/js/*.test.mjs"
+
+      # The browser reader: its tests, a type check, and that wwwroot/reader is exactly what its sources build.
+      - name: Browser reader
+        working-directory: web/reader
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run check
 
       - name: Setup GitVersion
         uses: gittools/actions/gitversion/setup@d0139503a9321f76b4a417dfdc8aebcec24decdd # v4.2.0

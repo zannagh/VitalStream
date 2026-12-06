@@ -20,9 +20,11 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
     private const string OwnImages = "img-src 'self' data:";
 
+    // Workers come from this origin only. Every script sink needs a Trusted Type, and the only policy allowed is the browser
+    // reader's, which makes exactly its Worker's URL (docs/web-reading.md); pages build their DOM with textContent.
     private const string AfterImages =
-        "; font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; " +
-        "frame-ancestors 'none'";
+        "; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; " +
+        "object-src 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types vs-reader";
 
     // Passkey features stay available to this origin for sign-in; everything else is off.
     private const string PermissionsPolicy =
