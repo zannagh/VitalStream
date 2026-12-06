@@ -3,10 +3,9 @@ import Foundation
 import VitalStreamKit
 
 /// The departure region monitor through `CLMonitor`. `DepartureRegionKeeper` opens it at most once per process: Core
-/// Location asserts when a second monitor with the same name is created.
+/// Location asserts when a second monitor with the same name is created, and on a name that is not alphanumeric
+/// (`RegionMonitorName`).
 final class CLRegionMonitorHandle: RegionMonitorHandle {
-    private static let name = "me.zannagh.vitalstream.departure"
-
     private let monitor: CLMonitor
 
     private init(monitor: CLMonitor) {
@@ -14,7 +13,7 @@ final class CLRegionMonitorHandle: RegionMonitorHandle {
     }
 
     static func open() async -> any RegionMonitorHandle {
-        CLRegionMonitorHandle(monitor: await CLMonitor(name))
+        CLRegionMonitorHandle(monitor: await CLMonitor(RegionMonitorName.departure))
     }
 
     func add(_ region: DepartureRegion, identifier: String) async {
