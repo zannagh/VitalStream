@@ -236,7 +236,8 @@ For an account whose phone holds the keys (`key_authority = Phone`, no server ma
 read once per request) the server renders frames only.
 Every other account keeps the passphrase pages unchanged.
 
-- **Data.** The server renders a form and an empty table (`SealedData`) with the account id, the reader module (with
+- **Data.** The server renders a form and an empty table (`SealedData`; its parts are named `sealed-…`, apart from
+  the chart's own) with the account id, the reader module (with
   its integrity) and `wwwroot/js/sealed/data.js`. The script opens the reader, lists the types from
   `/account/sealed/types`, and shows one type over 1 to 31 days, the first 200 samples, with `textContent` only. It
   opens on a common type, else the one with the newest sample, on the day its newest sample starts (`latestStartUs`).
@@ -244,9 +245,12 @@ Every other account keeps the passphrase pages unchanged.
   ended one or after an error it says so and shows nothing. On the lock broadcast and on `pageshow` with `persisted` it
   empties the table and the type list and closes the reader.
 - **Charts.** The data page's chart explorer gets its series from `sealedSource` instead of the server: the browser
-  reader reads every page of the type's samples over the range, signed, at most 50,000 samples, and its Worker sums them
-  up as the server does for passphrase accounts (every number as a point up to 3,000, else at most 600 buckets of minimum,
-  maximum and mean; the newest number's unit wins, others are counted). Ranges longer than 31 days or open-ended are
+  reader reads the type's samples over the range page by page, signed, at most 50,000, and hands each page to its Worker
+  as it arrives; the Worker keeps only each record's time and number and at the end sums them up as the server does for
+  passphrase accounts (every number as a point up to 3,000, else at most 600 buckets of minimum, maximum and mean; read
+  newest first, ties by uuid, the newest number's unit wins, others are counted). The shared vector
+  `test/vectors/series-buckets.json` holds the bucketing, with C# `SeriesBucketing` as the reference. A refusal keeps its
+  status: 401 clears the chart, 429 asks to wait a minute. Ranges longer than 31 days or open-ended are
   refused before anything is read, with "Select a range of at most 31 days"; an ended approval clears the chart. A
   browser grant has its own row budget of 60,000 samples a minute, enough for a month of heart rate.
 - **Home.** The data tile says the data is read in a browser the phone approved; there is no unlock tile and no setup

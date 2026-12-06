@@ -4,7 +4,7 @@
 import type { FromWorker, ToWorker } from "./protocol.js";
 import { IDLE_MS } from "./protocol.js";
 import { ReaderSession } from "./readerSession.js";
-import { buildSeries } from "./series.js";
+import { buildSeries, entryOf, type SeriesEntry } from "./series.js";
 import type { ReaderStore } from "./readerStore.js";
 
 export interface WorkerEnv {
@@ -20,6 +20,8 @@ export interface WorkerEnv {
 export class WorkerHost {
   #session: ReaderSession | null = null;
   #timer: unknown = null;
+  // What a chart's pages gave so far: numbers and reasons only, not the records.
+  #series: SeriesEntry[] = [];
 
   constructor(private readonly env: WorkerEnv) {}
 
@@ -30,10 +32,21 @@ export class WorkerHost {
       return;
     }
     try {
-      if (message.op === "series") {
-        const records = (await Promise.all(message.pages.map((page) => this.#page(page)))).flat();
+      if (message.op === "seriesPage") {
+        if (message.first) this.#series = [];
+        for (const record of await this.#page(message.page)) {
+          const entry = entryOf(record);
+          if (entry) this.#series.push(entry);
+        }
         this.#touch();
-        this.env.post({ id: message.id, ok: true, records: [], series: buildSeries(records, message.query) });
+        this.env.post({ id: message.id, ok: true, records: [] });
+        return;
+      }
+      if (message.op === "seriesEnd") {
+        const series = buildSeries(this.#series, message.query);
+        this.#series = [];
+        this.#touch();
+        this.env.post({ id: message.id, ok: true, records: [], series });
         return;
       }
       const records = message.op === "open" ? await this.#open(message.userId, message.grant, message.manifest) : await this.#page(message.page);
@@ -68,6 +81,7 @@ export class WorkerHost {
   }
 
   #drop(): void {
+    this.#series = [];
     this.#session?.wipe();
     this.#session = null;
     if (this.#timer !== null) this.env.clearTimer(this.#timer);

@@ -36,22 +36,42 @@ export interface SeriesAnswer {
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
-/** The series of `records` (any order). The newest number's unit is the series' unit; others are counted, not mixed. */
-export function buildSeries(records: OpenedRecord[], query: SeriesQuery): SeriesAnswer {
+/** What a series keeps of one record: its place in the server's order and its number, or why it has none. */
+export interface SeriesEntry {
+  startUs: number;
+  endUs: number;
+  uuid: string;
+  kind: "point" | "unreadable" | "tooLarge" | "noNumber";
+  number: number;
+  unit: string;
+}
+
+/** The entry of one opened record; null for a deletion. The Worker keeps these, not the records, while pages come in. */
+export function entryOf(opened: OpenedRecord): SeriesEntry | null {
+  const record = opened.record;
+  if (opened.status === "deleted" || !record) return null;
+  const base = { startUs: record.startUs ?? 0, endUs: record.endUs ?? 0, uuid: String(record.uuid ?? ""), number: 0, unit: "" };
+  if (opened.status === "unavailable") return { ...base, kind: "tooLarge" };
+  const value = numberOf(opened);
+  if (value === "unreadable") return { ...base, kind: "unreadable" };
+  return value === null ? { ...base, kind: "noNumber" } : { ...base, kind: "point", number: value.number, unit: value.unit };
+}
+
+/**
+ * The series of `entries` (any order), read in the server's order: newest start first, then by uuid. The newest number's
+ * unit is the series' unit; others are counted, not mixed.
+ */
+export function buildSeries(entries: SeriesEntry[], query: SeriesQuery): SeriesAnswer {
   const omitted = { unreadable: 0, tooLarge: 0, noNumber: 0, otherUnit: 0 };
-  const stored = records.filter((r) => r.status !== "deleted" && r.record)
-    .sort((a, b) => (b.record?.startUs ?? 0) - (a.record?.startUs ?? 0));
+  const ordered = [...entries].sort((a, b) => b.startUs - a.startUs || (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0));
   let unit: string | null = null;
   const newestFirst: Point[] = [];
-  for (const opened of stored) {
-    const value = opened.status === "unavailable" ? undefined : numberOf(opened);
-    if (value === undefined) omitted.tooLarge++;
-    else if (value === "unreadable") omitted.unreadable++;
-    else if (value === null) omitted.noNumber++;
-    else if (unit !== null && unit !== value.unit) omitted.otherUnit++;
+  for (const entry of ordered) {
+    if (entry.kind !== "point") omitted[entry.kind]++;
+    else if (unit !== null && unit !== entry.unit) omitted.otherUnit++;
     else {
-      unit = value.unit;
-      newestFirst.push({ startUs: opened.record?.startUs ?? 0, endUs: opened.record?.endUs ?? 0, value: value.number });
+      unit = entry.unit;
+      newestFirst.push({ startUs: entry.startUs, endUs: entry.endUs, value: entry.number });
     }
   }
   const points = newestFirst.reverse();
@@ -59,7 +79,7 @@ export function buildSeries(records: OpenedRecord[], query: SeriesQuery): Series
   const width = bucketed ? bucketWidth(points, query.fromUs) : 0;
   return {
     mode: bucketed ? "buckets" : "raw", fromUs: query.fromUs, beforeUs: query.beforeUs, unit: unit ?? "",
-    category: query.type.startsWith(CATEGORY_PREFIX), rows: stored.length,
+    category: query.type.startsWith(CATEGORY_PREFIX), rows: ordered.length,
     points: bucketed ? [] : points, buckets: bucketed ? bucketsOf(points, width, query.fromUs) : [], bucketUs: width,
     omitted, limit: null, coveredFromUs: null, startedBefore: points.filter((p) => p.startUs < query.fromUs).length,
   };

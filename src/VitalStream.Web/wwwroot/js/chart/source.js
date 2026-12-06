@@ -62,7 +62,12 @@ export function sealedSource({ reader, type }) {
     try {
       return await reader.series({ type: type(), fromUs, beforeUs });
     } catch (error) {
-      throw new SourceError(error?.name === "ReaderClosedError" ? 410 : error?.name === "SeriesTooLargeError" ? 413 : 0);
+      // A read the server refused keeps its status (401 clears the chart, 429 asks to wait); an ended grant is 410.
+      const status = error?.name === "ReaderClosedError" ? 410
+        : error?.name === "SeriesTooLargeError" ? 413
+        : Number.isInteger(error?.status) ? error.status
+        : 0;
+      throw new SourceError(status);
     }
   };
 }

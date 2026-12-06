@@ -15,6 +15,12 @@ Not part of suite VS1: what the data page's value and stored-content columns, it
 by `test/vectors/tools/value_column.mjs`. The server's pages are the reference: the C# tests check every entry against
 them, and the browser's port (`wwwroot/js/sealed`) is tested against the same file.
 
+## Chart buckets (`series-buckets.json`)
+
+Not part of suite VS1: how a chart's points are summed up into at most 600 buckets, written by
+`test/vectors/tools/series_buckets.mjs` (run with Node 24, which reads the TypeScript source). The server's
+`SeriesBucketing` is the reference; the browser reader's Worker must give the same width and buckets, to the bit.
+
 ## Context locations (`vs1/context-location.json`)
 
 The exact plaintext the phone seals for each location source, padded to 448 bytes, with its type and group, and the
