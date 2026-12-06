@@ -33,6 +33,15 @@ public sealed class BrowserGrantFilter : IEndpointFilter
 
     public const string ServerTimeHeader = "X-VS-Server-Time";
 
+    /// <summary>
+    /// Set to <see cref="Forget"/> on the refusals that mean this browser's grant is gone or not its own (an account whose
+    /// phone does not hold the keys, an unknown grant, a wrong MAC, a grant not in force), so the browser forgets its key
+    /// on those only, never on a 403 a read gives for a group the grant does not open.
+    /// </summary>
+    public const string ReaderHeader = "X-VS-Reader";
+
+    public const string Forget = "forget";
+
     public static readonly TimeSpan MaxSkew = TimeSpan.FromMinutes(2);
 
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -56,6 +65,7 @@ public sealed class BrowserGrantFilter : IEndpointFilter
 
         if (!await access.IsPhoneAccountAsync(userId, http.RequestAborted))
         {
+            http.Response.Headers[ReaderHeader] = Forget;
             return Results.NotFound();
         }
 
@@ -87,8 +97,10 @@ public sealed class BrowserGrantFilter : IEndpointFilter
             case BrowserAccessOutcome.Unavailable:
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             case BrowserAccessOutcome.NotInForce:
+                http.Response.Headers[ReaderHeader] = Forget;
                 return Refuse(limiters, budget, StatusCodes.Status403Forbidden);
             default:
+                http.Response.Headers[ReaderHeader] = Forget;
                 return Refuse(limiters, budget, StatusCodes.Status404NotFound);
         }
     }

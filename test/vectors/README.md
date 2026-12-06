@@ -21,6 +21,12 @@ Not part of suite VS1: how a chart's points are summed up into at most 600 bucke
 `test/vectors/tools/series_buckets.mjs` (run with Node 24, which reads the TypeScript source). The server's
 `SeriesBucketing` is the reference; the browser reader's Worker must give the same width and buckets, to the bit.
 
+## Context lines (`context-lines.json`)
+
+Not part of suite VS1: the location page's times, day ranges and timeline rows in several time zones, written by
+`test/vectors/tools/context_lines.mjs`. The server's pages are the reference; the browser's port (`wwwroot/js/sealed`)
+is tested against the same file.
+
 ## Context locations (`vs1/context-location.json`)
 
 The exact plaintext the phone seals for each location source, padded to 448 bytes, with its type and group, and the
