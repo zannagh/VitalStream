@@ -51,8 +51,13 @@ public sealed class BrowserGrantIntake(BoundContextFactory contexts, ManifestAnc
             return BrowserGrantResult.Of(BrowserGrantOutcome.Unavailable);
         }
 
-        var request = await context.BrowserReaderRequests.SingleOrDefaultAsync(r => r.Id == upload.RequestId, cancellationToken);
         var now = time.GetUtcNow();
+        if (head is not null)
+        {
+            await BrowserGrantSweep.RunAsync(context, head.Pin, now, cancellationToken);
+        }
+
+        var request = await context.BrowserReaderRequests.SingleOrDefaultAsync(r => r.Id == upload.RequestId, cancellationToken);
         if (request?.GrantId is { } answered)
         {
             return await RepeatAsync(context, request, answered, upload, cancellationToken);
@@ -65,38 +70,38 @@ public sealed class BrowserGrantIntake(BoundContextFactory contexts, ManifestAnc
 
         var (grant, reason) = BrowserGrantChecks.Verify(userId, upload.Grant!, request!, head.Pin, now.ToUnixTimeMilliseconds());
         reason ??= grant is not null && !BrowserGrantChecks.WrapsMatch(grant, upload.Wraps!) ? "wraps" : null;
-        reason ??= await CapacityReasonAsync(context, grant!.GrantId, [.. upload.Wraps!.Select(w => w.WrapId)], cancellationToken);
+        reason ??= await BrowserGrantSweep.LiveCountAsync(context, now, cancellationToken) >= BrowserReaderPolicy.MaxGrants ? "too_many" : null;
         if (reason is not null)
         {
             return BrowserGrantResult.Refused(reason);
         }
 
         Store(context, userId, request!, grant!, upload, now);
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException e) when (PostgresErrors.Is(e, PostgresErrors.UniqueViolation))
+        {
+            // A grant or wrap id that another row, of any account, already has.
+            return BrowserGrantResult.Refused("id_taken");
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return BrowserGrantResult.Of(BrowserGrantOutcome.Accepted);
     }
 
-    // The request was answered before: the same grant again (with the secret) is accepted, anything else is not.
+    // The request was answered before: the same grant again (with the secret) is accepted while the reader is live; a reader
+    // stopped from the web (or swept) cannot come back this way, and anything else is not the answer.
     private static async Task<BrowserGrantResult> RepeatAsync(
         VitalStreamDbContext context, BrowserReaderRequest request, Guid answered, BrowserGrantUpload upload, CancellationToken cancellationToken)
     {
-        var stored = await context.BrowserGrants.Where(g => g.Id == answered).Select(g => g.Signed).SingleOrDefaultAsync(cancellationToken);
-        var same = stored is not null && CryptographicOperations.FixedTimeEquals(SHA256.HashData(upload.Secret!), request.SecretHash)
-            && stored.AsSpan().SequenceEqual(upload.Grant);
-        return same ? BrowserGrantResult.Of(BrowserGrantOutcome.Accepted) : BrowserGrantResult.Refused("answered");
-    }
-
-    // Grant and wrap ids are unique across accounts, so the lookup ignores the account filter; it only answers whether one is taken.
-    private static async Task<string?> CapacityReasonAsync(VitalStreamDbContext context, Guid grantId, List<Guid> wrapIds, CancellationToken cancellationToken)
-    {
-        if (await context.BrowserGrants.IgnoreQueryFilters().AnyAsync(g => g.Id == grantId, cancellationToken)
-            || await context.BrowserGrantWraps.IgnoreQueryFilters().AnyAsync(w => wrapIds.Contains(w.Id), cancellationToken))
-        {
-            return "id_taken";
-        }
-
-        return await context.BrowserGrants.CountAsync(cancellationToken) >= BrowserReaderPolicy.MaxGrants ? "too_many" : null;
+        var stored = await context.BrowserGrants.Where(g => g.Id == answered).Select(g => new { g.Signed, g.StoppedAt }).SingleOrDefaultAsync(cancellationToken);
+        var same = CryptographicOperations.FixedTimeEquals(SHA256.HashData(upload.Secret!), request.SecretHash)
+            && (stored is null || stored.Signed.AsSpan().SequenceEqual(upload.Grant));
+        return !same ? BrowserGrantResult.Refused("answered")
+            : stored is null || stored.StoppedAt is not null ? BrowserGrantResult.Refused("stopped")
+            : BrowserGrantResult.Of(BrowserGrantOutcome.Accepted);
     }
 
     private static void Store(
