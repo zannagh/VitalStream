@@ -46,6 +46,27 @@ public sealed class SealedDataPageTests
     }
 
     [PostgresFact]
+    public async Task LocationPage_RendersTheFrameAndTheMapTemplate_ForTheBrowserReader()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _) = await WithBrowserAsync(host);
+
+        var page = WebUtility.HtmlDecode(await (await browser.GetAsync("/context")).Content.ReadAsStringAsync());
+
+        Assert.Contains($"data-sealed-context data-user-id=\"{userId}\"", page, StringComparison.Ordinal);
+        Assert.Contains("src=\"/js/sealed/context.page.js\"", page, StringComparison.Ordinal);
+        foreach (var name in new[] { "status", "form", "day", "zone", "note", "map", "slot", "events", "summary", "rows" })
+        {
+            Assert.Equal(1, Regex.Count(page, $"data-part=\"sealed-{name}\""));
+        }
+
+        // The map's frame sits in a template, with an empty list of points, for the script to copy and fill.
+        Assert.Matches("<template data-part=\"sealed-map\"><section class=\"map\" data-map", page);
+        Assert.Contains("<ol data-part=\"points\" hidden></ol>", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("/unlock", page, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task HomePage_PointsToTheApprovedBrowser_InsteadOfUnlocking()
     {
         await using var host = IdentityHost.Start();
@@ -67,6 +88,8 @@ public sealed class SealedDataPageTests
         var data = await (await browser.GetAsync("/data")).Content.ReadAsStringAsync();
 
         Assert.DoesNotContain("data-sealed-data", data, StringComparison.Ordinal);
+        var context = await (await browser.GetAsync("/context")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("data-sealed-context", context, StringComparison.Ordinal);
         Assert.DoesNotContain("data-lock=\"reader\"", data, StringComparison.Ordinal);
         Assert.DoesNotContain("/js/sealed/data.js", data, StringComparison.Ordinal);
     }

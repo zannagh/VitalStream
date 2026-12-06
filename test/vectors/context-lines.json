@@ -1,0 +1,1317 @@
+{
+ "description": "The location page's texts: DayZone.Text and TryRange per zone, and ContextTimelineRows.Of rows (time, title, detail, style, place) for records in time order. Written by test/vectors/tools/context_lines.mjs; the C# pages are the reference.",
+ "times": [
+  {
+   "zone": "UTC",
+   "us": "1792888200000000",
+   "text": "2026-10-25 00:30:00"
+  },
+  {
+   "zone": "UTC",
+   "us": "1792891800000000",
+   "text": "2026-10-25 01:30:00"
+  },
+  {
+   "zone": "UTC",
+   "us": "1774745999000000",
+   "text": "2026-03-29 00:59:59"
+  },
+  {
+   "zone": "UTC",
+   "us": "1774746000000000",
+   "text": "2026-03-29 01:00:00"
+  },
+  {
+   "zone": "UTC",
+   "us": "1775315700000000",
+   "text": "2026-04-04 15:15:00"
+  },
+  {
+   "zone": "UTC",
+   "us": "1325152800000000",
+   "text": "2011-12-29 10:00:00"
+  },
+  {
+   "zone": "UTC",
+   "us": "1325325600000000",
+   "text": "2011-12-31 10:00:00"
+  },
+  {
+   "zone": "UTC",
+   "us": "1793503860000000",
+   "text": "2026-11-01 03:31:00"
+  },
+  {
+   "zone": "UTC",
+   "us": "1793507460000000",
+   "text": "2026-11-01 04:31:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1792888200000000",
+   "text": "2026-10-25 02:30:00 +02:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1792891800000000",
+   "text": "2026-10-25 02:30:00 +01:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1774745999000000",
+   "text": "2026-03-29 01:59:59"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1774746000000000",
+   "text": "2026-03-29 03:00:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1775315700000000",
+   "text": "2026-04-04 17:15:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1325152800000000",
+   "text": "2011-12-29 11:00:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1325325600000000",
+   "text": "2011-12-31 11:00:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1793503860000000",
+   "text": "2026-11-01 04:31:00"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "us": "1793507460000000",
+   "text": "2026-11-01 05:31:00"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1792888200000000",
+   "text": "2026-10-25 11:30:00"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1792891800000000",
+   "text": "2026-10-25 12:30:00"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1774745999000000",
+   "text": "2026-03-29 11:59:59"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1774746000000000",
+   "text": "2026-03-29 12:00:00"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1775315700000000",
+   "text": "2026-04-05 01:45:00 +10:30"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1325152800000000",
+   "text": "2011-12-29 21:00:00"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1325325600000000",
+   "text": "2011-12-31 21:00:00"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1793503860000000",
+   "text": "2026-11-01 14:31:00"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "us": "1793507460000000",
+   "text": "2026-11-01 15:31:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1792888200000000",
+   "text": "2026-10-25 13:30:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1792891800000000",
+   "text": "2026-10-25 14:30:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1774745999000000",
+   "text": "2026-03-29 13:59:59"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1774746000000000",
+   "text": "2026-03-29 14:00:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1775315700000000",
+   "text": "2026-04-05 04:15:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1325152800000000",
+   "text": "2011-12-29 00:00:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1325325600000000",
+   "text": "2012-01-01 00:00:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1793503860000000",
+   "text": "2026-11-01 16:31:00"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "us": "1793507460000000",
+   "text": "2026-11-01 17:31:00"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1792888200000000",
+   "text": "2026-10-24 22:00:00"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1792891800000000",
+   "text": "2026-10-24 23:00:00"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1774745999000000",
+   "text": "2026-03-28 22:29:59"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1774746000000000",
+   "text": "2026-03-28 22:30:00"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1775315700000000",
+   "text": "2026-04-04 12:45:00"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1325152800000000",
+   "text": "2011-12-29 06:30:00"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1325325600000000",
+   "text": "2011-12-31 06:30:00"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1793503860000000",
+   "text": "2026-11-01 01:01:00 -02:30"
+  },
+  {
+   "zone": "America/St_Johns",
+   "us": "1793507460000000",
+   "text": "2026-11-01 01:01:00 -03:30"
+  }
+ ],
+ "days": [
+  {
+   "zone": "UTC",
+   "day": "2026-10-25",
+   "fromUs": "1792886400000000",
+   "beforeUs": "1792972800000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "2026-03-29",
+   "fromUs": "1774742400000000",
+   "beforeUs": "1774828800000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "2026-04-05",
+   "fromUs": "1775347200000000",
+   "beforeUs": "1775433600000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "2026-10-04",
+   "fromUs": "1791072000000000",
+   "beforeUs": "1791158400000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "2011-12-30",
+   "fromUs": "1325203200000000",
+   "beforeUs": "1325289600000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "2011-12-31",
+   "fromUs": "1325289600000000",
+   "beforeUs": "1325376000000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "2026-11-01",
+   "fromUs": "1793491200000000",
+   "beforeUs": "1793577600000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "0001-01-01",
+   "fromUs": "-62135596800000000",
+   "beforeUs": "-62135510400000000"
+  },
+  {
+   "zone": "UTC",
+   "day": "9999-12-31",
+   "fromUs": "253402214400000000",
+   "beforeUs": "9223372036854775807"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "day": "2026-10-25",
+   "fromUs": "1792879200000000",
+   "beforeUs": "1792969200000000"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "day": "2026-03-29",
+   "fromUs": "1774738800000000",
+   "beforeUs": "1774821600000000"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "day": "2026-04-05",
+   "fromUs": "1775340000000000",
+   "beforeUs": "1775426400000000"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "day": "2026-10-04",
+   "fromUs": "1791064800000000",
+   "beforeUs": "1791151200000000"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "day": "2011-12-30",
+   "fromUs": "1325199600000000",
+   "beforeUs": "1325286000000000"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "day": "2011-12-31",
+   "fromUs": "1325286000000000",
+   "beforeUs": "1325372400000000"
+  },
+  {
+   "zone": "Europe/Vienna",
+   "day": "2026-11-01",
+   "fromUs": "1793487600000000",
+   "beforeUs": "1793574000000000"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "day": "2026-10-25",
+   "fromUs": "1792846800000000",
+   "beforeUs": "1792933200000000"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "day": "2026-03-29",
+   "fromUs": "1774702800000000",
+   "beforeUs": "1774789200000000"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "day": "2026-04-05",
+   "fromUs": "1775307600000000",
+   "beforeUs": "1775395800000000"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "day": "2026-10-04",
+   "fromUs": "1791034200000000",
+   "beforeUs": "1791118800000000"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "day": "2011-12-30",
+   "fromUs": "1325163600000000",
+   "beforeUs": "1325250000000000"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "day": "2011-12-31",
+   "fromUs": "1325250000000000",
+   "beforeUs": "1325336400000000"
+  },
+  {
+   "zone": "Australia/Lord_Howe",
+   "day": "2026-11-01",
+   "fromUs": "1793451600000000",
+   "beforeUs": "1793538000000000"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "day": "2026-10-25",
+   "fromUs": "1792839600000000",
+   "beforeUs": "1792926000000000"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "day": "2026-03-29",
+   "fromUs": "1774695600000000",
+   "beforeUs": "1774782000000000"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "day": "2026-04-05",
+   "fromUs": "1775300400000000",
+   "beforeUs": "1775386800000000"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "day": "2026-10-04",
+   "fromUs": "1791025200000000",
+   "beforeUs": "1791111600000000"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "day": "2011-12-30",
+   "fromUs": "1325239200000000",
+   "beforeUs": "1325239200000000"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "day": "2011-12-31",
+   "fromUs": "1325239200000000",
+   "beforeUs": "1325325600000000"
+  },
+  {
+   "zone": "Pacific/Apia",
+   "day": "2026-11-01",
+   "fromUs": "1793444400000000",
+   "beforeUs": "1793530800000000"
+  },
+  {
+   "zone": "America/St_Johns",
+   "day": "2026-10-25",
+   "fromUs": "1792895400000000",
+   "beforeUs": "1792981800000000"
+  },
+  {
+   "zone": "America/St_Johns",
+   "day": "2026-03-29",
+   "fromUs": "1774751400000000",
+   "beforeUs": "1774837800000000"
+  },
+  {
+   "zone": "America/St_Johns",
+   "day": "2026-04-05",
+   "fromUs": "1775356200000000",
+   "beforeUs": "1775442600000000"
+  },
+  {
+   "zone": "America/St_Johns",
+   "day": "2026-10-04",
+   "fromUs": "1791081000000000",
+   "beforeUs": "1791167400000000"
+  },
+  {
+   "zone": "America/St_Johns",
+   "day": "2011-12-30",
+   "fromUs": "1325215800000000",
+   "beforeUs": "1325302200000000"
+  },
+  {
+   "zone": "America/St_Johns",
+   "day": "2011-12-31",
+   "fromUs": "1325302200000000",
+   "beforeUs": "1325388600000000"
+  },
+  {
+   "zone": "America/St_Johns",
+   "day": "2026-11-01",
+   "fromUs": "1793500200000000",
+   "beforeUs": "1793590200000000"
+  }
+ ],
+ "timelines": [
+  {
+   "name": "a visit, a device event and its network",
+   "zone": "UTC",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.208176,\"longitude\":16.373819,\"accuracyMeters\":12.5,\"source\":\"visitArrival\",\"timeMicros\":1792886700000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"Home, 5 GHz\",\"networkIsName\":true,\"timeMicros\":1792886760000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"chargingStarted\"}}",
+     "startUs": "1792886820000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiDisconnected\",\"network\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"timeMicros\":1792886880000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "00:05",
+     "title": "Arrived",
+     "detail": "48.20818, 16.37382, within 12 m",
+     "style": "visitArrival",
+     "isPlace": true
+    },
+    {
+     "time": "00:06",
+     "title": "Wi-Fi connected",
+     "detail": "network Home, 5 GHz",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "00:07",
+     "title": "Charging started",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "00:08",
+     "title": "Wi-Fi disconnected",
+     "detail": "network id aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "track sessions split by a gap, a device event inside one",
+   "zone": "UTC",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.21,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"walking\",\"speed\":1.25,\"timeMicros\":1792887000000000}}",
+     "startUs": "1792887000000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.212,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"walking\",\"speed\":1.35,\"timeMicros\":1792887120000000}}",
+     "startUs": "1792887120000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"chargingStopped\",\"timeMicros\":1792887180000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.214000000000006,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"running\",\"speed\":3.05,\"timeMicros\":1792887240000000}}",
+     "startUs": "1792887240000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.230000000000004,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":null,\"speed\":null,\"timeMicros\":1792888200000000}}",
+     "startUs": "1792888200000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.231,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"cycling\",\"speed\":5.55,\"timeMicros\":1792888260000000}}",
+     "startUs": "1792888260000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.232,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"cycling\",\"speed\":0.05,\"timeMicros\":1792888320000000}}",
+     "startUs": "1792888320000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "00:10",
+     "title": "Walking, 3 track points",
+     "detail": "00:10 to 00:14",
+     "style": "track",
+     "isPlace": false
+    },
+    {
+     "time": "00:13",
+     "title": "Charging stopped",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "00:30",
+     "title": "Cycling, 3 track points",
+     "detail": "00:30 to 00:32",
+     "style": "track",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "one track point stays a point; workouts and other sources",
+   "zone": "UTC",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.24,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"driving\",\"speed\":13.45,\"timeMicros\":1792888800000000}}",
+     "startUs": "1792888800000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":-33.8688,\"longitude\":151.2093,\"source\":\"workoutStart\",\"timeMicros\":1792889400000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":-33.87,\"longitude\":151.21,\"source\":\"workoutEnd\",\"accuracyMeters\":0.5,\"timeMicros\":1792889460000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":0.000005,\"longitude\":-0.000005,\"source\":\"somethingNew\",\"accuracyMeters\":3.5,\"timeMicros\":1792889520000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":91,\"longitude\":0,\"source\":\"regionExit\",\"timeMicros\":1792889580000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":10,\"longitude\":10,\"source\":\"regionExit\",\"accuracyMeters\":2000000,\"timeMicros\":1792889640000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "00:40",
+     "title": "Track point",
+     "detail": "48.24000, 16.37000, driving, 13.5 m/s",
+     "style": "activity",
+     "isPlace": true
+    },
+    {
+     "time": "00:50",
+     "title": "Workout started",
+     "detail": "-33.86880, 151.20930",
+     "style": "workout-start",
+     "isPlace": true
+    },
+    {
+     "time": "00:51",
+     "title": "Workout ended",
+     "detail": "-33.87000, 151.21000, within 0 m",
+     "style": "workout-end",
+     "isPlace": true
+    },
+    {
+     "time": "00:52",
+     "title": "Location",
+     "detail": "0.00001, -0.00001, within 4 m",
+     "style": "other",
+     "isPlace": true
+    },
+    {
+     "time": "00:53",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "00:54",
+     "title": "Left the area",
+     "detail": "10.00000, 10.00000",
+     "style": "regionExit",
+     "isPlace": true
+    }
+   ]
+  },
+  {
+   "name": "unreadable records and times without an exact one",
+   "zone": "UTC",
+   "events": [
+    {
+     "payload": "not json",
+     "startUs": "1792890000000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"rebooted\"}}",
+     "startUs": "1792890060000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"\\ud800\"}}",
+     "startUs": "1792890120000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":1,\"longitude\":2,\"source\":\"\\ud800\"}}",
+     "startUs": "1792890180000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":1,\"longitude\":2,\"timeMicros\":1.5}}",
+     "startUs": "1792890240000000"
+    },
+    {
+     "payload": null,
+     "startUs": "1792890300000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "01:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "01:01",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "01:02",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "01:03",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "01:04",
+     "title": "Location",
+     "detail": "1.00000, 2.00000",
+     "style": "other",
+     "isPlace": true
+    },
+    {
+     "time": "01:05",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "the hour that comes twice",
+   "zone": "UTC",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48,\"longitude\":16,\"source\":\"significantChange\",\"timeMicros\":1792888200000000}}",
+     "startUs": "0"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48,\"longitude\":16,\"source\":\"significantChange\",\"timeMicros\":1792891800000000}}",
+     "startUs": "0"
+    }
+   ],
+   "rows": [
+    {
+     "time": "00:30",
+     "title": "Moved",
+     "detail": "48.00000, 16.00000",
+     "style": "significantChange",
+     "isPlace": true
+    },
+    {
+     "time": "01:30",
+     "title": "Moved",
+     "detail": "48.00000, 16.00000",
+     "style": "significantChange",
+     "isPlace": true
+    }
+   ]
+  },
+  {
+   "name": "a visit, a device event and its network",
+   "zone": "Europe/Vienna",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.208176,\"longitude\":16.373819,\"accuracyMeters\":12.5,\"source\":\"visitArrival\",\"timeMicros\":1792886700000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"Home, 5 GHz\",\"networkIsName\":true,\"timeMicros\":1792886760000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"chargingStarted\"}}",
+     "startUs": "1792886820000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiDisconnected\",\"network\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"timeMicros\":1792886880000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "02:05 +02:00",
+     "title": "Arrived",
+     "detail": "48.20818, 16.37382, within 12 m",
+     "style": "visitArrival",
+     "isPlace": true
+    },
+    {
+     "time": "02:06 +02:00",
+     "title": "Wi-Fi connected",
+     "detail": "network Home, 5 GHz",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:07 +02:00",
+     "title": "Charging started",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:08 +02:00",
+     "title": "Wi-Fi disconnected",
+     "detail": "network id aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "track sessions split by a gap, a device event inside one",
+   "zone": "Europe/Vienna",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.21,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"walking\",\"speed\":1.25,\"timeMicros\":1792887000000000}}",
+     "startUs": "1792887000000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.212,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"walking\",\"speed\":1.35,\"timeMicros\":1792887120000000}}",
+     "startUs": "1792887120000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"chargingStopped\",\"timeMicros\":1792887180000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.214000000000006,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"running\",\"speed\":3.05,\"timeMicros\":1792887240000000}}",
+     "startUs": "1792887240000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.230000000000004,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":null,\"speed\":null,\"timeMicros\":1792888200000000}}",
+     "startUs": "1792888200000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.231,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"cycling\",\"speed\":5.55,\"timeMicros\":1792888260000000}}",
+     "startUs": "1792888260000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.232,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"cycling\",\"speed\":0.05,\"timeMicros\":1792888320000000}}",
+     "startUs": "1792888320000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "02:10 +02:00",
+     "title": "Walking, 3 track points",
+     "detail": "02:10 +02:00 to 02:14 +02:00",
+     "style": "track",
+     "isPlace": false
+    },
+    {
+     "time": "02:13 +02:00",
+     "title": "Charging stopped",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:30 +02:00",
+     "title": "Cycling, 3 track points",
+     "detail": "02:30 +02:00 to 02:32 +02:00",
+     "style": "track",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "one track point stays a point; workouts and other sources",
+   "zone": "Europe/Vienna",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.24,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"driving\",\"speed\":13.45,\"timeMicros\":1792888800000000}}",
+     "startUs": "1792888800000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":-33.8688,\"longitude\":151.2093,\"source\":\"workoutStart\",\"timeMicros\":1792889400000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":-33.87,\"longitude\":151.21,\"source\":\"workoutEnd\",\"accuracyMeters\":0.5,\"timeMicros\":1792889460000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":0.000005,\"longitude\":-0.000005,\"source\":\"somethingNew\",\"accuracyMeters\":3.5,\"timeMicros\":1792889520000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":91,\"longitude\":0,\"source\":\"regionExit\",\"timeMicros\":1792889580000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":10,\"longitude\":10,\"source\":\"regionExit\",\"accuracyMeters\":2000000,\"timeMicros\":1792889640000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "02:40 +02:00",
+     "title": "Track point",
+     "detail": "48.24000, 16.37000, driving, 13.5 m/s",
+     "style": "activity",
+     "isPlace": true
+    },
+    {
+     "time": "02:50 +02:00",
+     "title": "Workout started",
+     "detail": "-33.86880, 151.20930",
+     "style": "workout-start",
+     "isPlace": true
+    },
+    {
+     "time": "02:51 +02:00",
+     "title": "Workout ended",
+     "detail": "-33.87000, 151.21000, within 0 m",
+     "style": "workout-end",
+     "isPlace": true
+    },
+    {
+     "time": "02:52 +02:00",
+     "title": "Location",
+     "detail": "0.00001, -0.00001, within 4 m",
+     "style": "other",
+     "isPlace": true
+    },
+    {
+     "time": "02:53 +02:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:54 +02:00",
+     "title": "Left the area",
+     "detail": "10.00000, 10.00000",
+     "style": "regionExit",
+     "isPlace": true
+    }
+   ]
+  },
+  {
+   "name": "unreadable records and times without an exact one",
+   "zone": "Europe/Vienna",
+   "events": [
+    {
+     "payload": "not json",
+     "startUs": "1792890000000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"rebooted\"}}",
+     "startUs": "1792890060000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"\\ud800\"}}",
+     "startUs": "1792890120000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":1,\"longitude\":2,\"source\":\"\\ud800\"}}",
+     "startUs": "1792890180000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":1,\"longitude\":2,\"timeMicros\":1.5}}",
+     "startUs": "1792890240000000"
+    },
+    {
+     "payload": null,
+     "startUs": "1792890300000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "02:00 +01:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:01 +01:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:02 +01:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:03 +01:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:04 +01:00",
+     "title": "Location",
+     "detail": "1.00000, 2.00000",
+     "style": "other",
+     "isPlace": true
+    },
+    {
+     "time": "02:05 +01:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "the hour that comes twice",
+   "zone": "Europe/Vienna",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48,\"longitude\":16,\"source\":\"significantChange\",\"timeMicros\":1792888200000000}}",
+     "startUs": "0"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48,\"longitude\":16,\"source\":\"significantChange\",\"timeMicros\":1792891800000000}}",
+     "startUs": "0"
+    }
+   ],
+   "rows": [
+    {
+     "time": "02:30 +02:00",
+     "title": "Moved",
+     "detail": "48.00000, 16.00000",
+     "style": "significantChange",
+     "isPlace": true
+    },
+    {
+     "time": "02:30 +01:00",
+     "title": "Moved",
+     "detail": "48.00000, 16.00000",
+     "style": "significantChange",
+     "isPlace": true
+    }
+   ]
+  },
+  {
+   "name": "a visit, a device event and its network",
+   "zone": "Australia/Lord_Howe",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.208176,\"longitude\":16.373819,\"accuracyMeters\":12.5,\"source\":\"visitArrival\",\"timeMicros\":1792886700000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"Home, 5 GHz\",\"networkIsName\":true,\"timeMicros\":1792886760000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"chargingStarted\"}}",
+     "startUs": "1792886820000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiDisconnected\",\"network\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"timeMicros\":1792886880000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "11:05",
+     "title": "Arrived",
+     "detail": "48.20818, 16.37382, within 12 m",
+     "style": "visitArrival",
+     "isPlace": true
+    },
+    {
+     "time": "11:06",
+     "title": "Wi-Fi connected",
+     "detail": "network Home, 5 GHz",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "11:07",
+     "title": "Charging started",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "11:08",
+     "title": "Wi-Fi disconnected",
+     "detail": "network id aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "track sessions split by a gap, a device event inside one",
+   "zone": "Australia/Lord_Howe",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.21,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"walking\",\"speed\":1.25,\"timeMicros\":1792887000000000}}",
+     "startUs": "1792887000000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.212,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"walking\",\"speed\":1.35,\"timeMicros\":1792887120000000}}",
+     "startUs": "1792887120000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"chargingStopped\",\"timeMicros\":1792887180000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.214000000000006,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"running\",\"speed\":3.05,\"timeMicros\":1792887240000000}}",
+     "startUs": "1792887240000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.230000000000004,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":null,\"speed\":null,\"timeMicros\":1792888200000000}}",
+     "startUs": "1792888200000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.231,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"cycling\",\"speed\":5.55,\"timeMicros\":1792888260000000}}",
+     "startUs": "1792888260000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.232,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"cycling\",\"speed\":0.05,\"timeMicros\":1792888320000000}}",
+     "startUs": "1792888320000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "11:10",
+     "title": "Walking, 3 track points",
+     "detail": "11:10 to 11:14",
+     "style": "track",
+     "isPlace": false
+    },
+    {
+     "time": "11:13",
+     "title": "Charging stopped",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "11:30",
+     "title": "Cycling, 3 track points",
+     "detail": "11:30 to 11:32",
+     "style": "track",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "one track point stays a point; workouts and other sources",
+   "zone": "Australia/Lord_Howe",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48.24,\"longitude\":16.37,\"source\":\"activity\",\"activityKind\":\"driving\",\"speed\":13.45,\"timeMicros\":1792888800000000}}",
+     "startUs": "1792888800000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":-33.8688,\"longitude\":151.2093,\"source\":\"workoutStart\",\"timeMicros\":1792889400000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":-33.87,\"longitude\":151.21,\"source\":\"workoutEnd\",\"accuracyMeters\":0.5,\"timeMicros\":1792889460000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":0.000005,\"longitude\":-0.000005,\"source\":\"somethingNew\",\"accuracyMeters\":3.5,\"timeMicros\":1792889520000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":91,\"longitude\":0,\"source\":\"regionExit\",\"timeMicros\":1792889580000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":10,\"longitude\":10,\"source\":\"regionExit\",\"accuracyMeters\":2000000,\"timeMicros\":1792889640000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "11:40",
+     "title": "Track point",
+     "detail": "48.24000, 16.37000, driving, 13.5 m/s",
+     "style": "activity",
+     "isPlace": true
+    },
+    {
+     "time": "11:50",
+     "title": "Workout started",
+     "detail": "-33.86880, 151.20930",
+     "style": "workout-start",
+     "isPlace": true
+    },
+    {
+     "time": "11:51",
+     "title": "Workout ended",
+     "detail": "-33.87000, 151.21000, within 0 m",
+     "style": "workout-end",
+     "isPlace": true
+    },
+    {
+     "time": "11:52",
+     "title": "Location",
+     "detail": "0.00001, -0.00001, within 4 m",
+     "style": "other",
+     "isPlace": true
+    },
+    {
+     "time": "11:53",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "11:54",
+     "title": "Left the area",
+     "detail": "10.00000, 10.00000",
+     "style": "regionExit",
+     "isPlace": true
+    }
+   ]
+  },
+  {
+   "name": "unreadable records and times without an exact one",
+   "zone": "Australia/Lord_Howe",
+   "events": [
+    {
+     "payload": "not json",
+     "startUs": "1792890000000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"rebooted\"}}",
+     "startUs": "1792890060000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"\\ud800\"}}",
+     "startUs": "1792890120000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":1,\"longitude\":2,\"source\":\"\\ud800\"}}",
+     "startUs": "1792890180000000"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":1,\"longitude\":2,\"timeMicros\":1.5}}",
+     "startUs": "1792890240000000"
+    },
+    {
+     "payload": null,
+     "startUs": "1792890300000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "12:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "12:01",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "12:02",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "12:03",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "12:04",
+     "title": "Location",
+     "detail": "1.00000, 2.00000",
+     "style": "other",
+     "isPlace": true
+    },
+    {
+     "time": "12:05",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "the hour that comes twice",
+   "zone": "Australia/Lord_Howe",
+   "events": [
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48,\"longitude\":16,\"source\":\"significantChange\",\"timeMicros\":1792888200000000}}",
+     "startUs": "0"
+    },
+    {
+     "payload": "{\"kind\":\"location\",\"location\":{\"latitude\":48,\"longitude\":16,\"source\":\"significantChange\",\"timeMicros\":1792891800000000}}",
+     "startUs": "0"
+    }
+   ],
+   "rows": [
+    {
+     "time": "11:30",
+     "title": "Moved",
+     "detail": "48.00000, 16.00000",
+     "style": "significantChange",
+     "isPlace": true
+    },
+    {
+     "time": "12:30",
+     "title": "Moved",
+     "detail": "48.00000, 16.00000",
+     "style": "significantChange",
+     "isPlace": true
+    }
+   ]
+  }
+ ]
+}

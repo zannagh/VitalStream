@@ -3,7 +3,6 @@
 @using VitalStream.Web.Maps
 @using VitalStream.Web.Ui.Browsing
 @using Microsoft.AspNetCore.Components.Web
-@inject MapBackground Background
 
 @if (Shown.Count == 0 && Routes.Routes.Count == 0)
 {
@@ -14,44 +13,8 @@ else
     <HeadContent>
         <link rel="stylesheet" href="/css/map.css" />
     </HeadContent>
-    <section class="map" data-map data-tiles="@Background.Tiles?.Template" aria-labelledby="map-title">
-        <h2 id="map-title">Map of the day</h2>
-        <p class="map-status" data-part="fallback">Loading the map… If this stays, the map could not start. The list below holds the same points.</p>
-        <noscript><p class="map-status">The map needs JavaScript. The list below holds the same points.</p></noscript>
-        <div data-part="body" hidden>
-        <div class="map-images">
-            @if (Background.Tiles is { } source)
-            {
-                <p class="map-status" role="status" data-part="status">Background images are off, so the points are on a plain surface.</p>
-                <button type="button" data-part="load">Load map images</button>
-                <button type="button" data-part="retry" hidden>Try again</button>
-                <span class="meta" data-part="consent">Loading them lets <strong>@source.Host</strong> see your IP address and which areas you view, which shows roughly where you were. They are asked for anew on each visit.</span>
-            }
-            else
-            {
-                <p class="map-status" role="status" data-part="status">No background map is set up on this server: the points are drawn on a plain surface, and nothing leaves it.</p>
-            }
-        </div>
-        <div class="map-buttons">
-            <button type="button" data-do="zoom-in">Zoom in</button>
-            <button type="button" data-do="zoom-out">Zoom out</button>
-            <button type="button" data-do="fit">Show all</button>
-            <button type="button" data-do="previous">Previous point</button>
-            <button type="button" data-do="next">Next point</button>
-        </div>
-        <p class="map-readout" aria-live="polite" data-part="readout"></p>
-        <div class="map-frame">
-            <canvas data-part="canvas" tabindex="0" role="application" aria-label="Map of the day's location points" aria-describedby="map-help"></canvas>
-            @if (Background.Tiles is { IsOpenStreetMap: true })
-            {
-                <p class="map-credit">© <a href="@CopyrightPage" rel="noreferrer">OpenStreetMap contributors</a> · <a href="@FixPage" rel="noreferrer">Report a map issue</a></p>
-            }
-            else if (Background.Tiles is not null)
-            {
-                <p class="map-credit">@Background.Attribution</p>
-            }
-        </div>
-        <p class="meta">● significant change · ■ arrived · ▲ left · ◆ Wi-Fi changed · • other; a running figure where a workout started, a walking figure where it ended. A circle shows how exact a point is.</p>
+    <MapFrame>
+        <Notes>
         @if (Routes.Routes.Count > 0)
         {
             <p class="meta">A workout route is the thick dashed line, from the running figure where the workout started to the walking figure where it ended.</p>
@@ -72,45 +35,24 @@ else
         {
             <p>Incomplete: only @DayLocationReader.MaxRecords location records of this day are on the map; track points are left out first.</p>
         }
-        <details class="quiet">
-            <summary>How to use the map, and who sees what</summary>
-        <p class="hint" id="map-help">
-            The line joins the points in time order, oldest first. Drag to move; on a touch screen, start
-            sideways, as up and down scrolls the page. Zoom with the buttons, a double click, or the wheel with Ctrl or Command. Point at or tap a point to read it. With the map focused: arrows move, plus and minus
-            zoom, N and P go to the next and previous point, 0 shows all.
-        </p>
-        @if (Background.Tiles is { } tiles)
-        {
-            <p class="meta">
-                Once you load them, your browser fetches the background from <strong>@tiles.Host</strong>. That server sees your IP address, your
-                browser's name, the address of this site, and which map areas and zoom levels you view, which shows roughly
-                where these points are, up close to within some tens of metres. The points themselves, their times and your
-                account are not sent to it.
-            </p>
-        }
-        </details>
-        <ol data-part="points" hidden>
+        </Notes>
+        <Points>
             @foreach (var point in Shown)
             {
                 <li data-latitude="@Number(point.Latitude)" data-longitude="@Number(point.Longitude)" data-accuracy="@(point.AccuracyMeters is { } meters ? Number(meters) : string.Empty)" data-kind="@point.Kind" data-time="@Zone.Text(point.AtUs) @Zone.Name"></li>
             }
-        </ol>
-        <ol data-part="routes" hidden>
+        </Points>
+        <RoutesList>
             @foreach (var route in Routes.Routes)
             {
                 <li data-label="@route.Label(Zone)" data-path="@route.Path()"></li>
             }
-        </ol>
-        </div>
-    </section>
+        </RoutesList>
+    </MapFrame>
     <script type="module" src="/js/map/main.js"></script>
 }
 
 @code {
-    private const string CopyrightPage = "https://www.openstreetmap.org/copyright";
-
-    private const string FixPage = "https://www.openstreetmap.org/fixthemap";
-
     [Parameter, EditorRequired]
     public DayLocations Locations { get; set; } = null!;
 
