@@ -49,6 +49,9 @@ public sealed class BrowserReaderTests
         Assert.Equal(HttpStatusCode.NotFound, (await browser.DeleteAsync($"{Readers}/{Guid.NewGuid()}")).StatusCode);
 
         Assert.Equal(0, await CountAsync(host, userId, c => c.BrowserGrantWraps));
+        var replayed = await PostGrantAsync(phone, upload);
+        Assert.Equal(HttpStatusCode.Conflict, replayed.StatusCode);
+        Assert.Equal("stopped", await ReasonAsync(replayed));
         var seen = Assert.Single((await (await phone.GetAsync(PhoneGrants)).Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray());
         Assert.NotEqual(JsonValueKind.Null, seen.GetProperty("stoppedAt").ValueKind);
         await using var context = host.Contexts.For(userId);
@@ -92,6 +95,27 @@ public sealed class BrowserReaderTests
         Assert.Equal(0, await CountAsync(host, userId, c => c.BrowserGrants));
         Assert.Equal("pending", await StateAsync(browser, approval.RequestId));
         Assert.Equal(HttpStatusCode.BadRequest, (await PostGrantAsync(phone, new { requestId = approval.RequestId })).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task PhoneThatMustBeConfirmedAfterAReset_CannotPostAGrant()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await WithBrowserAsync(host);
+        using var chain = new SyntheticPhoneChain(userId);
+        var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var approval = await RequestAsync(browser);
+        var grant = Grant(userId, approval, now);
+        var signed = chain.SignGrant(grant);
+        var genesis = chain.Genesis(now);
+        Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, genesis, chain.Next(genesis, 2, now + 1000, signed))).StatusCode);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true));
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostGrantAsync(phone, Upload(approval, signed, grant))).StatusCode);
+        Assert.Equal(0, await CountAsync(host, userId, c => c.BrowserGrants));
     }
 
     [PostgresFact]
