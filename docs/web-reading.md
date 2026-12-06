@@ -27,8 +27,9 @@ it. The server only passes sealed records on, as the API does.
 
 Compact JSON with exactly the fields `v` (1), `type` (`"vs-browser-reader"`), `server` (the https origin the browser is
 signed in to), `account`, `request` (lowercase UUIDs), `key` (the browser's X25519 public key, 32 bytes) and `secret`
-(16 bytes), the bytes in base64url without padding. The phone reads it strictly and refuses a QR for another server
-than the one it is paired with (and, once it holds the keys, for another account). It takes the key from the QR, never
+(16 bytes), the bytes in base64url without padding. The phone refuses a text longer than 1,024 bytes before parsing,
+reads the rest strictly, and refuses a QR for another server than the one it is paired with or for another account than
+its own, which it takes from its pin, never from the QR. It takes the key from the QR, never
 from the server. The key's **eight words** use the fingerprint role `browser-reader`:
 `SHA-256(canon("VS1", "fingerprint", "browser-reader", key))`, word `i` from bytes `4i..4i+3` as at pairing. Vector:
 `vs1/browser-qr.json` (`test/vectors/tools/browser_qr.py`); the phone reads every entry, and the phone and the server
@@ -38,17 +39,31 @@ give the same words.
 
 - **Approval screen.** Its first line says the owner is approving this one browser, the one showing the same eight
   words, to read the ticked groups until the date shown, and that this is not a sign-in and approves nothing else.
-  Location and routes start unticked. 30 days unless changed, at most 90.
-- **Approving** builds the grant for exactly the QR's key and request, the chosen groups at the epochs the newest
-  manifest lists, and seals each group key to the browser key after checking it belongs to the listed public key
+  Location and routes start unticked. 30 days unless changed, at most 90. It offers only the groups the newest
+  accepted manifest lists.
+- **Approving** builds the grant for exactly the QR's key and request and the phone's own account, the chosen groups at
+  the epochs the newest manifest lists, and seals each group key to the browser key after checking it belongs to the listed public key
   (`BrowserApproval`). Its manifest entry goes into the next change 0 manifest, sent first; then the grant, the wraps
   and the QR's secret go to `POST /sync/v1/browser-grants`.
 - **Web readers** in Settings lists the account's browsers with what to do: reading, ending within a week, ended, or
   stopped from the web (confirm its removal). The section appears only when the server lists readers, which it does
   only for accounts whose phone holds the keys; for every other account it shows nothing.
-- **Not yet.** The phone holds no account's keys until the move to phone keys, so "Approve" says so instead of
-  signing. Renewing a reader without a new QR needs a server endpoint for a grant that answers no request; until then
+- **Not yet.** The phone holds no account's keys until the move to phone keys, so "Approve a browser" is off and says
+  why. Renewing a reader without a new QR needs a server endpoint for a grant that answers no request; until then
   an ended reader is approved again from a new QR.
+
+### Required before the phone signs any grant
+
+The change that lets the phone sign must also bring these; none of them is optional:
+
+1. **The screen names the browser and the request.** Besides the eight words: a short summary of the user agent the
+   server recorded with the request, when the request was made, the server, the account, and the end date as a date,
+   not only a number of days.
+2. **The phone fetches the request first.** From the server, by its id: it must still be pending, its public key must
+   be the QR's, and its secret hash the SHA-256 of the QR's secret. The screen shows its creation time. A request that
+   does not match is refused before anything is shown as approvable.
+3. **Face ID first.** Owner authentication is a hard precondition: nothing is signed, wrapped or sent unless it
+   succeeded for this approval, right before signing.
 
 ## The grant, version 2
 
@@ -173,6 +188,12 @@ should another sign-in method open a session, the same 12 hours apply to it.
 
 **Known limits.** A reset or account deletion removes the readers with the account's rows; a reset that keeps a phone
 chain leaves them, like the chain itself, until the recovery path.
+
+- **The Worker has no integrity attribute.** Browsers take none for Worker scripts. The hash in the Worker's file name
+  binds its content by convention only, and integrity on a same-origin script never protects against the server itself.
+- **Another script can take the policy name.** A same-origin script that runs first can create the `vs-reader` Trusted
+  Types policy, so the reader's `createPolicy` throws and it cannot start its Worker. That denies service only, and it
+  already needs script execution on the site.
 
 ## The reader in the browser
 

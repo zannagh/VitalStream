@@ -6,6 +6,8 @@ public struct BrowserReaderOffer: Equatable, Sendable {
     public static let type = "vs-browser-reader"
     static let fields: Set<String> = ["v", "type", "server", "account", "request", "key", "secret"]
     static let secretSize = 16
+    /// A real QR text is under 300 bytes; anything longer is refused before it is parsed.
+    public static let maxTextBytes = 1024
 
     public let server: String
     public let accountId: UUID
@@ -15,7 +17,8 @@ public struct BrowserReaderOffer: Equatable, Sendable {
 
     /// Reads the QR text strictly: exactly the listed fields, version 1, canonical encodings, an acceptable key.
     public init(parsing text: String) throws {
-        guard let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+        guard text.utf8.count <= Self.maxTextBytes,
+              let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               Set(json.keys) == Self.fields,
               let version = json["v"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(), version.stringValue == "1",
               json["type"] as? String == Self.type,
@@ -35,11 +38,11 @@ public struct BrowserReaderOffer: Equatable, Sendable {
         try FingerprintWords.words(for: Fingerprint.of(publicKey, role: .browserReader))
     }
 
-    /// Refuses an offer for another server, or another account when the phone knows its own (from its pin, once it holds
-    /// the keys). The server refuses another account's grant in any case.
-    public func requireFor(server pairedOrigin: String, account pairedAccount: UUID? = nil) throws {
+    /// Refuses an offer for another server than the one this phone is paired with, or for another account than its own
+    /// (from its pin, never from the QR).
+    public func requireFor(server pairedOrigin: String, account ownAccount: UUID) throws {
         guard server == pairedOrigin else { throw BrowserReaderOfferError.otherServer }
-        guard pairedAccount == nil || accountId == pairedAccount else { throw BrowserReaderOfferError.otherAccount }
+        guard accountId == ownAccount else { throw BrowserReaderOfferError.otherAccount }
     }
 
     // An https origin: scheme, host and perhaps a port; nothing else.

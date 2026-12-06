@@ -6,6 +6,8 @@ import VitalStreamKit
 /// and scans a browser's approval code.
 struct BrowserReadersSection: View {
     let serverOrigin: String
+    /// The phone's keys for this account; nil until the account moved to phone keys, and then nothing can be approved.
+    let keys: (any BrowserApprovalKeys)?
 
     @State private var readers: [BrowserReaderListing]?
     @State private var scanning = false
@@ -17,6 +19,8 @@ struct BrowserReadersSection: View {
             Section {
                 ForEach(readers) { row($0) }
                 Button("Approve a browser…") { scanning = true }
+                    .disabled(keys == nil)
+                if keys == nil { Text(Self.text(for: BrowserApprovalUnavailable())).font(.caption) }
                 if let scanFailure { Text(scanFailure).foregroundStyle(.red) }
             } header: {
                 Text("Web readers")
@@ -25,7 +29,7 @@ struct BrowserReadersSection: View {
             }
             .sheet(isPresented: $scanning) { ScannerSheet(onCode: scanned) }
             .sheet(item: $offer) { offer in
-                NavigationStack { BrowserApprovalView(offer: offer, approve: Self.approve) }
+                NavigationStack { BrowserApprovalView(offer: offer, listed: keys?.listed ?? [], approve: Self.approve) }
             }
         } else {
             EmptyView().task { readers = try? await Self.client.list() }
@@ -47,15 +51,17 @@ struct BrowserReadersSection: View {
     private func scanned(_ text: String) {
         scanning = false
         do {
+            guard let keys else { throw BrowserApprovalUnavailable() }
             let parsed = try BrowserReaderOffer(parsing: text)
-            try parsed.requireFor(server: serverOrigin)
+            try parsed.requireFor(server: serverOrigin, account: keys.accountId)
             (offer, scanFailure) = (parsed, nil)
         } catch {
             scanFailure = Self.text(for: error)
         }
     }
 
-    /// Approving needs the account's keys on this phone, which the move to phone keys brings. Until then it says so.
+    /// Approving needs the account's keys on this phone, which the move to phone keys brings, and, before signing, the
+    /// checks docs/web-reading.md requires (the request fetched and matched, the screen's details, Face ID first).
     private static func approve(_ choice: BrowserApprovalChoice) async throws {
         throw BrowserApprovalUnavailable()
     }
