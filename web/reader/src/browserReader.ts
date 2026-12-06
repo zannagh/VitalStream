@@ -17,6 +17,11 @@ export interface ReaderEnv extends SignedFetchEnv {
   makeWorker: () => WorkerLike;
 }
 
+/** The server could not be told to stop the reader; this browser forgot its key anyway. The devices page can stop it. */
+export class ForgetFailedError extends Error {
+  override name = "ForgetFailedError";
+}
+
 /** The grant is no longer in force, or the Worker dropped its keys: the page asks the owner to approve again. */
 export class ReaderClosedError extends Error {
   override name = "ReaderClosedError";
@@ -27,19 +32,24 @@ export class BrowserReader {
   #worker: WorkerLike | null;
   readonly #waiting = new Map<number, { resolve: (records: OpenedRecord[]) => void; reject: (error: Error) => void }>();
 
-  private constructor(private readonly env: ReaderEnv, private readonly fetcher: SignedFetcher, readonly grantId: string, worker: WorkerLike) {
+  private constructor(
+    private readonly env: ReaderEnv, private readonly fetcher: SignedFetcher, readonly userId: string, readonly grantId: string, worker: WorkerLike,
+  ) {
     this.#worker = worker;
     worker.onmessage = (event) => this.#receive(event.data);
   }
 
-  /** The reader of this browser, its grant opened in a new Worker; null when the browser holds no grant. */
-  static async start(env: ReaderEnv): Promise<BrowserReader | null> {
-    const stored = await env.store.load();
+  /**
+   * The reader this browser holds for the signed-in account, its grant opened in a new Worker; null when it holds none.
+   * A grant the server no longer knows or no longer serves (404, 403) is forgotten here too, so the page asks again.
+   */
+  static async start(env: ReaderEnv, userId: string): Promise<BrowserReader | null> {
+    const stored = await env.store.load(userId);
     if (!stored?.grantId) return null;
-    const reader = new BrowserReader(env, new SignedFetcher(env, stored.authKey, stored.grantId), stored.grantId, env.makeWorker());
+    const reader = new BrowserReader(env, new SignedFetcher(env, stored.authKey, stored.grantId), userId, stored.grantId, env.makeWorker());
     try {
       const view = (await reader.json("/account/sealed/grant")) as { grant: string; manifest: string };
-      await reader.#call({ op: "open", grant: fromBase64(view.grant), manifest: fromBase64(view.manifest) });
+      await reader.#call({ op: "open", userId, grant: fromBase64(view.grant), manifest: fromBase64(view.manifest) });
       return reader;
     } catch (error) {
       reader.close();
@@ -52,10 +62,17 @@ export class BrowserReader {
     return this.#call({ op: "page", page: await this.json(path) });
   }
 
-  /** A signed read whose answer needs no opening, such as the type list. */
+  /**
+   * A signed read whose answer needs no opening, such as the type list. A 403 or 404 means the grant is not in force (or
+   * this browser's key is not the one the server knows): the reader closes and forgets its key for this account.
+   */
   async json(path: string): Promise<unknown> {
     const response = await this.fetcher.get(path);
-    if (response.status === 403 || response.status === 404) throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
+    if (response.status === 403 || response.status === 404) {
+      this.close();
+      await this.env.store.clear(this.userId);
+      throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
+    }
     if (!response.ok) throw new Error(`The sealed read failed (${response.status}).`);
     return response.json();
   }
@@ -69,14 +86,22 @@ export class BrowserReader {
     this.#waiting.clear();
   }
 
-  /** "Forget this browser": the server stops the reader, and the key goes from this browser. */
+  /**
+   * "Forget this browser": the key goes from this browser whatever happens, and the server is asked to stop the reader.
+   * Throws ForgetFailedError when the server did not confirm (204, or 404 for one already gone).
+   */
   async forget(): Promise<void> {
     this.close();
-    await this.env.fetch(`/account/browser-readers/${encodeURIComponent(this.grantId)}`, { method: "DELETE", credentials: "same-origin" });
-    await this.env.store.clear();
+    let status = 0;
+    try {
+      status = (await this.env.fetch(`/account/browser-readers/${encodeURIComponent(this.grantId)}`, { method: "DELETE", credentials: "same-origin" })).status;
+    } finally {
+      await this.env.store.clear(this.userId);
+    }
+    if (status !== 204 && status !== 404) throw new ForgetFailedError(`The server did not stop the reader (${status}).`);
   }
 
-  #call(message: { op: "open"; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }): Promise<OpenedRecord[]> {
+  #call(message: { op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }): Promise<OpenedRecord[]> {
     const worker = this.#worker;
     if (!worker) return Promise.reject(new ReaderClosedError("The reader was closed."));
     const id = this.#nextId++;

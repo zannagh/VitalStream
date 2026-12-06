@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { toBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
+import { BrowserReader, ForgetFailedError, ReaderClosedError, type WorkerLike } from "../src/browserReader.js";
+import type { FromWorker, ToWorker } from "../src/protocol.js";
+import { MemoryReaderStore } from "../src/readerStore.js";
+import { WorkerHost } from "../src/workerHost.js";
+import { account, NOW, subtle, USER } from "./fixtures.js";
+
+// A Worker that runs the real host in this thread, on the same store.
+function worker(store: MemoryReaderStore): WorkerLike {
+  const fake: WorkerLike = { onmessage: null, terminate: () => undefined, postMessage: (message: ToWorker) => void host.handle(message) };
+  const host = new WorkerHost({
+    subtle, store, now: () => NOW, post: (m: FromWorker) => fake.onmessage?.({ data: m }),
+    setTimer: () => 0, clearTimer: () => undefined, close: () => undefined,
+  });
+  return fake;
+}
+
+async function setUp(answers: Record<string, Response | (() => Response)>) {
+  const a = await account();
+  const store = new MemoryReaderStore();
+  await store.save(a.stored);
+  const asked: string[] = [];
+  const env = {
+    subtle, store, origin: "https://vs.example", now: () => NOW, makeWorker: () => worker(store),
+    fetch: (async (target: string, init?: RequestInit) => {
+      asked.push(`${init?.method ?? "GET"} ${target}`);
+      const answer = answers[`${init?.method ?? "GET"} ${target.split("?")[0]}`];
+      return typeof answer === "function" ? answer() : answer ?? new Response("{}", { status: 500 });
+    }) as typeof fetch,
+  };
+  return { a, store, env, asked };
+}
+
+const grantView = (a: Awaited<ReturnType<typeof account>>) => () => Response.json({ grant: toBase64(a.grant), manifest: toBase64(a.manifest) });
+
+test("reader: opens the signed-in account's grant only", async () => {
+  const s = await setUp({});
+  s.env.fetch = (async () => grantView(s.a)()) as typeof fetch;
+  assert.ok(await BrowserReader.start(s.env, USER));
+  assert.equal(await BrowserReader.start(s.env, "00000000-0000-4000-8000-000000000002"), null);
+});
+
+test("reader: a grant the server refuses (403, 404) is forgotten in this browser", async () => {
+  for (const status of [403, 404]) {
+    const s = await setUp({ "GET /account/sealed/grant": () => new Response(null, { status }) });
+    await assert.rejects(BrowserReader.start(s.env, USER), ReaderClosedError);
+    assert.equal(await s.store.load(USER), null, String(status));
+  }
+});
+
+test("reader: a server error keeps the key; forget clears it and checks the server's answer", async () => {
+  const s = await setUp({ "GET /account/sealed/grant": () => new Response(null, { status: 503 }) });
+  await assert.rejects(BrowserReader.start(s.env, USER));
+  assert.ok(await s.store.load(USER));
+
+  for (const [status, fails] of [[204, false], [404, false], [500, true]] as const) {
+    const t = await setUp({ "GET /account/sealed/grant": grantView((await setUp({})).a) });
+    t.env.fetch = (async (target: string, init?: RequestInit) =>
+      init?.method === "DELETE" ? new Response(null, { status }) : grantView(t.a)()) as typeof fetch;
+    const reader = await BrowserReader.start(t.env, USER);
+    assert.ok(reader);
+    const forgetting = reader.forget();
+    if (fails) await assert.rejects(forgetting, ForgetFailedError);
+    else await forgetting;
+    assert.equal(await t.store.load(USER), null, String(status));
+  }
+});
+
+test("reader: a 403 or 404 on a later read closes the reader and forgets the key", async () => {
+  for (const status of [403, 404]) {
+    const s = await setUp({});
+    let refuse = false;
+    s.env.fetch = (async (target: string) =>
+      refuse && target.startsWith("/account/sealed/types") ? new Response(null, { status }) : grantView(s.a)()) as typeof fetch;
+    const reader = await BrowserReader.start(s.env, USER);
+    assert.ok(reader);
+    refuse = true;
+    await assert.rejects(reader.json("/account/sealed/types"), ReaderClosedError);
+    assert.equal(await s.store.load(USER), null, String(status));
+    await assert.rejects(reader.read("/account/sealed/samples?type=a&fromUs=0&toUs=1"), ReaderClosedError);
+  }
+});

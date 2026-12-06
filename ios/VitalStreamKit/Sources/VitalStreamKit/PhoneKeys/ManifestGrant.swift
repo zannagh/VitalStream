@@ -1,6 +1,6 @@
 import Foundation
 
-/// A grant in force: its id and the SHA-256 of the signed grant. The grant itself is defined with approvals.
+/// A grant in force: its id and the SHA-256 of the signed grant (a `BrowserGrant`).
 public struct ManifestGrant: Equatable, Sendable {
     public let grantId: UUID
     public let hash: Data
