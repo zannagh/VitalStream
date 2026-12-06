@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GrantRefusedError, MAX_AHEAD_MS, MAX_LIFETIME_MS, verifyBrowserGrant } from "../src/grants/browserGrant.js";
+import { GrantRefusedError, MAX_AHEAD_MS, MAX_EPOCH, MAX_LIFETIME_MS, verifyBrowserGrant } from "../src/grants/browserGrant.js";
 import { hex, load, type Json } from "./vectors.js";
 
 const vector = load("vs1/browser-grant.json");
@@ -9,6 +9,7 @@ const identity = hex(vector.identity_public_key);
 test("browser grant: the limits are the published ones", () => {
   assert.equal(MAX_LIFETIME_MS, Number(vector.max_lifetime_ms));
   assert.equal(MAX_AHEAD_MS, Number(vector.max_ahead_ms));
+  assert.equal(BigInt(MAX_EPOCH), BigInt(vector.max_epoch));
 });
 
 test("browser grant: every accepted entry verifies and reads back as published", () => {
@@ -40,4 +41,14 @@ test("browser grant: the account id is compared in any letter case", () => {
   const entry = vector.accepted[0];
   const grant = verifyBrowserGrant(hex(entry.signed), vector.user_id.toUpperCase(), identity, Number(entry.now_ms));
   assert.equal(grant.grantId, entry.grant.grant_id);
+});
+
+test("browser grant: a clock that is not a whole number of milliseconds is refused", () => {
+  const entry = vector.accepted[0];
+  for (const now of [Number(entry.now_ms) + 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(
+      () => verifyBrowserGrant(hex(entry.signed), vector.user_id, identity, now),
+      (error: unknown) => error instanceof GrantRefusedError && error.reason === "malformed",
+    );
+  }
 });

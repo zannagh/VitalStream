@@ -31,6 +31,7 @@ public static class SyncEndpoints
         var device = sync.MapGroup(string.Empty);
         device.MapGet("/manifest", ManifestAsync);
         device.MapPhoneManifests();
+        device.MapBrowserGrants();
         device.MapGet("/notices", NoticesAsync);
         device.MapPost("/device/confirm", ConfirmAsync);
         device.MapUploads();

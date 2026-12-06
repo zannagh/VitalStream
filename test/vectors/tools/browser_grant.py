@@ -17,7 +17,9 @@ RECEIVER = xpub(0x63)
 AT = 1_796_000_000_000
 DAY = 86_400_000
 GROUPS = [("activity", 1), ("sleep", 2), ("vitals", 1)]
-BASE = dict(label="key-grant", version=2, user=USER, grant=GRANT, kind="browser", access="read", epoch=1,
+# Epochs stay within what every language holds exactly as a number (2^53 - 1, JavaScript's safe integers).
+MAX_EPOCH = 2**53 - 1
+BASE = dict(suite="VS1", label="key-grant", version=2, user=USER, grant=GRANT, kind="browser", access="read", epoch=1,
             receiver=RECEIVER, groups=GROUPS, request=REQUEST, issued=AT, expires=AT + 30 * DAY)
 # The point of order 1 on Curve25519: of small order, so no Diffie-Hellman with it is secret.
 SMALL_ORDER = bytes([1]) + bytes(31)
@@ -26,7 +28,7 @@ SMALL_ORDER = bytes([1]) + bytes(31)
 def body(**over):
     f = {**BASE, **over}
     groups = b"".join(canon(name, epoch) for name, epoch in f["groups"])
-    return canon("VS1", f["label"], f["version"], f["user"], f["grant"], f["kind"], f["access"], f["epoch"],
+    return canon(f["suite"], f["label"], f["version"], f["user"], f["grant"], f["kind"], f["access"], f["epoch"],
                  f["receiver"], groups, f["request"], f["issued"], f["expires"])
 
 
@@ -57,6 +59,7 @@ def accepted():
         ok("one millisecond long, checked at its issue time", expires=AT + 1),
         ok("one group, signed a day ahead of the clock", now=AT - DAY, groups=[("location", 4)]),
         ok("checked one millisecond before it ends", now=AT + 30 * DAY - 1),
+        ok("the largest epochs", epoch=MAX_EPOCH, groups=[("sleep", MAX_EPOCH)]),
         ok("every group", groups=[(g, 1) for g in sorted(["activity", "body", "clinical", "device", "location", "mindfulness",
                                                           "nutrition", "reproductive", "routes", "sleep", "symptoms", "vitals",
                                                           "workouts"])]),
@@ -85,6 +88,11 @@ def malformed():
         ("zero request id", signed(request=ZERO)),
         ("issued at 0", signed(issued=0, expires=DAY)),
         ("an id 15 bytes long", signed(raw=data.replace(canon(GRANT), canon(GRANT.bytes[:15]), 1))),
+        ("a field after expires at", signed(raw=data + canon(b"\x00"))),
+        ("a group name that is not ASCII", signed(groups=[("sl\u00e9ep", 1)])),
+        ("suite VS2", signed(suite="VS2")),
+        ("key epoch 2^53", signed(epoch=MAX_EPOCH + 1)),
+        ("group epoch 2^53", signed(groups=[("sleep", MAX_EPOCH + 1)])),
     ]
     return [bad(n, "malformed", d) for n, d in rows]
 
@@ -113,13 +121,14 @@ write("browser-grant.json", {
                    "receiver_public_key, groups, request_id, issued_at_ms, expires_at_ms), groups = canon(name, group_epoch) "
                    "repeated; signed = canon(body, Ed25519 signature by the identity key over body). Each accepted entry "
                    "verifies against user_id and identity_public_key at now_ms and reads back as grant. Each refused entry "
-                   "fails with its reason; checks run in the order of the reasons: malformed or unknown_version, "
+                   "fails with its reason; key and group epochs are at most max_epoch (2^53 - 1); checks run in the order of the reasons: malformed or unknown_version, "
                    "other_account, bad_signature, bad_lifetime, clock_ahead, expired.",
     "user_id": str(USER),
     "identity_seed": bytes(range(0x61, 0x61 + 32)).hex(),
     "identity_public_key": pub(IK).hex(),
     "max_lifetime_ms": str(90 * DAY),
     "max_ahead_ms": str(DAY),
+    "max_epoch": str(MAX_EPOCH),
     "accepted": accepted(),
     "refused": malformed() + refused(),
 })

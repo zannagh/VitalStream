@@ -64,6 +64,8 @@ public sealed class SyntheticAccount
         context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession(), NewNotice(), NewAppleAccount(), NewPhoneManifest());
         var webhook = NewWebhook();
         context.AddRange(webhook, NewDelivery(webhook.Id), NewUsage());
+        var grant = NewBrowserGrant();
+        context.AddRange(grant, NewBrowserGrantWrap(grant.Id), NewBrowserReaderRequest());
         await context.SaveChangesAsync();
     }
 
@@ -109,6 +111,22 @@ public sealed class SyntheticAccount
     private PhoneManifestRow NewPhoneManifest() => new()
     {
         UserId = User.Id, Counter = 1, Signed = Bytes(), Hash = Bytes(), ReceivedAt = Now,
+    };
+
+    private BrowserGrantRow NewBrowserGrant() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, RequestId = Guid.NewGuid(), Signed = Bytes(), Groups = ["activity"], CreatedAt = Now,
+        ExpiresAt = Now.AddDays(30),
+    };
+
+    private BrowserGrantWrap NewBrowserGrantWrap(Guid grantId) => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, GrantId = grantId, Group = TypeGroup.Activity, GroupEpoch = 1, Enc = Bytes(), Ciphertext = Bytes(),
+    };
+
+    private BrowserReaderRequest NewBrowserReaderRequest() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, PublicKey = Bytes(), SecretHash = Bytes(), CreatedAt = Now, ExpiresAt = Now.AddMinutes(15),
     };
 
     private AppleAccount NewAppleAccount() => new()
