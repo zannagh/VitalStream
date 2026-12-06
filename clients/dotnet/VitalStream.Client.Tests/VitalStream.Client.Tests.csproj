@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <None Include="..\..\..\test\vectors\**\*.json" LinkBase="vectors" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\docs\openapi\v1.json" Link="openapi\v1.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

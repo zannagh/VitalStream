@@ -78,6 +78,20 @@ public sealed class RefusalTests
     }
 
     [Fact]
+    public void ABundleWhoseKeysDoNotOpen_PinsNoAccount()
+    {
+        var page = ApiPagesVectorTests.Pages()[0];
+        var opener = ApiPagesVectorTests.Opener();
+
+        var empty = opener.Open(page.Keys with { UserId = Guid.NewGuid(), Groups = [] }, page.Records);
+        var real = opener.Open(page.Keys, page.Records);
+
+        Assert.All(empty, r => Assert.Equal(RecordStatus.Refused, r.Status));
+        Assert.All(real, r => Assert.Equal(RecordStatus.Opened, r.Status));
+        Assert.Equal(page.Keys.UserId, opener.UserId);
+    }
+
+    [Fact]
     public void MissingFields_RefuseTheRecord_NotThePage()
     {
         var page = ApiPagesVectorTests.Pages()[0];
