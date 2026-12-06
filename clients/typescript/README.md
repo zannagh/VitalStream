@@ -1,8 +1,50 @@
 # @zannagh/vitalstream-client
 
-Client for VitalStream webhooks (and, next, the API) in Node 20.19+ and browsers. Records arrive sealed (suite VS1);
+Client for the VitalStream API and webhooks in Node 20.19+ and browsers. Records arrive sealed (suite VS1);
 this package opens them with your own private key, which never leaves your machine. Pure JavaScript cryptography
 (`@noble/curves`, `@noble/ciphers`, `@noble/hashes`, pinned), no Node built-ins, ESM only. Not on npm yet.
+
+## Reading with an API credential
+
+```js
+import { ApiCredential, ReceiverKey, VitalStreamClient, parsePayload } from "@zannagh/vitalstream-client";
+
+const client = new VitalStreamClient(
+  "https://your-server",
+  ApiCredential.parse(process.env.VITALSTREAM_TOKEN),
+  ReceiverKey.parse(fs.readFileSync("vitalstream.key", "utf8")),
+);
+
+for await (const record of client.samples("HKQuantityTypeIdentifierStepCount")) {
+  // record.status: "opened" (parsePayload(record) is the JSON), "deleted", "unavailable" or "refused"
+}
+
+// The change feed: keep the cursor of each page you handled; start over on ChangeCursorExpiredError.
+for await (const page of client.changes(savedCursor)) {
+  handle(page.records);
+  savedCursor = page.nextCursor;
+}
+```
+
+Also `me()`, `types()`, `syncStatus()`, `sample(uuid)`, and with a write scope `write()`, `getWrite()` and
+`deleteSample()`. A 429 is retried with a growing delay (`maxRetries`, `firstRetryDelayMs`, `maxRetryDelayMs`); a 401
+never is. Redirects are not followed, so the credential goes only to the address you gave. Errors are
+`VitalStreamApiError` with the status and name the path, never the query or the credential. The answer types are
+generated from `docs/openapi/v1.json`.
+
+## Managing webhooks with a management key
+
+```js
+const manager = new WebhookManagementClient(
+  "https://your-server",
+  ManagementKey.parse(process.env.VITALSTREAM_MANAGEMENT_KEY),
+  ReceiverKey.parse(fs.readFileSync("agent.key", "utf8")),
+);
+const created = await manager.create({ name: "Home server", url: "https://hooks.example.com/in", receiverPublicKey, groups: ["activity"] });
+// created.secret.reveal() is the signing secret, shown once: move it into the receiver's secret store.
+```
+
+The group keys are opened with the agent's key and locked to the receiver here; VitalStream sees neither.
 
 ## Webhooks
 
@@ -37,7 +79,7 @@ to the group of its seal.
 
 `ReceiverKey.generate()` makes a key pair: paste `publicKey` into VitalStream and keep `exportPrivateKey()` in a file
 only you can read. Neither a key nor a secret appears in `String()`, `util.inspect`, `JSON.stringify` or an error
-message.
+message. That protects logs, not a debugger: browser DevTools show private (`#`) fields of an object you inspect there.
 
 ## What the seal does and does not prove
 
