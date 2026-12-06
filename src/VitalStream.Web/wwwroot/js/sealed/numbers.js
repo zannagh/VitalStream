@@ -68,11 +68,25 @@ export function whole(value) {
 }
 
 /** C# number.ToString("0.######", InvariantCulture). */
-export function formatNumber(number) {
+export const formatNumber = (number) => formatFixed(number, 6, false);
+
+/**
+ * C# custom formats "0.0…" (zeros kept) and "0.#…" (zeros dropped) with `decimals` places: 15 significant digits first,
+ * then rounded half away from zero, as .NET writes doubles.
+ */
+export function formatFixed(number, decimals, keepZeros) {
   const negative = number < 0 || Object.is(number, -0);
   const [digits, exponent] = significant(Math.abs(number));
-  const rounded = roundSix(digits, exponent);
-  return (negative ? "-" : "") + rounded;
+  return (negative ? "-" : "") + roundTo(digits, exponent, decimals, keepZeros);
+}
+
+/** Math.Round(double) of .NET: to the nearest whole number, halves to the even one. */
+export function roundHalfEven(number) {
+  const floor = Math.floor(number);
+  const diff = number - floor;
+  if (diff > 0.5) return floor + 1;
+  if (diff < 0.5) return floor;
+  return floor % 2 === 0 ? floor : floor + 1;
 }
 
 // The 15 significant digits .NET starts from, and the position of the decimal point after the first digit.
@@ -82,22 +96,22 @@ function significant(number) {
   return [mantissa.replace(".", ""), Number(exp)];
 }
 
-// Rounds the digits d1d2…d15 × 10^(exponent-14) to six decimals, half away from zero, and writes them without trailing zeros.
-function roundSix(digits, exponent) {
+// Rounds the digits d1d2…d15 × 10^(exponent-14) to `decimals` places, half away from zero.
+function roundTo(digits, exponent, decimals, keepZeros) {
   const point = exponent + 1;
   let whole = point > 0 ? digits.slice(0, point).padEnd(point, "0") : "0";
   let fraction = point > 0 ? digits.slice(point) : "0".repeat(-point) + digits;
-  if (fraction.length > 6) {
-    const up = fraction[6] >= "5";
-    fraction = fraction.slice(0, 6);
-    if (up) [whole, fraction] = carry(whole, fraction);
+  if (fraction.length > decimals) {
+    const up = fraction[decimals] >= "5";
+    fraction = fraction.slice(0, decimals);
+    if (up) [whole, fraction] = carry(whole, fraction, decimals);
   }
-  fraction = fraction.replace(/0+$/, "");
+  fraction = keepZeros ? fraction.padEnd(decimals, "0") : fraction.replace(/0+$/, "");
   whole = whole.replace(/^0+(?=\d)/, "");
   return fraction ? `${whole}.${fraction}` : whole;
 }
 
-function carry(whole, fraction) {
-  const sum = (BigInt(whole + fraction.padEnd(6, "0")) + 1n).toString().padStart(7, "0");
-  return [sum.slice(0, -6), sum.slice(-6)];
+function carry(whole, fraction, decimals) {
+  const sum = (BigInt(whole + fraction.padEnd(decimals, "0")) + 1n).toString().padStart(decimals + 1, "0");
+  return decimals === 0 ? [sum, ""] : [sum.slice(0, -decimals), sum.slice(-decimals)];
 }

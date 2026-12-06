@@ -1,7 +1,7 @@
 {
   "reader": {
-    "path": "/reader/reader.16609dcadadba636.js",
-    "integrity": "sha384-n8yKrzmWFMJKOdtnIbhtfLoPONPeeAXylJmibM9UI+J3EfRNj0Q5MvBSkHc9ENvY"
+    "path": "/reader/reader.25c3a258a9acf546.js",
+    "integrity": "sha384-uUwENHXsb+d8zQmuCFIPtgUG30gOq9kqGRLv4WWTzJ43WUxPj90OW2OeG0nehsCH"
   },
   "worker": {
     "path": "/reader/worker.e56fa162d2dd993e.js",
