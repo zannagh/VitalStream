@@ -20,18 +20,18 @@ internal static class BrowserReaderFlows
 
     public const string PhoneGrants = "/sync/v1/browser-grants";
 
-    public static Task<HttpResponseMessage> AskAsync(Browser browser, byte[] publicKey, byte[] secret) =>
-        browser.PostAsync(Requests, new { publicKey, secretHash = SHA256.HashData(secret) });
+    public static Task<HttpResponseMessage> AskAsync(Browser browser, byte[] publicKey, byte[] secret, byte[]? authSecret = null) =>
+        browser.PostAsync(Requests, new { publicKey, secretHash = SHA256.HashData(secret), authSecret = authSecret ?? RandomNumberGenerator.GetBytes(32) });
 
     public static async Task<BrowserApproval> RequestAsync(Browser browser)
     {
         using var key = Key.Create(KeyAgreementAlgorithm.X25519);
         var publicKey = key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
-        var secret = RandomNumberGenerator.GetBytes(16);
-        var response = await AskAsync(browser, publicKey, secret);
+        var (secret, authSecret) = (RandomNumberGenerator.GetBytes(16), RandomNumberGenerator.GetBytes(32));
+        var response = await AskAsync(browser, publicKey, secret, authSecret);
         response.EnsureSuccessStatusCode();
         var view = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return new BrowserApproval(view.GetProperty("requestId").GetGuid(), publicKey, secret);
+        return new BrowserApproval(view.GetProperty("requestId").GetGuid(), publicKey, secret, authSecret);
     }
 
     public static BrowserGrant Grant(Guid userId, BrowserApproval approval, long nowMs, params string[] groups) => new(
