@@ -3,8 +3,11 @@
 
 namespace VitalStream.Contracts.Api;
 
-/// <summary>A sample type with stored samples: when its earliest sample starts and its latest one ends (microseconds, UTC).</summary>
-public sealed record ApiTypeSpan(string Type, string Group, long EarliestStartUs, long LatestEndUs)
+/// <summary>
+/// A sample type with stored samples: when its earliest sample starts, its latest one ends, and its newest one starts
+/// (microseconds, UTC).
+/// </summary>
+public sealed record ApiTypeSpan(string Type, string Group, long EarliestStartUs, long LatestEndUs, long LatestStartUs)
 {
     public override string ToString() => nameof(ApiTypeSpan);
 }

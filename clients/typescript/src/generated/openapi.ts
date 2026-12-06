@@ -1304,7 +1304,10 @@ export interface components {
         ApiTypeList: {
             types: components["schemas"]["ApiTypeSpan"][];
         };
-        /** @description A sample type with stored samples: when its earliest sample starts and its latest one ends (microseconds, UTC). */
+        /**
+         * @description A sample type with stored samples: when its earliest sample starts, its latest one ends, and its newest one starts
+         *     (microseconds, UTC).
+         */
         ApiTypeSpan: {
             type: string;
             group: string;
@@ -1312,6 +1315,8 @@ export interface components {
             earliestStartUs: number;
             /** Format: int64 */
             latestEndUs: number;
+            /** Format: int64 */
+            latestStartUs: number;
         };
         /**
          * @description A webhook to make. The agent picks `credentialId` and the wrap ids (new random ids), and seals every epoch of each

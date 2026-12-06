@@ -1,6 +1,7 @@
 @page "/"
-@using VitalStream.Core.Entities
+@using VitalStream.Authentication.BrowserReaders
 @inject RequestUser Viewer
+@inject PhoneKeyedAccount PhoneKeys
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject KeyVault Vault
 @inject AccountReset Reset
@@ -90,7 +91,7 @@ else
         await using var context = await Contexts.CreateDbContextAsync();
         var account = await context.Users.AsNoTracking().SingleAsync();
         (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
-        phoneKeyed = account.KeyAuthority == KeyAuthority.Phone && account.Manifest is null;
+        phoneKeyed = await PhoneKeys.IsAsync();
         needsSetup &= !phoneKeyed;
         unlocked = Viewer is { UserId: { } userId, SessionId: { } sessionId } && Vault.IsUnlocked(sessionId, userId);
         phones = await context.Devices.CountAsync(d => d.RevokedAt == null);
