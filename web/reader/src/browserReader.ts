@@ -3,8 +3,8 @@
 import { fromBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
 import type { OpenedRecord } from "../../../clients/typescript/src/records/types.js";
 import type { FromWorker, ToWorker } from "./protocol.js";
-import type { SeriesAnswer, SeriesQuery } from "./series.js";
 import type { ReaderStore } from "./readerStore.js";
+import type { SeriesAnswer, SeriesQuery } from "./series.js";
 import { type SignedFetchEnv, SignedFetcher } from "./signedFetch.js";
 
 export interface WorkerLike {
@@ -18,7 +18,10 @@ export interface ReaderEnv extends SignedFetchEnv {
   makeWorker: () => WorkerLike;
 }
 
-/** A signed read the server answered with an error status other than 403 or 404 (for example 401, 429 or 503). */
+/**
+ * A signed read the server answered with an error status it did not mark with "X-VS-Reader: forget": for example 401,
+ * 403 for a group the grant does not open, 423, 429 or 503. The reader keeps its key.
+ */
 export class ReadFailedError extends Error {
   override name = "ReadFailedError";
 
@@ -49,8 +52,10 @@ export class ReaderClosedError extends Error {
 export class BrowserReader {
   #nextId = 1;
   #nextRead = 1;
+  /** The groups the signed grant opens, as the Worker checked it (not as the server says). */
+  groups: readonly string[] = [];
   #worker: WorkerLike | null;
-  readonly #waiting = new Map<number, { resolve: (message: { records: OpenedRecord[]; series?: SeriesAnswer }) => void; reject: (error: Error) => void }>();
+  readonly #waiting = new Map<number, { resolve: (message: { records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[] }) => void; reject: (error: Error) => void }>();
 
   private constructor(
     private readonly env: ReaderEnv, private readonly fetcher: SignedFetcher, readonly userId: string, readonly grantId: string, worker: WorkerLike,
@@ -61,7 +66,8 @@ export class BrowserReader {
 
   /**
    * The reader this browser holds for the signed-in account, its grant opened in a new Worker; null when it holds none.
-   * A grant the server no longer knows or no longer serves (404, 403) is forgotten here too, so the page asks again.
+   * A grant the server marks to forget (no longer known, not in force, not this browser's) is forgotten here too, so the
+   * page asks again.
    */
   static async start(env: ReaderEnv, userId: string): Promise<BrowserReader | null> {
     const stored = await env.store.load(userId);
@@ -69,7 +75,8 @@ export class BrowserReader {
     const reader = new BrowserReader(env, new SignedFetcher(env, stored.authKey, stored.grantId), userId, stored.grantId, env.makeWorker());
     try {
       const view = (await reader.json("/account/sealed/grant")) as { grant: string; manifest: string };
-      await reader.#call({ op: "open", userId, grant: fromBase64(view.grant), manifest: fromBase64(view.manifest) });
+      const opened = await reader.#call({ op: "open", userId, grant: fromBase64(view.grant), manifest: fromBase64(view.manifest) });
+      reader.groups = opened.groups ?? [];
       return reader;
     } catch (error) {
       reader.close();
@@ -136,13 +143,13 @@ export class BrowserReader {
   }
 
   /**
-   * A signed read whose answer needs no opening, such as the type list. When the server marks a refusal with
-   * "X-VS-Reader: forget" (the grant is gone, not in force or not this browser's), the reader closes and forgets its key
+   * A signed read whose answer needs no opening, such as the type list. When the server marks a refusal (a non-2xx answer)
+   * with "X-VS-Reader: forget" (the grant is gone, not in force or not this browser's), the reader closes and forgets its key
    * for this account; any other error status, such as a 403 for a group the grant does not open, is a ReadFailedError.
    */
   async json(path: string): Promise<unknown> {
     const response = await this.fetcher.get(path);
-    if (response.headers.get("X-VS-Reader") === "forget") {
+    if (!response.ok && response.headers.get("X-VS-Reader") === "forget") {
       this.close();
       await this.env.store.clear(this.userId);
       throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
@@ -178,7 +185,7 @@ export class BrowserReader {
   #call(
     message: { op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }
       | { op: "seriesPage"; read: number; page: unknown } | { op: "seriesEnd"; read: number; query: SeriesQuery },
-  ): Promise<{ records: OpenedRecord[]; series?: SeriesAnswer }> {
+  ): Promise<{ records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[] }> {
     const worker = this.#worker;
     if (!worker) return Promise.reject(new ReaderClosedError("The reader was closed."));
     const id = this.#nextId++;
