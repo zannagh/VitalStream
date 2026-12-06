@@ -8,8 +8,10 @@ import VitalStreamKit
 /// A stored preset that does not decode is Battery saver too, which removes a region left from it.
 @MainActor
 final class LocationRulesRunner {
-    // Departure regions stay off until opening a CLMonitor no longer aborts the app.
-    private let regions = NoDepartureRegions()
+    private let regions = DepartureRegionKeeper(
+        open: { await CLRegionMonitorHandle.open() },
+        isSet: { ContextSettings.regionSet },
+        storeSet: { ContextSettings.regionSet = $0 })
     private let session = ActivitySessionUpdates()
     private let power = PowerConditions()
     private let ticker = RulesTicker()
@@ -25,6 +27,7 @@ final class LocationRulesRunner {
             settings: { Self.backgroundLocation ? ContextSettings.locationRules : .default }, isRecording: { ContextSettings.isRecording },
             diagnostics: ContextSettings.diagnostics)
         self.lastLocation = lastLocation
+        regions.onExit = { [weak self] in self?.regionExited() }
         session.onFix = { [weak self] fix in Task { await self?.driver.liveFix(fix) } }
         session.onStationary = { [weak self] in Task { await self?.driver.liveStationary() } }
         power.onChange = { [weak self] state in Task { await self?.driver.power(state) } }
@@ -48,6 +51,7 @@ final class LocationRulesRunner {
         }
         let current = power.current
         Task {
+            await regions.resume()
             await driver.power(current)
             await driver.resume()
         }
@@ -75,5 +79,11 @@ final class LocationRulesRunner {
     /// A significant change or a visit departure woke the app.
     func woke(_ reason: WakeReason, fix: LocationFix) {
         Task { await driver.wake(reason, fix: fix) }
+    }
+
+    // The fix iOS last had, if it is recent: a region exit brings none of its own.
+    private func regionExited() {
+        let fix = lastLocation().flatMap { abs($0.timestamp.timeIntervalSinceNow) < 300 ? LocationFix($0) : nil }
+        Task { await driver.wake(.regionExit, fix: fix) }
     }
 }
