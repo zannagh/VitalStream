@@ -48,6 +48,13 @@ const payloads = [
   ["exactly 200 units", "y".repeat(200)],
   ["a pair across the cut", "z".repeat(199) + "😀" + "tail"],
   ["markup stays text", '{"value":1,"unit":"<b>"}'],
+  ["a lone surrogate in the unit", '{"value":3,"unit":"\\ud800"}'],
+  ["a lone surrogate in the kind", '{"kind":"\\udc00","series":{"count":1,"chunks":1}}'],
+  ["a lone surrogate in a member's type", '{"kind":"correlation","members":[{"type":"\\ud800","value":1}]}'],
+  ["a pair of surrogates in the unit", '{"value":3,"unit":"\\ud83d\\ude00"}'],
+  ["nesting 64 deep", `{"value":4,"deep":${"[".repeat(63)}${"]".repeat(63)}}`],
+  ["nesting 65 deep", `{"value":4,"deep":${"[".repeat(64)}${"]".repeat(64)}}`],
+  ["a series nesting 65 deep", `{"kind":"series","series":{"count":1,"chunks":1},"deep":${"[".repeat(64)}${"]".repeat(64)}}`],
 ];
 const times = ["0", "-1", "999999", "1796000000123456", "-62135596800000000", "-62135596800000001", "253402300799999999", "253402300800000000"];
 const groups = JSON.parse(fs.readFileSync("src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json", "utf8")).groups;

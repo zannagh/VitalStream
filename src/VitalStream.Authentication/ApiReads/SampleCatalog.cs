@@ -22,7 +22,7 @@ public sealed class SampleCatalog(BoundContextFactory contexts, ManifestAnchors 
     public async Task<ApiTypeList> TypesAsync(ApiReadAccess access, CancellationToken cancellationToken)
     {
         var (_, rows) = await ReadAsync(access, cancellationToken);
-        return new ApiTypeList([.. rows.OrderBy(r => r.Type, StringComparer.Ordinal).Select(r => new ApiTypeSpan(r.Type, Vs1TypeGroups.GroupByType[r.Type], r.EarliestStartUs, r.LatestEndUs))]);
+        return new ApiTypeList([.. rows.OrderBy(r => r.Type, StringComparer.Ordinal).Select(r => new ApiTypeSpan(r.Type, Vs1TypeGroups.GroupByType[r.Type], r.EarliestStartUs, r.LatestEndUs, r.LatestStartUs))]);
     }
 
     public async Task<ApiSyncStatus> SyncStatusAsync(ApiReadAccess access, CancellationToken cancellationToken)
@@ -60,7 +60,8 @@ public sealed class SampleCatalog(BoundContextFactory contexts, ManifestAnchors 
         }
 
         return await context.Database.SqlQuery<TypeSpanRow>($"""
-            SELECT t.type AS "Type", o.start_us AS "EarliestStartUs", n.end_us AS "LatestEndUs", n.uploaded_at AS "LatestUploadedAt"
+            SELECT t.type AS "Type", o.start_us AS "EarliestStartUs", n.end_us AS "LatestEndUs", n.uploaded_at AS "LatestUploadedAt",
+                l.start_us AS "LatestStartUs"
             FROM unnest({types}) AS t(type)
             CROSS JOIN LATERAL (
                 SELECT s.end_us, s.uploaded_at FROM samples s
@@ -70,6 +71,10 @@ public sealed class SampleCatalog(BoundContextFactory contexts, ManifestAnchors 
                 SELECT s.start_us FROM samples s
                 WHERE s.user_id = {userId} AND s.type = t.type AND s."group" = ANY({groups}) AND s.deleted_at IS NULL
                 ORDER BY s.start_us LIMIT 1) AS o
+            CROSS JOIN LATERAL (
+                SELECT s.start_us FROM samples s
+                WHERE s.user_id = {userId} AND s.type = t.type AND s."group" = ANY({groups}) AND s.deleted_at IS NULL
+                ORDER BY s.start_us DESC LIMIT 1) AS l
             """).ToListAsync(cancellationToken);
     }
 }

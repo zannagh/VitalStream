@@ -1,10 +1,10 @@
-@using VitalStream.Core.Entities
+@using VitalStream.Authentication.BrowserReaders
 @inherits LayoutComponentBase
 @inject RequestUser Viewer
 @inject KeyVault Vault
 @inject AccountReset Reset
 @inject AccountDeletion Deletion
-@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject PhoneKeyedAccount PhoneKeys
 
 <a class="skip" href="#main">Skip to content</a>
 <header class="@(unlocked ? "top is-unlocked" : "top")" data-lock="@LockState">
@@ -86,10 +86,7 @@ else
         }
 
         unlocked = Vault.IsUnlocked(sessionId, userId);
-        await using (var context = await Contexts.CreateDbContextAsync())
-        {
-            phoneKeyed = await context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone && u.Manifest == null);
-        }
+        phoneKeyed = await PhoneKeys.IsAsync();
 
         resetDueAt = await Reset.DueAsync(userId, CancellationToken.None);
         deletionDueAt = Deletion.Due(userId);

@@ -1,13 +1,13 @@
 @page "/data"
 @using VitalStream.Authentication.Browsing
-@using VitalStream.Core.Entities
+@using VitalStream.Authentication.BrowserReaders
 @using VitalStream.Web.Ui.Browsing
 @inject RequestUser Viewer
 @inject SampleBrowser Browser
 @inject KeyVault Vault
 @inject PageActions Actions
 @inject ILogger<Data> Logger
-@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject PhoneKeyedAccount PhoneKeys
 
 <PageTitle>Data · VitalStream</PageTitle>
 
@@ -156,10 +156,7 @@ else if (types.Count == 0)
 
     protected override async Task OnInitializedAsync()
     {
-        await using (var context = await Contexts.CreateDbContextAsync())
-        {
-            phoneKeyed = await context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone && u.Manifest == null);
-        }
+        phoneKeyed = await PhoneKeys.IsAsync();
 
         if (phoneKeyed)
         {
