@@ -81,8 +81,10 @@ export class SealedDataPage {
   }
 
   async loadTypes() {
-    const types = (await this.#guard(() => this.reader.json("/account/sealed/types")))?.types;
+    let types = (await this.#guard(() => this.reader.json("/account/sealed/types")))?.types;
     if (!Array.isArray(types)) return;
+    // The phone's hourly summaries feed long charts; they are not a type to browse.
+    types = types.filter((t) => !String(t.type).startsWith("VitalStreamSummary"));
     if (types.length === 0) return this.say(MESSAGES.empty);
     const sorted = [...types].sort((a, b) => typeName(a.type).localeCompare(typeName(b.type)));
     this.ui.type.replaceChildren(...sorted.map((t) => this.#option(t.type)));

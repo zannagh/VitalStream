@@ -58,6 +58,12 @@ public static partial class TypeNames
         ["Wifi"] = "Wi-Fi",
         ["HKWorkoutTypeIdentifier"] = "Workouts",
         ["HKWorkoutRouteTypeIdentifier"] = "Workout routes",
+        ["VitalStreamSummaryActivity"] = "Hourly summaries of activity",
+        ["VitalStreamSummaryBody"] = "Hourly summaries of body measurements",
+        ["VitalStreamSummaryVitals"] = "Hourly summaries of vitals",
+        ["VitalStreamSummarySleep"] = "Hourly summaries of sleep",
+        ["VitalStreamSummaryNutrition"] = "Hourly summaries of nutrition",
+        ["VitalStreamSummaryReproductive"] = "Hourly summaries of reproductive health",
     };
 
     public static string For(string type)

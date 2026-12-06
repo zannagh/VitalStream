@@ -53,7 +53,12 @@ export function signManifest(identity: Uint8Array, groups: Map<string, { epoch: 
 }
 
 /** A page as /account/sealed/samples answers it: the phone's wrap of the group key and records under one data key. */
-export function page(a: Account, group: string, payloads: string[], wrapped = a.groups.get(group)?.key ?? random(32), credentialId = a.stored.grantId) {
+/** A record's own type and times, where a test needs others than the group's usual type over [0, 500). */
+export interface RecordShape { type?: string; startUs?: number; endUs?: number }
+
+export function page(
+  a: Account, group: string, payloads: string[], wrapped = a.groups.get(group)?.key ?? random(32), credentialId = a.stored.grantId, shape: RecordShape = {},
+) {
   const epoch = a.groups.get(group)?.epoch ?? 1;
   const wrapId = id();
   const info = canon("VS1", "receiver-wrap", uuidBytes(USER), uuidBytes(wrapId), uuidBytes(a.stored.grantId ?? ""), 1, group, epoch);
@@ -69,17 +74,19 @@ export function page(a: Account, group: string, payloads: string[], wrapped = a.
       groups: [{ wrapId, group, groupEpoch: epoch, enc: toBase64(wrap.enc), ciphertext: toBase64(wrap.ciphertext) }],
       dataKeys: [{ id: dataKeyId, group, groupEpoch: epoch, enc: toBase64(sealedKey.enc), wrapped: toBase64(sealedKey.ciphertext), commitTag: toBase64(tag) }],
     },
-    records: payloads.map((text) => record(group, dataKeyId, dataKey, tag, text)),
+    records: payloads.map((text) => record(group, dataKeyId, dataKey, tag, text, shape)),
   };
 }
 
-function record(group: string, dataKeyId: string, dataKey: Uint8Array, tag: Uint8Array, text: string) {
-  const [uuid, sourceId, type] = [id(), id(), group === "vitals" ? "HKQuantityTypeIdentifierHeartRate" : "HKQuantityTypeIdentifierStepCount"];
+function record(group: string, dataKeyId: string, dataKey: Uint8Array, tag: Uint8Array, text: string, shape: RecordShape) {
+  const [uuid, sourceId] = [id(), id()];
+  const type = shape.type ?? (group === "vitals" ? "HKQuantityTypeIdentifierHeartRate" : "HKQuantityTypeIdentifierStepCount");
+  const [startUs, endUs] = [shape.startUs ?? 0, shape.endUs ?? 500];
   const payload = new TextEncoder().encode(text);
   const padded = new Uint8Array((Math.floor(payload.length / BUCKET) + 1) * BUCKET);
   padded.set(payload);
   padded[payload.length] = 0x80;
-  const aad = canon("VS1", "sample", uuidBytes(USER), group, uuidBytes(uuid), type, 0, 500, uuidBytes(sourceId), 1, tag);
+  const aad = canon("VS1", "sample", uuidBytes(USER), group, uuidBytes(uuid), type, startUs, endUs, uuidBytes(sourceId), 1, tag);
   const ciphertext = aeadSeal(dataKey, new Uint8Array(12), padded, aad);
-  return { change: "stored", seq: 1, uuid, type, group, startUs: 0, endUs: 500, sourceId, payloadVersion: 1, dataKeyId, nonce: toBase64(new Uint8Array(12)), ciphertext: toBase64(ciphertext) };
+  return { change: "stored", seq: 1, uuid, type, group, startUs, endUs, sourceId, payloadVersion: 1, dataKeyId, nonce: toBase64(new Uint8Array(12)), ciphertext: toBase64(ciphertext) };
 }

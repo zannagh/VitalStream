@@ -287,9 +287,29 @@ Every other account keeps the passphrase pages unchanged.
   newest first, ties by uuid, the newest number's unit wins, others are counted). The shared vector
   `test/vectors/series-buckets.json` holds the bucketing, with C# `SeriesBucketing` as the reference. A refusal keeps its
   status: 401 clears the chart, 429 asks to wait a minute. Choosing another type or range aborts the read under way: it
-  stops before its next page, and the Worker drops what it had of it, so two reads never mix. Ranges longer than 31 days or open-ended are
-  refused before anything is read, with "Select a range of at most 31 days"; an ended approval clears the chart. A
-  browser grant has its own row budget of 60,000 samples a minute, enough for a month of heart rate.
+  stops before its next page, and the Worker drops what it had of it, so two reads never mix. Open ranges, and ranges
+  longer than 31 days (a year for quantity types, see below), are refused before anything is read; an ended approval
+  clears the chart. A browser grant has its own row budget of 60,000 samples a minute, enough for a month of heart rate.
+- **Long charts from the phone's hourly summaries (W8).** For a quantity type and a range over 31 days, up to a year,
+  the newest 31 days of the range (from a whole hour on) are read as samples, and the time before from the phone's
+  hourly summaries of the type's group, 31 days per read (`web/reader/src/summary.ts`). The Worker keeps only the
+  charted type's hours, takes each raw sample as an hour of one, and merges them into at most 600 buckets of whole
+  hours, the mean weighed by count; the newest raw sample's unit wins, others are counted. The chart says where the
+  summaries end and that data reaching the phone after a day was summed up is not in them; zooming in to 31 days or
+  less reads the samples again. The data page does not list the summary types.
+  - **The records.** One per group and UTC day, of type `VitalStreamSummary<Group>` (activity, body, vitals, sleep,
+    nutrition, reproductive: the groups with quantity types), in the group they summarize, so the same grant opens
+    them. A record starts at that day's midnight UTC and ends at the next; its payload is
+    `{"hourlySummary":{"hours":[[hourStartUs,count,min,max,mean],…],"type":"HKQuantityTypeIdentifier…","unit":"…"},"kind":"hourlySummary"}`,
+    one entry per UTC hour with samples of that type, in time order; one record per type and day.
+  - **Final once written.** The phone writes a day once it is 48 hours old and never again: samples cannot be
+    replaced, and deleting to rewrite would spend the daily delete budget. Data that reaches the phone later is in the
+    samples, not in the summary. Only quantity types are summed up; categories, workouts and series keep the 31 days.
+  - **Reading rules.** A record whose payload is not exactly that shape, has an hour off a whole hour, outside its day,
+    out of order or twice, a count below 1 or not whole, or numbers that are not finite with min ≤ mean ≤ max, is
+    unreadable as a whole and counted so. The shared fixture `test/vectors/vs1/hourly-summary.json`
+    (`test/vectors/tools/hourly_summary.mjs`) holds the exact texts the phone writes and the texts a reader refuses;
+    the browser's reader checks both, and the phone's writer (W8b) the written ones.
 - **Location (`/context`).** The server renders a day form, a `<template>` of the map's frame (`MapFrame`, shared with
   its own map) and an empty timeline (`SealedContext`). `wwwroot/js/sealed/context.page.js` reads one day
   (`context.day.js`): the location and device types the server lists (visits, workout start and end, locations, track

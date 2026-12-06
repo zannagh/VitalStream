@@ -1,0 +1,188 @@
+{
+ "description": "The phone's hourly summaries: one record per group and UTC day (type VitalStreamSummary<Group>, start at midnight UTC, end at the next), its payload the hours of one quantity type, each [hourStartUs, count, min, max, mean] for a UTC hour with samples, in time order. Times as decimal strings here, numbers in the payload. Written by test/vectors/tools/hourly_summary.mjs.",
+ "written": [
+  {
+   "name": "two hours of heart rate",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "type": "HKQuantityTypeIdentifierHeartRate",
+   "unit": "count/min",
+   "hours": [
+    [
+     "1792886400000000",
+     12,
+     48,
+     96.5,
+     61.25
+    ],
+    [
+     "1792933200000000",
+     1,
+     70,
+     70,
+     70
+    ]
+   ],
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,12,48,96.5,61.25],[1792933200000000,1,70,70,70]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "steps, a large count and whole numbers",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "type": "HKQuantityTypeIdentifierStepCount",
+   "unit": "count",
+   "hours": [
+    [
+     "1792918800000000",
+     4321,
+     0,
+     812,
+     103
+    ]
+   ],
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792918800000000,4321,0,812,103]],\"type\":\"HKQuantityTypeIdentifierStepCount\",\"unit\":\"count\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "the last hour of the day, negative numbers, a fraction Swift writes in full",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "type": "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
+   "unit": "degC",
+   "hours": [
+    [
+     "1792969200000000",
+     3,
+     -0.5,
+     0.30000000000000004,
+     0.1
+    ]
+   ],
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792969200000000,3,-0.5,0.30000000000000004,0.1]],\"type\":\"HKQuantityTypeIdentifierAppleSleepingWristTemperature\",\"unit\":\"degC\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a day with no hours",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "type": "HKQuantityTypeIdentifierHeartRate",
+   "unit": "count/min",
+   "hours": [],
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  }
+ ],
+ "refused": [
+  {
+   "name": "not JSON",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{"
+  },
+  {
+   "name": "another kind",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"kind\":\"quantity\",\"value\":61}"
+  },
+  {
+   "name": "no body",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "no type",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an empty type",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a unit that is not text",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":1},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "hours that are not a list",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":{},\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an hour of four numbers",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an hour of six numbers",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,60,60,60,0]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an hour not on a whole hour",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000001,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an hour before the record's day",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792882800000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an hour at the record's end",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792972800000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "hours out of order",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792890000000000,1,60,60,60],[1792886400000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an hour twice",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,60,60,60],[1792886400000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a count of 0",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,0,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a count with a fraction",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1.5,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a minimum above the mean",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,2,61,62,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a mean above the maximum",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,2,50,60,61]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a number Swift wrote as text (inf)",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,\"inf\",\"inf\",\"inf\"]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  }
+ ]
+}
