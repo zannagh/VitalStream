@@ -232,15 +232,23 @@ reuses the TypeScript client's sources.
 
 ## Pages
 
-For an account whose phone holds the keys (`key_authority = Phone`, no server manifest) the server renders frames only.
+For an account whose phone holds the keys (`key_authority = Phone`, no server manifest; one rule, `PhoneKeyedAccount`,
+read once per request) the server renders frames only.
 Every other account keeps the passphrase pages unchanged.
 
 - **Data.** The server renders a form and an empty table (`SealedData`) with the account id, the reader module (with
   its integrity) and `wwwroot/js/sealed/data.js`. The script opens the reader, lists the types from
   `/account/sealed/types`, and shows one type over 1 to 31 days, the first 200 samples, with `textContent` only. It
-  opens on a common type, else the one with the newest sample, on the day of its newest sample. Without a grant, with an
+  opens on a common type, else the one with the newest sample, on the day its newest sample starts (`latestStartUs`).
+  Its clears listen before the reader opens, so a lock while it opens still empties the page. Without a grant, with an
   ended one or after an error it says so and shows nothing. On the lock broadcast and on `pageshow` with `persisted` it
   empties the table and the type list and closes the reader.
+- **Charts.** The data page's chart explorer gets its series from `sealedSource` instead of the server: the browser
+  reader reads every page of the type's samples over the range, signed, at most 50,000 samples, and its Worker sums them
+  up as the server does for passphrase accounts (every number as a point up to 3,000, else at most 600 buckets of minimum,
+  maximum and mean; the newest number's unit wins, others are counted). Ranges longer than 31 days or open-ended are
+  refused before anything is read, with "Select a range of at most 31 days"; an ended approval clears the chart. A
+  browser grant has its own row budget of 60,000 samples a minute, enough for a month of heart rate.
 - **Home.** The data tile says the data is read in a browser the phone approved; there is no unlock tile and no setup
   prompt.
 - **Header.** Every page of such an account says `data-lock="reader"` and has no lock link: there is no passphrase lock,
@@ -250,7 +258,9 @@ Every other account keeps the passphrase pages unchanged.
   (`PayloadSummary`, `SampleValue`, `CorrelationSummary`, `SeriesSummary`), the stored-content column, the times and the
   type names. The shared fixture `test/vectors/value-column.json` (`test/vectors/tools/value_column.mjs`) holds 39
   payloads, edge times and the name of every type the server knows; the C# tests check every entry against the server's
-  code, which is the reference, and the JS tests against the port. Numbers follow .NET's `0.######` (15 significant
+  code, which is the reference, and the JS tests against the port. Like .NET's reader, the port refuses JSON nested more
+  than 64 deep, and a summary that meets a string with a lone surrogate gives up (the server's content check no longer
+  fails on one). Numbers follow .NET's `0.######` (15 significant
   digits, then six decimals, half away from zero). Whole numbers are told from ones written with a fraction through the
   JSON source text where the browser gives it; a browser without it takes `3.0` as whole, which only changes a count's
   text.

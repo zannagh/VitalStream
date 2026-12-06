@@ -49,5 +49,5 @@ public static class SealedReadEndpoints
     private static ApiReadAccess Read(BrowserCaller caller) => caller.Access.Read!;
 
     private static Func<int, bool> Charge(BrowserCaller caller, IdentityLimiters limiters) =>
-        cost => limiters.CredentialRows.TryAcquire(["browser-grant:" + caller.Access.Read!.Reader.Id.ToString("N")], cost);
+        cost => limiters.BrowserGrantRows.TryAcquire(IdentityLimiters.BrowserGrantKey(caller.Access.Read!.Reader.Id), cost);
 }
