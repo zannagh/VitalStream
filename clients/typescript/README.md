@@ -28,7 +28,10 @@ for await (const page of client.changes(savedCursor)) {
 
 Also `me()`, `types()`, `syncStatus()`, `sample(uuid)`, and with a write scope `write()`, `getWrite()` and
 `deleteSample()`. A 429 is retried with a growing delay (`maxRetries`, `firstRetryDelayMs`, `maxRetryDelayMs`); a 401
-never is. Redirects are not followed, so the credential goes only to the address you gave. Errors are
+never is. Redirects are not followed, so the credential goes only to the address you gave. That address must use
+https (plain http only for localhost) and hold no query, fragment, user name or password. A failure without an answer
+(network, redirect) is a `VitalStreamApiError` with status 0 and the fetch error as `cause`; an abort through the
+`signal` argument rejects with the signal's reason, also while waiting to retry. Errors are
 `VitalStreamApiError` with the status and name the path, never the query or the credential. The answer types are
 generated from `docs/openapi/v1.json`.
 

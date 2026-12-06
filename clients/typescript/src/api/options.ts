@@ -2,9 +2,9 @@
 export interface ClientOptions {
   /** How often a 429 is retried before it is thrown, 0 to 10. Default 4. */
   maxRetries?: number;
-  /** The first wait when the answer names none, in ms; it doubles each time. Positive. Default 2000. */
+  /** The first wait when the answer names none, in ms; it doubles each time. Positive, at most an hour. Default 2000. */
   firstRetryDelayMs?: number;
-  /** The longest wait, also for a longer Retry-After, in ms. Positive. Default 60000. */
+  /** The longest wait, also for a longer Retry-After, in ms. Positive, at most an hour. Default 60000. */
   maxRetryDelayMs?: number;
   /** The fetch to use; the global one when left out. */
   fetch?: typeof fetch;
@@ -13,6 +13,7 @@ export interface ClientOptions {
 }
 
 export const RETRY_LIMIT = 10;
+export const MAX_DELAY_MS = 3_600_000;
 
 export type ResolvedOptions = Required<Omit<ClientOptions, "fetch">> & { fetch: typeof fetch };
 
@@ -29,7 +30,7 @@ export function resolveOptions(options: ClientOptions = {}): ResolvedOptions {
     throw new RangeError(`maxRetries is 0 to ${RETRY_LIMIT}.`);
   }
   for (const delay of [resolved.firstRetryDelayMs, resolved.maxRetryDelayMs]) {
-    if (!Number.isFinite(delay) || delay <= 0) throw new RangeError("A retry delay must be a positive number of milliseconds.");
+    if (!Number.isFinite(delay) || delay <= 0 || delay > MAX_DELAY_MS) throw new RangeError("A retry delay is a positive number of milliseconds, at most an hour.");
   }
   return resolved;
 }
@@ -40,13 +41,18 @@ export function delayFor(options: ResolvedOptions, attempt: number, retryAfter: 
   return Math.min(named ?? options.firstRetryDelayMs * 2 ** attempt, options.maxRetryDelayMs);
 }
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+/** Waits, or rejects with the signal's reason once it aborts. The abort listener goes when the wait ends either way. */
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
+    const onAbort = () => {
       clearTimeout(timer);
-      reject(signal.reason);
-    }, { once: true });
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }

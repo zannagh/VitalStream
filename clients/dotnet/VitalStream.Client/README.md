@@ -27,7 +27,10 @@ await foreach (var page in client.ChangesAsync(savedCursor))
 
 `GetMeAsync`, `GetTypesAsync`, `GetSyncStatusAsync`, `GetSampleAsync`, and with a write scope `WriteAsync`,
 `GetWriteAsync` and `DeleteSampleAsync`. A 429 is retried with a growing delay (`VitalStreamClientOptions`); a 401 never
-is. Errors are `VitalStreamApiException` with the status, and name the path, never the credential.
+is. Errors are `VitalStreamApiException` with the status, and name the path, never the credential. The server address
+must use https (plain http only for a loopback address) and hold no query, fragment, user name or password. An answer
+that arrived through a redirect is refused (status 0), as is a network failure (the `HttpRequestException` inside); a
+cancellation stays an `OperationCanceledException`.
 
 ## Managing webhooks with a management key
 

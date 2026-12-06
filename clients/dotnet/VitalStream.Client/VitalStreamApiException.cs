@@ -28,7 +28,13 @@ public class VitalStreamApiException : Exception
         StatusCode = status;
     }
 
-    /// <summary>Gets the answer's status. 401: the credential ended, do not retry. 429: still limited after the retries.</summary>
+    public VitalStreamApiException(HttpStatusCode status, string message, Exception innerException)
+        : base(message, innerException)
+    {
+        StatusCode = status;
+    }
+
+    /// <summary>Gets the answer's status; 0 when there was none (network failure, or a redirect, which is refused). 401: the credential ended, do not retry. 429: still limited after the retries.</summary>
     public HttpStatusCode StatusCode { get; }
 
     /// <summary>Gets a value indicating whether the answer had no body, as the API's own 404 has.</summary>

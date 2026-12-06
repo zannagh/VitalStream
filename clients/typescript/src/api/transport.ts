@@ -1,5 +1,6 @@
 import { VitalStreamApiError } from "./apiError.js";
 import { ChangeCursorExpiredError } from "./changeCursorExpiredError.js";
+import { apiRoot } from "./baseAddress.js";
 import { delayFor, type ResolvedOptions } from "./options.js";
 
 /** Sends requests under /api/v1 with the bearer token, and retries a 429 with a growing delay. */
@@ -9,7 +10,7 @@ export class Transport {
   readonly #options: ResolvedOptions;
 
   constructor(baseAddress: string | URL, token: string, options: ResolvedOptions) {
-    this.#root = new URL(baseAddress).href.replace(/\/+$/, "") + "/api/v1/";
+    this.#root = apiRoot(baseAddress);
     this.#token = token;
     this.#options = options;
   }
@@ -36,11 +37,21 @@ export class Transport {
       const init: RequestInit = { method, headers, redirect: "error" };
       if (body !== undefined) init.body = JSON.stringify(body);
       if (signal) init.signal = signal;
-      const response = await this.#options.fetch(this.#root + path, init);
+      const response = await this.#fetch(method, path, init, signal);
       if (response.ok) return response;
       const text = await response.text();
       if (response.status !== 429 || attempt >= this.#options.maxRetries) throw failure(method, path, response.status, text.length === 0);
       await this.#options.sleep(delayFor(this.#options, attempt, response.headers.get("Retry-After")), signal);
+    }
+  }
+
+  // A network failure, or a redirect (never followed), becomes a VitalStreamApiError with status 0; an abort stays one.
+  async #fetch(method: string, path: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
+    try {
+      return await this.#options.fetch(this.#root + path, init);
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      throw new VitalStreamApiError(`No answer from VitalStream to ${method} /api/v1/${shown(path)}: the request failed or was redirected.`, 0, false, { cause: error });
     }
   }
 }
