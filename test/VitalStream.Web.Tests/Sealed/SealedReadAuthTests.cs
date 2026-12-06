@@ -31,8 +31,15 @@ public sealed class SealedReadAuthTests
         reader.Browser.Headers.Remove("X-VS-Grant");
 
         Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(reader with { AuthKey = new byte[32] }, Types)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(reader, Types, skewMs: -120_001)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(reader, Types, skewMs: 120_001)).StatusCode);
+        foreach (var skew in new[] { -120_001L, 120_001L })
+        {
+            var stale = await GetAsync(reader, Types, skewMs: skew);
+            var serverTime = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+            Assert.Equal(HttpStatusCode.Unauthorized, stale.StatusCode);
+            Assert.Equal(serverTime.ToString(System.Globalization.CultureInfo.InvariantCulture), Assert.Single(stale.Headers.GetValues("X-VS-Server-Time")));
+            Assert.Equal(serverTime, (await stale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("serverTimeMs").GetInt64());
+        }
+
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(reader, Types, skewMs: -119_000)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await GetAsync(reader, Types)).StatusCode);
     }
@@ -51,6 +58,21 @@ public sealed class SealedReadAuthTests
         }
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await GetAsync(reader, Types)).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task AWrongClock_IsNotCountedAgainstTheBudget()
+    {
+        await using var host = IdentityHost.Start();
+        var reader = await GrantedAsync(host);
+        using var chain = reader.Chain;
+
+        for (var i = 0; i <= IdentityLimiters.BrowserGrantFailuresPerWindow; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(reader, Types, skewMs: 600_000)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(reader, Types)).StatusCode);
     }
 
     [PostgresFact]

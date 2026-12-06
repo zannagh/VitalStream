@@ -44,7 +44,8 @@ and read back each one. Every refused entry must fail with its reason, checked i
 
 The key a browser reader signs each sealed read with, derived from its 32-byte secret, and the MAC of several requests,
 written by `test/vectors/tools/reader_auth.py` (format in `docs/web-reading.md`). The C# tests derive, sign and verify
-each; the TypeScript client's tests derive the key with WebCrypto and sign each request to the same MAC.
+each; the TypeScript client's tests derive the key with WebCrypto and sign each request to the same MAC. Every refused
+entry's MAC must not verify for its own fields, in both languages.
 
 ## Manifest segments (`vs1/manifest-segments.json`)
 
