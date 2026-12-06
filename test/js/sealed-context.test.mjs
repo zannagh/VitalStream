@@ -23,7 +23,7 @@ test("every timeline has the published rows", () => {
   for (const entry of lines.timelines) {
     const events = entry.events.map((e) => ({ payload: e.payload, startUs: Number(e.startUs) }));
     const rows = timelineRows(events, entry.zone).map(({ time, title, detail, style, isPlace }) => ({ time, title, detail, style, isPlace }));
-    assert.deepEqual(rows, entry.rows, `${entry.zone} ${entry.name}`);
+    assert.deepEqual(rows, entry.rows.map(({ detailUnits, ...row }) => row), `${entry.zone} ${entry.name}`);
   }
 });
 

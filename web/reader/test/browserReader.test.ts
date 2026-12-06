@@ -140,3 +140,16 @@ test("reader: switching the chart mid-read stops the old read, and the new one s
   const again = await reader.series({ type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1, beforeUs: 10 });
   assert.deepEqual(again.points.map((p) => p.value), [7]);
 });
+
+test("reader: the groups it offers the page are the checked grant's, and a forget mark on a 2xx answer is ignored", async () => {
+  const s = await setUp({});
+  s.env.fetch = (async (target: string) =>
+    target.startsWith("/account/sealed/types")
+      ? Response.json({ types: [] }, { headers: { "X-VS-Reader": "forget" } })
+      : grantView(s.a)()) as typeof fetch;
+  const reader = await BrowserReader.start(s.env, USER);
+  assert.ok(reader);
+  assert.deepEqual(reader.groups, ["activity"]);
+  assert.deepEqual(await reader.json("/account/sealed/types"), { types: [] });
+  assert.ok(await s.store.load(USER));
+});

@@ -45,6 +45,12 @@ const days1 = [
     { payload: '{"kind":"location","location":{"latitude":1,"longitude":2,"timeMicros":1.5}}', startUs: T0 + 64 * MIN },
     { payload: null, startUs: T0 + 65 * MIN },
   ]],
+  ["Wi-Fi names: a lone surrogate, a pair cut at 64, markup", [
+    { payload: '{"kind":"device","device":{"event":"wifiConnected","network":"Caf\\ud800","networkIsName":true}}', startUs: T0 + 70 * MIN },
+    { payload: device({ event: "wifiConnected", network: `${"b".repeat(63)}\u{1F600}tail`, networkIsName: true }, T0 + 71 * MIN), startUs: T0 },
+    { payload: device({ event: "wifiDisconnected", network: `${"c".repeat(62)}\u{1F600}` }, T0 + 72 * MIN), startUs: T0 },
+    { payload: device({ event: "wifiConnected", network: '<script>alert("x")</script>&amp;<b>', networkIsName: true }, T0 + 73 * MIN), startUs: T0 },
+  ]],
   ["the hour that comes twice", [
     { payload: location({ latitude: 48, longitude: 16, source: "significantChange" }, at("2026-10-25T00:30:00Z")), startUs: 0 },
     { payload: location({ latitude: 48, longitude: 16, source: "significantChange" }, at("2026-10-25T01:30:00Z")), startUs: 0 },
@@ -53,14 +59,16 @@ const days1 = [
 
 const value = {
   description: "The location page's texts: DayZone.Text and TryRange per zone, and ContextTimelineRows.Of rows (time, title, "
-    + "detail, style, place) for records in time order. Written by test/vectors/tools/context_lines.mjs; the C# pages are "
+    + "detail, style, place; detailUnits when the detail holds a lone surrogate) for records in time order. Written by test/vectors/tools/context_lines.mjs; the C# pages are "
     + "the reference.",
   times: ZONES.flatMap((zone) => moments.map((iso) => ({ zone, us: String(at(iso)), text: zoneText(at(iso), zone) }))),
   // Years 1 and 9999 only in UTC: elsewhere they fall in local mean time, whose offsets .NET rounds to whole minutes.
   days: ZONES.flatMap((zone) => days.filter((day) => zone === "UTC" || !/^(0001|9999)/.test(day)).map((day) => ({ zone, day, ...range(day, zone) }))),
   timelines: ZONES.slice(0, 3).flatMap((zone) => days1.map(([name, events]) => ({
     name, zone, events: events.map((e) => ({ payload: e.payload, startUs: String(e.startUs) })),
-    rows: timelineRows(events, zone).map(({ time, title, detail, style, isPlace }) => ({ time, title, detail, style, isPlace })),
+    rows: timelineRows(events, zone).map(({ time, title, detail, style, isPlace }) => ({ time, title, detail, style, isPlace,
+      // A name cut inside a surrogate pair keeps half of it, which .NET's JSON reader cannot read back: its UTF-16 units too.
+      ...(detail.isWellFormed() ? {} : { detailUnits: [...Array(detail.length).keys()].map((i) => detail.charCodeAt(i)) }) })),
   }))),
 };
 

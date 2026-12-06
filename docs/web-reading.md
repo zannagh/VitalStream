@@ -186,8 +186,8 @@ stolen stale cookie sees no reader and no request.
 **The 12-hour rule is session freshness.** A session's age is the time since its sign-in, which is a passkey today;
 should another sign-in method open a session, the same 12 hours apply to it.
 
-**Forgetting the key.** The browser forgets its reader key only on refusals the grant check marks with
-`X-VS-Reader: forget` (an account whose phone does not hold the keys, an unknown grant, a wrong MAC, a grant not in
+**Forgetting the key.** The browser forgets its reader key only on refusals (non-2xx answers) the grant check marks
+with `X-VS-Reader: forget` (an account whose phone does not hold the keys, an unknown grant, a wrong MAC, a grant not in
 force). A 403 that a read gives for a group the grant does not open leaves the key alone.
 
 **Known limits.** A reset or account deletion removes the readers with the account's rows; a reset that keeps a phone
@@ -259,18 +259,32 @@ Every other account keeps the passphrase pages unchanged.
   refused before anything is read, with "Select a range of at most 31 days"; an ended approval clears the chart. A
   browser grant has its own row budget of 60,000 samples a minute, enough for a month of heart rate.
 - **Location (`/context`).** The server renders a day form, a `<template>` of the map's frame (`MapFrame`, shared with
-  its own map) and an empty timeline (`SealedContext`). `wwwroot/js/sealed/context.page.js` reads one day of the
-  location and device types the server lists (visits, workout start and end, locations, track points, Wi-Fi, charging),
-  page by page, at most 2,000 records of each; opens on the day of the newest position, else of the newest event; and
-  draws the timeline rows and the map points with the server's texts (`context.js`), days and times in the browser's
-  own zone (`zones.js`). For each day it copies the map's frame, fills its list of points and lets the map script draw
-  it. Context data that is off is said so (423). **Workout routes are not drawn here yet**; the page says so in its
-  privacy note.
+  its own map) and an empty timeline (`SealedContext`). `wwwroot/js/sealed/context.page.js` reads one day
+  (`context.day.js`): the location and device types the server lists (visits, workout start and end, locations, track
+  points, Wi-Fi, charging), page by page, at most 2,000 records of each; opens on the day of the newest position or
+  route, else of the newest event; and draws the timeline rows and the map points with the server's texts
+  (`context.js`), days and times in the browser's own zone (`zones.js`, from `Intl`; no cookie). For each day it copies
+  the map's frame, fills its lists of points and routes and lets the map script draw it. Context data that is off is said
+  so (423). Only the newest day asked for is shown: an older read that ends later is dropped, its error too.
+- **Workout routes.** When the grant opens the routes group, the page reads the day's routes as the server's
+  `DayRouteReader` does (`routes.js`): the route records from a day before the day to its end (at most 600), one series
+  per start and end that ends in the day or later, at most 8, each read whole when the listing was cut; chunks assembled
+  by index, thinned to 12,000 points together, and matched to the workout that overlaps most (workouts group, at most
+  1,000) for their labels. Inside a workout's window its route takes precedence: the phone's points there leave the map
+  and the timeline, and the timeline gets the workout's start and end rows (`workouts.js`, the port of
+  `WorkoutTimelineRows`). Records too large for a page come without ciphertext and count as missing points.
+- **What the grant opens.** The reader tells the page the groups of the signed grant as its Worker checked them, not as
+  the server says. Without location the page says this browser is not approved for location, and still draws the
+  routes when the grant opens those.
 - **Same texts and times.** The shared fixture `test/vectors/context-lines.json` (`test/vectors/tools/context_lines.mjs`)
   holds times and day ranges in five zones (an hour that comes twice, a day the clocks skip, a half-hour shift) and
-  timelines of made-up records; the C# tests check them against `DayZone`, `ContextEventText`, `ContextEventLine` and
-  `ContextTimelineRows`, the JS tests against the port, which also gives the titles and texts of
-  `vs1/context-location.json`. Years 1 and 9999 are checked in UTC only.
+  timelines of made-up records (Wi-Fi names with a lone surrogate, cut at 64 inside a surrogate pair, or holding markup);
+  the C# tests check them against `DayZone`, `ContextEventText`, `ContextEventLine` and `ContextTimelineRows`, the JS
+  tests against the port, which also gives the titles and texts of `vs1/context-location.json`. Years 1 and 9999 are
+  checked in UTC only. `test/vectors/context-routes.json` (`context_routes.mjs`) does the same for routes: listings with
+  duplicate, missing and unreadable chunks, workouts of several kinds, back-to-back workouts, a route from the day before,
+  thinning and more than eight series; checked against `DayRouteReader`, `WorkoutRoute`, `DayRoutes` and
+  `WorkoutTimelineRows`.
 - **Home.** The data tile says the data is read in a browser the phone approved; there is no unlock tile and no setup
   prompt.
 - **Header.** Every page of such an account says `data-lock="reader"` and has no lock link: there is no passphrase lock,
