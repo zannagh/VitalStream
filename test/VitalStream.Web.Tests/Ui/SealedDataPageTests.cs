@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Reader;
@@ -21,7 +22,8 @@ public sealed class SealedDataPageTests
         var (userId, browser, _) = await WithBrowserAsync(host);
         var assets = host.Factory.Services.GetRequiredService<ReaderAssets>();
 
-        var page = await (await browser.GetAsync("/data")).Content.ReadAsStringAsync();
+        // Attribute values are HTML-encoded ("+" in the integrity becomes "&#x2B;"); a browser reads them decoded.
+        var page = WebUtility.HtmlDecode(await (await browser.GetAsync("/data")).Content.ReadAsStringAsync());
 
         Assert.Contains($"data-user-id=\"{userId}\"", page, StringComparison.Ordinal);
         Assert.Contains($"src=\"{assets.Reader.Path}\" integrity=\"{assets.Reader.Integrity}\"", page, StringComparison.Ordinal);
