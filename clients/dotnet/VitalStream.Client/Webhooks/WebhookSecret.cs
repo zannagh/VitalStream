@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Buffers.Text;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using VitalStream.Client.Crypto;
 
@@ -18,6 +19,7 @@ public sealed partial class WebhookSecret
         Id = id;
         this.text = text;
         signingKey = Primitives.Hkdf(secret, Canon.Encode("VS1", "webhook-sign", id));
+        CryptographicOperations.ZeroMemory(secret);
     }
 
     /// <summary>Gets the webhook credential's id, the first part of the secret. It is not secret.</summary>
