@@ -45,6 +45,9 @@ public enum VS1 {
     /// Label of a phone-signed key manifest, followed by its version.
     public static let phoneManifestLabel = "key-manifest"
 
+    /// Label of a grant the identity key signs for a reader, followed by its version.
+    public static let grantLabel = "key-grant"
+
     /// Label of the old identity key's signature over a key change in a phone-signed manifest.
     public static let keyChangeLabel = "key-change"
 

@@ -47,6 +47,13 @@ written by `test/vectors/tools/reader_auth.py` (format in `docs/web-reading.md`)
 each; the TypeScript client's tests derive the key with WebCrypto and sign each request to the same MAC. Every refused
 entry's MAC must not verify for its own fields, in both languages.
 
+## Browser approval QR (`vs1/browser-qr.json`)
+
+The QR a browser shows so the phone can approve it, and its key's eight words, written by
+`test/vectors/tools/browser_qr.py` (format in `docs/web-reading.md`). The Swift tests read every accepted payload and
+refuse every refused one; the Swift and C# tests give the published fingerprint and words. The browser's approval page
+will build it.
+
 ## Manifest segments (`vs1/manifest-segments.json`)
 
 How a list of phone-signed manifests splits into the steps every verifier checks, written by

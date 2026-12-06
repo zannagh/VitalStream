@@ -23,6 +23,33 @@ it. The server only passes sealed records on, as the API does.
    both with the secret as proof.
 5. The browser checks the grant against the identity key it pinned, and from then on reads sealed records under its grant.
 
+## The QR
+
+Compact JSON with exactly the fields `v` (1), `type` (`"vs-browser-reader"`), `server` (the https origin the browser is
+signed in to), `account`, `request` (lowercase UUIDs), `key` (the browser's X25519 public key, 32 bytes) and `secret`
+(16 bytes), the bytes in base64url without padding. The phone reads it strictly and refuses a QR for another server
+than the one it is paired with (and, once it holds the keys, for another account). It takes the key from the QR, never
+from the server. The key's **eight words** use the fingerprint role `browser-reader`:
+`SHA-256(canon("VS1", "fingerprint", "browser-reader", key))`, word `i` from bytes `4i..4i+3` as at pairing. Vector:
+`vs1/browser-qr.json` (`test/vectors/tools/browser_qr.py`); the phone reads every entry, and the phone and the server
+give the same words.
+
+## On the phone
+
+- **Approval screen.** Its first line says the owner is approving this one browser, the one showing the same eight
+  words, to read the ticked groups until the date shown, and that this is not a sign-in and approves nothing else.
+  Location and routes start unticked. 30 days unless changed, at most 90.
+- **Approving** builds the grant for exactly the QR's key and request, the chosen groups at the epochs the newest
+  manifest lists, and seals each group key to the browser key after checking it belongs to the listed public key
+  (`BrowserApproval`). Its manifest entry goes into the next change 0 manifest, sent first; then the grant, the wraps
+  and the QR's secret go to `POST /sync/v1/browser-grants`.
+- **Web readers** in Settings lists the account's browsers with what to do: reading, ending within a week, ended, or
+  stopped from the web (confirm its removal). The section appears only when the server lists readers, which it does
+  only for accounts whose phone holds the keys; for every other account it shows nothing.
+- **Not yet.** The phone holds no account's keys until the move to phone keys, so "Approve" says so instead of
+  signing. Renewing a reader without a new QR needs a server endpoint for a grant that answers no request; until then
+  an ended reader is approved again from a new QR.
+
 ## The grant, version 2
 
 `signed = canon(body, signature)`; the signature is Ed25519 by the account's identity key over `body`. The manifest lists
@@ -155,7 +182,11 @@ the committed files are exactly what the sources build (`npm run check`). The no
 reuses the TypeScript client's sources.
 
 - **Keys.** WebCrypto makes the X25519 key pair (`extractable: false`) and the HMAC signing key; both are kept as
-  `CryptoKey`s in IndexedDB (`vs-reader`), which cannot be exported from there either. A browser without X25519 in
+  `CryptoKey`s in IndexedDB (`vs-reader`), one entry per account id, which cannot be exported from there either. Two
+  accounts signed in one after the other in one browser profile never share a reader. The keys are forgotten for every
+  account when a page comes up locked or signed out (`lock.js` deletes the database, and the `vs-lock` broadcast makes
+  open tabs do it too), and for one account when the server answers 403 or 404 for its grant or on "Forget this
+  browser", which also reports when the server did not confirm the stop. A browser without X25519 in
   WebCrypto is refused rather than given a key that could be read out. `deriveBits` gives the Diffie-Hellman result, and
   the client's HPKE code does the rest.
 - **The Worker** loads the key from IndexedDB itself, checks the grant and the newest manifest (`/account/sealed/grant`)
@@ -163,6 +194,12 @@ reuses the TypeScript client's sources.
   belongs to the public key the manifest lists for that group and epoch, then opens records. Group keys exist only in
   the Worker, and go on the `vs-lock` broadcast, when the page goes away, on "Forget this browser", and after 15 minutes
   without a read.
+- **What the Worker does not stop.** It keeps opened group keys out of the page's memory. It does not keep a script on
+  this origin from using the private key: a `CryptoKey` cannot be exported, but any same-origin script can still ask
+  WebCrypto to use it, open wraps with it, or sign reads. Trusted Types, the CSP and integrity make such a script hard
+  to get in; once one runs, stopping the reader as leaked (which rotates its groups) is the remedy.
+- **Pages that show values** clear what they rendered when the data closes (the `vs-lock` broadcast, as the chart does
+  today) and on `pageshow` with `persisted`, so a page restored from the back-forward cache shows nothing old.
 - **The page** signs every read (`X-VS-Grant`, `X-VS-Time`, `X-VS-Auth`), passes sealed answers to the Worker and gets
   opened records back. It exposes `globalThis.vitalStreamReader` (`start`, `requestApproval`, `checkApproval`); pages
   build their DOM with `textContent` only.
