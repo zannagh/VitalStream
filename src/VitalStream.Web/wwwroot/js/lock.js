@@ -3,11 +3,17 @@
 // nothing else, and stays inside this browser and origin. A session that ends without a page, such as by idling, is
 // still noticed at the next load.
 
+// A closed page also deletes this browser's reader keys (web/reader, database "vs-reader"), for every account, so
+// signing out leaves no browser reader behind. Deleting a database that does not exist creates nothing.
+
 export const CHANNEL = "vs-lock";
 
-/** Sends the message when the page's header says the data is closed. */
-export function announce(page, Channel) {
+export const READER_DATABASE = "vs-reader";
+
+/** Sends the message, and forgets the browser reader keys, when the page's header says the data is closed. */
+export function announce(page, Channel, databases) {
   if (page.querySelector('header[data-lock="closed"]')) {
+    databases?.deleteDatabase(READER_DATABASE);
     const channel = new Channel(CHANNEL);
     channel.postMessage("closed");
     channel.close();
@@ -22,5 +28,5 @@ export function listen(Channel, closed) {
 }
 
 if (globalThis.document?.querySelector && globalThis.BroadcastChannel) {
-  announce(document, BroadcastChannel);
+  announce(document, BroadcastChannel, globalThis.indexedDB);
 }

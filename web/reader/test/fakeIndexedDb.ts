@@ -14,6 +14,14 @@ export class FakeIndexedDb {
   readonly #rows = new Map<string, unknown>();
   #created = false;
 
+  deleteDatabase(): FakeRequest {
+    const request = new FakeRequest();
+    this.#rows.clear();
+    this.#created = false;
+    queueMicrotask(() => request.onsuccess?.());
+    return request;
+  }
+
   open(): FakeRequest {
     const request = new FakeRequest();
     const rows = this.#rows;

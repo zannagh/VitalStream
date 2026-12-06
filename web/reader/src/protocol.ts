@@ -2,7 +2,7 @@
 import type { OpenedRecord } from "../../../clients/typescript/src/records/types.js";
 
 export type ToWorker =
-  | { id: number; op: "open"; grant: Uint8Array; manifest: Uint8Array }
+  | { id: number; op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array }
   | { id: number; op: "page"; page: unknown }
   | { op: "lock" };
 
