@@ -44,7 +44,7 @@ test("reader: opens the signed-in account's grant only", async () => {
 
 test("reader: a grant the server refuses (403, 404) is forgotten in this browser", async () => {
   for (const status of [403, 404]) {
-    const s = await setUp({ "GET /account/sealed/grant": () => new Response(null, { status }) });
+    const s = await setUp({ "GET /account/sealed/grant": () => new Response(null, { status, headers: { "X-VS-Reader": "forget" } }) });
     await assert.rejects(BrowserReader.start(s.env, USER), ReaderClosedError);
     assert.equal(await s.store.load(USER), null, String(status));
   }
@@ -73,7 +73,7 @@ test("reader: a 403 or 404 on a later read closes the reader and forgets the key
     const s = await setUp({});
     let refuse = false;
     s.env.fetch = (async (target: string) =>
-      refuse && target.startsWith("/account/sealed/types") ? new Response(null, { status }) : grantView(s.a)()) as typeof fetch;
+      refuse && target.startsWith("/account/sealed/types") ? new Response(null, { status, headers: { "X-VS-Reader": "forget" } }) : grantView(s.a)()) as typeof fetch;
     const reader = await BrowserReader.start(s.env, USER);
     assert.ok(reader);
     refuse = true;
@@ -102,4 +102,14 @@ test("reader: a series reads every page by its cursor, and refuses a range with 
 
   records = MAX_SERIES_ROWS;
   await assert.rejects(reader.series({ type: "HKQuantityTypeIdentifierStepCount", fromUs: 0, beforeUs: 1 }), SeriesTooLargeError);
+});
+
+test("reader: a 403 without the forget mark (a group the grant does not open) keeps the key", async () => {
+  const s = await setUp({});
+  s.env.fetch = (async (target: string) =>
+    target.startsWith("/account/sealed/samples") ? new Response(null, { status: 403 }) : grantView(s.a)()) as typeof fetch;
+  const reader = await BrowserReader.start(s.env, USER);
+  assert.ok(reader);
+  await assert.rejects(reader.read("/account/sealed/samples?type=a&fromUs=0&toUs=1"), (error: Error & { status?: number }) => error.name === "ReadFailedError" && error.status === 403);
+  assert.ok(await s.store.load(USER));
 });

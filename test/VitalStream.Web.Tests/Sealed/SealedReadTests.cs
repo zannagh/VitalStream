@@ -41,7 +41,10 @@ public sealed class SealedReadTests
         Assert.Equal("activity", Assert.Single(keys.GetProperty("groups").EnumerateArray()).GetProperty("group").GetString());
         Assert.Equal(2, page.GetProperty("records").EnumerateArray().Count(r => r.GetProperty("ciphertext").ValueKind == JsonValueKind.String));
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await SealedReadFlows.GetAsync(reader, $"/account/sealed/samples?type={HeartRate}&fromUs=0&toUs={Day}")).StatusCode);
+        // A group the grant does not open: 403, without the mark that makes the browser forget its key.
+        var unopened = await SealedReadFlows.GetAsync(reader, $"/account/sealed/samples?type={HeartRate}&fromUs=0&toUs={Day}");
+        Assert.Equal(HttpStatusCode.Forbidden, unopened.StatusCode);
+        Assert.False(unopened.Headers.Contains("X-VS-Reader"));
         Assert.Equal(HttpStatusCode.NotFound, (await SealedReadFlows.GetAsync(reader, "/account/sealed/changes")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await SealedReadFlows.GetAsync(reader, $"/account/sealed/samples?type={Steps}")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await SealedReadFlows.GetAsync(reader, $"/account/sealed/samples?type={Steps}&fromUs=0&toUs={(31 * Day) + 1}")).StatusCode);

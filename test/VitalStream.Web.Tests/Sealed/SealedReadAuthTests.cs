@@ -30,7 +30,9 @@ public sealed class SealedReadAuthTests
         Assert.Equal(HttpStatusCode.BadRequest, (await reader.Browser.GetAsync(Types)).StatusCode);
         reader.Browser.Headers.Remove("X-VS-Grant");
 
-        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync(reader with { AuthKey = new byte[32] }, Types)).StatusCode);
+        var forged = await GetAsync(reader with { AuthKey = new byte[32] }, Types);
+        Assert.Equal(HttpStatusCode.NotFound, forged.StatusCode);
+        Assert.Equal("forget", Assert.Single(forged.Headers.GetValues("X-VS-Reader")));
         foreach (var skew in new[] { -120_001L, 120_001L })
         {
             var stale = await GetAsync(reader, Types, skewMs: skew);
