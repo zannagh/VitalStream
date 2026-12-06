@@ -1071,7 +1071,8 @@
           "type",
           "group",
           "earliestStartUs",
-          "latestEndUs"
+          "latestEndUs",
+          "latestStartUs"
         ],
         "type": "object",
         "properties": {
@@ -1088,9 +1089,13 @@
           "latestEndUs": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "format": "int64"
+          },
+          "latestStartUs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int64"
           }
         },
-        "description": "A sample type with stored samples: when its earliest sample starts and its latest one ends (microseconds, UTC)."
+        "description": "A sample type with stored samples: when its earliest sample starts, its latest one ends, and its newest one starts\n(microseconds, UTC)."
       },
       "ApiWebhookCreate": {
         "required": [

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
-import { BrowserReader, ForgetFailedError, ReaderClosedError, type WorkerLike } from "../src/browserReader.js";
+import { BrowserReader, ForgetFailedError, MAX_SERIES_ROWS, ReaderClosedError, SeriesTooLargeError, type WorkerLike } from "../src/browserReader.js";
 import type { FromWorker, ToWorker } from "../src/protocol.js";
 import { MemoryReaderStore } from "../src/readerStore.js";
 import { WorkerHost } from "../src/workerHost.js";
-import { account, NOW, subtle, USER } from "./fixtures.js";
+import { account, NOW, page, subtle, USER } from "./fixtures.js";
 
 // A Worker that runs the real host in this thread, on the same store.
 function worker(store: MemoryReaderStore): WorkerLike {
@@ -81,4 +81,52 @@ test("reader: a 403 or 404 on a later read closes the reader and forgets the key
     assert.equal(await s.store.load(USER), null, String(status));
     await assert.rejects(reader.read("/account/sealed/samples?type=a&fromUs=0&toUs=1"), ReaderClosedError);
   }
+});
+
+test("reader: a series reads every page by its cursor, and refuses a range with too many samples", async () => {
+  const s = await setUp({});
+  const asked: string[] = [];
+  let records = 2;
+  s.env.fetch = (async (target: string) => {
+    if (target.startsWith("/account/sealed/grant")) return grantView(s.a)();
+    asked.push(target);
+    const second = target.includes("cursor=");
+    return Response.json({ keys: {}, records: Array.from({ length: records }, () => ({})), nextCursor: second ? null : "c+1" });
+  }) as typeof fetch;
+  const reader = await BrowserReader.start(s.env, USER);
+  assert.ok(reader);
+  const answer = await reader.series({ type: "HKQuantityTypeIdentifierStepCount", fromUs: 0, beforeUs: 86_400_000_000 });
+  assert.equal(asked.length, 2);
+  assert.ok(asked[1]?.endsWith("&cursor=c%2B1"));
+  assert.equal(answer.mode, "raw");
+
+  records = MAX_SERIES_ROWS;
+  await assert.rejects(reader.series({ type: "HKQuantityTypeIdentifierStepCount", fromUs: 0, beforeUs: 1 }), SeriesTooLargeError);
+});
+
+test("reader: switching the chart mid-read stops the old read, and the new one sees only its own samples", async () => {
+  const s = await setUp({});
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  s.env.fetch = (async (target: string) => {
+    if (target.startsWith("/account/sealed/grant")) return grantView(s.a)();
+    const old = target.includes("fromUs=0&");
+    if (old && target.includes("cursor=")) await held;
+    const values = old ? (target.includes("cursor=") ? ['{"value":2}'] : ['{"value":1}']) : ['{"value":7}'];
+    return Response.json({ ...page(s.a, "activity", values), nextCursor: old && !target.includes("cursor=") ? "next" : null });
+  }) as typeof fetch;
+  const reader = await BrowserReader.start(s.env, USER);
+  assert.ok(reader);
+
+  const stop = new AbortController();
+  const first = reader.series({ type: "HKQuantityTypeIdentifierStepCount", fromUs: 0, beforeUs: 10 }, stop.signal);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  stop.abort();
+  const second = await reader.series({ type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1, beforeUs: 10 });
+  release();
+
+  await assert.rejects(first, (error: Error) => error.name === "AbortError");
+  assert.deepEqual(second.points.map((p) => p.value), [7]);
+  const again = await reader.series({ type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1, beforeUs: 10 });
+  assert.deepEqual(again.points.map((p) => p.value), [7]);
 });

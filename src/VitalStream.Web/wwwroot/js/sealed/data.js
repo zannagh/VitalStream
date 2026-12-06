@@ -1,6 +1,8 @@
 // The data page for an account whose phone holds the keys: the browser reader (globalThis.vitalStreamReader) opens the
 // account's records in its Worker, and this fills the page with textContent only. Ranges are at most 31 days. Everything
 // shown goes when the data closes (the lock broadcast) and when the page comes back from the back-forward cache.
+import { createExplorer } from "../chart/explorer.js";
+import { sealedSource } from "../chart/source.js";
 import { contentText, timeText, valueText } from "./format.js";
 import { typeName } from "./typeNames.js";
 
@@ -15,7 +17,7 @@ export const MESSAGES = {
   ended: "This browser's approval has ended or was stopped. Approve it again with your phone.",
   failed: "Your data could not be opened here. Reload the page to try again.",
   empty: "No samples yet. They appear here after your phone uploads them.",
-  closed: "Closed because your data was locked. Reload the page to read it again.",
+  closed: "Your data was closed in this browser. Reload the page to read it again.",
   range: `Choose a type, a last day and 1 to ${MAX_DAYS} days.`,
 };
 
@@ -84,7 +86,8 @@ export class SealedDataPage {
     this.ui.type.replaceChildren(...sorted.map((t) => this.#option(t.type)));
     const first = firstType(types);
     this.ui.type.value = first;
-    const newest = types.find((t) => t.type === first)?.latestEndUs ?? 0;
+    const chosen = types.find((t) => t.type === first);
+    const newest = chosen?.latestStartUs ?? chosen?.latestEndUs ?? 0;
     this.ui.day.value = timeText(newest).slice(0, 10);
     this.ui.days.value = "1";
     this.ui.form.hidden = false;
@@ -103,10 +106,30 @@ export class SealedDataPage {
     this.ui.more.hidden = records.length < PAGE;
     for (const part of [this.ui.title, this.ui.table]) part.hidden = false;
     this.ui.status.hidden = true;
+    this.#chart(path);
+  }
+
+  // The chart of the same type and days, from the reader's series; the explorer is made once and reset for each choice.
+  #chart(path) {
+    if (!this.ui.explorer) return;
+    const query = new URL(path, "https://x.invalid").searchParams;
+    const range = { fromUs: Number(query.get("fromUs")), beforeUs: Number(query.get("toUs")) };
+    this.chartType = this.ui.type.value;
+    if (!this.explorer) {
+      this.ui.explorer.querySelector?.('[data-part="table"]')?.setAttribute("hidden", "");
+      const source = sealedSource({ reader: this.reader, type: () => this.chartType });
+      this.explorer = createExplorer(this.ui.explorer, source, { type: this.chartType, range, refused: () => this.clear(MESSAGES.closed) });
+      return;
+    }
+    Object.assign(this.explorer, { initial: range });
+    this.explorer.view.type = this.chartType;
+    this.explorer.reset();
   }
 
   /** Drops everything shown and the reader's keys. */
   clear(message = MESSAGES.closed) {
+    this.explorer?.forget();
+    if (this.ui.explorer) this.ui.explorer.hidden = true;
     this.ui.rows.replaceChildren();
     this.ui.type.replaceChildren();
     for (const part of [this.ui.title, this.ui.table, this.ui.more, this.ui.form]) part.hidden = true;
@@ -144,7 +167,7 @@ export class SealedDataPage {
   }
 }
 
-/** Clears the page on the lock broadcast and when it is restored from the back-forward cache. */
+/** Clears the page (anything with clear()) on the lock broadcast and when it is restored from the back-forward cache. */
 export function guard(page, win, Channel) {
   if (typeof Channel === "function") new Channel("vs-lock").onmessage = () => page.clear();
   win.addEventListener("pageshow", (event) => {
@@ -154,9 +177,13 @@ export function guard(page, win, Channel) {
 
 const root = globalThis.document?.querySelector?.("[data-sealed-data]");
 if (root) {
-  const part = (name) => root.querySelector(`[data-part="${name}"]`);
+  // The page's own parts are "sealed-…": the chart inside it has parts of its own (status, table, …).
+  const part = (name) => root.querySelector(`[data-part="sealed-${name}"]`);
   const ui = { root, status: part("status"), form: part("form"), type: part("type"), day: part("day"), days: part("days"),
-    title: part("title"), more: part("more"), table: part("table"), rows: part("rows") };
-  const page = await start(ui, globalThis.vitalStreamReader, document);
-  if (page) guard(page, globalThis, globalThis.BroadcastChannel);
+    title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]") };
+  // The clears listen before anything is read, so a lock while the reader opens still empties the page.
+  const closer = { page: null, closed: false, clear() { this.closed = true; this.page?.clear(); } };
+  guard(closer, globalThis, globalThis.BroadcastChannel);
+  closer.page = await start(ui, globalThis.vitalStreamReader, document);
+  if (closer.closed) closer.page?.clear();
 }

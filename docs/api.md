@@ -62,7 +62,7 @@ All requests are `GET`. Times are microseconds since the Unix epoch, UTC.
 | Endpoint | Returns |
 | --- | --- |
 | `/api/v1/me` | The credential's id, name, scopes, expiry and readable groups |
-| `/api/v1/types` | The readable types that have samples, with their earliest start and latest end |
+| `/api/v1/types` | The readable types that have samples, with their earliest start, latest end and newest sample's start |
 | `/api/v1/sync-status` | Per readable group (see below for `location` and `device`): the latest sample end and when it was uploaded |
 | `/api/v1/samples?type=&fromUs=&toUs=&limit=&cursor=` | Samples of one type overlapping `[fromUs, toUs)`, by start time |
 | `/api/v1/samples/{uuid}` | One sample, as a page with one record |

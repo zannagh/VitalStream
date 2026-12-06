@@ -86,5 +86,5 @@ public sealed class BrowserReaderRequests(BoundContextFactory contexts, Instance
 
     /// <summary>Whether the bound account's phone holds its keys: phone authority, and no manifest the server made.</summary>
     internal static Task<bool> IsPhoneAccountAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
-        context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone && u.Manifest == null, cancellationToken);
+        context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken);
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Reader;
@@ -29,6 +30,15 @@ public sealed class SealedDataPageTests
         Assert.Contains($"src=\"{assets.Reader.Path}\" integrity=\"{assets.Reader.Integrity}\"", page, StringComparison.Ordinal);
         Assert.Contains("src=\"/js/sealed/data.js\"", page, StringComparison.Ordinal);
         Assert.DoesNotContain("/unlock", page, StringComparison.Ordinal);
+
+        // Every part data.js looks up is there exactly once, apart from the chart's own parts.
+        foreach (var name in new[] { "status", "form", "type", "day", "days", "title", "more", "table", "rows" })
+        {
+            Assert.Equal(1, Regex.Count(page, $"data-part=\"sealed-{name}\""));
+        }
+
+        Assert.Equal(1, Regex.Count(page, "data-part=\"table\""));
+        Assert.True(page.IndexOf("data-sealed-data", StringComparison.Ordinal) < page.IndexOf("data-explorer", StringComparison.Ordinal));
 
         // Not "closed": lock.js would forget the browser reader's keys on every page of the account.
         Assert.Contains("data-lock=\"reader\"", page, StringComparison.Ordinal);
