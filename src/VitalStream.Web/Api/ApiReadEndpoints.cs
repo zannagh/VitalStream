@@ -3,8 +3,6 @@
 
 using VitalStream.Authentication.ApiReads;
 using VitalStream.Contracts.Api;
-using VitalStream.Core.Data;
-using VitalStream.Crypto.TypeGroups;
 using VitalStream.Web.Limits;
 
 namespace VitalStream.Web.Api;
@@ -42,14 +40,14 @@ public static class ApiReadEndpoints
             .Produces(StatusCodes.Status429TooManyRequests);
     }
 
-    private static async Task<IResult> TypesAsync(ApiCaller caller, IdentityLimiters limiters, SampleCatalog catalog, CancellationToken cancellationToken) =>
-        Charge(caller, limiters, ApiReadLimits.CatalogCost) ? Results.Ok(await catalog.TypesAsync(caller.Access, cancellationToken)) : TooMany();
+    private static Task<IResult> TypesAsync(ApiCaller caller, IdentityLimiters limiters, SampleCatalog catalog, CancellationToken cancellationToken) =>
+        SealedReadAnswers.TypesAsync(caller.Access, Charge(caller, limiters), catalog, cancellationToken);
 
-    private static async Task<IResult> SyncStatusAsync(ApiCaller caller, IdentityLimiters limiters, SampleCatalog catalog, CancellationToken cancellationToken) =>
-        Charge(caller, limiters, ApiReadLimits.CatalogCost) ? Results.Ok(await catalog.SyncStatusAsync(caller.Access, cancellationToken)) : TooMany();
+    private static Task<IResult> SyncStatusAsync(ApiCaller caller, IdentityLimiters limiters, SampleCatalog catalog, CancellationToken cancellationToken) =>
+        SealedReadAnswers.SyncStatusAsync(caller.Access, Charge(caller, limiters), catalog, cancellationToken);
 
     /// <summary>Samples of one type overlapping [fromUs, toUs) in microseconds UTC, by start time.</summary>
-    private static async Task<IResult> SamplesAsync(
+    private static Task<IResult> SamplesAsync(
         ApiCaller caller,
         IdentityLimiters limiters,
         ApiSampleReader reader,
@@ -58,83 +56,17 @@ public static class ApiReadEndpoints
         long? toUs,
         int? limit,
         string? cursor,
-        CancellationToken cancellationToken)
-    {
-        var size = limit ?? ApiReadLimits.DefaultPageSize;
-        var range = new SampleRange(type, fromUs ?? long.MinValue, toUs ?? long.MaxValue);
-        if (!Vs1TypeGroups.TryGetGroup(type, out var groupName) || range.FromUs >= range.ToUs || !IsPageSize(size))
-        {
-            return Bad("Unknown type, empty range or page size out of range.");
-        }
-
-        var access = caller.Access;
-        var group = TypeGroupNames.Parse(groupName);
-        if (!access.CanRead(group))
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        if (!Charge(caller, limiters, ApiReadLimits.PageCost(size)))
-        {
-            return TooMany();
-        }
-
-        return await reader.PageAsync(access, group, range, cursor, size, cancellationToken) switch
-        {
-            null => Bad("The cursor is not valid for this credential and query."),
-            { ContextOff: true } => ContextOff(),
-            var read => Results.Ok(read.Value),
-        };
-    }
+        CancellationToken cancellationToken) =>
+        SealedReadAnswers.SamplesAsync(caller.Access, Charge(caller, limiters), reader, new SampleQuery(type, fromUs, toUs, limit, cursor), cancellationToken);
 
     /// <summary>One sample; 404 also when it belongs to a group the credential cannot read, or to another account.</summary>
-    private static async Task<IResult> SampleAsync(ApiCaller caller, IdentityLimiters limiters, ApiSampleReader reader, Guid uuid, CancellationToken cancellationToken)
-    {
-        if (!Charge(caller, limiters, ApiReadLimits.MaxRowUnits))
-        {
-            return TooMany();
-        }
-
-        return await reader.FindAsync(caller.Access, uuid, cancellationToken) switch
-        {
-            { ContextOff: true } => ContextOff(),
-            { Value: { } sample } => Results.Ok(sample),
-            _ => Results.NotFound(),
-        };
-    }
+    private static Task<IResult> SampleAsync(ApiCaller caller, IdentityLimiters limiters, ApiSampleReader reader, Guid uuid, CancellationToken cancellationToken) =>
+        SealedReadAnswers.SampleAsync(caller.Access, Charge(caller, limiters), reader, uuid, cancellationToken);
 
     /// <summary>Changes since the cursor (from the start without one), oldest first.</summary>
-    private static async Task<IResult> ChangesAsync(ApiCaller caller, IdentityLimiters limiters, ApiSampleReader reader, int? limit, string? cursor, CancellationToken cancellationToken)
-    {
-        var size = limit ?? ApiReadLimits.DefaultPageSize;
-        if (!IsPageSize(size))
-        {
-            return Bad("Page size out of range.");
-        }
+    private static Task<IResult> ChangesAsync(ApiCaller caller, IdentityLimiters limiters, ApiSampleReader reader, int? limit, string? cursor, CancellationToken cancellationToken) =>
+        SealedReadAnswers.ChangesAsync(caller.Access, Charge(caller, limiters), reader, limit, cursor, cancellationToken);
 
-        if (!Charge(caller, limiters, ApiReadLimits.PageCost(size)))
-        {
-            return TooMany();
-        }
-
-        var read = await reader.ChangesAsync(caller.Access, cursor, size, cancellationToken);
-        return read switch
-        {
-            { Page: { } page } => Results.Ok(page),
-            { CursorExpired: true } => Results.Problem(title: "The cursor has expired; start again without one.", statusCode: StatusCodes.Status410Gone),
-            _ => Bad("The cursor is not valid for this credential."),
-        };
-    }
-
-    private static bool IsPageSize(int size) => size is >= 1 and <= ApiReadLimits.MaxPageSize;
-
-    private static bool Charge(ApiCaller caller, IdentityLimiters limiters, int cost) =>
-        limiters.CredentialRows.TryAcquire(IdentityLimiters.CredentialKey(caller.Credential.Id), cost);
-
-    private static IResult Bad(string title) => Results.Problem(title: title, statusCode: StatusCodes.Status400BadRequest);
-
-    // A location or device read while the owner has context data off (or it is not vouched for), as uploads answer.
-    private static IResult ContextOff() => Results.Problem(title: "Context data is off for this account.", statusCode: StatusCodes.Status423Locked);
-
-    private static IResult TooMany() => Results.StatusCode(StatusCodes.Status429TooManyRequests);
+    private static Func<int, bool> Charge(ApiCaller caller, IdentityLimiters limiters) =>
+        cost => limiters.CredentialRows.TryAcquire(IdentityLimiters.CredentialKey(caller.Credential.Id), cost);
 }

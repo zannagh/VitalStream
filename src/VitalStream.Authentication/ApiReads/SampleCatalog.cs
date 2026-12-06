@@ -42,7 +42,7 @@ public sealed class SampleCatalog(BoundContextFactory contexts, ManifestAnchors 
     private async Task<(string[] Groups, List<TypeSpanRow> Rows)> ReadAsync(ApiReadAccess access, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(access);
-        var userId = access.Credential.UserId;
+        var userId = access.Reader.UserId;
         return await ApiReadScope.RunAsync(contexts, userId, async (context, token) =>
         {
             var on = !access.Groups.Any(ContextSwitch.IsContextGroup) || await ContextSwitch.ReadAsync(context, anchors, userId, token) == ContextSwitchState.On;

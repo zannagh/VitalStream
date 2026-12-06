@@ -21,17 +21,24 @@ public static class BrowserGrantEndpoints
     private static async Task<IResult> ListAsync(DeviceCaller caller, BrowserReaderGrants grants, HttpContext http, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
+        await grants.SweepAsync(caller.UserId, cancellationToken);
         return await grants.ListAsync(caller.UserId, cancellationToken) is { } list ? Results.Ok(list) : Results.NotFound();
     }
 
     /// <summary>
     /// 200 once stored, also for the same grant again; 409 with the rule that refused it (nothing is stored); 400 for a
-    /// missing field or a wrong size; 503 when the anchor does not vouch for the stored manifest.
+    /// missing field or a wrong size; 503 when the anchor does not vouch for the stored manifest; 403 from a phone that must
+    /// first be confirmed after a reset, as for uploads.
     /// </summary>
     private static async Task<IResult> PostAsync(
         BrowserGrantUpload? body, DeviceCaller caller, BrowserGrantIntake intake, HttpContext http, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
+        if (caller.NeedsReconfirm)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         var result = await intake.AcceptAsync(caller.UserId, body, cancellationToken);
         return result.Outcome switch
         {

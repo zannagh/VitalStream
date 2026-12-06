@@ -13,6 +13,7 @@ using VitalStream.Web.Credentials;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Sealed;
 using VitalStream.Web.Series;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Webhooks;
@@ -38,6 +39,7 @@ public static class IdentitySetup
         builder.Services.AddScoped<SetupStartChecks>();
         builder.Services.AddScoped<DeviceCaller>();
         builder.Services.AddScoped<ApiCaller>();
+        builder.Services.AddScoped<BrowserCaller>();
 
         // Every page form carries a token, and linking Apple sends one in the header (GET /auth/antiforgery hands it
         // out). Apple's sign-in state has a key ring of its own and leaves the default data protection alone. The cookie follows the same rules as the session cookie. Development serves
@@ -90,6 +92,7 @@ public static class IdentitySetup
         account.MapNotices();
         account.MapDevices();
         account.MapBrowserReaders();
+        account.MapSealedReads();
         account.MapDeviceData();
         account.MapCredentials();
         account.MapWebhooks();

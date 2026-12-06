@@ -154,6 +154,7 @@ public static class AuthenticationSetup
         services.AddScoped<BrowserReaderRequests>();
         services.AddScoped<BrowserGrantIntake>();
         services.AddScoped<BrowserReaderGrants>();
+        services.AddScoped<BrowserReaderAccess>();
         services.AddScoped<KeyRotations>();
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();

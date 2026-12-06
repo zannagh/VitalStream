@@ -32,7 +32,7 @@ public sealed class ApiCaller
     public IReadOnlyList<string> ReadableGroups => credential is null ? throw new InvalidOperationException("The request has no credential.") : readable;
 
     /// <summary>Gets what data reads may use: the credential, its secret and the readable groups.</summary>
-    public ApiReadAccess Access => new(Credential, [.. ReadableGroups.Select(TypeGroupNames.Parse)]);
+    public ApiReadAccess Access => ApiReadAccess.For(Credential, [.. ReadableGroups.Select(TypeGroupNames.Parse)]);
 
     public bool CanRead(string group) => credential is not null && readable.Contains(group, StringComparer.Ordinal);
 
