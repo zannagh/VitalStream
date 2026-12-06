@@ -36,6 +36,15 @@ public sealed class SeriesBucketVectorTests
         var points = entry.GetProperty("points").EnumerateArray()
             .Select(p => new SeriesPoint(Long(p[0]), Long(p[0]), p[1].GetDouble())).ToList();
 
+        if (entry.GetProperty("width").ValueKind == JsonValueKind.Null)
+        {
+            // No points: the server never asks for a width then, and any width gives no bucket.
+            Assert.Empty(points);
+            Assert.Empty(SeriesBucketing.Of(points, 1, floor));
+            Assert.Empty(entry.GetProperty("buckets").EnumerateArray());
+            return;
+        }
+
         var width = SeriesBucketing.Width(points, floor);
         var buckets = SeriesBucketing.Of(points, width, floor);
 

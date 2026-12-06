@@ -54,14 +54,16 @@ export const MAX_SEALED_US = 31 * 86_400_000_000;
  * its Worker. type() names the charted type. Open or longer ranges are refused here (416), before anything is read.
  */
 export function sealedSource({ reader, type }) {
-  return async ({ fromUs, beforeUs }) => {
+  return async ({ fromUs, beforeUs }, signal) => {
     if (fromUs === null || beforeUs === null || beforeUs - fromUs > MAX_SEALED_US) {
       throw new SourceError(416);
     }
 
     try {
-      return await reader.series({ type: type(), fromUs, beforeUs });
+      // A newer wish aborts this read: the reader stops and drops what it read so far.
+      return await reader.series({ type: type(), fromUs, beforeUs }, signal);
     } catch (error) {
+      if (error?.name === "AbortError") throw error;
       // A read the server refused keeps its status (401 clears the chart, 429 asks to wait); an ended grant is 410.
       const status = error?.name === "ReaderClosedError" ? 410
         : error?.name === "SeriesTooLargeError" ? 413

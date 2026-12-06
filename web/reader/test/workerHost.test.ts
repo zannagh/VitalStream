@@ -42,3 +42,19 @@ test("worker: lock drops the keys and ends the Worker; a grant that does not fit
   // Another account's manifest: its identity key did not sign this grant.
   assert.deepEqual(h.posted.at(-1), { id: 1, ok: false, error: "GrantRefusedError" });
 });
+
+test("worker: interleaved chart reads keep apart by id, and a dropped read leaves nothing behind", async () => {
+  const h = await host();
+  await h.worker.handle({ id: 1, op: "open", userId: h.a.stored.userId, grant: h.a.grant, manifest: h.a.manifest });
+  const query = { type: "HKQuantityTypeIdentifierStepCount", fromUs: 0, beforeUs: 10 };
+  await h.worker.handle({ id: 2, op: "seriesPage", read: 1, page: page(h.a, "activity", ['{"value":1}']) });
+  await h.worker.handle({ id: 3, op: "seriesPage", read: 2, page: page(h.a, "activity", ['{"value":2}', '{"value":3}']) });
+  await h.worker.handle({ id: 4, op: "seriesEnd", read: 1, query });
+  await h.worker.handle({ op: "seriesDrop", read: 1 });
+  await h.worker.handle({ id: 5, op: "seriesEnd", read: 2, query });
+  const answers = h.posted.filter((m): m is Extract<typeof m, { series?: unknown }> => "series" in m && m.series !== undefined);
+  assert.deepEqual(answers.map((m) => m.series?.rows), [1, 2]);
+  await h.worker.handle({ op: "seriesDrop", read: 2 });
+  await h.worker.handle({ id: 6, op: "seriesEnd", read: 2, query });
+  assert.equal(("series" in (h.posted.at(-1) ?? {}) ? (h.posted.at(-1) as { series?: { rows: number } }).series?.rows : -1), 0);
+});

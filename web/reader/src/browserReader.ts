@@ -48,6 +48,7 @@ export class ReaderClosedError extends Error {
 
 export class BrowserReader {
   #nextId = 1;
+  #nextRead = 1;
   #worker: WorkerLike | null;
   readonly #waiting = new Map<number, { resolve: (message: { records: OpenedRecord[]; series?: SeriesAnswer }) => void; reject: (error: Error) => void }>();
 
@@ -86,21 +87,32 @@ export class BrowserReader {
    * signed, goes to the Worker as it arrives, which keeps only its numbers and sums them up at the end. Throws
    * SeriesTooLargeError past MAX_SERIES_ROWS samples.
    */
-  async series(query: SeriesQuery): Promise<SeriesAnswer> {
+  async series(query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
+    const read = this.#nextRead++;
+    try {
+      return await this.#series(read, query, signal);
+    } finally {
+      // Whatever ended the read, its pages leave the Worker; a finished read's are gone already.
+      this.#worker?.postMessage({ op: "seriesDrop", read });
+    }
+  }
+
+  async #series(read: number, query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
     let cursor: string | null = null;
     let rows = 0;
-    let first = true;
     do {
+      signal?.throwIfAborted();
       const path = `/account/sealed/samples?type=${encodeURIComponent(query.type)}&fromUs=${query.fromUs}&toUs=${query.beforeUs}`
         + `&limit=${SERIES_PAGE}${cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`}`;
       const page = (await this.json(path)) as { records?: unknown[]; nextCursor?: string | null };
       rows += page.records?.length ?? 0;
       if (rows > MAX_SERIES_ROWS) throw new SeriesTooLargeError("The range holds too many samples.");
-      await this.#call({ op: "seriesPage", first, page });
-      first = false;
+      signal?.throwIfAborted();
+      await this.#call({ op: "seriesPage", read, page });
       cursor = typeof page.nextCursor === "string" ? page.nextCursor : null;
     } while (cursor !== null);
-    const answer = (await this.#call({ op: "seriesEnd", query })).series;
+    signal?.throwIfAborted();
+    const answer = (await this.#call({ op: "seriesEnd", read, query })).series;
     if (!answer) throw new Error("The Worker gave no series.");
     return answer;
   }
@@ -146,7 +158,7 @@ export class BrowserReader {
 
   #call(
     message: { op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }
-      | { op: "seriesPage"; first: boolean; page: unknown } | { op: "seriesEnd"; query: SeriesQuery },
+      | { op: "seriesPage"; read: number; page: unknown } | { op: "seriesEnd"; read: number; query: SeriesQuery },
   ): Promise<{ records: OpenedRecord[]; series?: SeriesAnswer }> {
     const worker = this.#worker;
     if (!worker) return Promise.reject(new ReaderClosedError("The reader was closed."));
