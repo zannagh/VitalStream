@@ -63,7 +63,7 @@ class Explorer {
 
   fail(error) {
     // The session ended or the keys are locked: nothing that was decrypted may stay.
-    if (error.status === 401 || error.status === 403) {
+    if (error.status === 401 || error.status === 403 || error.status === 410) {
       this.forget();
       this.refused?.();
     }

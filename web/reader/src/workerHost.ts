@@ -4,6 +4,7 @@
 import type { FromWorker, ToWorker } from "./protocol.js";
 import { IDLE_MS } from "./protocol.js";
 import { ReaderSession } from "./readerSession.js";
+import { buildSeries } from "./series.js";
 import type { ReaderStore } from "./readerStore.js";
 
 export interface WorkerEnv {
@@ -29,6 +30,12 @@ export class WorkerHost {
       return;
     }
     try {
+      if (message.op === "series") {
+        const records = (await Promise.all(message.pages.map((page) => this.#page(page)))).flat();
+        this.#touch();
+        this.env.post({ id: message.id, ok: true, records: [], series: buildSeries(records, message.query) });
+        return;
+      }
       const records = message.op === "open" ? await this.#open(message.userId, message.grant, message.manifest) : await this.#page(message.page);
       this.#touch();
       this.env.post({ id: message.id, ok: true, records });

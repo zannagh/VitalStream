@@ -12,6 +12,9 @@ const TEXTS = {
   400: "The page is out of date. Reload it and try again.",
   401: "Your session has ended. Sign in again.",
   403: "The session is locked. Unlock, then try again.",
+  410: "This browser's approval has ended or was stopped. Approve it again with your phone.",
+  413: "This range holds too many samples. Select a shorter range.",
+  416: "Select a range of at most 31 days.",
   429: "Too many requests. Wait a minute, then try again.",
   503: "The server is busy, or the range took too long. Try again, or select a shorter range.",
 };
@@ -40,5 +43,26 @@ export function serverSource({ url, type, token, fetch }) {
     }
 
     return response.json();
+  };
+}
+
+/** The longest range a browser reader charts: 31 days. */
+export const MAX_SEALED_US = 31 * 86_400_000_000;
+
+/**
+ * The series of an account whose phone holds the keys: the browser reader reads the samples signed and sums them up in
+ * its Worker. type() names the charted type. Open or longer ranges are refused here (416), before anything is read.
+ */
+export function sealedSource({ reader, type }) {
+  return async ({ fromUs, beforeUs }) => {
+    if (fromUs === null || beforeUs === null || beforeUs - fromUs > MAX_SEALED_US) {
+      throw new SourceError(416);
+    }
+
+    try {
+      return await reader.series({ type: type(), fromUs, beforeUs });
+    } catch (error) {
+      throw new SourceError(error?.name === "ReaderClosedError" ? 410 : error?.name === "SeriesTooLargeError" ? 413 : 0);
+    }
   };
 }
