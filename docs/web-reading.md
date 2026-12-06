@@ -191,7 +191,8 @@ should another sign-in method open a session, the same 12 hours apply to it.
 The owner can let one approved browser keep a sealed copy of what it read, so a later visit loads only what changed. It
 is a setting of that browser reader on the server (`browser_grants.cache_on`), off unless turned on, set from the data
 page of that browser (`PUT /account/browser-readers/{id}/cache` with `{"on": true|false}`, a sign-in of the last 12
-hours; 404 for a stopped or unknown reader). `/account/sealed/grant` says whether it is on.
+hours as for every reader route, which a live session always is; 404 for a stopped or unknown reader).
+`/account/sealed/grant` says whether it is on.
 
 - **Only then the feed.** `/account/sealed/changes` (the API's change feed, same shape and limits) and
   `/account/sealed/changes/start` (a cursor at the account's newest change, so the browser never reads the history
