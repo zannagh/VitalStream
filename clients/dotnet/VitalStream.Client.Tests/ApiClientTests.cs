@@ -177,7 +177,7 @@ public sealed class ApiClientTests
     [Fact]
     public void Options_RefuseValuesThatCouldOverflowTheBackoff()
     {
-        var options = new VitalStreamClientOptions { FirstRetryDelay = TimeSpan.MaxValue / 2 };
+        var options = new VitalStreamClientOptions { FirstRetryDelay = VitalStreamClientOptions.DelayLimit, MaxRetryDelay = VitalStreamClientOptions.DelayLimit };
 
         Assert.Throws<ArgumentOutOfRangeException>(() => options.MaxRetries = VitalStreamClientOptions.RetryLimit + 1);
         Assert.Throws<ArgumentOutOfRangeException>(() => options.MaxRetries = -1);

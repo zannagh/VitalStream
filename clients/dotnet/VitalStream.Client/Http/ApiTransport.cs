@@ -12,7 +12,7 @@ namespace VitalStream.Client.Http;
 /// <summary>Sends requests under /api/v1 with the bearer token, and retries a 429 with a growing delay.</summary>
 internal sealed class ApiTransport(HttpClient http, Uri baseAddress, string token, VitalStreamClientOptions? options)
 {
-    private readonly string root = baseAddress.AbsoluteUri.TrimEnd('/') + "/api/v1/";
+    private readonly string root = BaseAddress.ApiRoot(baseAddress);
     private readonly VitalStreamClientOptions settings = options ?? new VitalStreamClientOptions();
 
     public async Task<T> GetAsync<T>(string path, JsonTypeInfo<T> type, CancellationToken cancellationToken)
@@ -50,7 +50,7 @@ internal sealed class ApiTransport(HttpClient http, Uri baseAddress, string toke
             using var request = new HttpRequestMessage(method, root + path) { Content = content?.Invoke() };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var response = await SendOnceAsync(request, method, path, cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
                 return response;
@@ -68,6 +68,33 @@ internal sealed class ApiTransport(HttpClient http, Uri baseAddress, string toke
             }
         }
     }
+
+    // A network failure, or an answer from another address than asked (the HTTP client followed a redirect), becomes a
+    // VitalStreamApiException without status; a cancellation stays one.
+    private async Task<HttpResponseMessage> SendOnceAsync(HttpRequestMessage request, HttpMethod method, string path, CancellationToken cancellationToken)
+    {
+        var asked = request.RequestUri;
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new VitalStreamApiException(default, NoAnswer(method, path), exception);
+        }
+
+        if (response.RequestMessage?.RequestUri is { } answered && answered != asked)
+        {
+            response.Dispose();
+            throw new VitalStreamApiException(default, NoAnswer(method, path) + " It was redirected; redirects are refused.");
+        }
+
+        return response;
+    }
+
+    private static string NoAnswer(HttpMethod method, string path) =>
+        string.Create(CultureInfo.InvariantCulture, $"No answer from VitalStream to {method} /api/v1/{path.Split('?')[0]}.");
 
     private static VitalStreamApiException Failure(HttpMethod method, string path, HttpStatusCode status, bool emptyBody)
     {

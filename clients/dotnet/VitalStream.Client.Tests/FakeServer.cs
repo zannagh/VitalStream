@@ -23,7 +23,9 @@ internal sealed class FakeServer(Func<HttpRequestMessage, string?, (HttpStatusCo
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         Requests.Add((request.Method, request.RequestUri!.PathAndQuery, request.Headers.Authorization?.ToString(), body));
         var (status, text) = answer(request, body);
-        var response = new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+
+        // As the real handlers do: the answer points to the request, whose address a followed redirect changes.
+        var response = new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json"), RequestMessage = request };
         if (status == HttpStatusCode.TooManyRequests && RetryAfter is not null)
         {
             response.Headers.TryAddWithoutValidation("Retry-After", RetryAfter);
