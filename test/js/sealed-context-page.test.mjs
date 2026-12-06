@@ -145,3 +145,28 @@ test("days asked for one after another: only the newest is shown, an older read'
   assert.equal(parts.status.textContent, CONTEXT_MESSAGES.nothing);
   assert.equal(r.closed, 0);
 });
+
+test("a device-only grant reads Wi-Fi and charging and says location is not approved; listed routes the grant does not open are not read", async () => {
+  const parts = ui();
+  const r = reader([opened("VitalStreamContextWifi", wifi), ...routeRecords()],
+    [{ type: "VitalStreamContextWifi", latestStartUs: DAY_US }, ...withRoutes.slice(1)], ["device"]);
+  await start(parts, { start: async () => r }, document, "UTC");
+  assert.deepEqual(r.asked.map(([type]) => type), ["VitalStreamContextWifi"]);
+  assert.equal(parts.note.textContent.startsWith(CONTEXT_MESSAGES.notApproved), true);
+  assert.equal(parts.rows.children.length, 1);
+});
+
+test("a clear while a day is read: what the read brings afterwards is not shown", async () => {
+  const parts = ui();
+  const r = reader([opened("VitalStreamContextLocation", location)]);
+  const page = await start(parts, { start: async () => r }, document, "UTC");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const readAll = r.readAll.bind(r);
+  r.readAll = async (...args) => { await held; return readAll(...args); };
+  const reading = page.show("2026-10-24");
+  page.clear();
+  release();
+  await reading;
+  assert.deepEqual([parts.rows.children.length, parts.slot.children.length, parts.status.textContent], [0, 0, MESSAGES.closed]);
+});
