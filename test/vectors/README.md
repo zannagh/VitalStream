@@ -27,6 +27,12 @@ Not part of suite VS1: the location page's times, day ranges and timeline rows i
 `test/vectors/tools/context_lines.mjs`. The server's pages are the reference; the browser's port (`wwwroot/js/sealed`)
 is tested against the same file.
 
+## Context routes (`context-routes.json`)
+
+Not part of suite VS1: the location page's workout routes (series, assembly, thinning, workout labels, paths, hidden
+points and timeline rows) for made-up records, written by `test/vectors/tools/context_routes.mjs`. The server's pages
+are the reference; the browser's port (`wwwroot/js/sealed/routes.js` and `workouts.js`) is tested against the same file.
+
 ## Context locations (`vs1/context-location.json`)
 
 The exact plaintext the phone seals for each location source, padded to 448 bytes, with its type and group, and the

@@ -108,19 +108,21 @@ function deviceText(device) {
   return `${event}, ${device.networkIsName === true ? "network" : "network id"} ${network}`;
 }
 
-/** ContextEventLine.Of: { atMs, time, title, detail, style, isPlace } of a record in `zone`. */
+/** ContextEventLine.Of: { atMs, atUs, time, title, detail, style, isPlace } of a record in `zone`; atUs orders rows. */
 export function eventLine({ payload, startUs }, zone) {
-  const atMs = clampMs(timeOf(payload) ?? startUs);
+  const us = timeOf(payload) ?? startUs;
+  const atMs = clampMs(us);
+  const atUs = atMs === Math.floor(us / 1000) ? us : atMs * 1000;
   const time = timeOfDay(atMs, zone);
   const point = pointOf(payload, startUs);
   if (point) {
     const place = `${formatFixed(point.latitude, 5, true)}, ${formatFixed(point.longitude, 5, true)}${within(point.accuracy)}${motion(point.activity, point.speed)}`;
     const style = STYLES[point.kind] ?? point.kind;
-    return { atMs, time, title: TITLES[point.kind] ?? "Location", detail: place, style, isPlace: true, point };
+    return { atMs, atUs, time, title: TITLES[point.kind] ?? "Location", detail: place, style, isPlace: true, point };
   }
   const line = eventText(payload);
   const comma = line.indexOf(", ");
-  return { atMs, time, title: comma < 0 ? line : line.slice(0, comma), detail: comma < 0 ? "" : line.slice(comma + 2), style: "device", isPlace: false };
+  return { atMs, atUs, time, title: comma < 0 ? line : line.slice(0, comma), detail: comma < 0 ? "" : line.slice(comma + 2), style: "device", isPlace: false };
 }
 
 /**
@@ -162,7 +164,7 @@ function collapse(session, zone) {
   let activity = null;
   for (const [kind, count] of counts) if (activity === null || count > counts.get(activity)) activity = kind;
   const title = activity === null ? `Track, ${session.length} points` : `${activity[0].toUpperCase()}${activity.slice(1)}, ${session.length} track points`;
-  return { atMs: first.atMs, time: first.time, title, detail: `${first.time} to ${last.time}`, style: "track", isPlace: false };
+  return { atMs: first.atMs, atUs: first.atUs, time: first.time, title, detail: `${first.time} to ${last.time}`, style: "track", isPlace: false };
 }
 
 export { timeOfDay };
