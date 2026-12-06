@@ -90,7 +90,7 @@ else if (events is not null)
     <p>Points and events one phone sent for one day@(phoneKeyed ? string.Empty : $" ({Zone.Name})"), in time order, with the routes of that day's workouts when you have turned workout routes on. Routes are health data: they show here also while context data is off. During a workout its route takes precedence over the phone's points. @(phoneKeyed ? "Read in this browser, which your phone approved; the server sees no position." : "Read in your unlocked session only.") @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
     @if (phoneKeyed)
     {
-        <p>Days and times are in your browser's time zone, which the page's script reads from the browser itself (Intl) and uses only here: it is not sent to the server. Without script nothing is shown, as the keys stay in this browser.</p>
+        <p>Days and times are in your browser's time zone, which the page's script reads from the browser itself (Intl) and uses only here: it is not sent to the server. A time in the hour that comes twice when the clocks go back carries its offset, such as 02:30 +01:00. Without script nothing is shown, as the keys stay in this browser.</p>
     }
     else
     {

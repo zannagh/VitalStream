@@ -12,6 +12,8 @@ export const TYPES = [...LOCATION_TYPES, "VitalStreamContextWifi", "VitalStreamC
 export const MAX_RECORDS = 2000;
 /** The records of one series read whole, as the server's SampleBrowser.MaxWholeRows. */
 const MAX_WHOLE = 65;
+/** The most route records listed before the newest MAX_LISTED are kept; far more than two days of routes hold. */
+const MAX_LISTING = 5000;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 /** One opened record as the texts take it: its payload as text (null when it did not open), times, type and uuid. */
@@ -35,16 +37,20 @@ async function readType(reader, type, fromUs, beforeUs, max) {
 /** The day's routes, or none when this browser may not read them. */
 export async function readRoutes(reader, { fromUs, beforeUs }, readable) {
   if (!readable.includes(ROUTE_TYPE)) return dayRoutes([], false, fromUs, beforeUs);
-  const listing = await readType(reader, ROUTE_TYPE, fromUs - LEAD_US, beforeUs, MAX_LISTED);
+  // The server lists newest first (then by uuid) and keeps MAX_LISTED; the sealed pages come oldest first, so the whole
+  // listing is read, ordered and cut the same way.
+  const read = await readType(reader, ROUTE_TYPE, fromUs - LEAD_US, beforeUs, MAX_LISTING);
+  const newestFirst = read.events.sort((a, b) => b.startUs - a.startUs || (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0));
+  const listing = { events: newestFirst.slice(0, MAX_LISTED), more: read.more || newestFirst.length > MAX_LISTED };
   const { series, more } = seriesOf(listing.events, fromUs);
   let incomplete = listing.more || more;
   const whole = new Map();
   if (listing.more) {
     // A cut listing may hold part of a series: each is read whole, as the server does.
     for (const s of series) {
-      const read = await readType(reader, ROUTE_TYPE, s.startUs, s.startUs + 1, MAX_WHOLE);
-      whole.set(s.startUs, read.events);
-      incomplete ||= read.more;
+      const part = await readType(reader, ROUTE_TYPE, s.startUs, s.startUs + 1, MAX_WHOLE);
+      whole.set(s.startUs, part.events);
+      incomplete ||= part.more;
     }
   }
   const samplesOf = (s) => whole.get(s.startUs) ?? listing.events.filter((e) => e.startUs === s.startUs);

@@ -67,6 +67,7 @@ public sealed class SealedDataPageTests
 
         // The zone is the browser's own, read by the script: no cookie, no zone named by the server.
         Assert.Contains("reads from the browser itself (Intl)", page, StringComparison.Ordinal);
+        Assert.Contains("carries its offset, such as 02:30 +01:00", page, StringComparison.Ordinal);
         Assert.DoesNotContain("cookie", page, StringComparison.Ordinal);
         Assert.DoesNotContain("not shown here yet", page, StringComparison.Ordinal);
     }

@@ -267,15 +267,19 @@ Every other account keeps the passphrase pages unchanged.
   the map's frame, fills its lists of points and routes and lets the map script draw it. Context data that is off is said
   so (423). Only the newest day asked for is shown: an older read that ends later is dropped, its error too.
 - **Workout routes.** When the grant opens the routes group, the page reads the day's routes as the server's
-  `DayRouteReader` does (`routes.js`): the route records from a day before the day to its end (at most 600), one series
+  `DayRouteReader` does (`routes.js`): the route records from a day before the day to its end, ordered newest first and
+  then by uuid as the server lists them, the newest 600 kept (the sealed pages come oldest first, so the browser reads
+  the listing whole, up to 5,000, and orders it itself), one series
   per start and end that ends in the day or later, at most 8, each read whole when the listing was cut; chunks assembled
   by index, thinned to 12,000 points together, and matched to the workout that overlaps most (workouts group, at most
   1,000) for their labels. Inside a workout's window its route takes precedence: the phone's points there leave the map
   and the timeline, and the timeline gets the workout's start and end rows (`workouts.js`, the port of
   `WorkoutTimelineRows`). Records too large for a page come without ciphertext and count as missing points.
 - **What the grant opens.** The reader tells the page the groups of the signed grant as its Worker checked them, not as
-  the server says. Without location the page says this browser is not approved for location, and still draws the
-  routes when the grant opens those.
+  the server says, and the page reads only types of those groups (the server's list says only which exist). Without
+  location the page says this browser is not approved for location, and still shows Wi-Fi and charging (device) and
+  routes when the grant opens those; with none of them it reads nothing. A clear (the lock broadcast, `pageshow`)
+  also drops a read still under way.
 - **Same texts and times.** The shared fixture `test/vectors/context-lines.json` (`test/vectors/tools/context_lines.mjs`)
   holds times and day ranges in five zones (an hour that comes twice, a day the clocks skip, a half-hour shift) and
   timelines of made-up records (Wi-Fi names with a lone surrogate, cut at 64 inside a surrogate pair, or holding markup);

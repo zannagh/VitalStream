@@ -14,6 +14,9 @@ import { browserZone, dayOf, dayRange, zoneText } from "./zones.js";
 
 export { eventOf, LOCATION_TYPES, MAX_RECORDS, TYPES } from "./context.day.js";
 const SVG = "http://www.w3.org/2000/svg";
+/** The group each type the page reads belongs to (vs1-type-groups.json). */
+const GROUPS = Object.fromEntries([...LOCATION_TYPES.map((t) => [t, "location"]), ...TYPES.filter((t) => !LOCATION_TYPES.includes(t)).map((t) => [t, "device"]),
+  [ROUTE_TYPE, "routes"], [WORKOUT_TYPE, "workouts"]]);
 const ICONS = { "workout-start": ["Running figure", RUNNING], "workout-end": ["Walking figure", WALKING] };
 
 export const CONTEXT_MESSAGES = {
@@ -61,10 +64,12 @@ export class SealedContextPage {
   async open() {
     const types = (await this.#guard(() => this.reader.json("/account/sealed/types")))?.types;
     if (!Array.isArray(types)) return;
-    this.readable = [...TYPES, ROUTE_TYPE, WORKOUT_TYPE].filter((type) => types.some((t) => t.type === type));
-    // What the signed grant opens, as the Worker checked it: without location this browser reads routes at most.
-    this.approved = this.reader.groups?.includes("location") ?? true;
-    if (!this.approved && !this.readable.includes(ROUTE_TYPE)) return this.say(CONTEXT_MESSAGES.notApproved);
+    // What the signed grant opens, as the Worker checked it, decides what is read; the server's list only what exists.
+    const groups = this.reader.groups ?? [];
+    const opens = (type) => groups.includes(GROUPS[type]) && types.some((t) => t.type === type);
+    this.readable = [...TYPES, ROUTE_TYPE, WORKOUT_TYPE].filter(opens);
+    this.approved = groups.includes("location");
+    if (!this.approved && !this.readable.some((type) => type !== WORKOUT_TYPE)) return this.say(CONTEXT_MESSAGES.notApproved);
     const day = firstDay(types, this.zone);
     if (day === null) return this.say(CONTEXT_MESSAGES.nothingYet);
     this.ui.form.hidden = false;
@@ -190,6 +195,8 @@ export class SealedContextPage {
 
   /** Drops the timeline, the map and the reader's keys. */
   clear(message = MESSAGES.closed) {
+    // A read still under way is no longer the newest: what it brings is dropped.
+    this.shown++;
     this.ui.rows.replaceChildren();
     this.ui.slot.replaceChildren();
     this.ui.summary.textContent = "";
