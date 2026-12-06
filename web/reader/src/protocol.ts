@@ -5,7 +5,8 @@ import type { SeriesAnswer, SeriesQuery } from "./series.js";
 export type ToWorker =
   | { id: number; op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array }
   | { id: number; op: "page"; page: unknown }
-  | { id: number; op: "series"; pages: unknown[]; query: SeriesQuery }
+  | { id: number; op: "seriesPage"; first: boolean; page: unknown }
+  | { id: number; op: "seriesEnd"; query: SeriesQuery }
   | { op: "lock" };
 
 export type FromWorker =

@@ -17,7 +17,7 @@ export const MESSAGES = {
   ended: "This browser's approval has ended or was stopped. Approve it again with your phone.",
   failed: "Your data could not be opened here. Reload the page to try again.",
   empty: "No samples yet. They appear here after your phone uploads them.",
-  closed: "Closed because your data was locked. Reload the page to read it again.",
+  closed: "Your data was closed in this browser. Reload the page to read it again.",
   range: `Choose a type, a last day and 1 to ${MAX_DAYS} days.`,
 };
 
@@ -118,7 +118,7 @@ export class SealedDataPage {
     if (!this.explorer) {
       this.ui.explorer.querySelector?.('[data-part="table"]')?.setAttribute("hidden", "");
       const source = sealedSource({ reader: this.reader, type: () => this.chartType });
-      this.explorer = createExplorer(this.ui.explorer, source, { type: this.chartType, range, refused: () => this.clear(MESSAGES.ended) });
+      this.explorer = createExplorer(this.ui.explorer, source, { type: this.chartType, range, refused: () => this.clear(MESSAGES.closed) });
       return;
     }
     Object.assign(this.explorer, { initial: range });
@@ -177,7 +177,8 @@ export function guard(page, win, Channel) {
 
 const root = globalThis.document?.querySelector?.("[data-sealed-data]");
 if (root) {
-  const part = (name) => root.querySelector(`[data-part="${name}"]`);
+  // The page's own parts are "sealed-…": the chart inside it has parts of its own (status, table, …).
+  const part = (name) => root.querySelector(`[data-part="sealed-${name}"]`);
   const ui = { root, status: part("status"), form: part("form"), type: part("type"), day: part("day"), days: part("days"),
     title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]") };
   // The clears listen before anything is read, so a lock while the reader opens still empties the page.

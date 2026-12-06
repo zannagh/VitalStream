@@ -122,3 +122,10 @@ test("a lock before the reader opened still empties the page once it has", async
   if (closer.closed) closer.page?.clear();
   assert.deepEqual([parts.rows.children.length, parts.status.textContent], [0, MESSAGES.closed]);
 });
+
+test("the chart keeps the server's status: 401 and 429 reach the explorer", async () => {
+  for (const status of [401, 429]) {
+    const failing = sealedSource({ reader: { series: async () => { throw Object.assign(new Error(), { name: "ReadFailedError", status }); } }, type: () => STEPS });
+    await assert.rejects(failing({ fromUs: 0, beforeUs: 1 }), (error) => error.status === status);
+  }
+});

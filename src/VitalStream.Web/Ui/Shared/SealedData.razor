@@ -1,31 +1,31 @@
-@* The data page of an account whose phone holds the keys. The server sees no values: it renders this frame, and the
+@* The data page of an account whose phone holds the keys. Its parts are named "sealed-…", apart from the chart's own. The server sees no values: it renders this frame, and the
    browser reader fills it in this browser (wwwroot/js/sealed/data.js), with text only. *@
 
 <section class="result" data-sealed-data data-user-id="@UserId" aria-labelledby="sealed-title">
-    <p class="empty" role="status" data-part="status">Opening your data in this browser…</p>
+    <p class="empty" role="status" data-part="sealed-status">Opening your data in this browser…</p>
     <noscript><p class="empty">Reading your data here needs JavaScript: the keys that open it stay in this browser.</p></noscript>
-    <form class="show-form" data-part="form" hidden>
+    <form class="show-form" data-part="sealed-form" hidden>
         <div class="fields">
             <div>
                 <label for="sealed-type">Type</label>
-                <select id="sealed-type" name="type" data-part="type"></select>
+                <select id="sealed-type" name="type" data-part="sealed-type"></select>
             </div>
             <div>
                 <label for="sealed-day">Last day (UTC)</label>
-                <input id="sealed-day" type="date" name="day" data-part="day" />
+                <input id="sealed-day" type="date" name="day" data-part="sealed-day" />
             </div>
             <div>
                 <label for="sealed-days">Days (1 to 31)</label>
-                <input id="sealed-days" type="number" name="days" min="1" max="31" value="1" data-part="days" />
+                <input id="sealed-days" type="number" name="days" min="1" max="31" value="1" data-part="sealed-days" />
             </div>
         </div>
         <button type="submit" class="primary">Show</button>
     </form>
     <div data-decrypted>
-        <h2 id="sealed-title" data-part="title" hidden></h2>
+        <h2 id="sealed-title" data-part="sealed-title" hidden></h2>
         <ChartExplorer Type="" FromUs="long.MinValue" BeforeUs="long.MaxValue" />
-        <p class="hint" data-part="more" hidden>Only the first 200 samples of these days are shown. Choose fewer days to see the rest.</p>
-        <div class="scroll" role="region" aria-label="Samples" tabindex="0" data-part="table" hidden>
+        <p class="hint" data-part="sealed-more" hidden>Only the first 200 samples of these days are shown. Choose fewer days to see the rest.</p>
+        <div class="scroll" role="region" aria-label="Samples" tabindex="0" data-part="sealed-table" hidden>
             <table>
                 <thead>
                     <tr>
@@ -35,7 +35,7 @@
                         <th scope="col">Stored content</th>
                     </tr>
                 </thead>
-                <tbody data-part="rows"></tbody>
+                <tbody data-part="sealed-rows"></tbody>
             </table>
         </div>
     </div>

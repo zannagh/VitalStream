@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OpenedRecord } from "../../../clients/typescript/src/records/types.js";
-import { BUCKETS, bucketsOf, bucketWidth, buildSeries, MAX_RAW_POINTS } from "../src/series.js";
+import { BUCKETS, bucketsOf, bucketWidth, buildSeries, entryOf, MAX_RAW_POINTS, type SeriesEntry } from "../src/series.js";
 
 const QUERY = { type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1000, beforeUs: 10_000_000 };
-const rec = (startUs: number, payload: string | null, status: OpenedRecord["status"] = "opened"): OpenedRecord => ({
+const record = (startUs: number, payload: string | null, status: OpenedRecord["status"] = "opened", uuid = `00000000-0000-4000-8000-${String(startUs).padStart(12, "0")}`): OpenedRecord => ({
   status,
   payload: payload === null ? null : new TextEncoder().encode(payload),
-  record: { startUs, endUs: startUs + 10 } as OpenedRecord["record"],
+  record: { startUs, endUs: startUs + 10, uuid } as OpenedRecord["record"],
 });
+const entries = (records: OpenedRecord[]) => records.map(entryOf).filter((e): e is SeriesEntry => e !== null);
+const rec = record;
 
 test("series: points oldest first, the newest unit wins, everything else counted", () => {
-  const answer = buildSeries([
+  const answer = buildSeries(entries([
     rec(3000, '{"value":70,"unit":"count/min"}'),
     rec(2000, '{"value":1,"unit":"Hz"}'),
     rec(5000, '{"value":72,"unit":"count/min"}'),
@@ -20,7 +22,7 @@ test("series: points oldest first, the newest unit wins, everything else counted
     rec(4500, null, "refused"),
     rec(4600, null, "unavailable"),
     rec(4700, null, "deleted"),
-  ], QUERY);
+  ]), QUERY);
   assert.equal(answer.mode, "raw");
   assert.equal(answer.unit, "count/min");
   assert.deepEqual(answer.points.map((p) => p.value), [60, 70, 72]);
@@ -31,7 +33,7 @@ test("series: points oldest first, the newest unit wins, everything else counted
 
 test("series: above 3,000 points, at most 600 buckets of min, max and mean", () => {
   const records = Array.from({ length: MAX_RAW_POINTS + 1 }, (_, i) => rec(1000 + i * 1000, `{"value":${i % 10}}`));
-  const answer = buildSeries(records, QUERY);
+  const answer = buildSeries(entries(records), QUERY);
   assert.equal(answer.mode, "buckets");
   assert.ok(answer.buckets.length <= BUCKETS);
   assert.equal(answer.buckets.reduce((sum, b) => sum + b.count, 0), MAX_RAW_POINTS + 1);
@@ -45,4 +47,12 @@ test("bucketing: the width spreads the span, earlier starts count at the floor, 
   assert.deepEqual(bucketsOf(points, 1, 0).map((b) => [b.startUs, b.count, b.mean]), [[0, 2, 2], [599, 1, 5]]);
   const huge = [{ startUs: 0, endUs: 0, value: Number.MAX_VALUE }, { startUs: 0, endUs: 0, value: Number.MAX_VALUE }];
   assert.equal(bucketsOf(huge, 10, 0)[0]?.mean, Number.MAX_VALUE);
+});
+
+test("series: samples with the same start are taken in the server's order, by uuid", () => {
+  const answer = buildSeries(entries([
+    record(5000, '{"value":1,"unit":"b"}', "opened", "00000000-0000-4000-8000-0000000000ff"),
+    record(5000, '{"value":2,"unit":"a"}', "opened", "00000000-0000-4000-8000-000000000001"),
+  ]), QUERY);
+  assert.deepEqual([answer.unit, answer.omitted.otherUnit, answer.points.map((p) => p.value)], ["a", 1, [2]]);
 });
