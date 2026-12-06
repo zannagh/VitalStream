@@ -11,7 +11,7 @@ export type ToWorker =
   | { op: "lock" };
 
 export type FromWorker =
-  | { id: number; ok: true; records: OpenedRecord[]; series?: SeriesAnswer }
+  | { id: number; ok: true; records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[] }
   | { id: number; ok: false; error: string }
   | { op: "locked" };
 

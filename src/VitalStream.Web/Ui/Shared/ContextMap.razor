@@ -1,8 +1,8 @@
 @* The map of a day's locations and workout routes, with a message in its place until the script draws it. The table below it holds the same positions and is the form without script. *@
 @using System.Globalization
+@using Microsoft.AspNetCore.Components.Web
 @using VitalStream.Web.Maps
 @using VitalStream.Web.Ui.Browsing
-@using Microsoft.AspNetCore.Components.Web
 
 @if (Shown.Count == 0 && Routes.Routes.Count == 0)
 {

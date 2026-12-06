@@ -1,5 +1,5 @@
 {
- "description": "The location page's texts: DayZone.Text and TryRange per zone, and ContextTimelineRows.Of rows (time, title, detail, style, place) for records in time order. Written by test/vectors/tools/context_lines.mjs; the C# pages are the reference.",
+ "description": "The location page's texts: DayZone.Text and TryRange per zone, and ContextTimelineRows.Of rows (time, title, detail, style, place; detailUnits when the detail holds a lone surrogate) for records in time order. Written by test/vectors/tools/context_lines.mjs; the C# pages are the reference.",
  "times": [
   {
    "zone": "UTC",
@@ -710,6 +710,133 @@
    ]
   },
   {
+   "name": "Wi-Fi names: a lone surrogate, a pair cut at 64, markup",
+   "zone": "UTC",
+   "events": [
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"Caf\\ud800\",\"networkIsName\":true}}",
+     "startUs": "1792890600000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb😀tail\",\"networkIsName\":true,\"timeMicros\":1792890660000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiDisconnected\",\"network\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc😀\",\"timeMicros\":1792890720000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"<script>alert(\\\"x\\\")</script>&amp;<b>\",\"networkIsName\":true,\"timeMicros\":1792890780000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "01:10",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "01:11",
+     "title": "Wi-Fi connected",
+     "detail": "network bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\ud83d…",
+     "style": "device",
+     "isPlace": false,
+     "detailUnits": [
+      110,
+      101,
+      116,
+      119,
+      111,
+      114,
+      107,
+      32,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      55357,
+      8230
+     ]
+    },
+    {
+     "time": "01:12",
+     "title": "Wi-Fi disconnected",
+     "detail": "network id cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc😀",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "01:13",
+     "title": "Wi-Fi connected",
+     "detail": "network <script>alert(\"x\")</script>&amp;<b>",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
    "name": "the hour that comes twice",
    "zone": "UTC",
    "events": [
@@ -997,6 +1124,133 @@
    ]
   },
   {
+   "name": "Wi-Fi names: a lone surrogate, a pair cut at 64, markup",
+   "zone": "Europe/Vienna",
+   "events": [
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"Caf\\ud800\",\"networkIsName\":true}}",
+     "startUs": "1792890600000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb😀tail\",\"networkIsName\":true,\"timeMicros\":1792890660000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiDisconnected\",\"network\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc😀\",\"timeMicros\":1792890720000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"<script>alert(\\\"x\\\")</script>&amp;<b>\",\"networkIsName\":true,\"timeMicros\":1792890780000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "02:10 +01:00",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:11 +01:00",
+     "title": "Wi-Fi connected",
+     "detail": "network bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\ud83d…",
+     "style": "device",
+     "isPlace": false,
+     "detailUnits": [
+      110,
+      101,
+      116,
+      119,
+      111,
+      114,
+      107,
+      32,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      55357,
+      8230
+     ]
+    },
+    {
+     "time": "02:12 +01:00",
+     "title": "Wi-Fi disconnected",
+     "detail": "network id cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc😀",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "02:13 +01:00",
+     "title": "Wi-Fi connected",
+     "detail": "network <script>alert(\"x\")</script>&amp;<b>",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
    "name": "the hour that comes twice",
    "zone": "Europe/Vienna",
    "events": [
@@ -1278,6 +1532,133 @@
      "time": "12:05",
      "title": "Not readable",
      "detail": "",
+     "style": "device",
+     "isPlace": false
+    }
+   ]
+  },
+  {
+   "name": "Wi-Fi names: a lone surrogate, a pair cut at 64, markup",
+   "zone": "Australia/Lord_Howe",
+   "events": [
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"Caf\\ud800\",\"networkIsName\":true}}",
+     "startUs": "1792890600000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb😀tail\",\"networkIsName\":true,\"timeMicros\":1792890660000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiDisconnected\",\"network\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc😀\",\"timeMicros\":1792890720000000}}",
+     "startUs": "1792886400000000"
+    },
+    {
+     "payload": "{\"kind\":\"device\",\"device\":{\"event\":\"wifiConnected\",\"network\":\"<script>alert(\\\"x\\\")</script>&amp;<b>\",\"networkIsName\":true,\"timeMicros\":1792890780000000}}",
+     "startUs": "1792886400000000"
+    }
+   ],
+   "rows": [
+    {
+     "time": "12:10",
+     "title": "Not readable",
+     "detail": "",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "12:11",
+     "title": "Wi-Fi connected",
+     "detail": "network bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\ud83d…",
+     "style": "device",
+     "isPlace": false,
+     "detailUnits": [
+      110,
+      101,
+      116,
+      119,
+      111,
+      114,
+      107,
+      32,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      98,
+      55357,
+      8230
+     ]
+    },
+    {
+     "time": "12:12",
+     "title": "Wi-Fi disconnected",
+     "detail": "network id cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc😀",
+     "style": "device",
+     "isPlace": false
+    },
+    {
+     "time": "12:13",
+     "title": "Wi-Fi connected",
+     "detail": "network <script>alert(\"x\")</script>&amp;<b>",
      "style": "device",
      "isPlace": false
     }

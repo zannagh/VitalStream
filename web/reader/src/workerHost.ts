@@ -57,7 +57,9 @@ export class WorkerHost {
       }
       const records = message.op === "open" ? await this.#open(message.userId, message.grant, message.manifest) : await this.#page(message.page);
       this.#touch();
-      this.env.post({ id: message.id, ok: true, records });
+      // The groups of the grant as checked here, so the page can say what this browser is approved for.
+      const groups = message.op === "open" ? this.#session?.grant.groups.map((g) => g.group) : undefined;
+      this.env.post({ id: message.id, ok: true, records, ...(groups ? { groups } : {}) });
     } catch (error) {
       if (message.op === "open") this.#drop();
       this.env.post({ id: message.id, ok: false, error: error instanceof Error ? error.name : "Error" });
