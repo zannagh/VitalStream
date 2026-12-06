@@ -9,6 +9,9 @@ public sealed class VitalStreamClientOptions
     /// <summary>The most retries a client makes.</summary>
     public const int RetryLimit = 10;
 
+    /// <summary>The longest wait a client accepts in its options.</summary>
+    public static readonly TimeSpan DelayLimit = TimeSpan.FromHours(1);
+
     private int maxRetries = 4;
     private TimeSpan firstRetryDelay = TimeSpan.FromSeconds(2);
     private TimeSpan maxRetryDelay = TimeSpan.FromMinutes(1);
@@ -20,14 +23,14 @@ public sealed class VitalStreamClientOptions
         set => maxRetries = value is >= 0 and <= RetryLimit ? value : throw new ArgumentOutOfRangeException(nameof(value), $"0 to {RetryLimit} retries.");
     }
 
-    /// <summary>Gets or sets the first wait when the answer names none; it doubles each time. Positive.</summary>
+    /// <summary>Gets or sets the first wait when the answer names none; it doubles each time. Positive, at most an hour.</summary>
     public TimeSpan FirstRetryDelay
     {
         get => firstRetryDelay;
         set => firstRetryDelay = Positive(value);
     }
 
-    /// <summary>Gets or sets the longest wait, also for a longer Retry-After. Positive.</summary>
+    /// <summary>Gets or sets the longest wait, also for a longer Retry-After. Positive, at most an hour.</summary>
     public TimeSpan MaxRetryDelay
     {
         get => maxRetryDelay;
@@ -46,5 +49,5 @@ public sealed class VitalStreamClientOptions
     }
 
     private static TimeSpan Positive(TimeSpan value) =>
-        value > TimeSpan.Zero ? value : throw new ArgumentOutOfRangeException(nameof(value), "A delay must be positive.");
+        value > TimeSpan.Zero && value <= DelayLimit ? value : throw new ArgumentOutOfRangeException(nameof(value), "A delay is positive and at most an hour.");
 }

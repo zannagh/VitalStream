@@ -17,7 +17,8 @@ export interface VitalStreamClientOptions extends ClientOptions {
 
 /**
  * Reads your data with an API credential and opens it with the credential's private key, which the server never
- * sees. A 429 is retried with a growing delay; every other failure throws VitalStreamApiError.
+ * sees. A 429 is retried with a growing delay. Every failure throws VitalStreamApiError (status 0 when there was no
+ * answer, with the fetch error as cause), except an abort, which rejects with the signal's reason.
  */
 export class VitalStreamClient {
   readonly #transport: Transport;
@@ -43,6 +44,7 @@ export class VitalStreamClient {
 
   /** One page of samples of a type overlapping [fromUs, toUs). */
   async samplePage(query: SampleQuery, signal?: AbortSignal): Promise<RecordPage> {
+    if (typeof query.type !== "string" || query.type.trim() === "") throw new TypeError("A sample type is required.");
     const path = withQuery("samples", { type: query.type, fromUs: query.fromUs, toUs: query.toUs, limit: query.limit, cursor: query.cursor });
     const page = await this.#transport.json<SamplePageBody>("GET", path, undefined, signal);
     return { records: this.#opener.open(page.keys, page.records), nextCursor: page.nextCursor ?? null };
