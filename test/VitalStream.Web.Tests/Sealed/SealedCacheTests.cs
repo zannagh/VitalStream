@@ -65,8 +65,9 @@ public sealed class SealedCacheTests
         Assert.Equal(HttpStatusCode.NoContent, (await reader.Browser.DeleteAsync($"{Readers}/{reader.GrantId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await SetAsync(reader, true)).StatusCode);
 
+        // A sign-in older than 12 hours: the session itself has ended by then (its lifetime is the same), so 401.
         host.Clock.Advance(TimeSpan.FromHours(13));
-        Assert.Equal(HttpStatusCode.Forbidden, (await SetAsync(reader, true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SetAsync(reader, true)).StatusCode);
     }
 
     private static Task<HttpResponseMessage> SetAsync(GrantedReader reader, bool on) =>
