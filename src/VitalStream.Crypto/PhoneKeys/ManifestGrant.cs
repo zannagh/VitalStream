@@ -3,7 +3,7 @@
 
 namespace VitalStream.Crypto.PhoneKeys;
 
-/// <summary>A grant in force: its id and the SHA-256 of the signed grant. The grant itself is defined with approvals.</summary>
+/// <summary>A grant in force: its id and the SHA-256 of the signed grant (a <see cref="ReaderGrants.BrowserGrant"/>).</summary>
 public sealed record ManifestGrant(Guid GrantId, byte[] Hash)
 {
     public override string ToString() => nameof(ManifestGrant);

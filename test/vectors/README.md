@@ -34,6 +34,12 @@ phone's slot file holds and the server will store. Pins are described as in `vs1
 encode each accepted pin to the given bytes and read it back; every refused encoding must fail to read, since a reader
 encodes what it read again and refuses any difference.
 
+## Browser grants (`vs1/browser-grant.json`)
+
+A grant the identity key signs for one browser reader key, written by `test/vectors/tools/browser_grant.py` (format in
+`docs/web-reading.md`). The C# tests verify, read back and sign each accepted entry; the TypeScript client's tests verify
+and read back each one. Every refused entry must fail with its reason, checked in the same order in both.
+
 ## Manifest segments (`vs1/manifest-segments.json`)
 
 How a list of phone-signed manifests splits into the steps every verifier checks, written by
