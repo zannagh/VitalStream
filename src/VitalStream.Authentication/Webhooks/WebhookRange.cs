@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Data;
