@@ -227,7 +227,30 @@ reuses the TypeScript client's sources.
 - **CSP.** `worker-src 'self'`, `require-trusted-types-for 'script'` and `trusted-types vs-reader`: the one Trusted Types
   policy turns exactly the Worker's URL into a script URL. `script-src` and `connect-src` stay `'self'`. Integrity on a
   same-origin script does not protect from the server itself; it pins what this server build serves.
-- **Not yet:** the approval page (QR and eight words) and the pages that show values come with the next web steps.
+- **Not yet:** the approval page (QR and eight words) comes with the next web step; until it does, no browser holds a
+  grant and the pages below say so.
+
+## Pages
+
+For an account whose phone holds the keys (`key_authority = Phone`, no server manifest) the server renders frames only.
+Every other account keeps the passphrase pages unchanged.
+
+- **Data.** The server renders a form and an empty table (`SealedData`) with the account id, the reader module (with
+  its integrity) and `wwwroot/js/sealed/data.js`. The script opens the reader, lists the types from
+  `/account/sealed/types`, and shows one type over 1 to 31 days, the first 200 samples, with `textContent` only. It
+  opens on a common type, else the one with the newest sample, on the day of its newest sample. Without a grant, with an
+  ended one or after an error it says so and shows nothing. On the lock broadcast and on `pageshow` with `persisted` it
+  empties the table and the type list and closes the reader.
+- **Home.** The data tile says the data is read in a browser the phone approved; there is no unlock tile and no setup
+  prompt.
+- **Same columns as the server's pages.** `wwwroot/js/sealed/format.js` and `typeNames.js` port the value column
+  (`PayloadSummary`, `SampleValue`, `CorrelationSummary`, `SeriesSummary`), the stored-content column, the times and the
+  type names. The shared fixture `test/vectors/value-column.json` (`test/vectors/tools/value_column.mjs`) holds 39
+  payloads, edge times and the name of every type the server knows; the C# tests check every entry against the server's
+  code, which is the reference, and the JS tests against the port. Numbers follow .NET's `0.######` (15 significant
+  digits, then six decimals, half away from zero). Whole numbers are told from ones written with a fraction through the
+  JSON source text where the browser gives it; a browser without it takes `3.0` as whole, which only changes a count's
+  text.
 
 ## Test vectors
 

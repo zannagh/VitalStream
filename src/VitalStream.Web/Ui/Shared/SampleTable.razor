@@ -29,7 +29,7 @@
                     else
                     {
                         <td><bdi>@PayloadSummary.Read(sample.Payload)</bdi></td>
-                        <td><code><bdi>@(PayloadSummary.HidesContent(sample.Payload) ? "Points are not shown here." : Short(sample))</bdi></code></td>
+                        <td><code><bdi>@SampleContent.Text(sample.Payload, sample.Shortened)</bdi></code></td>
                     }
                 </tr>
             }
@@ -38,13 +38,6 @@
 </div>
 
 @code {
-    private const int ShownChars = 200;
-
     [Parameter, EditorRequired]
     public IReadOnlyList<DecryptedSample> Samples { get; set; } = [];
-
-    private static string Short(DecryptedSample sample) =>
-        sample.Payload!.Length > ShownChars || sample.Shortened
-            ? PayloadText.Prefix(sample.Payload, ShownChars) + " (shortened)"
-            : sample.Payload;
 }

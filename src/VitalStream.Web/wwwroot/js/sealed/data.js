@@ -1,0 +1,162 @@
+// The data page for an account whose phone holds the keys: the browser reader (globalThis.vitalStreamReader) opens the
+// account's records in its Worker, and this fills the page with textContent only. Ranges are at most 31 days. Everything
+// shown goes when the data closes (the lock broadcast) and when the page comes back from the back-forward cache.
+import { contentText, timeText, valueText } from "./format.js";
+import { typeName } from "./typeNames.js";
+
+export const MAX_DAYS = 31;
+export const PAGE = 200;
+const DAY_US = 86_400_000_000;
+const COMMON = ["HKQuantityTypeIdentifierHeartRate", "HKQuantityTypeIdentifierStepCount", "HKQuantityTypeIdentifierActiveEnergyBurned"];
+
+export const MESSAGES = {
+  opening: "Opening your data in this browser…",
+  notApproved: "This browser is not approved to read your data. Approve it with your phone.",
+  ended: "This browser's approval has ended or was stopped. Approve it again with your phone.",
+  failed: "Your data could not be opened here. Reload the page to try again.",
+  empty: "No samples yet. They appear here after your phone uploads them.",
+  closed: "Closed because your data was locked. Reload the page to read it again.",
+  range: `Choose a type, a last day and 1 to ${MAX_DAYS} days.`,
+};
+
+/** The query of one type's samples over `days` days up to and including `lastDay` (yyyy-MM-dd, UTC); null if invalid. */
+export function samplesPath(type, lastDay, days) {
+  const end = Date.parse(`${lastDay}T00:00:00Z`);
+  if (!type || !Number.isFinite(end) || !Number.isInteger(days) || days < 1 || days > MAX_DAYS) return null;
+  const toUs = end * 1000 + DAY_US;
+  const fromUs = toUs - days * DAY_US;
+  return `/account/sealed/samples?type=${encodeURIComponent(type)}&fromUs=${fromUs}&toUs=${toUs}&limit=${PAGE}`;
+}
+
+/** The type the page opens with: a common one if the account has it, else the one with the newest sample. */
+export function firstType(types) {
+  return COMMON.find((c) => types.some((t) => t.type === c)) ?? [...types].sort((a, b) => b.latestEndUs - a.latestEndUs)[0]?.type;
+}
+
+/** One table row of an opened record, its cells as text. Deleted records have none. */
+export function rowCells(opened, decode = (bytes) => new TextDecoder("utf-8", { fatal: true }).decode(bytes)) {
+  if (opened.status === "deleted" || !opened.record) return null;
+  const times = [timeText(opened.record.startUs), timeText(opened.record.endUs)];
+  if (opened.status === "unavailable") return [...times, "This sample is too large to show here."];
+  let text = null;
+  try {
+    text = opened.status === "opened" && opened.payload ? decode(opened.payload) : null;
+  } catch {
+    text = null;
+  }
+  return text === null ? [...times, "This sample could not be read."] : [...times, valueText(text), contentText(text)];
+}
+
+/** Wires the page: `ui` holds the page's parts, `api` is the reader bundle's API. */
+export async function start(ui, api, doc) {
+  const say = (text) => { ui.status.textContent = text; ui.status.hidden = false; };
+  say(MESSAGES.opening);
+  let reader;
+  try {
+    reader = api ? await api.start(ui.root.dataset.userId) : null;
+  } catch (error) {
+    say(error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed);
+    return null;
+  }
+  if (!reader) {
+    say(MESSAGES.notApproved);
+    return null;
+  }
+  const page = new SealedDataPage(ui, reader, doc, say);
+  await page.loadTypes();
+  return page;
+}
+
+export class SealedDataPage {
+  constructor(ui, reader, doc, say) {
+    Object.assign(this, { ui, reader, doc, say });
+    ui.form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.show();
+    });
+  }
+
+  async loadTypes() {
+    const types = (await this.#guard(() => this.reader.json("/account/sealed/types")))?.types;
+    if (!Array.isArray(types)) return;
+    if (types.length === 0) return this.say(MESSAGES.empty);
+    const sorted = [...types].sort((a, b) => typeName(a.type).localeCompare(typeName(b.type)));
+    this.ui.type.replaceChildren(...sorted.map((t) => this.#option(t.type)));
+    const first = firstType(types);
+    this.ui.type.value = first;
+    const newest = types.find((t) => t.type === first)?.latestEndUs ?? 0;
+    this.ui.day.value = timeText(newest).slice(0, 10);
+    this.ui.days.value = "1";
+    this.ui.form.hidden = false;
+    this.ui.status.hidden = true;
+    await this.show();
+  }
+
+  async show() {
+    const path = samplesPath(this.ui.type.value, this.ui.day.value, Number(this.ui.days.value));
+    if (!path) return this.say(MESSAGES.range);
+    const records = await this.#guard(() => this.reader.read(path));
+    if (!records) return;
+    const rows = records.map((r) => rowCells(r)).filter(Boolean).map((cells) => this.#row(cells));
+    this.ui.rows.replaceChildren(...rows);
+    this.ui.title.textContent = `${typeName(this.ui.type.value)}: ${rows.length === 1 ? "1 sample" : `${rows.length} samples`}`;
+    this.ui.more.hidden = records.length < PAGE;
+    for (const part of [this.ui.title, this.ui.table]) part.hidden = false;
+    this.ui.status.hidden = true;
+  }
+
+  /** Drops everything shown and the reader's keys. */
+  clear(message = MESSAGES.closed) {
+    this.ui.rows.replaceChildren();
+    this.ui.type.replaceChildren();
+    for (const part of [this.ui.title, this.ui.table, this.ui.more, this.ui.form]) part.hidden = true;
+    this.ui.title.textContent = "";
+    this.reader.close();
+    this.say(message);
+  }
+
+  async #guard(read) {
+    try {
+      return await read();
+    } catch (error) {
+      this.clear(error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed);
+      return null;
+    }
+  }
+
+  #option(type) {
+    const option = this.doc.createElement("option");
+    option.value = type;
+    option.textContent = typeName(type);
+    return option;
+  }
+
+  #row(cells) {
+    const tr = this.doc.createElement("tr");
+    const tds = cells.map((text) => {
+      const td = this.doc.createElement("td");
+      td.textContent = text;
+      return td;
+    });
+    if (tds.length === 3) tds[2].setAttribute("colspan", "2");
+    tr.replaceChildren(...tds);
+    return tr;
+  }
+}
+
+/** Clears the page on the lock broadcast and when it is restored from the back-forward cache. */
+export function guard(page, win, Channel) {
+  if (typeof Channel === "function") new Channel("vs-lock").onmessage = () => page.clear();
+  win.addEventListener("pageshow", (event) => {
+    if (event.persisted) page.clear();
+  });
+}
+
+const root = globalThis.document?.querySelector?.("[data-sealed-data]");
+if (root) {
+  const part = (name) => root.querySelector(`[data-part="${name}"]`);
+  const ui = { root, status: part("status"), form: part("form"), type: part("type"), day: part("day"), days: part("days"),
+    title: part("title"), more: part("more"), table: part("table"), rows: part("rows") };
+  const page = await start(ui, globalThis.vitalStreamReader, document);
+  if (page) guard(page, globalThis, globalThis.BroadcastChannel);
+}
