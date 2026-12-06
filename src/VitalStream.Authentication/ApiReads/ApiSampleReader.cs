@@ -27,7 +27,7 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(range);
         var (afterStart, afterSeq) = (long.MinValue, long.MinValue);
-        if (cursor is not null && !cursors.TryOpenSamples(access.Credential.Id, range, cursor, out afterStart, out afterSeq))
+        if (cursor is not null && !cursors.TryOpenSamples(access.Reader, range, cursor, out afterStart, out afterSeq))
         {
             return null;
         }
@@ -37,7 +37,7 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
             throw new InvalidOperationException("The caller checks that the group is readable.");
         }
 
-        var userId = access.Credential.UserId;
+        var userId = access.Reader.UserId;
         return await ApiReadScope.RunAsync(contexts, userId, async (context, token) =>
         {
             if (ContextSwitch.IsContextGroup(group) && await ContextSwitch.ReadAsync(context, anchors, userId, token) != ContextSwitchState.On)
@@ -47,8 +47,8 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
 
             var rows = await SampleQueries.RangeAsync(context, group, range, (afterStart, afterSeq), limit + 1, token);
             var page = await SampleQueries.WithPayloadsAsync(context, SampleQueries.Fit(rows, limit), token);
-            var envelope = await SealedEnvelope.LoadAsync(context, access.Credential, page, token);
-            var next = page.Count < rows.Count ? cursors.SealSamples(access.Credential.Id, range, page[^1].StartUs, page[^1].ChangeSeq) : null;
+            var envelope = await SealedEnvelope.LoadAsync(context, access.Reader, page, token);
+            var next = page.Count < rows.Count ? cursors.SealSamples(access.Reader, range, page[^1].StartUs, page[^1].ChangeSeq) : null;
             return new ApiContextRead<ApiSamplePage>(new ApiSamplePage(envelope.Keys, envelope.Records, next), ContextOff: false);
         }, cancellationToken);
     }
@@ -57,7 +57,7 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
     public async Task<ApiContextRead<ApiSealedSample>> FindAsync(ApiReadAccess access, Guid uuid, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(access);
-        var (groups, userId) = (access.Groups.ToList(), access.Credential.UserId);
+        var (groups, userId) = (access.Groups.ToList(), access.Reader.UserId);
         return await ApiReadScope.RunAsync(contexts, userId, async (context, token) =>
         {
             if (await SampleQueries.FindAsync(context, groups, uuid, token) is not { } row)
@@ -71,7 +71,7 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
             }
 
             var page = await SampleQueries.WithPayloadsAsync(context, [row], token);
-            var envelope = await SealedEnvelope.LoadAsync(context, access.Credential, page, token);
+            var envelope = await SealedEnvelope.LoadAsync(context, access.Reader, page, token);
             return new ApiContextRead<ApiSealedSample>(new ApiSealedSample(envelope.Keys, envelope.Records), ContextOff: false);
         }, cancellationToken);
     }
@@ -89,7 +89,7 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
         ArgumentNullException.ThrowIfNull(access);
         var now = time.GetUtcNow().ToUnixTimeSeconds();
         var (after, caughtUpAt) = (0L, now);
-        if (cursor is not null && !cursors.TryOpenChanges(access.Credential.Id, cursor, out after, out caughtUpAt))
+        if (cursor is not null && !cursors.TryOpenChanges(access.Reader, cursor, out after, out caughtUpAt))
         {
             return new ApiChangeRead(null, false);
         }
@@ -100,17 +100,17 @@ public sealed class ApiSampleReader(BoundContextFactory contexts, ApiCursors cur
         }
 
         var groups = access.Groups.ToList();
-        return await ApiReadScope.RunAsync(contexts, access.Credential.UserId, async (context, token) =>
+        return await ApiReadScope.RunAsync(contexts, access.Reader.UserId, async (context, token) =>
         {
             var newest = await SampleQueries.NewestChangeAsync(context, token);
-            var on = !groups.Any(ContextSwitch.IsContextGroup) || await ContextSwitch.ReadAsync(context, anchors, access.Credential.UserId, token) == ContextSwitchState.On;
+            var on = !groups.Any(ContextSwitch.IsContextGroup) || await ContextSwitch.ReadAsync(context, anchors, access.Reader.UserId, token) == ContextSwitchState.On;
             var rows = await SampleQueries.ChangesAsync(context, groups, after, newest, limit + 1, g => !on && ContextSwitch.IsContextGroup(g) ? long.MaxValue : null, token);
             var page = await SampleQueries.WithPayloadsAsync(context, SampleQueries.Fit(rows, limit), token);
-            var envelope = await SealedEnvelope.LoadAsync(context, access.Credential, page, token);
+            var envelope = await SealedEnvelope.LoadAsync(context, access.Reader, page, token);
             var hasMore = page.Count < rows.Count;
             var next = hasMore
-                ? cursors.SealChanges(access.Credential.Id, page[^1].ChangeSeq, caughtUpAt)
-                : cursors.SealChanges(access.Credential.Id, Math.Max(after, newest), now);
+                ? cursors.SealChanges(access.Reader, page[^1].ChangeSeq, caughtUpAt)
+                : cursors.SealChanges(access.Reader, Math.Max(after, newest), now);
             return new ApiChangeRead(new ApiChangePage(envelope.Keys, envelope.Records, next, hasMore), false);
         }, cancellationToken);
     }

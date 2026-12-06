@@ -1,8 +1,8 @@
 # Reading in the browser with phone-held keys
 
 Status: the grant format is fixed, and the server (C#) and the TypeScript client read and check it. The server takes
-approval requests and grants and lets the owner stop a browser from the web; it serves no sealed reads yet, and no
-account uses a grant. Every endpoint below answers 404 to accounts whose keys the server holds: they keep reading
+approval requests and grants, lets the owner stop a browser from the web, and serves sealed reads to a browser whose
+grant is in force. No account uses a grant yet. Every endpoint below answers 404 to accounts whose keys the server holds: they keep reading
 through the passphrase, exactly as before.
 
 Once the phone holds an account's keys ([phone-keys.md](phone-keys.md)), the server cannot open records for the web pages
@@ -16,7 +16,9 @@ it. The server only passes sealed records on, as the API does.
 2. The page shows a QR with the request id, the account, the browser's public key and the secret, and the key's eight
    words (fingerprint role `browser-reader`).
 3. The phone scans it. It takes the public key from the QR, never from the server. It shows the groups (location and routes
-   unticked), the expiry (30 days by default, at most 90) and the words, and asks for Face ID.
+   unticked), the expiry (30 days by default, at most 90) and the words, and asks for Face ID. The screen must make it
+   unmistakable that the owner is approving **this one browser**, the one whose page shows the same eight words, and
+   nothing else: no wording that reads like signing in or approving the account.
 4. The phone wraps each chosen group key to the browser key, signs a **grant**, lists it in a change 0 manifest, and sends
    both with the secret as proof.
 5. The browser checks the grant against the identity key it pinned, and from then on reads sealed records under its grant.
@@ -84,16 +86,33 @@ The phone's post is taken under the account's row lock, against the pin of the n
 and the request is open (`unknown_request`); the grant verifies (the reasons above); it answers that request for that
 browser key (`other_request`); its key epoch and every group epoch are the manifest's (`key_epoch`, `group_epoch`); the
 manifest lists its id and hash (`not_listed`); there is one wrap per group at its epoch (`wraps`); its ids are new
-(`id_taken`); and the account has fewer than 32 readers (`too_many`). The same grant sent again for an answered request
-is accepted; another one is `answered`. A missing field or a wrong size is 400. The owner gets a notice.
+(`id_taken`, from the database's unique keys); and the account has fewer than 32 live readers, neither stopped nor
+expired (`too_many`). The same grant sent again for an answered request is accepted while the reader is live, refused
+as `stopped` once it was stopped or removed, and another one is `answered`. A missing field or a wrong size is 400, and
+a phone that must first be confirmed after a reset gets 403, as for uploads. The owner gets a notice.
+
+**Sweep.** Before taking a grant and before the phone's list, the server removes readers that can never read again:
+expired ones, and ones the newest vouched manifest no longer lists. A reader stopped from the web stays while the
+manifest still lists it, so the phone sees it and signs its removal.
 
 **Stopping from the web** carries no proof from the phone, so it only takes rights away: the wraps are deleted, the
 server serves nothing for the grant again, and a notice asks the owner to sign its removal on the phone, which sees
 `stoppedAt` in its list. Only the signed grant counts for access, never the other columns.
 
+### Sealed reads
+
+`/account/sealed/types`, `/sync-status`, `/samples`, `/samples/{uuid}` and `/changes` answer exactly as `/api/v1` does,
+in the same shape; the keys are the phone's wraps, with the grant id as `credentialId`. `/account/sealed/grant` gives
+the signed grant and the newest manifest, for the browser to check against the identity key it pinned. Each request
+needs the session cookie of a passkey sign-in within 12 hours (else 403) and the grant id in `X-VS-Grant` (else 400).
+The server then checks, every time: the account's phone holds its keys and has that reader (else 404); the reader was
+not stopped from the web, the newest manifest the anchor vouches for lists the grant's id and hash, and the grant
+verifies against that manifest's identity key now, so it has not expired (else 403); 503 when the anchor does not vouch.
+Only the signed grant gives the groups and key epoch. Cursors are bound to the grant and never open for a credential,
+or back. Each grant has its own row budget.
+
 **Known limits.** A reset or account deletion removes the readers with the account's rows; a reset that keeps a phone
-chain leaves them, like the chain itself, until the recovery path. A grant the phone left out of a newer manifest stays
-listed until a sweep removes it; sealed reads will check the manifest each time.
+chain leaves them, like the chain itself, until the recovery path.
 
 ## Test vectors
 
