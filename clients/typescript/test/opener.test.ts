@@ -51,3 +51,10 @@ test("keys of another account are refused, given or pinned from the first page w
   assert.deepEqual(statuses(pinned.open({ ...first.keys, userId: crypto.randomUUID() }, first.records)), ["refused", "refused"]);
   assert.deepEqual(statuses(opener(crypto.randomUUID()).open(first.keys, first.records)), ["refused", "refused"]);
 });
+
+test("a group key with a low-order or wrong-length enc is refused, the page is not", () => {
+  const groups = first.keys.groups.map((g: { enc: string }) => ({ ...g, enc: Buffer.alloc(32).toString("base64") }));
+  assert.throws(() => opener().open({ ...first.keys, groups }, first.records), WrongPrivateKeyError);
+  const mixed = [...first.keys.groups, { ...first.keys.groups[0], enc: Buffer.alloc(31).toString("base64") }];
+  assert.deepEqual(statuses(opener().open({ ...first.keys, groups: mixed }, first.records)), ["opened", "opened"]);
+});

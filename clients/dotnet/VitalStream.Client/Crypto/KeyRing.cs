@@ -41,6 +41,11 @@ internal sealed class KeyRing : IDisposable
                     && groups.TryGetValue((group, dataKey.GroupEpoch), out var groupKey)
                     && OpenDataKey(dataKey, keys.UserId, groupKey) is { } key)
                 {
+                    if (opened.TryGetValue(dataKey.Id, out var replaced))
+                    {
+                        CryptographicOperations.ZeroMemory(replaced.Key);
+                    }
+
                     opened[dataKey.Id] = key;
                 }
             }
@@ -120,6 +125,11 @@ internal sealed class KeyRing : IDisposable
                 "VS1", "receiver-wrap", keys.UserId, sealedGroup.WrapId, keys.CredentialId, (long)keys.KeyEpoch, group, (long)sealedGroup.GroupEpoch);
             if (TryOpen(() => Hpke.Open(privateKey, enc, Info(), ciphertext), out var groupKey) && groupKey.Length == KeyLength)
             {
+                if (groups.TryGetValue((group, sealedGroup.GroupEpoch), out var replaced))
+                {
+                    CryptographicOperations.ZeroMemory(replaced);
+                }
+
                 groups[(group, sealedGroup.GroupEpoch)] = groupKey;
             }
         }

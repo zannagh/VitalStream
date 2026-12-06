@@ -1,46 +1,14 @@
-// The shapes of sealed records as the API and webhooks send them (docs/openapi/v1.json). Bytes are base64 text.
-// Every value is checked when it is used: input that does not fit refuses the record, never the page.
+// The shapes of sealed records, generated from docs/openapi/v1.json. Every value is still checked when it is used:
+// input that does not fit refuses the record, never the page.
+import type { components } from "../generated/openapi.js";
 
-export interface SealedGroupKey {
-  wrapId: string;
-  group: string;
-  groupEpoch: number;
-  enc: string;
-  ciphertext: string;
-}
+type Schemas = components["schemas"];
 
-export interface SealedRecordKey {
-  id: string;
-  group: string;
-  groupEpoch: number;
-  enc: string;
-  wrapped: string;
-  commitTag: string;
-}
-
-export interface SealedKeys {
-  userId: string;
-  credentialId: string;
-  keyEpoch: number;
-  groups: SealedGroupKey[];
-  dataKeys: SealedRecordKey[];
-}
-
+export type SealedGroupKey = Schemas["SealedGroupKey"];
+export type SealedRecordKey = Schemas["SealedRecordKey"];
+export type SealedKeys = Schemas["SealedKeys"];
 /** One stored or deleted record. A deleted one carries only its identity. */
-export interface SealedRecord {
-  change: "stored" | "deleted" | (string & {});
-  seq: number;
-  uuid: string;
-  type: string;
-  group: string;
-  startUs?: number;
-  endUs?: number;
-  sourceId?: string;
-  payloadVersion?: number;
-  dataKeyId?: string;
-  nonce?: string;
-  ciphertext?: string;
-}
+export type SealedRecord = Schemas["SealedRecord"];
 
 /**
  * opened: the payload verified. deleted: remove the sample by its uuid. unavailable: stored without ciphertext (too

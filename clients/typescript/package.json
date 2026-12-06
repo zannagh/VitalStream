@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "generate": "node scripts/generate-type-groups.mjs",
+    "generate": "node scripts/generate-type-groups.mjs && node scripts/generate-openapi.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
     "test": "tsc -p tsconfig.test.json && node scripts/run-tests.mjs",
@@ -37,6 +37,7 @@
     "@types/node": "24.19.4",
     "esbuild": "0.28.2",
     "eslint": "10.16.0",
+    "openapi-typescript": "7.13.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0"
   }
