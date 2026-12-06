@@ -8,12 +8,13 @@ import { FakeElement, installDom } from "./fake-dom.mjs";
 installDom();
 const DAY_US = Date.parse("2026-10-24T10:00:00Z") * 1000;
 const bytes = (text) => new TextEncoder().encode(text);
-const opened = (type, payload, startUs = DAY_US) => ({ status: "opened", payload: bytes(payload), record: { type, startUs, endUs: startUs } });
+const opened = (type, payload, startUs = DAY_US, endUs = startUs, uuid = "") => ({ status: "opened", payload: bytes(payload), record: { type, startUs, endUs, uuid } });
 
 function frame() {
-  const parts = { fallback: new FakeElement("p"), body: new FakeElement("div"), points: new FakeElement("ol") };
+  const parts = { fallback: new FakeElement("p"), body: new FakeElement("div"), points: new FakeElement("ol"), routes: new FakeElement("ol"), notes: [] };
+  const help = Object.assign(new FakeElement("details"), { before: (node) => parts.notes.push(node) });
   const root = new FakeElement("section");
-  root.querySelector = (selector) => parts[selector.match(/data-part="(\w+)"/)?.[1]] ?? null;
+  root.querySelector = (selector) => (selector === "details" ? help : parts[selector.match(/data-part="(\w+)"/)?.[1]] ?? null);
   return { root, parts };
 }
 
@@ -26,9 +27,9 @@ function ui() {
   return { root: Object.assign(new FakeElement("section"), { dataset: { userId: "u1" } }), ...parts, made };
 }
 
-function reader(records, types = [{ type: "VitalStreamContextLocation", latestStartUs: DAY_US }, { type: "VitalStreamContextWifi", latestStartUs: DAY_US + 1 }]) {
+function reader(records, types = [{ type: "VitalStreamContextLocation", latestStartUs: DAY_US }, { type: "VitalStreamContextWifi", latestStartUs: DAY_US + 1 }], groups = ["location", "device"]) {
   return {
-    closed: 0, asked: [],
+    closed: 0, asked: [], groups,
     json: async () => ({ types }),
     async readAll(type, fromUs, toUs) { this.asked.push([type, fromUs, toUs]); return { records: records.filter((r) => r.record.type === type), more: false }; },
     close() { this.closed++; },
@@ -78,4 +79,69 @@ test("context data off, nothing recorded, and the clears", async () => {
   page.clear();
   assert.deepEqual([parts.rows.children.length, parts.slot.children.length, parts.events.hidden, r.closed, parts.status.textContent],
     [0, 0, true, 1, MESSAGES.closed]);
+});
+
+const MIN = 60_000_000;
+const ROUTE = "00000000-0000-4000-8000-000000000001";
+const R0 = DAY_US + 5 * MIN;
+const routeRecords = () => [
+  opened("HKWorkoutRouteTypeIdentifier", JSON.stringify({ kind: "series", series: { chunks: 1 } }), R0, R0 + 30 * MIN, ROUTE),
+  opened("HKWorkoutRouteTypeIdentifier", JSON.stringify({ kind: "seriesChunk", chunk: { series: ROUTE, index: 0, points: [[0, 48.2, 16.3], [1800, 48.3, 16.4]] } }),
+    R0, R0 + 30 * MIN, "00000000-0000-4000-8000-000000000002"),
+  opened("HKWorkoutTypeIdentifier", JSON.stringify({ kind: "workout", workoutActivityType: 37 }), R0, R0 + 30 * MIN),
+];
+const withRoutes = [{ type: "VitalStreamContextLocation", latestStartUs: DAY_US }, { type: "HKWorkoutRouteTypeIdentifier", latestStartUs: DAY_US },
+  { type: "HKWorkoutTypeIdentifier", latestStartUs: DAY_US }];
+
+test("a day's workout route: on the map with its label, its rows in the timeline, the phone's points inside it held back", async () => {
+  const parts = ui();
+  const track = JSON.stringify({ kind: "location", location: { latitude: 48.25, longitude: 16.35, source: "activity", timeMicros: DAY_US + 10 * MIN } });
+  const r = reader([opened("VitalStreamContextLocation", location), opened("VitalStreamContextLocation", track, DAY_US + 10 * MIN), ...routeRecords()], withRoutes,
+    ["location", "routes", "workouts"]);
+  await start(parts, { start: async () => r }, document, "UTC");
+
+  assert.deepEqual(r.asked.map(([type]) => type), ["VitalStreamContextLocation", "HKWorkoutRouteTypeIdentifier", "HKWorkoutTypeIdentifier"]);
+  const map = parts.made[0].parts;
+  assert.deepEqual([...map.routes.children[0].attributes.entries()], [["data-label", "Running, 10:05 to 10:35"], ["data-path", "48.2,16.3 48.3,16.4"]]);
+  assert.equal(map.points.children.length, 1);
+  assert.deepEqual(map.notes.map((n) => n.textContent), [CONTEXT_MESSAGES.route, "1 phone point hidden during the workout: its route takes precedence there."]);
+  const titles = parts.rows.children.map((li) => li.children[1].children.find((c) => c.name === "strong").textContent);
+  assert.deepEqual(titles, ["Arrived", "Workout started", "Workout ended"]);
+  assert.equal(parts.summary.textContent, "What happened 2 events, 1 workout, times in UTC");
+});
+
+test("a grant without location: said so, and its routes are still drawn; without routes too, only said so", async () => {
+  const routesOnly = ui();
+  const r = reader(routeRecords(), withRoutes.slice(1), ["routes"]);
+  await start(routesOnly, { start: async () => r }, document, "UTC");
+  assert.equal(routesOnly.note.textContent, CONTEXT_MESSAGES.notApproved);
+  assert.equal(routesOnly.made[0].parts.routes.children.length, 1);
+
+  const nothing = ui();
+  const none = reader([], [], ["activity"]);
+  await start(nothing, { start: async () => none }, document, "UTC");
+  assert.equal(nothing.status.textContent, CONTEXT_MESSAGES.notApproved);
+  assert.deepEqual(none.asked, []);
+});
+
+test("days asked for one after another: only the newest is shown, an older read's answer and error are dropped", async () => {
+  const parts = ui();
+  const r = reader([opened("VitalStreamContextLocation", location)]);
+  const page = await start(parts, { start: async () => r }, document, "UTC");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  r.readAll = async function (type, fromUs) {
+    if (fromUs === Date.parse("2026-10-20T00:00:00Z") * 1000) {
+      await held;
+      throw Object.assign(new Error(), { status: 503 });
+    }
+    return { records: [], more: false };
+  };
+  const older = page.show("2026-10-20");
+  await page.show("2026-10-21");
+  release();
+  await older;
+  assert.equal(parts.day.value, "2026-10-21");
+  assert.equal(parts.status.textContent, CONTEXT_MESSAGES.nothing);
+  assert.equal(r.closed, 0);
 });

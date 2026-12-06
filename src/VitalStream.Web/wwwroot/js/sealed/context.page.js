@@ -1,22 +1,20 @@
 // The location page for an account whose phone holds the keys: the browser reader reads one day of location and
 // device records, and this draws the timeline and the map with the same texts as the server's page (context.js). Days
-// and times are in the browser's zone. Workout routes are not drawn here yet. Everything shown goes on the lock
-// broadcast and when the page comes back from the back-forward cache.
+// and times are in the browser's zone. The day's workout routes are drawn too when this browser may read them. Only the
+// newest day asked for is shown. Everything shown goes on the lock broadcast and when the page comes back from the
+// back-forward cache.
 import { createMap } from "../map/map.js";
 import { RUNNING, WALKING } from "../map/routes.js";
 import { startMap } from "../map/status.js";
-import { pointOf, timelineRows, timeOf } from "./context.js";
+import { LOCATION_TYPES, MAX_RECORDS, readDay, TYPES } from "./context.day.js";
 import { guard, MESSAGES } from "./data.js";
+import { labelOf, pathOf, ROUTE_TYPE, WORKOUT_TYPE } from "./routes.js";
+import { workoutRows } from "./workouts.js";
 import { browserZone, dayOf, dayRange, zoneText } from "./zones.js";
 
-/** The types the page reads, positions first, as the server's page does. */
-export const LOCATION_TYPES = ["VitalStreamContextVisit", "VitalStreamContextWorkout", "VitalStreamContextLocation", "VitalStreamContextTrack"];
-export const TYPES = [...LOCATION_TYPES, "VitalStreamContextWifi", "VitalStreamContextCharging"];
-/** The most records of one day the page reads, as the server's map (10 pages of 200). */
-export const MAX_RECORDS = 2000;
+export { eventOf, LOCATION_TYPES, MAX_RECORDS, TYPES } from "./context.day.js";
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = { "workout-start": ["Running figure", RUNNING], "workout-end": ["Walking figure", WALKING] };
-const decoder = new TextDecoder("utf-8", { fatal: true });
 
 export const CONTEXT_MESSAGES = {
   nothingYet: "Nothing recorded yet, so there is no map. Points appear here after your phone records and uploads them.",
@@ -25,6 +23,9 @@ export const CONTEXT_MESSAGES = {
   off: "Context data is off for this account.",
   more: `Incomplete: only ${MAX_RECORDS} records of each kind of this day are shown.`,
   day: "Choose a day.",
+  notApproved: "This browser is not approved for location. To read it here, approve this browser again on your phone with location ticked.",
+  route: "A workout route is the thick dashed line, from the running figure where the workout started to the walking figure where it ended.",
+  routesIncomplete: "Incomplete: some points of this day's workout routes are not on the map.",
 };
 
 /** The day before or after a "yyyy-MM-dd" day. */
@@ -33,28 +34,16 @@ export function stepDay(day, step) {
   return Number.isFinite(ms) ? new Date(ms + step * 86_400_000).toISOString().slice(0, 10) : day;
 }
 
-/** The day the page opens on: the newest position's, else the newest event's. */
+/** The day the page opens on: the newest position's (a route's too), else the newest event's. */
 export function firstDay(types, zone) {
   const newest = (names) => Math.max(...types.filter((t) => names.includes(t.type)).map((t) => t.latestStartUs ?? t.latestEndUs));
-  const us = [newest(LOCATION_TYPES), newest(TYPES)].find((value) => Number.isFinite(value));
+  const us = [newest([...LOCATION_TYPES, ROUTE_TYPE]), newest(TYPES)].find((value) => Number.isFinite(value));
   return us === undefined ? null : dayOf(us, zone);
-}
-
-/** One opened record as the texts take it: its payload as text (null when it did not open) and its start. */
-export function eventOf(opened) {
-  if (opened.status === "deleted" || !opened.record) return null;
-  let payload = null;
-  try {
-    payload = opened.status === "opened" && opened.payload ? decoder.decode(opened.payload) : null;
-  } catch {
-    payload = null;
-  }
-  return { payload, startUs: opened.record.startUs, type: opened.record.type };
 }
 
 export class SealedContextPage {
   constructor(ui, reader, doc, zone = browserZone()) {
-    Object.assign(this, { ui, reader, doc, zone, readable: [] });
+    Object.assign(this, { ui, reader, doc, zone, readable: [], shown: 0 });
     ui.zone.textContent = zone;
     ui.form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -72,7 +61,10 @@ export class SealedContextPage {
   async open() {
     const types = (await this.#guard(() => this.reader.json("/account/sealed/types")))?.types;
     if (!Array.isArray(types)) return;
-    this.readable = TYPES.filter((type) => types.some((t) => t.type === type));
+    this.readable = [...TYPES, ROUTE_TYPE, WORKOUT_TYPE].filter((type) => types.some((t) => t.type === type));
+    // What the signed grant opens, as the Worker checked it: without location this browser reads routes at most.
+    this.approved = this.reader.groups?.includes("location") ?? true;
+    if (!this.approved && !this.readable.includes(ROUTE_TYPE)) return this.say(CONTEXT_MESSAGES.notApproved);
     const day = firstDay(types, this.zone);
     if (day === null) return this.say(CONTEXT_MESSAGES.nothingYet);
     this.ui.form.hidden = false;
@@ -83,50 +75,50 @@ export class SealedContextPage {
     const range = dayRange(day, this.zone);
     if (!range || range.beforeUs === null) return this.say(CONTEXT_MESSAGES.day);
     this.ui.day.value = day;
-    const read = await this.#guard(() => this.#readDay(range));
-    if (!read) return;
+    // Only the newest day asked for is shown: an older read that ends later is dropped, its error too.
+    const asked = ++this.shown;
+    const read = await this.#guard(() => readDay(this.reader, range, this.readable), () => asked === this.shown);
+    if (!read || asked !== this.shown) return;
     this.#render(read);
   }
 
-  async #readDay({ fromUs, beforeUs }) {
-    const events = [];
-    let more = false;
-    for (const type of this.readable) {
-      const part = await this.reader.readAll(type, fromUs, beforeUs, MAX_RECORDS);
-      more ||= part.more;
-      events.push(...part.records.map(eventOf).filter(Boolean));
-    }
-    events.sort((a, b) => (timeOf(a.payload) ?? a.startUs) - (timeOf(b.payload) ?? b.startUs));
-    const points = events.filter((e) => LOCATION_TYPES.includes(e.type)).map((e) => pointOf(e.payload, e.startUs)).filter(Boolean)
-      .sort((a, b) => a.atUs - b.atUs);
-    const unreadable = events.filter((e) => LOCATION_TYPES.includes(e.type)).length - points.length;
-    return { events, points, unreadable, more };
-  }
-
-  #render({ events, points, unreadable, more }) {
-    const rows = timelineRows(events, this.zone);
+  #render({ events, points, unreadable, more, routes }) {
+    const rows = workoutRows(events, routes, points, this.zone);
     this.ui.rows.replaceChildren(...rows.map((row) => this.#row(row)));
-    this.ui.summary.textContent = `What happened ${events.length === 1 ? "1 event" : `${events.length} events`}, times in ${this.zone}`;
-    this.ui.events.hidden = events.length === 0;
-    const notes = [unreadable > 0 ? `${unreadable} location ${unreadable === 1 ? "record" : "records"} could not be read and ${unreadable === 1 ? "is" : "are"} not on the map.` : "", more ? CONTEXT_MESSAGES.more : ""];
+    const workouts = routes.routes.length === 0 ? "" : `, ${routes.routes.length === 1 ? "1 workout" : `${routes.routes.length} workouts`}`;
+    this.ui.summary.textContent = `What happened ${events.length === 1 ? "1 event" : `${events.length} events`}${workouts}, times in ${this.zone}`;
+    this.ui.events.hidden = rows.length === 0;
+    const notes = [this.approved ? "" : CONTEXT_MESSAGES.notApproved,
+      unreadable > 0 ? `${unreadable} location ${unreadable === 1 ? "record" : "records"} could not be read and ${unreadable === 1 ? "is" : "are"} not on the map.` : "",
+      more ? CONTEXT_MESSAGES.more : ""];
     this.ui.note.textContent = notes.filter(Boolean).join(" ");
     this.ui.note.hidden = this.ui.note.textContent === "";
-    this.#map(points);
-    this.ui.status.hidden = events.length > 0;
-    if (events.length === 0) this.say(CONTEXT_MESSAGES.nothing);
+    this.#map(points, routes);
+    const empty = events.length === 0 && routes.routes.length === 0;
+    this.ui.status.hidden = !empty;
+    if (empty) this.say(CONTEXT_MESSAGES.nothing);
   }
 
-  // A fresh copy of the map's frame for each day, its points as the server's page lists them, drawn by the map script.
-  #map(points) {
+  // A fresh copy of the map's frame for each day, its points and routes as the server's page lists them, drawn by the
+  // map script. Inside a workout's window its route takes precedence over the phone's points.
+  #map(points, routes) {
     this.ui.slot.replaceChildren();
-    if (points.length === 0) {
+    const shown = points.filter((p) => routes.holdingBack(p) < 0);
+    if (shown.length === 0 && routes.routes.length === 0) {
       if (this.ui.note.hidden) this.ui.note.textContent = CONTEXT_MESSAGES.noPoints;
       this.ui.note.hidden = false;
       return;
     }
     const frame = this.ui.template.content.firstElementChild.cloneNode(true);
+    this.#notes(frame, points.length - shown.length, routes);
+    frame.querySelector('[data-part="routes"]').replaceChildren(...routes.routes.map((route) => {
+      const item = this.doc.createElement("li");
+      item.setAttribute("data-label", labelOf(route, this.zone));
+      item.setAttribute("data-path", pathOf(route));
+      return item;
+    }));
     const list = frame.querySelector('[data-part="points"]');
-    list.replaceChildren(...points.map((p) => {
+    list.replaceChildren(...shown.map((p) => {
       const item = this.doc.createElement("li");
       for (const [name, value] of [["latitude", p.latitude], ["longitude", p.longitude], ["accuracy", p.accuracy ?? ""], ["kind", p.kind],
         ["time", `${zoneText(p.atUs, this.zone)} ${this.zone}`]]) item.setAttribute(`data-${name}`, String(value));
@@ -134,6 +126,21 @@ export class SealedContextPage {
     }));
     this.ui.slot.replaceChildren(frame);
     startMap(frame, createMap);
+  }
+
+  // The map's notes, as the server's map writes them: the route line, the points it hides, what is missing.
+  #notes(frame, hidden, routes) {
+    const texts = [routes.routes.length > 0 ? CONTEXT_MESSAGES.route : "",
+      hidden > 0 ? `${hidden} phone ${hidden === 1 ? "point" : "points"} hidden during the workout: its route takes precedence there.` : "",
+      routes.incomplete ? CONTEXT_MESSAGES.routesIncomplete : ""];
+    const notes = texts.filter(Boolean).map((text) => {
+      const p = this.doc.createElement("p");
+      if (text === CONTEXT_MESSAGES.route) p.setAttribute("class", "meta");
+      p.textContent = text;
+      return p;
+    });
+    const help = frame.querySelector("details");
+    for (const note of notes) help.before(note);
   }
 
   #row(line) {
@@ -191,10 +198,11 @@ export class SealedContextPage {
     this.say(message);
   }
 
-  async #guard(read) {
+  async #guard(read, current = () => true) {
     try {
       return await read();
     } catch (error) {
+      if (!current()) return null;
       if (error?.status === 423) {
         this.say(CONTEXT_MESSAGES.off);
         return null;

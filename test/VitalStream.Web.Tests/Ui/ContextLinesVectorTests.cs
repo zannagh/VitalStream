@@ -62,10 +62,16 @@ public sealed class ContextLinesVectorTests
             .Select(r => (r.Time, r.Title, r.Detail, r.Style, r.IsPlace)).ToList();
 
         var expected = entry.GetProperty("rows").EnumerateArray().Select(r => (
-            r.GetProperty("time").GetString()!, r.GetProperty("title").GetString()!, r.GetProperty("detail").GetString()!,
+            r.GetProperty("time").GetString()!, r.GetProperty("title").GetString()!, Detail(r),
             r.GetProperty("style").GetString()!, r.GetProperty("isPlace").GetBoolean())).ToList();
         Assert.Equal(expected, rows);
     }
+
+    // A detail cut inside a surrogate pair is written as UTF-16 units too, as the JSON reader cannot give it back as text.
+    private static string Detail(JsonElement row) =>
+        row.TryGetProperty("detailUnits", out var units)
+            ? new string([.. units.EnumerateArray().Select(u => (char)u.GetInt32())])
+            : row.GetProperty("detail").GetString()!;
 
     private static long Long(JsonElement text) => long.Parse(text.GetString()!, CultureInfo.InvariantCulture);
 
