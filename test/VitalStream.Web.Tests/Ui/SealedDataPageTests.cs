@@ -64,6 +64,11 @@ public sealed class SealedDataPageTests
         Assert.Matches("<template data-part=\"sealed-map\"><section class=\"map\" data-map", page);
         Assert.Contains("<ol data-part=\"points\" hidden></ol>", page, StringComparison.Ordinal);
         Assert.DoesNotContain("/unlock", page, StringComparison.Ordinal);
+
+        // The zone is the browser's own, read by the script: no cookie, no zone named by the server.
+        Assert.Contains("reads from the browser itself (Intl)", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("cookie", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("not shown here yet", page, StringComparison.Ordinal);
     }
 
     [PostgresFact]

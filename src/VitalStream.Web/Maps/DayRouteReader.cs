@@ -49,10 +49,10 @@ public static class DayRouteReader
 
         var (listed, cut) = list;
 
-        var series = listed.Where(s => s.EndUs >= fromUs).Select(s => (s.StartUs, s.EndUs)).Distinct().OrderBy(s => s.StartUs).ToList();
-        var incomplete = cut || series.Count > MaxSeries;
+        var (series, more) = SeriesOf(listed, fromUs);
+        var incomplete = cut || more;
         var routes = new List<WorkoutRoute>();
-        foreach (var (startUs, endUs) in series.Take(MaxSeries))
+        foreach (var (startUs, endUs) in series)
         {
             var query = new SampleQuery(RouteType, startUs, startUs + 1);
             if (await browser.ReadWholeAsync(userId, sessionId, query, SampleBrowser.MaxWholeRows, cancellationToken) is not { } read)
@@ -78,6 +78,17 @@ public static class DayRouteReader
 
         var (thinned, cutDown) = Thin(routes);
         return new DayRoutes([.. thinned.Select(r => WithWorkout(r, workouts.Listed))], incomplete || cutDown) { FromUs = fromUs, BeforeUs = beforeUs };
+    }
+
+    /// <summary>
+    /// The series of the listed records: one per start and end, those that end in the day or later, oldest first, at most
+    /// <see cref="MaxSeries"/>; <c>More</c> says some were left out.
+    /// </summary>
+    public static (List<(long StartUs, long EndUs)> Series, bool More) SeriesOf(IReadOnlyList<DecryptedSample> listed, long fromUs)
+    {
+        ArgumentNullException.ThrowIfNull(listed);
+        var series = listed.Where(s => s.EndUs >= fromUs).Select(s => (s.StartUs, s.EndUs)).Distinct().OrderBy(s => s.StartUs).ToList();
+        return ([.. series.Take(MaxSeries)], series.Count > MaxSeries);
     }
 
     /// <summary>The routes the samples hold, oldest first, and whether any of their points are missing.</summary>
