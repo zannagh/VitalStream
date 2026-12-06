@@ -167,6 +167,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("CacheOn")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cache_on");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");

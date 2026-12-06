@@ -117,11 +117,16 @@ test("reader: a 403 without the forget mark (a group the grant does not open) ke
 test("reader: switching the chart mid-read stops the old read, and the new one sees only its own samples", async () => {
   const s = await setUp({});
   let release: () => void = () => undefined;
+  let reached: () => void = () => undefined;
   const held = new Promise<void>((resolve) => { release = resolve; });
+  const atSecondPage = new Promise<void>((resolve) => { reached = resolve; });
   s.env.fetch = (async (target: string) => {
     if (target.startsWith("/account/sealed/grant")) return grantView(s.a)();
     const old = target.includes("fromUs=0&");
-    if (old && target.includes("cursor=")) await held;
+    if (old && target.includes("cursor=")) {
+      reached();
+      await held;
+    }
     const values = old ? (target.includes("cursor=") ? ['{"value":2}'] : ['{"value":1}']) : ['{"value":7}'];
     return Response.json({ ...page(s.a, "activity", values), nextCursor: old && !target.includes("cursor=") ? "next" : null });
   }) as typeof fetch;
@@ -130,12 +135,15 @@ test("reader: switching the chart mid-read stops the old read, and the new one s
 
   const stop = new AbortController();
   const first = reader.series({ type: "HKQuantityTypeIdentifierStepCount", fromUs: 0, beforeUs: 10 }, stop.signal);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // Checked from the start, so its rejection is never left unhandled, however fast the abort lands.
+  const stopped = assert.rejects(first, (error: Error) => error.name === "AbortError");
+  // The old read has sent its first page to the Worker and waits for its second when the chart switches.
+  await atSecondPage;
   stop.abort();
   const second = await reader.series({ type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1, beforeUs: 10 });
   release();
 
-  await assert.rejects(first, (error: Error) => error.name === "AbortError");
+  await stopped;
   assert.deepEqual(second.points.map((p) => p.value), [7]);
   const again = await reader.series({ type: "HKQuantityTypeIdentifierHeartRate", fromUs: 1, beforeUs: 10 });
   assert.deepEqual(again.points.map((p) => p.value), [7]);

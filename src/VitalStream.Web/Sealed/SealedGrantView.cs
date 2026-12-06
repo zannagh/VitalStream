@@ -3,5 +3,8 @@
 
 namespace VitalStream.Web.Sealed;
 
-/// <summary>The browser's signed grant and the newest manifest that lists it, for the browser to check against its pin.</summary>
-public sealed record SealedGrantView(byte[] Grant, byte[] Manifest);
+/// <summary>
+/// The browser's signed grant and the newest manifest that lists it, for the browser to check against its pin, and whether its
+/// owner lets it keep a sealed cache.
+/// </summary>
+public sealed record SealedGrantView(byte[] Grant, byte[] Manifest, bool Cache);

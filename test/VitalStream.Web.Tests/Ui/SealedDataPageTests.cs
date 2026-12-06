@@ -32,7 +32,7 @@ public sealed class SealedDataPageTests
         Assert.DoesNotContain("/unlock", page, StringComparison.Ordinal);
 
         // Every part data.js looks up is there exactly once, apart from the chart's own parts.
-        foreach (var name in new[] { "status", "form", "type", "day", "days", "title", "more", "table", "rows" })
+        foreach (var name in new[] { "status", "form", "type", "day", "days", "title", "more", "table", "rows", "cache", "cache-on", "cache-status" })
         {
             Assert.Equal(1, Regex.Count(page, $"data-part=\"sealed-{name}\""));
         }
@@ -67,6 +67,7 @@ public sealed class SealedDataPageTests
 
         // The zone is the browser's own, read by the script: no cookie, no zone named by the server.
         Assert.Contains("reads from the browser itself (Intl)", page, StringComparison.Ordinal);
+        Assert.Contains("carries its offset, such as 02:30 +01:00", page, StringComparison.Ordinal);
         Assert.DoesNotContain("cookie", page, StringComparison.Ordinal);
         Assert.DoesNotContain("not shown here yet", page, StringComparison.Ordinal);
     }
