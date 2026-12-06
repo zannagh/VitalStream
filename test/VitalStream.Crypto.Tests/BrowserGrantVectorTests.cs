@@ -34,6 +34,7 @@ public sealed class BrowserGrantVectorTests
         Assert.Equal(Vectors.Hex("identity_public_key"), SigningKeys.PublicKeyBytes(identity));
         Assert.Equal(BrowserGrant.MaxLifetimeMs, Number(Vectors, "max_lifetime_ms"));
         Assert.Equal(BrowserGrant.MaxAheadMs, Number(Vectors, "max_ahead_ms"));
+        Assert.Equal(BrowserGrant.MaxEpoch, Number(Vectors, "max_epoch"));
     }
 
     [Theory]
@@ -49,7 +50,7 @@ public sealed class BrowserGrantVectorTests
         Assert.Equal(UserId, grant.UserId);
         Assert.Equal(Guid.Parse(expected.Text("grant_id")), grant.GrantId);
         Assert.Equal(Number(expected, "key_epoch"), grant.KeyEpoch);
-        Assert.Equal(expected.Hex("receiver_public_key"), grant.ReceiverPublicKey);
+        Assert.Equal(expected.Hex("receiver_public_key"), grant.ReceiverPublicKey.ToArray());
         Assert.Equal(Groups(expected), grant.Groups);
         Assert.Equal(Guid.Parse(expected.Text("request_id")), grant.RequestId);
         Assert.Equal(Number(expected, "issued_at_ms"), grant.IssuedAtMs);
@@ -97,7 +98,8 @@ public sealed class BrowserGrantVectorTests
         BrowserGrantRefusal.BadSignature => "bad_signature",
         BrowserGrantRefusal.BadLifetime => "bad_lifetime",
         BrowserGrantRefusal.ClockAhead => "clock_ahead",
-        _ => "expired",
+        BrowserGrantRefusal.Expired => "expired",
+        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, "A refusal the vector does not name."),
     };
 
     private static long Number(JsonElement element, string name) => long.Parse(element.Text(name), CultureInfo.InvariantCulture);

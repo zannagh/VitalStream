@@ -9,6 +9,10 @@ import { GROUPS } from "../generated/typeGroups.js";
 export const GRANT_VERSION = 2n;
 export const MAX_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
 export const MAX_AHEAD_MS = 24 * 60 * 60 * 1000;
+/** The largest key or group epoch: 2^53 - 1, so every epoch is exact as a number. */
+export const MAX_EPOCH = Number.MAX_SAFE_INTEGER;
+const X25519_KEY_SIZE = 32;
+const SIGNATURE_SIZE = 64;
 
 const KNOWN_GROUPS = new Set(GROUPS);
 
@@ -42,8 +46,10 @@ export interface BrowserGrant {
 /**
  * Reads and checks a signed grant in the order every implementation uses: encoding and field rules, account, signature,
  * lifetime, then the clock. The caller still matches the grant id, receiver key and groups to what it expects.
+ * A clock that is not a whole number of milliseconds refuses the grant as malformed.
  */
 export function verifyBrowserGrant(signed: Uint8Array, userId: string, identityPublicKey: Uint8Array, nowMs: number): BrowserGrant {
+  if (!Number.isSafeInteger(nowMs)) throw new GrantRefusedError("malformed");
   const { grant, body, signature } = parse(signed);
   if (grant.userId !== userId.toLowerCase()) throw new GrantRefusedError("other_account");
   if (!verifies(signature, body, identityPublicKey)) throw new GrantRefusedError("bad_signature");
@@ -54,9 +60,9 @@ export function verifyBrowserGrant(signed: Uint8Array, userId: string, identityP
   return {
     userId: grant.userId,
     grantId: grant.grantId,
-    keyEpoch: safe(grant.keyEpoch),
+    keyEpoch: Number(grant.keyEpoch),
     receiverPublicKey: grant.receiver,
-    groups: grant.groups.map(([group, epoch]) => ({ group, groupEpoch: safe(epoch) })),
+    groups: grant.groups.map(([group, epoch]) => ({ group, groupEpoch: Number(epoch) })),
     requestId: grant.requestId,
     issuedAtMs: Number(grant.issued),
     expiresAtMs: Number(grant.expires),
@@ -67,7 +73,7 @@ function parse(signed: Uint8Array) {
   try {
     const outer = new CanonReader(signed);
     const body = outer.field();
-    const signature = outer.field(64);
+    const signature = outer.field(SIGNATURE_SIZE);
     outer.end();
     const grant = parseBody(body);
     if (!sameBytes(encodeBody(grant), body)) throw new GrantRefusedError("malformed");
@@ -88,7 +94,7 @@ function parseBody(body: Uint8Array) {
   r.expect("browser");
   r.expect("read");
   const keyEpoch = r.int64();
-  const receiver = r.field(32);
+  const receiver = r.field(X25519_KEY_SIZE);
   const groupsReader = new CanonReader(r.field());
   const groups: [string, bigint][] = [];
   while (!groupsReader.atEnd) groups.push([groupsReader.ascii(), groupsReader.int64()]);
@@ -106,8 +112,8 @@ const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 function followsRules(g: ParsedGrant): boolean {
   const ascending = g.groups.every(([name], i) => i === 0 || (g.groups[i - 1]?.[0] ?? "") < name);
   return g.userId !== ZERO_UUID && g.grantId !== ZERO_UUID && g.requestId !== ZERO_UUID
-    && g.keyEpoch >= 1n && g.issued >= 1n && isAcceptableX25519(g.receiver)
-    && g.groups.length > 0 && ascending && g.groups.every(([name, epoch]) => KNOWN_GROUPS.has(name) && epoch >= 1n);
+    && isEpoch(g.keyEpoch) && g.issued >= 1n && isAcceptableX25519(g.receiver)
+    && g.groups.length > 0 && ascending && g.groups.every(([name, epoch]) => KNOWN_GROUPS.has(name) && isEpoch(epoch));
 }
 
 function encodeBody(g: ParsedGrant): Uint8Array {
@@ -124,9 +130,6 @@ function verifies(signature: Uint8Array, body: Uint8Array, publicKey: Uint8Array
   }
 }
 
-function safe(value: bigint): number {
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new GrantRefusedError("malformed");
-  return Number(value);
-}
+const isEpoch = (value: bigint) => value >= 1n && value <= BigInt(MAX_EPOCH);
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);

@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Apple;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
@@ -150,6 +151,9 @@ public static class AuthenticationSetup
         services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<RotationWriter>();
         services.AddScoped<PhoneManifestIntake>();
+        services.AddScoped<BrowserReaderRequests>();
+        services.AddScoped<BrowserGrantIntake>();
+        services.AddScoped<BrowserReaderGrants>();
         services.AddScoped<KeyRotations>();
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();

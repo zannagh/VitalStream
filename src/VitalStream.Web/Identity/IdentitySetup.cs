@@ -89,6 +89,7 @@ public static class IdentitySetup
         account.MapExport();
         account.MapNotices();
         account.MapDevices();
+        account.MapBrowserReaders();
         account.MapDeviceData();
         account.MapCredentials();
         account.MapWebhooks();

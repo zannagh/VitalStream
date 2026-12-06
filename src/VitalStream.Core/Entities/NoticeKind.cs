@@ -151,4 +151,10 @@ public enum NoticeKind
     /// A deleted webhook's row was removed although nothing this server wrote named it, so its real keys may still be live.
     /// </summary>
     WebhookDeletionUnclear,
+
+    /// <summary>The phone approved a browser as a reader of the account.</summary>
+    BrowserReaderAdded,
+
+    /// <summary>A browser reader was stopped from the web; the phone signs its removal.</summary>
+    BrowserReaderStopped,
 }

@@ -16,10 +16,10 @@ internal static class BrowserGrantRules
         var ok = grant.UserId != Guid.Empty
             && grant.GrantId != Guid.Empty
             && grant.RequestId != Guid.Empty
-            && grant.KeyEpoch >= 1
+            && grant.KeyEpoch is >= 1 and <= BrowserGrant.MaxEpoch
             && grant.IssuedAtMs >= 1
-            && grant.ReceiverPublicKey is not null
-            && PublicKeyRules.IsAcceptableX25519(grant.ReceiverPublicKey)
+            && !grant.ReceiverPublicKey.IsDefault
+            && PublicKeyRules.IsAcceptableX25519(grant.ReceiverPublicKey.AsSpan())
             && HasValidGroups(grant.Groups);
         if (!ok)
         {
@@ -27,7 +27,7 @@ internal static class BrowserGrantRules
         }
     }
 
-    // Known names, strictly ascending (so none twice), each at an epoch of at least 1, and at least one.
+    // Known names, strictly ascending (so none twice), each at an epoch from 1 to the largest, and at least one.
     private static bool HasValidGroups(IReadOnlyList<GrantGroup>? groups)
     {
         if (groups is not { Count: > 0 })
@@ -38,7 +38,7 @@ internal static class BrowserGrantRules
         for (var i = 0; i < groups.Count; i++)
         {
             var group = groups[i];
-            if (group is null || !Vs1TypeGroups.Groups.Contains(group.Group) || group.GroupEpoch < 1
+            if (group is null || !Vs1TypeGroups.Groups.Contains(group.Group) || group.GroupEpoch is < 1 or > BrowserGrant.MaxEpoch
                 || (i > 0 && string.CompareOrdinal(groups[i - 1].Group, group.Group) >= 0))
             {
                 return false;
