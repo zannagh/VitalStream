@@ -22,6 +22,9 @@ public static class SigningKeys
     /// <summary>An identity key that only a phone holds, so its fingerprint never matches a server-made one.</summary>
     public const string PhoneIdentityRole = "phone-ik";
 
+    /// <summary>The fingerprint role of a browser reader's X25519 key, shown as eight words before the phone approves it.</summary>
+    public const string BrowserReaderRole = "browser-reader";
+
     public const int PublicKeySize = 32;
 
     public const int SeedSize = 32;
@@ -65,7 +68,7 @@ public static class SigningKeys
     /// <summary>Computes a key's fingerprint for its role, as shown at pairing and pinned by the phone.</summary>
     public static byte[] Fingerprint(string role, ReadOnlySpan<byte> publicKey)
     {
-        if (role is not (IdentityRole or QueueSigningRole or PhoneIdentityRole) || publicKey.Length != PublicKeySize)
+        if (role is not (IdentityRole or QueueSigningRole or PhoneIdentityRole or BrowserReaderRole) || publicKey.Length != PublicKeySize)
         {
             throw new ArgumentException("Unknown role or wrong key size.", nameof(role));
         }
