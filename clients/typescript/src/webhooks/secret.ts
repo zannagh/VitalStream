@@ -1,4 +1,4 @@
-import { FormatError, fromBase64Url, uuidBytes } from "../crypto/bytes.js";
+import { FormatError, fromBase64Url, uuidBytes, wipe } from "../crypto/bytes.js";
 import { canon } from "../crypto/canon.js";
 import { hkdf32 } from "../crypto/hpke.js";
 
@@ -16,6 +16,7 @@ export class WebhookSecret {
     this.id = id;
     this.#text = value;
     this.#signingKey = hkdf32(secret, canon("VS1", "webhook-sign", uuidBytes(id)));
+    wipe(secret);
   }
 
   /** Reads a signing secret. The message of a failure never holds the text. */

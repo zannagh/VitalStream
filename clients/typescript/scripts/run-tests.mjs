@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 const directory = "build/test";
-const files = fs.readdirSync(directory).filter((name) => name.endsWith(".test.js")).sort().map((name) => path.join(directory, name));
+// Only tests whose source still exists: a renamed test leaves its old build behind.
+const files = fs.readdirSync(directory)
+  .filter((name) => name.endsWith(".test.js") && fs.existsSync(path.join("test", name.replace(/\.js$/, ".ts"))))
+  .sort()
+  .map((name) => path.join(directory, name));
 if (files.length === 0) {
   console.error("No compiled tests found.");
   process.exit(1);

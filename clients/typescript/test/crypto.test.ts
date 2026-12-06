@@ -57,3 +57,10 @@ test("data key: a wrong commit tag refuses it", () => {
   tag[0] = (tag[0] ?? 0) ^ 1;
   assert.equal(openDataKey(sealedDataKey(Buffer.from(tag).toString("hex")), dataKey.context.user_id, hex(dataKey.group_private_key)), null);
 });
+
+test("hpke: a low-order or wrong-length enc does not open", () => {
+  const first = rfc.encryptions[0];
+  for (const enc of [new Uint8Array(32), Uint8Array.from([1, ...new Uint8Array(31)]), hex(rfc.enc).subarray(0, 31), new Uint8Array([...hex(rfc.enc), 0])]) {
+    assert.throws(() => hpkeOpen(hex(rfc.skRm), enc, hex(rfc.info), hex(first.ct), hex(first.aad)));
+  }
+});
