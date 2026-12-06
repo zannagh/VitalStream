@@ -4,10 +4,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>VitalStream.Client</RootNamespace>
     <PackageId>VitalStream.Client</PackageId>
+    <Version>0.1.0</Version>
     <Description>Client for the VitalStream API and webhooks: reads, the change feed, webhook signature checks and opening of VS1-sealed records with your own private key.</Description>
     <PackageTags>vitalstream;healthkit;webhooks;hpke</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/zannagh/VitalStream/tree/main/clients/dotnet/VitalStream.Client</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/zannagh/VitalStream</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 
