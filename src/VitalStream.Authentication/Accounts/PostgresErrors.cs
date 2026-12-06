@@ -14,6 +14,9 @@ public static class PostgresErrors
     /// <summary>A statement ran into <c>statement_timeout</c> (or was cancelled).</summary>
     public const string QueryCanceled = "57014";
 
+    /// <summary>A unique constraint or primary key refused a row.</summary>
+    public const string UniqueViolation = "23505";
+
     /// <summary>Whether <paramref name="exception"/> or one inside it is a Postgres error with <paramref name="sqlState"/>.</summary>
     public static bool Is(Exception? exception, string sqlState)
     {
