@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Keys;
@@ -47,7 +48,7 @@ internal static class BrowserGrantCodec
         reader.Expect(BrowserGrant.Kind);
         reader.Expect(BrowserGrant.Access);
         var keyEpoch = reader.ReadInt64();
-        var receiver = reader.ReadField(SigningKeys.PublicKeySize).ToArray();
+        var receiver = ImmutableArray.Create(reader.ReadField(BrowserGrant.ReceiverKeySize));
         var groups = ReadGroups(reader.ReadField());
         var requestId = reader.ReadGuid();
         var issuedAt = reader.ReadInt64();

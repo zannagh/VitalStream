@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.Immutable;
 using VitalStream.Crypto.Encoding;
 
 namespace VitalStream.Crypto.ReaderGrants;
@@ -14,7 +15,7 @@ public sealed record BrowserGrant(
     Guid UserId,
     Guid GrantId,
     long KeyEpoch,
-    byte[] ReceiverPublicKey,
+    ImmutableArray<byte> ReceiverPublicKey,
     IReadOnlyList<GrantGroup> Groups,
     Guid RequestId,
     long IssuedAtMs,
@@ -25,6 +26,12 @@ public sealed record BrowserGrant(
     public const string Kind = "browser";
 
     public const string Access = "read";
+
+    /// <summary>The size of the receiver's X25519 public key.</summary>
+    public const int ReceiverKeySize = 32;
+
+    /// <summary>The largest key or group epoch: 2^53 - 1, which every language holds exactly as a number.</summary>
+    public const long MaxEpoch = (1L << 53) - 1;
 
     /// <summary>The longest a grant may run: 90 days.</summary>
     public const long MaxLifetimeMs = 90L * 24 * 60 * 60 * 1000;
@@ -53,7 +60,7 @@ public sealed record BrowserGrant(
             .Add(Kind)
             .Add(Access)
             .Add(KeyEpoch)
-            .Add(ReceiverPublicKey)
+            .Add(ReceiverPublicKey.AsSpan())
             .Add(groups.ToArray())
             .Add(RequestId)
             .Add(IssuedAtMs)
