@@ -186,6 +186,12 @@ if (!received.IsRepeat)
 
 Several instances behind a load balancer pass a shared `ISeenDeliveries`.
 
+### The TypeScript package
+
+[`clients/typescript`](../clients/typescript) (`@zannagh/vitalstream-client`, not on npm yet) does the same in Node
+and in browsers: `new WebhookReceiver(WebhookSecret.parse(secret), ReceiverKey.parse(key)).receive(headers, body)`,
+then `complete(received)` after the work. Its README has the full example.
+
 ## How a record is opened
 
 Everything needed is in the message and the private key. `canon(…)` joins fields, each with a 2-byte length before it.
