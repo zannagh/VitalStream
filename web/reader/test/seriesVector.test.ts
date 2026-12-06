@@ -11,6 +11,10 @@ test("bucketing: every case of the shared vector, to the bit", () => {
   for (const entry of vector.cases) {
     const floor = Number(entry.floorUs);
     const points = entry.points.map(([start, value]: [string, number]) => ({ startUs: Number(start), endUs: Number(start), value }));
+    if (entry.width === null) {
+      assert.deepEqual([points.length, bucketsOf(points, 1, floor).length, entry.buckets.length], [0, 0, 0], entry.name);
+      continue;
+    }
     const width = bucketWidth(points, floor);
     assert.equal(width, Number(entry.width), entry.name);
     const buckets = bucketsOf(points, width, floor).map((b) => [String(b.startUs), b.count, b.min, b.max, b.mean]);
