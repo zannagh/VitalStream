@@ -201,13 +201,19 @@ hours as for every reader route, which a live session always is; 404 for a stopp
 - **What is kept.** Sealed records exactly as the server sent them, with the data key each names and the page's group
   wraps, in the reader's IndexedDB database (`cache-records`, `cache-state`, version 2), per account and bound to the
   grant id and key epoch: another grant or a new epoch starts the cache over. No plaintext, no group key. Location and
-  device records are never kept, so the context switch stays in force. Types and times are visible to whoever uses the
-  computer's account; the setting's text says so.
+  device records are never kept, nor their groups' wraps, so the context switch stays in force. Types and times are
+  visible to whoever uses the computer's account; the setting's text says so.
+- **What a copied profile can do.** The browser's key cannot be exported, but a copy of the whole browser profile
+  carries it along. Without the cache such a copy still needs the server, which refuses a stopped reader. With the cache
+  on, it can open the cached ranges offline, until this browser reaches the server again, learns that its approval was
+  stopped and forgets everything. The setting's text says this plainly; it is why the cache is off by default.
 - **When it is used.** A range is served from the cache only once it was read whole from the server (`rangePages.ts`);
   what the cache held of it before is dropped first, and a read cut short or aborted leaves it not held. Once per page
   the reader applies what changed since its cursor: deletions leave, stored records in ranges held replace their copies.
   A cursor too old (410, after 29 days) starts the cache over; a 404 (the owner turned it off) drops it; any other
-  error leaves this page reading from the server.
+  error leaves this page reading from the server. A stored record whose start moved out of every range held leaves the
+  cache. Any error of the store itself (a full quota, a failed write) drops the whole cache, and the read goes on from
+  the server; once the reader closed (the lock, leaving the page), nothing is written any more.
 - **When it goes.** Turning the setting off, forgetting the reader, a refusal marked to forget, the lock broadcast and
   sign-out (the whole database) delete it.
 - The IndexedDB code path is checked in a browser only; the tests run the same rules on an in-memory store.
