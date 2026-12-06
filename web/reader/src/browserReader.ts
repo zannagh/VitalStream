@@ -53,7 +53,6 @@ export class BrowserReader {
       return reader;
     } catch (error) {
       reader.close();
-      if (error instanceof ReaderClosedError) await env.store.clear(userId);
       throw error;
     }
   }
@@ -63,10 +62,17 @@ export class BrowserReader {
     return this.#call({ op: "page", page: await this.json(path) });
   }
 
-  /** A signed read whose answer needs no opening, such as the type list. */
+  /**
+   * A signed read whose answer needs no opening, such as the type list. A 403 or 404 means the grant is not in force (or
+   * this browser's key is not the one the server knows): the reader closes and forgets its key for this account.
+   */
   async json(path: string): Promise<unknown> {
     const response = await this.fetcher.get(path);
-    if (response.status === 403 || response.status === 404) throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
+    if (response.status === 403 || response.status === 404) {
+      this.close();
+      await this.env.store.clear(this.userId);
+      throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
+    }
     if (!response.ok) throw new Error(`The sealed read failed (${response.status}).`);
     return response.json();
   }

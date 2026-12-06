@@ -15,16 +15,13 @@ public struct BrowserApproval: Sendable {
         ManifestGrant(grantId: grant.grantId, hash: Data(SHA256.hash(data: signedGrant)))
     }
 
-    /// Builds and signs the approval. Each group key must belong to the public key the manifest lists for it.
+    /// Builds and signs the approval. The QR must name this phone's own account, and each group key must belong to the
+    /// public key the newest manifest lists for it.
     public static func make(
-        offer: BrowserReaderOffer,
-        choice: BrowserApprovalChoice,
-        keyEpoch: Int64,
-        listed: [ManifestGroupKey],
-        groupKey: (String, Int64) throws -> Curve25519.KeyAgreement.PrivateKey,
-        identityKey: Curve25519.Signing.PrivateKey,
-        nowMs: Int64
+        offer: BrowserReaderOffer, choice: BrowserApprovalChoice, keys: any BrowserApprovalKeys, nowMs: Int64
     ) throws -> BrowserApproval {
+        guard offer.accountId == keys.accountId else { throw BrowserReaderOfferError.otherAccount }
+        let (keyEpoch, listed) = (keys.keyEpoch, keys.listed)
         let chosen = listed.filter { choice.groups.contains($0.group) }.sorted { $0.group.utf8.lexicographicallyPrecedes($1.group.utf8) }
         guard !chosen.isEmpty, chosen.count == choice.groups.count else { throw BrowserGrantRefusal.malformed }
         let grant = BrowserGrant(
@@ -32,11 +29,11 @@ public struct BrowserApproval: Sendable {
             groups: chosen.map { ManifestGroupKey(group: $0.group, groupEpoch: $0.groupEpoch, publicKey: Data()) },
             requestId: offer.requestId, issuedAtMs: nowMs, expiresAtMs: nowMs + Int64(choice.days) * 86_400_000)
         let wraps = try chosen.map { listedKey in
-            let key = try groupKey(listedKey.group, listedKey.groupEpoch)
+            let key = try keys.groupKey(listedKey.group, epoch: listedKey.groupEpoch)
             guard key.publicKey.rawRepresentation == listedKey.publicKey else { throw VS1Error.unacceptableKey }
             return try BrowserGrantWrap.seal(key, for: grant, group: listedKey.group, groupEpoch: listedKey.groupEpoch)
         }
-        return BrowserApproval(offer: offer, grant: grant, signedGrant: try grant.signed(by: identityKey), wraps: wraps)
+        return BrowserApproval(offer: offer, grant: grant, signedGrant: try grant.signed(by: try keys.identityKey()), wraps: wraps)
     }
 
     /// The body of `POST /sync/v1/browser-grants`: the QR's secret proves the phone scanned it.

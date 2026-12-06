@@ -6,10 +6,12 @@ import VitalStreamKit
 /// a sign-in and approves no account, phone or other browser.
 struct BrowserApprovalView: View {
     let offer: BrowserReaderOffer
+    /// The groups the newest manifest lists, which are the only ones offered.
+    let listed: [ManifestGroupKey]
     let approve: (BrowserApprovalChoice) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var choice = BrowserApprovalChoice(groups: Set(VS1TypeGroups.groups).subtracting(BrowserApprovalChoice.offByDefault))
+    @State private var choice = BrowserApprovalChoice(groups: [])
     @State private var failure: String?
     @State private var isWorking = false
 
@@ -21,7 +23,7 @@ struct BrowserApprovalView: View {
                 Text(words).font(.body.monospaced()).textSelection(.enabled)
             }
             Section("Data this browser may read") {
-                ForEach(VS1TypeGroups.groups.sorted(), id: \.self) { group in
+                ForEach(listed.map(\.group), id: \.self) { group in
                     Toggle(isOn: binding(for: group)) {
                         Text(group.capitalized)
                         if BrowserApprovalChoice.offByDefault.contains(group) {
@@ -43,6 +45,7 @@ struct BrowserApprovalView: View {
             }
         }
         .navigationTitle("Web reader")
+        .onAppear { choice = .initial(listing: listed) }
     }
 
     private var words: String {

@@ -67,3 +67,18 @@ test("reader: a server error keeps the key; forget clears it and checks the serv
     assert.equal(await t.store.load(USER), null, String(status));
   }
 });
+
+test("reader: a 403 or 404 on a later read closes the reader and forgets the key", async () => {
+  for (const status of [403, 404]) {
+    const s = await setUp({});
+    let refuse = false;
+    s.env.fetch = (async (target: string) =>
+      refuse && target.startsWith("/account/sealed/types") ? new Response(null, { status }) : grantView(s.a)()) as typeof fetch;
+    const reader = await BrowserReader.start(s.env, USER);
+    assert.ok(reader);
+    refuse = true;
+    await assert.rejects(reader.json("/account/sealed/types"), ReaderClosedError);
+    assert.equal(await s.store.load(USER), null, String(status));
+    await assert.rejects(reader.read("/account/sealed/samples?type=a&fromUs=0&toUs=1"), ReaderClosedError);
+  }
+});
