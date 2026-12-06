@@ -126,7 +126,7 @@ answers 410, and you start again without one.
 | C# | [`ApiClient.cs`](snippets/ApiClient.cs), [`WebhookReceiver.cs`](snippets/WebhookReceiver.cs) | the `NSec.Cryptography` package |
 
 The test suite runs all three. For .NET there is also a package,
-[`clients/dotnet/VitalStream.Client`](../clients/dotnet/VitalStream.Client) (not on NuGet yet): paging, the change
+[`clients/dotnet/VitalStream.Client`](../clients/dotnet/VitalStream.Client) (`VitalStream.Client` 0.1.0 on GitHub Packages): paging, the change
 feed, writes, retries on 429 and the opening of records, with the credential kept out of logs, exceptions and
 `ToString()`:
 
@@ -142,7 +142,14 @@ await foreach (var record in client.SamplesAsync("HKQuantityTypeIdentifierStepCo
 }
 ```
 
-For Node and browsers, [`clients/typescript`](../clients/typescript) (`@zannagh/vitalstream-client`, not on npm yet)
+Both packages are on GitHub Packages, which needs a token even for reading: a GitHub personal access token (classic)
+with the `read:packages` scope, kept in an environment variable. Add the source with
+`dotnet nuget add source https://nuget.pkg.github.com/zannagh/index.json --name vitalstream --username YOUR_GITHUB_USER --password "$GITHUB_PACKAGES_TOKEN" --store-password-in-clear-text`
+and run `dotnet add package VitalStream.Client --version 0.1.0`. For npm, put
+`@zannagh:registry=https://npm.pkg.github.com` and `//npm.pkg.github.com/:_authToken=${GITHUB_PACKAGES_TOKEN}` into
+your `.npmrc` and run `npm install @zannagh/vitalstream-client@0.1.0`. The package READMEs have the details.
+
+For Node and browsers, [`clients/typescript`](../clients/typescript) (`@zannagh/vitalstream-client` 0.1.0 on GitHub Packages)
 does the same with the same rules:
 
 ```js
