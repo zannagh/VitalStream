@@ -15,17 +15,21 @@ struct SummarySyncTests {
 
     /// One heart rate value at noon of every day, none of steps; Health answers in time unless told otherwise.
     private final class Reader: QuantityDayReading, @unchecked Sendable {
+        enum Mode { case answers, silent, fails, cancels }
         let asked = Locked<[String]>([])
-        let silent: Bool
+        let mode: Mode
 
-        init(silent: Bool = false) {
-            self.silent = silent
+        init(silent: Bool = false, mode: Mode? = nil) {
+            self.mode = mode ?? (silent ? .silent : .answers)
         }
 
         func values(of type: String, fromMicros: Int64, beforeMicros: Int64) async throws -> [QuantityValue] {
             asked.withLock { $0.append(type) }
-            if silent {
-                throw SyncStop.healthTimedOut
+            switch mode {
+            case .silent: throw SyncStop.healthTimedOut
+            case .fails: throw URLError(.cannotDecodeContentData)
+            case .cancels: withUnsafeCurrentTask { $0?.cancel() }
+            case .answers: break
             }
             return type == SummarySyncTests.heart ? [QuantityValue(startMicros: fromMicros + 12 * HourlySummarizer.hourMicros, value: 60, unit: "count/min")] : []
         }
@@ -71,5 +75,41 @@ struct SummarySyncTests {
         _ = try await fixture.engine(source(), summaries: Reader(silent: true), permission: { .everything }).run()
         #expect(summaries.isEmpty)
         #expect(try fixture.states.load()?.summaryNext["vitals"] == nil)
+    }
+
+    @Test func anErrorEndsOnlyTheSummaries_theSyncStillCompletes() async throws {
+        let report = try await fixture.engine(source(), summaries: Reader(mode: .fails), permission: { .everything }).run()
+        #expect(report.uploaded == 0)
+        #expect(try fixture.states.load()?.lastCompleted != nil)
+        #expect(summaries.isEmpty)
+    }
+
+    @Test func aRefusedBatchPausesSummariesForAWeek_soTheNextSyncDoesNotAskAgain() async throws {
+        fixture.change { $0.postFailures = [APIError.status(422)] }
+        _ = try await fixture.engine(source(), summaries: Reader(), permission: { .everything }).run()
+        let loaded = try fixture.states.load()
+        let until = try #require(loaded?.summariesPausedUntil)
+        #expect(until == FakeSyncServer.now.addingTimeInterval(SyncState.summaryPause))
+        #expect(loaded?.summaryNext["vitals"] == nil)
+        // The fake server keeps what it refused too: one day's record.
+        let refused = summaries.count
+        #expect(refused == 1)
+
+        let reader = Reader()
+        _ = try await fixture.engine(source(), summaries: reader, permission: { .everything }).run()
+        #expect(reader.asked.withLock { $0 }.isEmpty)
+        #expect(summaries.count == refused)
+
+        fixture.advance(by: SyncState.summaryPause)
+        _ = try await fixture.engine(source(), summaries: reader, permission: { .everything }).run()
+        #expect(summaries.count == refused + HourlySummaryDays.perRun)
+    }
+
+    @Test func aCancelledSyncStopsBetweenTypes() async throws {
+        let reader = Reader(mode: .cancels)
+        _ = try? await fixture.engine(source(), summaries: reader, permission: { .everything }).run()
+        // Groups go in order (activity, then vitals): the first type asked cancels, and no other is asked.
+        #expect(reader.asked.withLock { $0 } == [Self.steps])
+        #expect(summaries.isEmpty)
     }
 }

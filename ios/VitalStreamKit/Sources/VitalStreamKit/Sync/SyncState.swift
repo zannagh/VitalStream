@@ -39,6 +39,11 @@ public struct SyncState: Equatable, Sendable, Codable {
 
     /// Per group, the first UTC day (its start in microseconds) whose hourly summary is not yet written. Local only.
     public var summaryNext: [String: Int64]
+    /// The server refused a summary batch; none is written before this time, so a refusal is not repeated each sync.
+    public var summariesPausedUntil: Date?
+
+    /// How long summaries wait after the server refused a batch of them.
+    public static let summaryPause: TimeInterval = 7 * 24 * 3600
 
     /// How long context data waits after the server refused it.
     public static let contextPause: TimeInterval = 6 * 3600
@@ -75,6 +80,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         deferredSeries = try container.decodeIfPresent([DeferredSeries].self, forKey: .deferredSeries) ?? []
         contextPausedUntil = try container.decodeIfPresent(Date.self, forKey: .contextPausedUntil)
         summaryNext = try container.decodeIfPresent([String: Int64].self, forKey: .summaryNext) ?? [:]
+        summariesPausedUntil = try container.decodeIfPresent(Date.self, forKey: .summariesPausedUntil)
     }
 
     /// Whether the anchors belong to an older scan and everything has to be read again.
@@ -140,5 +146,6 @@ public struct SyncState: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil, nextGroup
         case rescanPending, knownTypes, newTypes, deferredSeries, contextPausedUntil, summaryNext
+        case summariesPausedUntil
     }
 }
