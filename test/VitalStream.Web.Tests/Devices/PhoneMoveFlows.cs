@@ -100,24 +100,30 @@ internal static class PhoneMoveFlows
         }
     }
 
-    public static async Task AddLocationRowAsync(IdentityHost host, Guid userId, Guid deviceId)
+    public static Task AddLocationRowAsync(IdentityHost host, Guid userId, Guid deviceId) =>
+        AddRowAsync(host, userId, deviceId, TypeGroup.Location);
+
+    /// <summary>One stored record of <paramref name="group"/> at group epoch 1, with made-up bytes; its id.</summary>
+    public static async Task<Guid> AddRowAsync(IdentityHost host, Guid userId, Guid deviceId, TypeGroup group)
     {
         var dataKey = new DataKey
         {
-            Id = Guid.NewGuid(), UserId = userId, Group = TypeGroup.Location, GroupEpoch = 1,
-            HpkeEnc = RandomNumberGenerator.GetBytes(32), WrappedDek = RandomNumberGenerator.GetBytes(32),
+            Id = Guid.NewGuid(), UserId = userId, Group = group, GroupEpoch = 1,
+            HpkeEnc = RandomNumberGenerator.GetBytes(32), WrappedDek = RandomNumberGenerator.GetBytes(48),
             CommitTag = RandomNumberGenerator.GetBytes(32),
         };
+        var uuid = Guid.NewGuid();
         await using var context = host.Contexts.For(userId);
         context.DataKeys.Add(dataKey);
         context.Samples.Add(new Sample
         {
-            UserId = userId, Uuid = Guid.NewGuid(), Type = "SyntheticLocation", Group = TypeGroup.Location, StartUs = 1000,
+            UserId = userId, Uuid = uuid, Type = "Synthetic", Group = group, StartUs = 1000,
             EndUs = 2000, SourceId = Guid.NewGuid(), PayloadVersion = 1, DataKeyId = dataKey.Id,
             Nonce = RandomNumberGenerator.GetBytes(24), Ciphertext = RandomNumberGenerator.GetBytes(32),
             UploadedByDevice = deviceId, UploadedAt = host.Clock.GetUtcNow(),
         });
         await context.SaveChangesAsync();
+        return uuid;
     }
 
     private static object Seal(string target, long groupEpoch, byte[] publicKey) =>
