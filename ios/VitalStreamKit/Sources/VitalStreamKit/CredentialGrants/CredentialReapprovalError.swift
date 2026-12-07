@@ -18,4 +18,8 @@ public enum CredentialReapprovalError: Error, Equatable, Sendable {
     case widensWithoutOwner
     /// The phone holds no grant of its own for the key, so there is nothing to stop.
     case notGranted
+    /// The server's copy of the key's grant is not the one this phone signed and the server took.
+    case serverDisagrees
+    /// The server refused the grant (an HTTP status from 400 to 499); the phone drops it and does not send it again.
+    case refusedByServer(Int)
 }

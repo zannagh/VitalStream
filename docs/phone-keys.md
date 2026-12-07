@@ -403,20 +403,25 @@ The server's list is only a request; the phone holds against a server that lies 
 
 - **The words decide which key.** The client tools print their key's eight words (`ReceiverKey.Words`, `words()`,
   `receiver.py words`; fingerprint role `api-receiver`, vector `vs1/receiver-words.json`). The phone asks the owner to
-  type back two of them, at places it picks at random (`CredentialWordsCheck`), and approves nothing without that, nor
-  when the key's words cannot be made. **A key the server put in place of the client's, or a credential the owner never
-  made, is caught only by this check:** the phone has no other way to know which key is the client's.
+  type all eight back, in order (`CredentialWordsCheck`), and approves nothing without that, nor when the key's words
+  cannot be made. Fewer words would not do: a server that can try keys offline matches three of eight words in about
+  2^39 tries and could retry until the places it was asked for came up. **A key the server put in place of the
+  client's, or a credential the owner never made, is caught only by this check:** the phone has no other way to know
+  which key is the client's.
 - **Groups and end.** The phone shows plainly what a grant reads and until when (`proposal`). A first grant after the
   move reads what the key asks for of the groups the manifest lists, until the key's own expiry, at most 366 days; an
-  expiry the phone cannot read is refused, never guessed. When the server's list carries the key's stored grant and that
-  grant checks against the phone's own manifest (signed by its identity key, listed in the newest manifest, for this key),
+  expiry the phone cannot read, or one already past, is refused, never guessed. The phone keeps the grants it signed and
+  the server took (`PhoneCredentialGrants`, beside the slot); while its newest manifest lists its last one for the key,
   a new grant reads no more groups and ends no later than it, unless the owner adds groups or a later end on the separate
-  "Add" screen. The server refuses a grant that ends after the credential does (`lifetime`).
+  "Add" screen. The earlier grant comes from the phone's own record, never from the server's answer; when the server's
+  list carries a grant for the key that is not that one, nothing is approved. The server refuses a grant that ends after
+  the credential does (`lifetime`).
 - **Only the chosen groups are opened.** Face ID's context opens RK, the identity key and the keys of the chosen groups
   only (`PhoneRootKeyStore.heldKeys`, each checked against the public key the manifest lists), and is invalidated after.
 - **One listing per key.** The grant goes into the next change 0 in place of the key's earlier grant, not beside it.
-  Before signing, the grant and wraps are kept in the slot folder (`PendingCredentialGrants`): a retry after a lost upload
-  sends that same grant once the manifest lists it, and signs nothing new.
+  Before signing, the grant and wraps are kept beside the slot: a retry after a lost upload sends that same grant once the
+  manifest lists it, and signs nothing new. When the server refuses the upload (409 or another 4xx), the phone drops
+  the grant for good, says why, and keeps its id so that "Stop this key" can still take it out of the manifest.
 - **Stopping a key.** "Stop this key" signs a change 0 without its grant. The intake pauses every credential whose grant
   the newest manifest no longer lists (`EndedByPhone`, with its webhook and the 7 days), so a dropped grant never ends
   silently; the phone can approve it again later.

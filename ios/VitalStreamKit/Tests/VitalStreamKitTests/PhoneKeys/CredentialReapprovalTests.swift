@@ -4,8 +4,8 @@ import Testing
 @testable import VitalStreamKit
 
 /// After a move, the phone re-approves an API key the server lists, and holds against a server that lies about it: only
-/// after the owner typed back two of the client's words, never wider or longer than its own earlier grant unless the
-/// owner widens it, with the key's listing replaced, a retry sending the same grant, and a way to stop the key.
+/// after the owner typed back all eight of the client's words, never wider or longer than its own earlier grant unless the
+/// owner widens it, with its own listing replaced, a retry sending the same grant, a refusal never resent, and Stop.
 final class CredentialReapprovalTests {
     let kit: ReapprovalKit
 
@@ -13,12 +13,14 @@ final class CredentialReapprovalTests {
         kit = try ReapprovalKit()
     }
 
-    @Test func anApprovalAfterTheWords_SignsAGrantForTheKey_ListsItInAChange0_AndWrapsOnlyTheChosenGroups() async throws {
+    @Test func anApprovalAfterAllEightWords_SignsAGrantForTheKey_ListsItInAChange0_AndWrapsOnlyTheChosenGroups() async throws {
         let moved = try await kit.moved()
         let entry = try await kit.listed(groups: ["activity", "vitals"])
-        let proposal = try CredentialGrantBuilder.proposal(entry, pin: moved.pin, nowMs: kit.nowMs)
-        #expect(proposal.groups == ["activity", "vitals"] && proposal.earlierGroups == nil)
-        #expect(throws: CredentialReapprovalError.wordsDoNotMatch) { try CredentialWordsCheck(for: entry).confirm([1: "no", 2: "words"]) }
+        let proposal = try kit.proposal(entry, moved)
+        #expect(proposal.groups == ["activity", "vitals"] && proposal.earlierGroups == nil && !proposal.canStop)
+        let words = try entry.words()
+        #expect(throws: CredentialReapprovalError.wordsDoNotMatch) { try CredentialWordsCheck(for: entry).confirm(words.dropLast().joined(separator: " ")) }
+        #expect(throws: CredentialReapprovalError.wordsDoNotMatch) { try CredentialWordsCheck(for: entry).confirm(words.reversed().joined(separator: " ")) }
 
         try await kit.approve(entry, groups: ["vitals"], moved: moved)
 
@@ -30,11 +32,12 @@ final class CredentialReapprovalTests {
         #expect(change0.grants == [ManifestGrant(grantId: grant.grantId, hash: Data(SHA256.hash(data: signed)))])
         let expected = try #require(moved.prepared.plan.keys.groups.first { $0.group == "vitals" })
         #expect(try kit.open(wraps[0], grant: grant) == expected.privateKey.rawRepresentation)
-        #expect(try kit.pending(moved).load(entry.id) == nil)
-        #expect(throws: VS1Error.unacceptableKey) { try kit.heldKeys(moved, groups: ["vitals"]).groupKey("activity", epoch: 2) }
+        let record = try kit.records(moved).load(entry.id)
+        #expect(record.granted == signed && record.pending == nil)
+        #expect(throws: VS1Error.unacceptableKey) { try self.kit.heldKeys(moved, groups: ["vitals"]).groupKey("activity", epoch: 2) }
     }
 
-    @Test func confirmedWordsOfAnotherKey_AnUnreadableExpiry_OrAGroupThePhoneDoesNotList_AreRefusedBeforeAnythingIsSent() async throws {
+    @Test func confirmedWordsOfAnotherKey_AnUnreadableOrPastExpiry_OrAnUnlistedGroup_AreRefusedBeforeAnythingIsSent() async throws {
         let moved = try await kit.moved()
         let other = try await kit.listed(groups: ["vitals"], id: UUID())
         let entry = try await kit.listed(groups: ["vitals"])
@@ -43,55 +46,62 @@ final class CredentialReapprovalTests {
             try await self.kit.approve(entry, words: words, choice: CredentialGrantChoice(groups: ["vitals"], expiresAt: self.kit.later), moved: moved)
         }
         let undated = try await kit.listed(groups: ["vitals"], expiresAt: "soon")
-        #expect(throws: CredentialReapprovalError.unreadableExpiry) { try CredentialGrantBuilder.proposal(undated, pin: moved.pin, nowMs: self.kit.nowMs) }
+        #expect(throws: CredentialReapprovalError.unreadableExpiry) { try self.kit.proposal(undated, moved) }
+        let past = try await kit.listed(groups: ["vitals"], expiresAt: "2026-01-01T00:00:00+00:00")
+        #expect(throws: CredentialReapprovalError.lifetime) { try self.kit.proposal(past, moved) }
         let sleep = try await kit.listed(groups: ["sleep"])
-        #expect(throws: CredentialReapprovalError.groupNotListed) { try CredentialGrantBuilder.proposal(sleep, pin: moved.pin, nowMs: self.kit.nowMs) }
+        #expect(throws: CredentialReapprovalError.groupNotListed) { try self.kit.proposal(sleep, moved) }
         #expect(kit.server.grantUploads.withLock { $0.isEmpty } && kit.server.manifestUploads.withLock { $0.isEmpty })
     }
 
-    @Test func aSecondApproval_StaysWithinTheEarlierGrantUnlessWidened_AndReplacesItsListing() async throws {
+    @Test func aSecondApproval_TakesTheEarlierGrantFromThePhone_StaysWithinItUnlessWidened_AndRefusesAServerThatDisagrees() async throws {
         var moved = try await kit.moved()
         try await kit.approve(try await kit.listed(groups: ["vitals"]), groups: ["vitals"], moved: moved)
         let (_, first, _) = try kit.upload(0, pin: moved.pin)
         moved = try kit.refreshed(moved)
-        let wider = try await kit.listed(groups: ["activity", "vitals"], grant: first)
-        let proposal = try CredentialGrantBuilder.proposal(wider, pin: moved.pin, nowMs: kit.nowMs)
-        #expect(proposal.groups == ["vitals"] && proposal.addableGroups == ["activity"] && proposal.earlierGroups == ["vitals"])
+
+        // The server's answer carries no grant: the phone still knows its own.
+        let wider = try await kit.listed(groups: ["activity", "vitals"])
+        let proposal = try kit.proposal(wider, moved)
+        #expect(proposal.groups == ["vitals"] && proposal.addableGroups == ["activity"] && proposal.earlierGroups == ["vitals"] && proposal.canStop)
+        let forged = try await kit.listed(groups: ["activity", "vitals"], grant: try kit.forgedGrant(for: wider))
+        #expect(throws: CredentialReapprovalError.serverDisagrees) { try self.kit.proposal(forged, moved) }
 
         let both = CredentialGrantChoice(groups: ["activity", "vitals"], expiresAt: proposal.expiresAt)
         await #expect(throws: CredentialReapprovalError.widensWithoutOwner) {
             try await self.kit.approve(wider, words: try self.kit.confirmedWords(wider), choice: both, moved: moved)
         }
+        let same = try await kit.listed(groups: ["activity", "vitals"], grant: first)
         let widened = CredentialGrantChoice(groups: ["activity", "vitals"], expiresAt: proposal.expiresAt, widened: true)
-        try await kit.approve(wider, words: try kit.confirmedWords(wider), choice: widened, moved: moved)
+        try await kit.approve(same, words: try kit.confirmedWords(same), choice: widened, moved: moved)
         let (second, signed, _) = try kit.upload(1, pin: moved.pin)
         #expect(try kit.manifest(1).grants == [ManifestGrant(grantId: second.grantId, hash: Data(SHA256.hash(data: signed)))])
-
-        // A grant the server made up is no earlier grant: it was never in the phone's manifest.
-        let forged = try await kit.listed(groups: ["activity", "vitals"], grant: try kit.forgedGrant(for: wider))
-        #expect(try CredentialGrantBuilder.proposal(forged, pin: try kit.refreshed(moved).pin, nowMs: kit.nowMs).earlierGroups == nil)
     }
 
-    @Test func aRetryAfterALostUploadSendsTheSameGrant_AndStoppingDropsTheListing() async throws {
+    @Test func aLostUploadIsRetriedWithTheSameGrant_ARefusedOneIsDropped_AndStopStillDropsItsListing() async throws {
         var moved = try await kit.moved()
         let entry = try await kit.listed(groups: ["vitals"])
         kit.server.failNextGrantUpload.withLock { $0 = true }
         await #expect(throws: URLError.self) { try await self.kit.approve(entry, groups: ["vitals"], moved: moved) }
-        let waiting = try #require(try kit.pending(moved).load(entry.id))
+        let waiting = try #require(try kit.records(moved).load(entry.id).pending)
         moved = try kit.refreshed(moved)
         try await kit.approve(entry, groups: ["vitals"], moved: moved)
         #expect(kit.server.manifestUploads.withLock { $0.count } == 1)
-        let (_, signed, _) = try kit.upload(0, pin: moved.pin)
-        #expect(signed == waiting.grant)
-        let left = try kit.pending(moved).load(entry.id)
-        #expect(left == nil)
+        let (_, first, _) = try kit.upload(0, pin: moved.pin)
+        #expect(first == waiting.grant)
 
         moved = try kit.refreshed(moved)
-        let granted = try await kit.listed(groups: ["vitals"], grant: signed)
-        try await kit.stop(granted, moved: moved)
-        #expect(try kit.manifest(1).grants.isEmpty)
-        await #expect(throws: CredentialReapprovalError.notGranted) {
-            try await self.kit.stop(try await self.kit.listed(groups: ["vitals"]), moved: try self.kit.refreshed(moved))
-        }
+        let again = try await kit.listed(groups: ["vitals"], grant: first)
+        kit.server.refuseNextGrantUpload.withLock { $0 = true }
+        await #expect(throws: CredentialReapprovalError.refusedByServer(409)) { try await self.kit.approve(again, groups: ["vitals"], moved: moved) }
+        let record = try kit.records(moved).load(entry.id)
+        #expect(record.pending == nil && record.refused.count == 1)
+        moved = try kit.refreshed(moved)
+        #expect(try kit.proposal(again, moved).canStop)
+
+        try await kit.stop(again, moved: moved)
+        #expect(try kit.manifest(2).grants.isEmpty)
+        let stopped = try kit.refreshed(moved)
+        await #expect(throws: CredentialReapprovalError.notGranted) { try await self.kit.stop(again, moved: stopped) }
     }
 }

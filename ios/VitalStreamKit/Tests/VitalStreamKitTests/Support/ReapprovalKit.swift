@@ -75,18 +75,21 @@ final class ReapprovalKit {
         return listed
     }
 
+    /// All eight words typed back, as an owner might: upper case, commas.
     func confirmedWords(_ entry: CredentialForPhone) throws -> ConfirmedWords {
-        let check = try CredentialWordsCheck(for: entry)
-        let words = try entry.words()
-        return try check.confirm(Dictionary(uniqueKeysWithValues: check.positions.map { ($0, words[$0 - 1].uppercased()) }))
+        try CredentialWordsCheck(for: entry).confirm(try entry.words().map { $0.uppercased() }.joined(separator: ", "))
     }
 
     func heldKeys(_ moved: Moved, groups: Set<String>) throws -> PhoneHeldKeys {
         try moved.store.heldKeys(pin: moved.pin, opener: .software(deviceKey), groups: groups)
     }
 
-    func pending(_ moved: Moved) -> PendingCredentialGrants {
-        PendingCredentialGrants(folder: folder.url, userId: FakeSyncServer.userId)
+    func records(_ moved: Moved) -> PhoneCredentialGrants {
+        PhoneCredentialGrants(folder: folder.url, userId: FakeSyncServer.userId)
+    }
+
+    func proposal(_ entry: CredentialForPhone, _ moved: Moved) throws -> CredentialGrantProposal {
+        try CredentialGrantBuilder.proposal(entry, pin: moved.pin, record: try records(moved).load(entry.id), nowMs: nowMs)
     }
 
     func approve(_ entry: CredentialForPhone, groups: [String], moved: Moved) async throws {
@@ -98,13 +101,15 @@ final class ReapprovalKit {
         let keys = try heldKeys(moved, groups: Set(choice.groups))
         try await sayingYes { clock in
             try await self.reapproval.approve(
-                entry, words: words, choice: choice, keys: keys, slots: moved.slots, pending: self.pending(moved), clock: clock)
+                entry, words: words, choice: choice, keys: keys, slots: moved.slots, records: self.records(moved), clock: clock)
         }
     }
 
     func stop(_ entry: CredentialForPhone, moved: Moved) async throws {
         let keys = try heldKeys(moved, groups: [])
-        try await sayingYes { clock in try await self.reapproval.stop(entry, keys: keys, slots: moved.slots, clock: clock) }
+        try await sayingYes { clock in
+            try await self.reapproval.stop(entry, keys: keys, slots: moved.slots, records: self.records(moved), clock: clock)
+        }
     }
 
     /// The grant upload `index`: the grant, checked with the phone's identity key, its bytes, and its wraps.

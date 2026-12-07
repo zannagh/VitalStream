@@ -7,9 +7,13 @@ import Foundation
 enum CredentialGrantBuilder {
     static let dayMs: Int64 = 86_400_000
 
-    /// The earlier grant the phone signed for `entry`, if the server's copy checks against `pin`; else nil.
-    static func earlier(_ entry: CredentialForPhone, pin: PhoneManifestPin) -> GrantFields? {
-        guard let signed = entry.grant,
+    /// The earlier grant this phone signed for `entry` and the server took, from its own records, while its newest manifest
+    /// lists it. The server's copy is only compared: if it has one that is not the phone's, nothing is approved.
+    static func earlier(_ entry: CredentialForPhone, pin: PhoneManifestPin, record: PhoneCredentialGrant) throws -> GrantFields? {
+        if let server = entry.grant, server != record.granted {
+            throw CredentialReapprovalError.serverDisagrees
+        }
+        guard let signed = record.granted,
               let (fields, body, signature) = try? GrantFields.parse(signed, kind: CredentialGrant.kind),
               Ed25519Signature.isValid(signature, of: body, publicKey: pin.identityKey),
               fields.userId == pin.userId, fields.subjectId == entry.id, fields.receiverKey == entry.publicKey,
@@ -20,11 +24,20 @@ enum CredentialGrantBuilder {
         return fields
     }
 
-    static func proposal(_ entry: CredentialForPhone, pin: PhoneManifestPin, nowMs: Int64) throws -> CredentialGrantProposal {
+    /// The ids of this phone's grants for the key that its newest manifest still lists: taken, waiting or refused.
+    static func listedIds(_ record: PhoneCredentialGrant, pin: PhoneManifestPin) -> [UUID] {
+        let own = [record.granted, record.pending?.grant].compactMap { $0 }.compactMap { try? listing($0).grantId } + record.refused
+        return own.filter { id in pin.grants.contains { $0.grantId == id } }
+    }
+
+    static func proposal(
+        _ entry: CredentialForPhone, pin: PhoneManifestPin, record: PhoneCredentialGrant, nowMs: Int64
+    ) throws -> CredentialGrantProposal {
         guard let credentialExpiry = entry.expiresAtDate else { throw CredentialReapprovalError.unreadableExpiry }
         let latestMs = min(ms(credentialExpiry), nowMs + CredentialGrant.maxLifetimeMs)
+        guard latestMs > nowMs + dayMs / 24 else { throw CredentialReapprovalError.lifetime }
         let available = Set(entry.groups).intersection(pin.listed.map(\.group)).sorted()
-        let earlier = earlier(entry, pin: pin)
+        let earlier = try earlier(entry, pin: pin, record: record)
         let earlierGroups = earlier.map { Set($0.groups.map(\.group)) }
         let groups = earlierGroups.map { previous in available.filter(previous.contains) } ?? available
         guard !groups.isEmpty else { throw CredentialReapprovalError.groupNotListed }
@@ -32,12 +45,14 @@ enum CredentialGrantBuilder {
             groups: groups, expiresAt: date(min(earlier?.expiresAtMs ?? latestMs, latestMs)),
             earlierGroups: earlier?.groups.map(\.group), earlierExpiresAt: earlier.map { date($0.expiresAtMs) },
             addableGroups: earlierGroups.map { previous in available.filter { !previous.contains($0) } } ?? [],
-            latestExpiresAt: date(latestMs))
+            latestExpiresAt: date(latestMs), canStop: !listedIds(record, pin: pin).isEmpty)
     }
 
     /// Throws unless `choice` reads only groups the key reads and the manifest lists, ends within the key's own life and
     /// 366 days, and stays within the earlier grant unless the owner widened it.
-    static func check(_ choice: CredentialGrantChoice, _ entry: CredentialForPhone, pin: PhoneManifestPin, nowMs: Int64) throws {
+    static func check(
+        _ choice: CredentialGrantChoice, _ entry: CredentialForPhone, pin: PhoneManifestPin, record: PhoneCredentialGrant, nowMs: Int64
+    ) throws {
         let readable = Set(entry.groups).intersection(pin.listed.map(\.group))
         guard !choice.groups.isEmpty, Set(choice.groups).isSubset(of: readable) else { throw CredentialReapprovalError.groupNotListed }
         guard let credentialExpiry = entry.expiresAtDate else { throw CredentialReapprovalError.unreadableExpiry }
@@ -45,7 +60,7 @@ enum CredentialGrantBuilder {
         guard endMs > nowMs, endMs <= ms(credentialExpiry), endMs <= nowMs + CredentialGrant.maxLifetimeMs else {
             throw CredentialReapprovalError.lifetime
         }
-        if let earlier = earlier(entry, pin: pin), !choice.widened {
+        if let earlier = try earlier(entry, pin: pin, record: record), !choice.widened {
             guard Set(choice.groups).isSubset(of: earlier.groups.map(\.group)), endMs <= earlier.expiresAtMs else {
                 throw CredentialReapprovalError.widensWithoutOwner
             }
@@ -70,9 +85,9 @@ enum CredentialGrantBuilder {
         return (grant, wraps)
     }
 
-    /// The change 0 after `pin`: the same keys, phone and groups; `dropping` leaves the grants list, `adding` joins it.
-    static func next(after pin: PhoneManifestPin, adding listing: ManifestGrant?, dropping grantId: UUID?) throws -> PhoneManifest {
-        let grants = (pin.grants.filter { $0.grantId != grantId } + (listing.map { [$0] } ?? [])).sorted {
+    /// The change 0 after `pin`: the same keys, phone and groups; `dropping` leave the grants list, `adding` joins it.
+    static func next(after pin: PhoneManifestPin, adding listing: ManifestGrant?, dropping: [UUID]) throws -> PhoneManifest {
+        let grants = (pin.grants.filter { !dropping.contains($0.grantId) } + (listing.map { [$0] } ?? [])).sorted {
             Array($0.grantId.networkBytes).lexicographicallyPrecedes(Array($1.grantId.networkBytes))
         }
         guard grants.count <= PhoneManifest.maxGrants else { throw CredentialReapprovalError.tooManyGrants }
