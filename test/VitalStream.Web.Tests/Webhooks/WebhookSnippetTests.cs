@@ -89,6 +89,53 @@ public sealed class WebhookSnippetTests
         Assert.Equal(publicKey, PublicOf(privateKey));
     }
 
+    [ToolFact("node", "--version")]
+    public Task JavaScript_PrintsTheReceiverWords() => WordsAsync("node", "receiver.mjs");
+
+    [ToolFact("python3", "-c", "import cryptography")]
+    public Task Python_PrintsTheReceiverWords() => WordsAsync(Python, "receiver.py");
+
+    [Fact]
+    public void CSharp_GivesTheReceiverWords()
+    {
+        var wordList = File.ReadAllText(WordList);
+        foreach (var key in ReceiverWordKeys())
+        {
+            Assert.Equal(key.Words, WebhookReceiver.Words(key.PrivateKey, wordList));
+        }
+    }
+
+    private static string WordList => Path.Combine(RepositoryPaths.Root(), "src", "VitalStream.Authentication", "Passphrases", "eff-large-wordlist.txt");
+
+    private static List<(string PrivateKey, string PublicKey, List<string> Words)> ReceiverWordKeys() =>
+        [.. JsonDocument.Parse(File.ReadAllText(Path.Combine(RepositoryPaths.Root(), "test", "vectors", "vs1", "receiver-words.json")))
+            .RootElement.GetProperty("keys").EnumerateArray()
+            .Select(k => (
+                Convert.ToBase64String(Convert.FromHexString(k.GetProperty("private_key").GetString()!)),
+                Convert.ToBase64String(Convert.FromHexString(k.GetProperty("public_key").GetString()!)),
+                k.GetProperty("words").EnumerateArray().Select(w => w.GetString()!).ToList()))];
+
+    private static async Task WordsAsync(string tool, string script)
+    {
+        foreach (var key in ReceiverWordKeys())
+        {
+            var file = Path.Combine(Path.GetTempPath(), "vitalstream-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                await File.WriteAllTextAsync(file, key.PrivateKey + "\n");
+                var start = new ProcessStartInfo(tool, [Path.Combine(Snippets, script), "words", file, WordList]) { RedirectStandardOutput = true };
+                using var process = Process.Start(start)!;
+                var printed = (await process.StandardOutput.ReadToEndAsync()).Trim();
+                await process.WaitForExitAsync();
+                Assert.Equal(string.Join(' ', key.Words), printed);
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        }
+    }
+
     private static async Task KeygenAsync(string tool, string script)
     {
         var file = Path.Combine(Path.GetTempPath(), "vitalstream-test-" + Guid.NewGuid().ToString("N"));

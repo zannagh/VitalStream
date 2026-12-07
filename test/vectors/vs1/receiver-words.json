@@ -1,0 +1,8 @@
+{
+  "description": "An API reader's or webhook's X25519 receiver key with its eight words: fingerprint = SHA-256(canon(\"VS1\", \"fingerprint\", \"api-receiver\", public_key)); word i is number u32_be(fingerprint[4i..4i+3]) mod 7776 (from 0) of the EFF large wordlist, as at pairing. The client tools print them for their own key; the phone shows them before re-approving the key.",
+  "keys": [
+    {"private_key": "7172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90", "public_key": "d214723afdfe2cddbdc929b18a5e43017e44445fc5d6c8fcf88b1868c53f395c", "fingerprint": "d19ee3493b28aca601d033c324884e65cacc0ed3114281e1bf428675a2dd6b0e", "words": ["unseeing", "basis", "endpoint", "bounce", "repair", "capitol", "gab", "itunes"]},
+    {"private_key": "72737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f9091", "public_key": "5c117f7fa14c242bc843fd1bac49ad870c37b8e615da1b4fefe64859aff5245d", "fingerprint": "f08e3a08ea91aebd6ea930522a71f3603d67bb3f61c22da32956678a6f701070", "words": ["wronged", "sculptor", "unshaved", "backer", "punisher", "denture", "filter", "backside"]},
+    {"private_key": "737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192", "public_key": "85b7e19402f1359a3dd3be187fd7a985d677f322e9a503a44cdfca1c9563ba2a", "fingerprint": "27078e67eee76c9be76ba3e200bb3a42287e69e8b956bb602331722b00c007cd", "words": ["reissue", "pretense", "hurling", "upper", "versus", "elastic", "laborious", "ideology"]}
+  ]
+}

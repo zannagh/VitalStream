@@ -11,4 +11,6 @@ public enum KeyRole: String, Sendable {
     case phoneIdentity = "phone-ik"
     /// A browser reader's X25519 key, shown as eight words on the web page and on the phone before approving it.
     case browserReader = "browser-reader"
+    /// An API reader's or webhook's X25519 receiver key, shown as eight words on the phone before it re-approves the key.
+    case apiReceiver = "api-receiver"
 }
