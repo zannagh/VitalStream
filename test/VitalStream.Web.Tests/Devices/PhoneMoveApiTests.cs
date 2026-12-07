@@ -31,6 +31,7 @@ public sealed class PhoneMoveApiTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         var (old, counter) = await ServerManifestAsync(host, userId);
         var (moveId, code) = await StartAsync(browser);
@@ -45,7 +46,15 @@ public sealed class PhoneMoveApiTests
         var change2 = Change2(moveId, userId, old, seed, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
         using var done = await phone.SendAsync(HttpMethod.Post, Complete, body: change2);
         Assert.Equal(HttpStatusCode.OK, done.StatusCode);
-        Assert.Equal(counter + 1, (await done.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("counter").GetInt64());
+        var receipt = await done.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(counter + 1, receipt.GetProperty("counter").GetInt64());
+
+        // After a lost reply the phone asks for its head: the change 2 it sent.
+        using var head = await phone.GetAsync(Head);
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
+        var named = await head.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(receipt.GetProperty("hash").GetString(), named.GetProperty("hash").GetString());
+        Assert.Equal(counter + 1, named.GetProperty("counter").GetInt64());
 
         await using (var context = host.Contexts.For(userId))
         {
@@ -83,6 +92,7 @@ public sealed class PhoneMoveApiTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync(Start, new { confirm = "move my keys" })).StatusCode);
         var (moveId, code) = await StartAsync(browser);
@@ -123,6 +133,7 @@ public sealed class PhoneMoveApiTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         var (old, counter) = await ServerManifestAsync(host, userId);
         var (moveId, code) = await StartAsync(browser);
@@ -171,6 +182,7 @@ public sealed class PhoneMoveApiTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         var (old, counter) = await ServerManifestAsync(host, userId);
         var (moveId, code) = await StartAsync(browser);
@@ -193,9 +205,51 @@ public sealed class PhoneMoveApiTests
 
         // Location rows stored while context data is off: their keys would not be handed over, so no move starts.
         var (otherId, otherBrowser, _, otherPhone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, otherId);
         await AddLocationRowAsync(host, otherId, otherPhone.DeviceId);
         var words = new { confirm = "move my keys to my phone" };
         await AssertRefusedAsync(await otherBrowser.PostAsync(Start, words), "ContextRows");
+    }
+
+    [PostgresFact]
+    public async Task AnAccountNotOnTheAllowlist_IsRefusedAtEveryStep_AndToldSo()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
+        Assert.False(await MoveAllowedAsync(await browser.GetAsync("/auth/me")));
+        Assert.False(await MoveAllowedAsync(await phone.GetAsync("/sync/v1/manifest")));
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(Head)).StatusCode);
+        using (var refused = await browser.PostAsync(Start, new { confirm = "move my keys to my phone" }))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        }
+
+        AllowMove(host, userId);
+        Assert.True(await MoveAllowedAsync(await phone.GetAsync("/sync/v1/manifest")));
+        var (old, counter) = await ServerManifestAsync(host, userId);
+        var (moveId, code) = await StartAsync(browser);
+        using var oneTime = Key.Create(KeyAgreementAlgorithm.X25519);
+        DisallowMove(host, userId);
+        Assert.Equal(HttpStatusCode.NotFound, (await HandOffAsync(phone, moveId, code, oneTime)).StatusCode);
+
+        AllowMove(host, userId);
+        using var handed = await HandOffAsync(phone, moveId, code, oneTime);
+        var (seed, _) = Open(await handed.Content.ReadFromJsonAsync<JsonElement>(), oneTime, userId, moveId, old, counter);
+        DisallowMove(host, userId);
+        var samples = $"/sync/v1/phone-move/samples?moveId={moveId}";
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(samples)).StatusCode);
+        var change2 = Change2(moveId, userId, old, seed, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.SendAsync(HttpMethod.Post, Complete, body: change2)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+    }
+
+    private static async Task<bool> MoveAllowedAsync(HttpResponseMessage answer)
+    {
+        using (answer)
+        {
+            return (await answer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("phoneMoveAllowed").GetBoolean();
+        }
     }
 
     private static async Task<Guid> AddCredentialAsync(IdentityHost host, Guid userId, TimeSpan expiresIn)

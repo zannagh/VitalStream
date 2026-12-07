@@ -2,8 +2,9 @@ import SwiftUI
 import VitalStreamKit
 
 /// The way into the move to phone keys: scan the code the web page shows, then Face ID, then the phone checks the server's
-/// keys before it shows anything to confirm. Only for test accounts for now: afterwards the app stops syncing until sync
-/// works with phone-held keys.
+/// keys before it shows anything to confirm. Shown only when the server lets the account move (its allowlist of synthetic
+/// test accounts): afterwards the app stops syncing until sync works with phone-held keys, and a lost Secure Enclave key
+/// loses the data until the recovery flow exists.
 struct PhoneMoveSection: View {
     let record: PairingRecord
 
@@ -11,9 +12,24 @@ struct PhoneMoveSection: View {
     @State private var prepared: PhoneMovePrepared?
     @State private var failure: String?
     @State private var isWorking = false
+    @State private var isAllowed = false
+    @State private var isSettled = false
 
     var body: some View {
+        Group {
+            if isAllowed || isSettled {
+                section
+            }
+        }
+        .task { await look() }
+    }
+
+    @ViewBuilder
+    private var section: some View {
         Section {
+            if isSettled {
+                Text("This iPhone holds the account's keys now.")
+            }
             Button("Move the keys to this phone", systemImage: "key") { scanning = true }
                 .disabled(isWorking)
             if isWorking {
@@ -25,7 +41,7 @@ struct PhoneMoveSection: View {
         } header: {
             Text("Test accounts only")
         } footer: {
-            Text("Moves this account's keys from the server to this iPhone. Afterwards the server cannot open your data, and this app stops syncing until it works with keys on the phone. Use it only for a test account.")
+            Text("Moves this account's keys from the server to this iPhone. Afterwards the server cannot open your data, and this app stops syncing until it works with keys on the phone. If this iPhone's Secure Enclave key is lost, the data is lost: there is no recovery yet. Only for synthetic test accounts.")
         }
         .sheet(isPresented: $scanning) { ScannerSheet(onCode: scanned) }
         .sheet(isPresented: Binding(get: { prepared != nil }, set: { if !$0 { prepared = nil } })) {
@@ -33,6 +49,18 @@ struct PhoneMoveSection: View {
                 PhoneMoveView(prepared: prepared, flow: AppServices.shared.pairing.phoneMoveFlow(record: record))
             }
         }
+    }
+
+    /// Finishes a move whose reply was lost, else asks the server whether this account may move. Fails closed.
+    private func look() async {
+        let flow = AppServices.shared.pairing.phoneMoveFlow(record: record)
+        if let folder = try? PhoneMoveView.folder(),
+           (try? await flow.settleUnfinished(
+               slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)) == true {
+            isSettled = true
+            return
+        }
+        isAllowed = (try? await flow.isAllowed()) ?? false
     }
 
     private func scanned(_ text: String) {
@@ -60,6 +88,7 @@ struct PhoneMoveSection: View {
         case BrowserReaderOfferError.malformed: "This is not a move code from the VitalStream web page."
         case BrowserReaderOfferError.otherServer: "This move code is for another server."
         case BrowserReaderOfferError.otherAccount: "This move code is for another account."
+        case PhoneMoveRefusal.notAllowed: "This server does not let this account move its keys."
         case PhoneMoveRefusal.testReadFailed(let group, let epoch):
             "Stored \(group) data (key version \(epoch)) does not open with the keys the server sent. Nothing was changed."
         default: "The move could not start. Show a new code on the web page and try again."

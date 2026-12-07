@@ -79,19 +79,10 @@ final class PhoneMoveFlowTests {
     }
 
     private func offer(account: UUID) throws -> PhoneMoveOffer {
-        let code = Data(repeating: 7, count: 16).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-        let fields: [String: Any] = [
-            "v": 1, "type": "vs-phone-move", "server": fixture.record.server.origin,
-            "account": account.uuidString.lowercased(), "move": UUID().uuidString.lowercased(), "code": code,
-        ]
-        let text = String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
-        return try PhoneMoveOffer(parsing: text)
+        try PhoneMoveTestKit.offer(fixture, account: account)
     }
 
     private func typedGroups(_ prepared: PhoneMovePrepared) -> [Int: String] {
-        let groups = prepared.recoveryCode.split(separator: "-").map(String.init)
-        return Dictionary(uniqueKeysWithValues: prepared.groupsToTypeBack.map { ($0, groups[$0 - 1]) })
+        PhoneMoveTestKit.typedGroups(prepared)
     }
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Manifest;
@@ -14,7 +15,7 @@ namespace VitalStream.Authentication.PhoneMoves;
 /// while the account still holds server keys. The phone refuses the move unless one record of every epoch listed opens with
 /// the handed-over keys, so no epoch's history seal goes unchecked. There is no cap: an account has few group epochs.
 /// </summary>
-public sealed class PhoneMoveTestRead(BoundContextFactory contexts, PendingPhoneMoves moves)
+public sealed class PhoneMoveTestRead(BoundContextFactory contexts, PendingPhoneMoves moves, IOptions<PhoneMoveOptions> options)
 {
     /// <summary>The epochs and their records, or null when no move of this phone waits for them.</summary>
     public async Task<PhoneMoveTestAnswer?> ReadAsync(
@@ -23,7 +24,7 @@ public sealed class PhoneMoveTestRead(BoundContextFactory contexts, PendingPhone
         Guid moveId,
         CancellationToken cancellationToken)
     {
-        if (moves.Find(userId, moveId) is not { } move || move.HandedOffTo != deviceId)
+        if (!options.Value.Allows(userId) || moves.Find(userId, moveId) is not { } move || move.HandedOffTo != deviceId)
         {
             return null;
         }

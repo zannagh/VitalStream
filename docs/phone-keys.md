@@ -447,14 +447,31 @@ groups of the code the phone picks at random (40 bits), and the phone opens the 
 (`confirmsRecovery`). The upload is
 `PhoneMoveCompletion`.
 
+**Which accounts may move.** Only accounts on the server's allowlist, `VitalStream:PhoneMoves:AllowedAccounts` (account
+ids), empty by default: moves are off. The start, the handoff, the test read and the switch each answer 404 for any other
+account. `/auth/me` and `/sync/v1/manifest` say `phoneMoveAllowed`; the Security page links the move and the iPhone shows
+its entry only when it is true (a hint: the server checks every step itself).
+
+**Blocker before any real account is allowed.** RK lives only in this phone, sealed to its Secure Enclave key. If that
+key is lost (the phone reset, restored to another phone, or broken), the account's data is lost until the recovery flow
+(recovery code to a new phone) exists. Until then only synthetic test accounts belong on the allowlist; both screens say
+so.
+
 **The screens.** The web page `/security/move` asks for the typed words (with a fresh sign-in and passphrase) and shows
-the QR once; it can cancel the move until the phone sent its change 2. On the iPhone, under Sync diagnostics and marked
-for test accounts only, "Move the keys to this phone" scans the QR, asks for Face ID, and runs `PhoneMoveFlow.prepare`:
-the QR checked against the pairing and the pin, the server's manifest fetched and checked, the handoff opened and checked,
-the test read, the new keys. Then it shows the new recovery code and identity words, asks for two groups of the code,
-asks for the date (the phone's first manifest always does), signs the change 2 on the account's slot (based on the
-server's last manifest), stores RK, sends the change 2 with its seals and confirms it. After the move the app stops
-syncing until sync works with phone-held keys, which is why the entry is only for test accounts so far.
+the QR once; it can cancel the move until the phone sent its change 2. On the iPhone, under Sync diagnostics,
+"Move the keys to this phone" scans the QR, asks for Face ID, and runs `PhoneMoveFlow.prepare`: the server's allowlist
+answer, the QR checked against the pairing and the pin, the server's manifest fetched and checked, the handoff opened
+and checked, the test read, the new keys. The old identity key signs its part of the change 2 right then and is not kept.
+Then the phone shows the new recovery code (never selectable, hidden in the app switcher and while the screen is recorded
+or mirrored) and identity words, asks for two groups of the code, asks for the date (the phone's first manifest always
+does), signs the change 2 on the account's slot (based on the server's last manifest), stores RK, sends the change 2 with
+its seals and confirms it. After the move the app stops syncing until sync works with phone-held keys.
+
+**A lost reply.** If the answer to the change 2 does not arrive, or the app stops before it, the phone asks
+`GET /sync/v1/phone-move/head`: the account's newest phone manifest (counter and hash), only for the phone the keys moved
+to and only one the anchor vouches for; 404 otherwise. If that is its change 2, the phone confirms its slot; the app asks
+again whenever it shows the entry. A change 2 that never took effect (the server still serves its own manifest) is set
+aside before the next move starts, never a slot of phone keys.
 
 **Residual: the server's list of epochs.** The phone checks every epoch the server lists, and refuses a record of an
 epoch not listed, but it cannot know from the server manifest which older epochs hold data: the manifest lists only

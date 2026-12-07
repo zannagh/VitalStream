@@ -15,6 +15,19 @@ enum PhoneManifestSigner {
         slots: any PhoneManifestSlots,
         clock: SigningClock
     ) throws -> Data {
+        try sign(
+            manifest, identityKey: identityKey, keyChange: previousIdentityKey.map(KeyChangeSigner.init(key:)), slots: slots,
+            clock: clock)
+    }
+
+    /// As `sign`, with the old identity key's part given as a `KeyChangeSigner`.
+    static func sign(
+        _ manifest: PhoneManifest,
+        identityKey: Curve25519.Signing.PrivateKey,
+        keyChange previousIdentityKey: KeyChangeSigner?,
+        slots: any PhoneManifestSlots,
+        clock: SigningClock
+    ) throws -> Data {
         guard identityKey.publicKey.rawRepresentation == manifest.identityKey, manifest.change != .timeCorrection else {
             throw VS1Error.unacceptableKey
         }
@@ -91,7 +104,7 @@ enum PhoneManifestSigner {
     }
 
     private static func signingTime(
-        after last: Int64?, for manifest: PhoneManifest, _ previous: Curve25519.Signing.PrivateKey?, _ clock: SigningClock
+        after last: Int64?, for manifest: PhoneManifest, _ previous: KeyChangeSigner?, _ clock: SigningClock
     ) throws -> Int64 {
         switch SigningTime.decide(nowMs: clock.nowMs, serverMs: clock.serverMs, lastMs: last) {
         case .sign(let at):
@@ -123,7 +136,7 @@ enum PhoneManifestSigner {
     }
 
     /// What the owner agrees to: the manifest as it will be signed, without the time and the previous key's signature.
-    private static func digest(_ manifest: PhoneManifest, _ previous: Curve25519.Signing.PrivateKey?) throws -> Data {
+    private static func digest(_ manifest: PhoneManifest, _ previous: KeyChangeSigner?) throws -> Data {
         var fixed = prepared(manifest, previous)
         fixed.signedAtMs = 1
         if previous != nil {
@@ -133,9 +146,9 @@ enum PhoneManifestSigner {
     }
 
     /// The previous key always comes from the signer's argument, never from the manifest given.
-    private static func prepared(_ manifest: PhoneManifest, _ previous: Curve25519.Signing.PrivateKey?) -> PhoneManifest {
+    private static func prepared(_ manifest: PhoneManifest, _ previous: KeyChangeSigner?) -> PhoneManifest {
         var prepared = manifest
-        prepared.previousIdentityKey = previous?.publicKey.rawRepresentation ?? Data()
+        prepared.previousIdentityKey = previous?.publicKey ?? Data()
         prepared.previousIdentitySignature = Data()
         return prepared
     }
@@ -147,7 +160,7 @@ enum PhoneManifestSigner {
     }
 
     /// The same manifest but for its time and the previous key's signature, which the signer sets.
-    private static func isSame(_ stored: PhoneManifest, _ asked: PhoneManifest, _ previous: Curve25519.Signing.PrivateKey?) -> Bool {
+    private static func isSame(_ stored: PhoneManifest, _ asked: PhoneManifest, _ previous: KeyChangeSigner?) -> Bool {
         var asked = prepared(asked, previous)
         asked.signedAtMs = stored.signedAtMs
         asked.previousIdentitySignature = stored.previousIdentitySignature
@@ -155,7 +168,7 @@ enum PhoneManifestSigner {
     }
 
     private static func makeSigned(
-        _ manifest: PhoneManifest, _ identityKey: Curve25519.Signing.PrivateKey, _ previous: Curve25519.Signing.PrivateKey?
+        _ manifest: PhoneManifest, _ identityKey: Curve25519.Signing.PrivateKey, _ previous: KeyChangeSigner?
     ) throws -> Data {
         var signed = prepared(manifest, previous)
         if let previous {

@@ -32,12 +32,14 @@ public sealed class PhoneMoveRecheckTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         var change2 = await HandedOffAsync(host, userId, browser, phone);
         await WebhookFlows.CreatedAsync(browser);
         await AssertRefusedAsync(await phone.SendAsync(HttpMethod.Post, Complete, body: change2), "HasClients");
 
         var (otherId, otherBrowser, _, otherPhone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, otherId);
         var otherChange2 = await HandedOffAsync(host, otherId, otherBrowser, otherPhone);
         await AddLocationRowAsync(host, otherId, otherPhone.DeviceId);
         await AssertRefusedAsync(await otherPhone.SendAsync(HttpMethod.Post, Complete, body: otherChange2), "ContextRows");
