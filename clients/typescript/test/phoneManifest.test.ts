@@ -28,3 +28,17 @@ test("phone manifest: a changed byte, a cut signature or a trailing field is ref
     assert.throws(() => readPhoneManifest(bad), FormatError);
   }
 });
+
+test("phone manifest: a routine rotation may carry the pinned phone's co-signature, nothing else may", () => {
+  const check = (name: string) => hex(vector.checks.find((c: Json) => c.name === name).signed);
+  const rotated = readPhoneManifest(check("identity rotated, co-signed by the pinned phone"));
+  assert.equal(rotated.counter, 3);
+  const refused = [
+    "co-signature on a change without a key change",
+    "co-signature on a change for cause",
+    "co-signature one byte short",
+  ];
+  for (const name of refused) {
+    assert.throws(() => readPhoneManifest(check(name)), FormatError, name);
+  }
+});

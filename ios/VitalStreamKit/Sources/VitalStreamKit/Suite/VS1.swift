@@ -51,11 +51,20 @@ public enum VS1 {
     /// Label of the old identity key's signature over a key change in a phone-signed manifest.
     public static let keyChangeLabel = "key-change"
 
+    /// Label of the pinned phone's upload key's co-signature over a routine rotation, followed by its version.
+    public static let keyCoSignLabel = "key-cosign"
+
     /// Label of a private key the phone sealed under its root key.
     public static let keySealLabel = "key-seal"
 
     /// Label of the root key the phone sealed under the recovery code.
     public static let recoverySealLabel = "recovery-seal"
+
+    /// Label of the recovery code's verifier, which the server keeps instead of the code.
+    public static let recoveryVerifierLabel = "recovery-verify"
+
+    /// Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.
+    public static let keyHandoffLabel = "key-handoff"
 
     /// Label of a public-key fingerprint, followed by the key's role.
     public static let fingerprintLabel = "fingerprint"

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Security.Cryptography;
+using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 
@@ -55,7 +56,7 @@ public static class PhoneManifestVerifier
         }
 
         var verified = PhoneManifestSteps.Next(signed, pin, now);
-        return new PhoneManifestCheck(verified.Manifest, verified.Pin, OutcomeOf(manifest.Change));
+        return new PhoneManifestCheck(verified.Manifest, verified.Pin, OutcomeOf(signed, pin));
     }
 
     /// <summary>
@@ -75,10 +76,37 @@ public static class PhoneManifestVerifier
         return new PhoneManifestCheck(verified.Manifest, verified.Pin, ManifestOutcome.NeedsConfirmation);
     }
 
-    private static ManifestOutcome OutcomeOf(KeyChange change) => change switch
+    /// <summary>
+    /// What the pinned phone's upload key signs to agree to a routine rotation:
+    /// <c>canon("VS1", "key-cosign", 2, SHA-256(body))</c>. The body names the account.
+    /// </summary>
+    public static byte[] CoSignMessage(ReadOnlySpan<byte> body) => new CanonicalWriter()
+        .Add(Vs1Suite.Name)
+        .Add(Vs1Suite.KeyCoSignLabel)
+        .Add(PhoneManifest.Version)
+        .Add(SHA256.HashData(body))
+        .ToArray();
+
+    // A routine rotation is only told to the owner when the pinned phone's upload key co-signed it: the current phone
+    // agrees. Without that, someone holding the identity key could move the account to keys of their own, also under the
+    // pinned phone's id, so the owner must confirm it, as for a change for cause. A co-signature that does not verify is
+    // refused.
+    private static ManifestOutcome OutcomeOf(byte[] signed, PhoneManifestPin pin)
     {
-        KeyChange.None => ManifestOutcome.Accepted,
-        KeyChange.Rotation => ManifestOutcome.IdentityRotated,
-        _ => ManifestOutcome.NeedsConfirmation,
-    };
+        var (manifest, body, _, coSignature) = PhoneManifestCodec.Parse(signed);
+        if (manifest.Change != KeyChange.Rotation)
+        {
+            return manifest.Change == KeyChange.None ? ManifestOutcome.Accepted : ManifestOutcome.NeedsConfirmation;
+        }
+
+        if (coSignature.Length == 0)
+        {
+            return ManifestOutcome.NeedsConfirmation;
+        }
+
+        PhoneManifestSteps.Require(
+            SigningKeys.Verify(pin.Phone.UploadPublicKey, CoSignMessage(body), coSignature),
+            PhoneManifestRefusal.BadCoSignature);
+        return ManifestOutcome.IdentityRotated;
+    }
 }

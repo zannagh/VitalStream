@@ -1,8 +1,10 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,7 @@ using VitalStream.Core.Tests;
 using VitalStream.Crypto.Sync;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
+using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -27,10 +30,11 @@ public sealed class PhoneManifestApiTests
         await using var host = IdentityHost.Start();
         var (userId, _, phone) = await PairedAsync(host);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(ManifestRead)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync(Path)).StatusCode);
 
         await ClearKeysAsync(host, userId);
-        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(ManifestRead)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
     }
 
@@ -41,7 +45,7 @@ public sealed class PhoneManifestApiTests
         var (userId, _, phone) = await PairedAsync(host);
         await SetAuthorityAsync(host, userId, KeyAuthority.Phone);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await phone.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await phone.GetAsync(ManifestRead)).StatusCode);
     }
 
     [PostgresFact]
@@ -54,7 +58,7 @@ public sealed class PhoneManifestApiTests
         // A database put back to before the account's manifest: the anchor still holds it, and no reset is recorded.
         await ClearKeysAsync(host, userId);
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(ManifestRead)).StatusCode);
     }
 
     [PostgresFact]
@@ -74,7 +78,13 @@ public sealed class PhoneManifestApiTests
         anchors.BeginReset(userId);
         anchors.FinishReset(userId, now);
 
-        var response = await phone.GetAsync(Path);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync(Path)).StatusCode);
+        var tooShort = $"{Path}?challenge={Base64Url.EncodeToString(challenge[..31])}";
+        var padded = $"{Path}?challenge={Convert.ToBase64String(challenge)}";
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync(tooShort)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync(padded)).StatusCode);
+        var response = await phone.GetAsync($"{Path}?challenge={Base64Url.EncodeToString(challenge)}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
@@ -85,8 +95,10 @@ public sealed class PhoneManifestApiTests
         using var instance = InstanceKeys.Load(TestKeyFile.Path);
         Assert.Equal(now.ToUnixTimeMilliseconds(), issuedAt);
         Assert.Equal(instance.QueueSigningPublicKey, view.GetProperty("queueSigningKey").GetBytesFromBase64());
-        Assert.True(NoManifestStatement.Verify(instance.QueueSigningPublicKey, userId, issuedAt, signature, now));
-        Assert.False(NoManifestStatement.Verify(instance.QueueSigningPublicKey, Guid.NewGuid(), issuedAt, signature, now));
+        Assert.True(NoManifestStatement.Verify(instance.QueueSigningPublicKey, userId, issuedAt, challenge, signature, now));
+        var key = instance.QueueSigningPublicKey;
+        Assert.False(NoManifestStatement.Verify(key, Guid.NewGuid(), issuedAt, challenge, signature, now));
+        Assert.False(NoManifestStatement.Verify(instance.QueueSigningPublicKey, userId, issuedAt, new byte[32], signature, now));
     }
 
     private static async Task SetAuthorityAsync(IdentityHost host, Guid userId, KeyAuthority authority)

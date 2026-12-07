@@ -1,28 +1,32 @@
 import Foundation
 
 /// The never-opens rule for the slot key. A key file this phone's Secure Enclave can never open (a changed byte, another
-/// phone's file) would otherwise answer "try again later" forever. A failure counts only while the phone is unlocked and
-/// its protected data is available, when a working key always opens; after `limit` counted failures on at least `days`
-/// different days (UTC) the key counts as lost, and so do the slots sealed to it. A key that opens clears the count.
+/// phone's file) would otherwise answer "try again later" forever. Only a Secure Enclave key that could not be opened or
+/// decoded counts (`SlotKeyUnopenable`), never a file that could not be read, and only while the phone is unlocked and
+/// its protected data is available, when a working key always opens. After `limit` counted failures, the first and last
+/// at least `minimumSpanMs` apart, the key counts as lost, and so do the slots sealed to it. Failures older than
+/// `maximumAgeMs` are forgotten, and so is a failure that lies after now (a clock set back). A key that opens clears the
+/// count. Spans use a clock nobody can set where both moments are of one boot (`SlotKeyMoment`).
 ///
-/// The count is a plain file in the slot folder, `slot.key.failures`: the times of the last failures, 8 bytes each.
+/// The count is a plain file in the slot folder, `slot.key.failures`: the last failures, `SlotKeyMoment.size` bytes each.
 enum SlotKeyFailures {
     static let fileName = "slot.key.failures"
     static let limit = 3
-    static let days = 2
+    static let minimumSpanMs: Int64 = 86_400_000
+    static let maximumAgeMs: Int64 = 7 * 86_400_000
     private static let kept = 16
-    private static let dayMs: Int64 = 86_400_000
 
-    /// Records a failure at `nowMs`; true when the key now counts as lost.
-    static func record(_ folder: URL, nowMs: Int64) throws -> Bool {
+    /// Records a failure at `now`; true when the key now counts as lost.
+    static func record(_ folder: URL, now: SlotKeyMoment) throws -> Bool {
         try SlotFiles.locked(folder, fileName) {
-            let times = (try read(folder) + [nowMs]).suffix(kept)
+            let recent = try read(folder).filter { (0...maximumAgeMs).contains(now.since($0)) }
+            let moments = Array((recent + [now]).suffix(kept))
             do {
-                try SlotFiles.write(encode(Array(times)), folder, fileName, exclusive: false)
+                try SlotFiles.write(Data(moments.flatMap { $0.encoded() }), folder, fileName, exclusive: false)
             } catch PhoneManifestSigningError.writtenNotFlushed {
                 // The count is in place; only the folder's flush failed.
             }
-            return times.count >= limit && Set(times.map { $0 / dayMs }).count >= days
+            return moments.count >= limit && moments[moments.count - 1].since(moments[0]) >= minimumSpanMs
         }
     }
 
@@ -33,20 +37,17 @@ enum SlotKeyFailures {
         }
     }
 
-    private static func read(_ folder: URL) throws -> [Int64] {
+    private static func read(_ folder: URL) throws -> [SlotKeyMoment] {
         guard let data = try SlotFiles.read(folder.appendingPathComponent(fileName)) else {
             return []
         }
         // A count that does not parse is started again: it can only delay the rule, never lose a key.
-        guard data.count % 8 == 0 else {
+        guard data.count % SlotKeyMoment.size == 0 else {
             return []
         }
-        return stride(from: 0, to: data.count, by: 8).map { start in
-            data[data.startIndex + start..<data.startIndex + start + 8].reduce(Int64(0)) { $0 << 8 | Int64($1) }
+        return stride(from: 0, to: data.count, by: SlotKeyMoment.size).map { offset in
+            let start = data.startIndex + offset
+            return SlotKeyMoment.decode(Data(data[start..<start + SlotKeyMoment.size]))
         }
-    }
-
-    private static func encode(_ times: [Int64]) -> Data {
-        Data(times.flatMap { time in (0..<8).reversed().map { UInt8(truncatingIfNeeded: time >> ($0 * 8)) } })
     }
 }

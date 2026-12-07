@@ -9,6 +9,7 @@ import { FormatError, uuidBytes } from "../crypto/bytes.js";
 const KEY_SIZE = 32;
 const SIGNATURE_SIZE = 64;
 const HASH_SIZE = 32;
+const ROTATION = 3n;
 
 export interface ManifestGroup {
   group: string;
@@ -31,14 +32,21 @@ export interface PhoneManifest {
   grants: ManifestGrantEntry[];
 }
 
-/** Reads a signed manifest and checks that its own identity key signed it; throws FormatError otherwise. */
+/**
+ * Reads a signed manifest and checks that its own identity key signed it; throws FormatError otherwise. A routine
+ * rotation (change 3) may carry the pinned phone's co-signature as a third field; it is read but not checked here, since
+ * that needs the pin.
+ */
 export function readPhoneManifest(signed: Uint8Array): PhoneManifest {
   const outer = new CanonReader(signed);
   const body = outer.field();
   const signature = outer.field(SIGNATURE_SIZE);
+  const coSigned = !outer.atEnd;
+  if (coSigned) outer.field(SIGNATURE_SIZE);
   outer.end();
-  const { manifest, encoded } = parseBody(body);
+  const { manifest, encoded, change } = parseBody(body);
   if (!sameBytes(encoded, body)) throw new FormatError("The manifest is not in its one encoding.");
+  if (coSigned && change !== ROTATION) throw new FormatError("Only a routine rotation carries a co-signature.");
   if (!verifies(signature, body, manifest.identityPublicKey)) throw new FormatError("The manifest's signature does not verify.");
   return manifest;
 }
@@ -80,7 +88,7 @@ function parseBody(body: Uint8Array) {
   const manifest: PhoneManifest = {
     userId, keyEpoch: safe(keyEpoch), counter: safe(counter), signedAtMs: safe(signedAt), identityPublicKey: identity, groups, grants,
   };
-  return { manifest, encoded };
+  return { manifest, encoded, change };
 }
 
 function readList<T>(field: Uint8Array, item: (r: CanonReader) => T): T[] {

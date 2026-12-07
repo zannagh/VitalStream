@@ -38,7 +38,7 @@ public sealed class PhoneManifestIntakeTests
         await AssertHeadAsync(await PostAsync(phone, run[0], run[1], run[2]), 3, run[2]);
         await AssertHeadAsync(await PostAsync(phone, run[1], run[2], run[2]), 3, run[2]);
 
-        var view = await (await phone.GetAsync(Path)).Content.ReadFromJsonAsync<JsonElement>();
+        var view = await (await phone.GetAsync(ManifestRead)).Content.ReadFromJsonAsync<JsonElement>();
         var head = view.GetProperty("manifest").GetBytesFromBase64();
         using var instance = InstanceKeys.Load(TestKeyFile.Path);
         Assert.Equal(run[2], head);
@@ -126,7 +126,7 @@ public sealed class PhoneManifestIntakeTests
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.PhonePin, pinAtTwo));
         }
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(ManifestRead)).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, run[2])).StatusCode);
     }
 
@@ -144,7 +144,7 @@ public sealed class PhoneManifestIntakeTests
         var pin = PhoneManifestPinCodec.Encode(PhoneManifestVerifier.VerifyGenesis(genesis, userId, host.Clock.GetUtcNow()).Pin!);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         anchors.ProposePhone(userId, new PhoneAnchor(1, SHA256.HashData(genesis), SHA256.HashData(pin)), null);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(ManifestRead)).StatusCode);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, rival.Genesis(start))).StatusCode);
         await AssertHeadAsync(await PostAsync(phone, genesis), 1, genesis);

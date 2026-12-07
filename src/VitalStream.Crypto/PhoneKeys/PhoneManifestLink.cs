@@ -14,7 +14,7 @@ public sealed record PhoneManifestLink(Guid UserId, long Counter, byte[] Previou
     /// <exception cref="PhoneManifestException">Malformed, an unknown version, or the old format.</exception>
     public static PhoneManifestLink Read(ReadOnlySpan<byte> signed)
     {
-        var (manifest, _, _) = PhoneManifestCodec.Parse(signed);
+        var (manifest, _, _, _) = PhoneManifestCodec.Parse(signed);
         return new PhoneManifestLink(manifest.UserId, manifest.Counter, manifest.PreviousHash);
     }
 
