@@ -93,6 +93,56 @@ public sealed class PhoneAnchorTests : IDisposable
     }
 
     [Fact]
+    public void ResetOfAPhoneChain_NeedsAnAnchoredRequest_ForgetsTheChain_AndHoldsNoManifestUntilANewGenesis()
+    {
+        var (userId, anchors) = WithGenesis();
+        anchors.ProposePhone(userId, Head(2), Head(1));
+        anchors.ConfirmPhone(userId, Head(2));
+        anchors.ProposePhone(userId, Head(3), Head(2));
+        var now = DateTimeOffset.UtcNow;
+
+        // A due time set in the database alone does not reset an account whose only anchored keys are a phone chain.
+        Assert.False(anchors.IsResetDue(userId, now, TimeSpan.FromHours(72)));
+        Reset(anchors, userId);
+
+        var restarted = Open();
+        Assert.False(restarted.CheckPhone(userId, Head(2)));
+        Assert.False(restarted.CheckPhone(userId, Head(3)));
+        Assert.True(restarted.HoldsNoManifest(userId));
+        Assert.Throws<InvalidOperationException>(() => restarted.ProposePhone(userId, Head(1, "new"), null));
+        Assert.True(restarted.RecordPhoneOptIn(userId, now));
+        restarted.ProposePhone(userId, Head(1, "new"), null);
+        Assert.False(restarted.HoldsNoManifest(userId));
+        restarted.ConfirmPhone(userId, Head(1, "new"));
+        Assert.True(restarted.CheckPhone(userId, Head(1, "new")));
+    }
+
+    [Fact]
+    public void ResetFinishedByReconcile_ForgetsThePhoneChain_OnlyWhenTheKeysAreGone()
+    {
+        var (kept, anchors) = WithGenesis();
+        var gone = Guid.NewGuid();
+        Assert.True(anchors.RecordPhoneOptIn(gone, DateTimeOffset.UtcNow));
+        anchors.ProposePhone(gone, Head(1), null);
+        anchors.ConfirmPhone(gone, Head(1));
+        var now = DateTimeOffset.UtcNow;
+        foreach (var userId in new[] { kept, gone })
+        {
+            anchors.IntendResetRequest(userId, now);
+            anchors.ConfirmResetRequest(userId, now);
+            anchors.BeginReset(userId);
+        }
+
+        anchors.ReconcileReset(kept, null, keysGone: false, TimeSpan.FromHours(72), now);
+        anchors.ReconcileReset(gone, null, keysGone: true, TimeSpan.FromHours(72), now);
+
+        Assert.True(anchors.CheckPhone(kept, Head(1)));
+        Assert.False(anchors.HoldsNoManifest(kept));
+        Assert.False(anchors.CheckPhone(gone, Head(1)));
+        Assert.True(anchors.HoldsNoManifest(gone));
+    }
+
+    [Fact]
     public void InterruptedGenesis_IsTakenAgainWithTheSameAnchor_ButNotAnother()
     {
         var anchors = Open();
