@@ -18,12 +18,12 @@ using VitalStream.Crypto.PhoneKeys;
 namespace VitalStream.Authentication.PhoneRecovery;
 
 /// <summary>
-/// The recovery of a lost phone (docs/phone-keys.md, recovery). The recovery device sends a change 4 that the old identity
-/// key cross-signed (the recovery code opened RK, RK the identity key), names the device as the phone, and proves the
-/// code against its stored verifier; it then waits 24 hours, announced to the web and the old phone, either of which may
-/// cancel it. A freeze does not stop it: proving the code is the one change it lets through. After the wait the intake
-/// takes the change 4, the new seals are stored with it, the recovery device becomes the phone, and every other phone is
-/// unpaired. The anchor holds the change 4's hash and the time, so the database alone neither shortens nor swaps it.
+/// The recovery of a lost phone (docs/phone-keys.md, recovery). The recovery device opens the seal with the recovery code
+/// on the phone, RK opens the old identity key, and it signs a change 4 naming itself as the phone; it proves the code
+/// with a MAC over the change 4 keyed by the code's verifier (the code never leaves the phone). The request then waits 24
+/// hours, announced to the web and the old phone (<see cref="PhoneRecoveryControls"/> cancels it). A freeze does not stop
+/// it: the pinned phone's cancel, the seven days without recoveries after it, and its rotation of the recovery code do.
+/// The anchor holds the whole request's hash, the device and the time, so the database alone neither shortens nor swaps it.
 /// </summary>
 public sealed class PhoneRecoveries(
     BoundContextFactory contexts, ManifestAnchors anchors, DeviceGrants grants, TimeProvider time)
@@ -32,7 +32,7 @@ public sealed class PhoneRecoveries(
 
     public async Task<RecoveryResult> RequestAsync(Guid userId, Guid deviceId, RecoveryRequest? request, CancellationToken cancellationToken)
     {
-        if (request is not { Manifest.Length: > 0 and <= 64 * 1024, Code.Length: RecoveryVerifier.CodeSize, Seals: not null, Recovery: not null })
+        if (request is not { Manifest.Length: > 0 and <= 64 * 1024, Proof.Length: 32, Seals: not null, Recovery: not null })
         {
             return new RecoveryResult(RecoveryOutcome.BadRequest);
         }
@@ -48,30 +48,17 @@ public sealed class PhoneRecoveries(
 
     public override string ToString() => nameof(PhoneRecoveries);
 
-    /// <summary>Cancels the waiting recovery, from any device of the account; false when none waits.</summary>
-    public async Task<bool> CancelAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether the request's proof is the MAC of its change 4 under the verifier of the recovery seal of
+    /// <paramref name="keyEpoch"/>, as stored now: after the phone rotated the code, an old proof no longer counts.
+    /// </summary>
+    internal static async Task<bool> ProvesCodeAsync(
+        VitalStreamDbContext context, RecoveryRequest request, long keyEpoch, Guid userId, CancellationToken cancellationToken)
     {
-        await using var outer = contexts.For(userId);
-        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(() => CancelOnceAsync(userId, cancellationToken));
-    }
-
-    private async Task<bool> CancelOnceAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        await using var context = contexts.For(userId);
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        await AccountLock.TakeAsync(context, userId, cancellationToken);
-        var row = await context.PhoneRecoveries.SingleOrDefaultAsync(cancellationToken);
-        if (row is null && anchors.RecoveryOf(userId) is null)
-        {
-            return false;
-        }
-
-        anchors.EndRecovery(userId);
-        await context.PhoneRecoveries.ExecuteDeleteAsync(cancellationToken);
-        context.Notices.Add(NoticeRows.New(userId, NoticeKind.RecoveryCancelled, time.GetUtcNow()));
-        await context.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        return true;
+        var seal = await context.PhoneKeySeals.AsNoTracking()
+            .SingleOrDefaultAsync(s => s.IsRecovery && s.KeyEpoch == keyEpoch, cancellationToken);
+        return seal is { RecoveryId: { } recoveryId, Verifier: { } verifier } && request is { Manifest: { } manifest, Proof: { } proof }
+            && RecoveryVerifier.ProofMatches(verifier, userId, recoveryId, manifest, proof);
     }
 
     private async Task<RecoveryResult> AttemptAsync(Guid userId, Guid deviceId, RecoveryRequest request, CancellationToken cancellationToken)
@@ -92,7 +79,8 @@ public sealed class PhoneRecoveries(
         }
 
         var (manifest, reason) = Verify(request, head.Pin, deviceId, now);
-        reason ??= await ProvesCodeAsync(context, request, head.Pin, userId, cancellationToken) ? null : "code";
+        reason ??= anchors.RecoveryBlockedUntil(userId, now) is not null ? "blocked" : null;
+        reason ??= await ProvesCodeAsync(context, request, head.Pin.KeyEpoch, userId, cancellationToken) ? null : "code";
         reason ??= PhoneMoveSeals.Rows(userId, manifest!, request.Seals, request.Recovery) is null ? "seals" : null;
         if (reason is not null)
         {
@@ -102,15 +90,16 @@ public sealed class PhoneRecoveries(
         var hash = SHA256.HashData(request.Manifest!);
         if (await context.PhoneRecoveries.AsNoTracking().SingleOrDefaultAsync(cancellationToken) is { } waiting)
         {
-            return waiting.ManifestHash.AsSpan().SequenceEqual(hash)
+            return waiting.ManifestHash.AsSpan().SequenceEqual(hash) && waiting.DeviceId == deviceId
                 ? new RecoveryResult(RecoveryOutcome.Waiting, waiting.RequestedAt + Wait)
                 : RecoveryResult.Refused("pending");
         }
 
-        anchors.RecordRecovery(userId, Convert.ToHexStringLower(hash), now);
+        var stored = JsonSerializer.SerializeToUtf8Bytes(request);
+        anchors.RecordRecovery(userId, new PhoneRecoveryAnchor(Convert.ToHexStringLower(SHA256.HashData(stored)), deviceId, now));
         context.PhoneRecoveries.Add(new PhoneRecoveryRow
         {
-            UserId = userId, DeviceId = deviceId, ManifestHash = hash, Request = JsonSerializer.SerializeToUtf8Bytes(request), RequestedAt = now,
+            UserId = userId, DeviceId = deviceId, ManifestHash = hash, Request = stored, RequestedAt = now,
         });
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.RecoveryRequested, now, deviceId: deviceId));
         await context.SaveChangesAsync(cancellationToken);
@@ -132,14 +121,5 @@ public sealed class PhoneRecoveries(
         {
             return (null, exception.Refusal.ToString());
         }
-    }
-
-    // The code against the verifier of the current key epoch's recovery seal; the server never stores the code.
-    private static async Task<bool> ProvesCodeAsync(
-        VitalStreamDbContext context, RecoveryRequest request, PhoneManifestPin pin, Guid userId, CancellationToken cancellationToken)
-    {
-        var seal = await context.PhoneKeySeals.AsNoTracking()
-            .SingleOrDefaultAsync(s => s.IsRecovery && s.KeyEpoch == pin.KeyEpoch, cancellationToken);
-        return seal is { RecoveryId: { } recoveryId, Verifier: { } verifier } && RecoveryVerifier.Matches(request.Code, userId, recoveryId, verifier);
     }
 }

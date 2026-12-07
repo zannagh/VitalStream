@@ -21,4 +21,20 @@ enum RecoveryVerifier {
         let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: code), info: info, outputByteCount: 32)
         return key.withUnsafeBytes { Data($0) }
     }
+
+    /// The recovering phone's proof that it holds the code, bound to its change 4: `HMAC-SHA256(key = verifier,
+    /// canon("VS1", "recovery-proof", 2, user_id, recovery_id, SHA-256(manifest)))`. This is all of the code that leaves
+    /// the phone; the server checks it with the verifier it keeps.
+    static func proof(code: Data, userId: UUID, recoveryId: UUID, manifest: Data) throws -> Data {
+        let verifier = SymmetricKey(data: try derive(code: code, userId: userId, recoveryId: recoveryId))
+        let message = try CanonWriter.encode { writer in
+            try writer.add(VS1.name)
+            try writer.add(VS1.recoveryProofLabel)
+            try writer.add(PhoneManifest.version)
+            try writer.add(userId)
+            try writer.add(recoveryId)
+            try writer.add(Data(SHA256.hash(data: manifest)))
+        }
+        return Data(HMAC<SHA256>.authenticationCode(for: message, using: verifier))
+    }
 }

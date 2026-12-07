@@ -4,6 +4,7 @@
 @inject RequestUser Viewer
 @inject PhoneKeyedAccount PhoneKeyed
 @inject PhoneKeysFreeze Freezer
+@inject PhoneRecoveryControls Recovery
 @inject ManifestAnchors Anchors
 @inject TimeProvider Time
 
@@ -19,9 +20,12 @@
 <Alert Text="@error" />
 <p>
     If your phone was stolen, or someone may know its passcode, freeze the phone keys. For 72 hours nobody can move them to
-    another phone or replace the identity key, not even from your phone. Recovering with your recovery code is the one
-    change that still goes through, after its 24-hour wait, which your phone can cancel. Freezing again later makes it
-    last longer.
+    another phone or replace the identity key, not even from your phone. Freezing again later makes it last longer.
+</p>
+<p>
+    A freeze does not stop a recovery with your recovery code. If a recovery waits that you did not start, cancel it here or
+    on your phone, and give your phone a new recovery code there: a cancel on the phone also stops new recoveries for
+    seven days.
 </p>
 @if (frozenUntil is { } until)
 {
@@ -32,18 +36,54 @@
     <button type="submit" class="primary danger">Freeze for 72 hours</button>
 </form>
 
+@if (recoveryDue is { } due)
+{
+    <h2>A recovery waits</h2>
+    <p>A device recovers your keys at <Moment At="due" /> unless it is cancelled.</p>
+    <form method="post" @formname="cancel-recovery" @onsubmit="CancelAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="danger">Cancel the recovery</button>
+    </form>
+}
+@if (recoveryDevice)
+{
+    <h2>A recovery device is paired</h2>
+    <form method="post" @formname="remove-recovery-device" @onsubmit="RemoveAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="danger">Remove the recovery device</button>
+    </form>
+}
+
 @code {
     private bool phoneKeyed;
     private DateTimeOffset? frozenUntil;
+    private DateTimeOffset? recoveryDue;
+    private bool recoveryDevice;
     private string? error;
 
     protected override async Task OnInitializedAsync()
     {
         phoneKeyed = await PhoneKeyed.IsAsync();
-        frozenUntil = Viewer.UserId is { } userId ? Anchors.PhoneFrozenUntil(userId, Time.GetUtcNow()) : null;
+        await LoadAsync();
     }
 
-    private async Task FreezeAsync()
+    private async Task LoadAsync()
+    {
+        if (Viewer.UserId is { } userId && phoneKeyed)
+        {
+            frozenUntil = Anchors.PhoneFrozenUntil(userId, Time.GetUtcNow());
+            (recoveryDue, recoveryDevice) = await Recovery.StatusAsync(userId, CancellationToken.None);
+        }
+    }
+
+    private Task FreezeAsync() => FreshAsync(userId => Freezer.FreezeAsync(userId, CancellationToken.None));
+
+    private Task CancelAsync() => FreshAsync(userId => Recovery.CancelAsync(userId, null, CancellationToken.None));
+
+    private Task RemoveAsync() => FreshAsync(userId => Recovery.RemoveRecoveryDevicesAsync(userId, CancellationToken.None));
+
+    // Each needs a passkey sign-in at most ten minutes old.
+    private async Task FreshAsync<T>(Func<Guid, Task<T>> act)
     {
         if (Viewer.UserId is not { } userId || !RecoveryDevicePolicy.IsFresh(Viewer.SignedInAt, Time.GetUtcNow()))
         {
@@ -51,6 +91,7 @@
             return;
         }
 
-        frozenUntil = await Freezer.FreezeAsync(userId, CancellationToken.None);
+        await act(userId);
+        await LoadAsync();
     }
 }

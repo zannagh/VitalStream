@@ -32,4 +32,14 @@ struct RecoveryVerifierVectorTests {
             }
         }
     }
+
+    @Test func proofsAreThePublishedOnes() throws {
+        for entry in try vector["proofs"].array {
+            let name = try entry["name"].string
+            let proof = try RecoveryVerifier.proof(
+                code: try entry["code"].hex, userId: try entry["user_id"].uuid, recoveryId: try entry["recovery_id"].uuid,
+                manifest: try entry["manifest"].hex)
+            #expect(proof == (try entry["proof"].hex), "\(name)")
+        }
+    }
 }

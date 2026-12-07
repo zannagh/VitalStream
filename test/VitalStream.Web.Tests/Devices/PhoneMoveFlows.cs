@@ -102,7 +102,7 @@ internal static class PhoneMoveFlows
             @sealed = RandomNumberGenerator.GetBytes(80),
             verifier = RecoveryVerifier.Derive(recoveryCode, userId, recoveryId),
         };
-        return new MovedChange2(new { moveId, manifest = signed, seals, recovery }, signed, manifest, identitySeed, uploadSeed, recoveryCode);
+        return new MovedChange2(new { moveId, manifest = signed, seals, recovery }, signed, manifest, identitySeed, uploadSeed, recoveryCode, recoveryId);
     }
 
     public static async Task<(byte[] Manifest, long Counter)> ServerManifestAsync(IdentityHost host, Guid userId)

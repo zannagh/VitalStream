@@ -91,6 +91,14 @@ internal static class CredentialGrantFlows
     /// </summary>
     public static async Task<HttpStatusCode> RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
     {
+        byte[][] manifests = [Rotation(host, moved, counter, previous)];
+        using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
+        return sent.StatusCode;
+    }
+
+    /// <summary>The change 3 that <see cref="RotateAsync"/> sends, as signed and co-signed bytes.</summary>
+    public static byte[] Rotation(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
+    {
         var manifest = moved.Change2.Manifest;
         using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
         using var newIdentity = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
@@ -108,9 +116,7 @@ internal static class CredentialGrantFlows
         var (_, body, signature, _) = PhoneManifestCodec.Parse(PhoneManifestSigner.Sign(next, newIdentity, oldIdentity));
         using var upload = SigningKeys.FromSeed(moved.Change2.UploadSeed);
         var coSignature = SigningKeys.Algorithm.Sign(upload, PhoneManifestVerifier.CoSignMessage(body));
-        byte[][] manifests = [new CanonicalWriter().Add(body).Add(signature).Add(coSignature).ToArray()];
-        using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
-        return sent.StatusCode;
+        return new CanonicalWriter().Add(body).Add(signature).Add(coSignature).ToArray();
     }
 
     /// <summary>Sends the change 0 after the change 2, listing <paramref name="grants"/>.</summary>

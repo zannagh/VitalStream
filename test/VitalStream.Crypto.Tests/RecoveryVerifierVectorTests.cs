@@ -42,4 +42,18 @@ public sealed class RecoveryVerifierVectorTests
             Assert.False(RecoveryVerifier.Matches(entry.Hex("code"), user, recovery, new byte[32]));
         }
     }
+
+    [Fact]
+    public void Proofs_AreThePublishedOnes_AndCheckOnlyForTheirManifest()
+    {
+        foreach (var entry in Vectors.GetProperty("proofs").EnumerateArray())
+        {
+            var (user, recovery) = (Guid.Parse(entry.Text("user_id")), Guid.Parse(entry.Text("recovery_id")));
+            var verifier = RecoveryVerifier.Derive(entry.Hex("code"), user, recovery);
+            Assert.Equal(entry.Hex("verifier"), verifier);
+            Assert.Equal(entry.Hex("proof"), RecoveryVerifier.Proof(verifier, user, recovery, entry.Hex("manifest")));
+            Assert.True(RecoveryVerifier.ProofMatches(verifier, user, recovery, entry.Hex("manifest"), entry.Hex("proof")));
+            Assert.False(RecoveryVerifier.ProofMatches(verifier, user, recovery, [.. entry.Hex("manifest"), 0], entry.Hex("proof")));
+        }
+    }
 }

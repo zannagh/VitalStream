@@ -169,6 +169,7 @@ public static class AuthenticationSetup
         services.AddScoped<RecoverySeals>();
         services.AddScoped<PhoneKeysFreeze>();
         services.AddScoped<PhoneRecoveries>();
+        services.AddScoped<PhoneRecoveryControls>();
         services.AddScoped<RecoveryCarryOut>();
         services.AddSingleton<RecoveryWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<RecoveryWorker>());

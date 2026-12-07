@@ -40,7 +40,8 @@ internal static class RecoveryFlows
 
     /// <summary>
     /// The change 4 after the change 2, cross-signed by the old identity key, naming <paramref name="deviceId"/> as the
-    /// phone, with new phone and group keys, their seals, a new recovery seal, and <paramref name="code"/> as the proof.
+    /// phone, with new phone and group keys, their seals, a new recovery seal, and a proof made with <paramref name="code"/>
+    /// (the code itself is never sent).
     /// </summary>
     public static object Change4(IdentityHost host, MovedWithClients moved, Guid deviceId, byte[] code)
     {
@@ -64,6 +65,20 @@ internal static class RecoveryFlows
             recoveryId, @sealed = RandomNumberGenerator.GetBytes(80),
             verifier = RecoveryVerifier.Derive(RandomNumberGenerator.GetBytes(RecoveryVerifier.CodeSize), moved.UserId, recoveryId),
         };
-        return new { manifest = PhoneManifestSigner.Sign(manifest, identity, previous), code, seals, recovery };
+        var signed = PhoneManifestSigner.Sign(manifest, identity, previous);
+        var verifier = RecoveryVerifier.Derive(code, moved.UserId, moved.Change2.RecoveryId);
+        var proof = RecoveryVerifier.Proof(verifier, moved.UserId, moved.Change2.RecoveryId, signed);
+        return new { manifest = signed, proof, seals, recovery };
+    }
+
+    /// <summary>A new recovery seal and verifier, as the pinned phone sends them to replace the recovery code.</summary>
+    public static object NewRecovery(Guid userId)
+    {
+        var recoveryId = Guid.NewGuid();
+        return new
+        {
+            recoveryId, @sealed = RandomNumberGenerator.GetBytes(80),
+            verifier = RecoveryVerifier.Derive(RandomNumberGenerator.GetBytes(RecoveryVerifier.CodeSize), userId, recoveryId),
+        };
     }
 }
