@@ -10,6 +10,7 @@ using NSec.Cryptography;
 using VitalStream.Authentication.Keys;
 using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Crypto.ReaderGrants;
 using VitalStream.Crypto.Wraps;
@@ -93,11 +94,16 @@ internal static class CredentialGrantFlows
         var manifest = moved.Change2.Manifest;
         using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
         using var newIdentity = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
+
+        // A new identity key comes with new phone keys and new group keys, each group one epoch up: none may be used before.
+        using var newUpload = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
+        var phone = new ManifestPhone(manifest.SigningPhoneId, X25519(), SigningKeys.PublicKeyBytes(newUpload));
         var next = manifest with
         {
             KeyEpoch = manifest.KeyEpoch + 1, Counter = counter, SignedAtMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds(),
             PreviousHash = SHA256.HashData(previous), Change = KeyChange.Rotation, IdentityPublicKey = SigningKeys.PublicKeyBytes(newIdentity),
-            PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = [],
+            PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = [], Phones = [phone],
+            Groups = [.. manifest.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, X25519()))],
         };
         var (_, body, signature, _) = PhoneManifestCodec.Parse(PhoneManifestSigner.Sign(next, newIdentity, oldIdentity));
         using var upload = SigningKeys.FromSeed(moved.Change2.UploadSeed);
@@ -130,5 +136,11 @@ internal static class CredentialGrantFlows
         using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
         return manifests[0];
+    }
+
+    private static byte[] X25519()
+    {
+        using var key = Key.Create(KeyAgreementAlgorithm.X25519);
+        return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
     }
 }
