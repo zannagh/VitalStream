@@ -12,6 +12,8 @@ public struct CredentialGrantProposal: Equatable, Sendable {
     public let addableGroups: [String]
     /// The latest end: the key's own expiry, at most 366 days ahead.
     public let latestExpiresAt: Date
+    /// Whether the phone's newest manifest lists a grant of its own for the key, which "Stop" would drop.
+    public let canStop: Bool
 
     /// The choice that grants exactly what is proposed.
     public var choice: CredentialGrantChoice {

@@ -32,6 +32,6 @@ struct CredentialWidenView: View {
             }
         }
         .navigationTitle("Grant more")
-        .onAppear { end = choice.expiresAt }
+        .onAppear { end = min(max(choice.expiresAt, Date()), proposal.latestExpiresAt) }
     }
 }

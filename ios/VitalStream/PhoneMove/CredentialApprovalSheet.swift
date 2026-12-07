@@ -2,7 +2,7 @@ import LocalAuthentication
 import SwiftUI
 import VitalStreamKit
 
-/// Approving one key: the owner types back two of the words the client tool prints for its key, sees what it will read
+/// Approving one key: the owner types back all eight words the client tool prints for its key, sees what it will read
 /// and until when, and approves with Face ID. Reading more, or longer, than this iPhone granted before needs the separate
 /// "Add" screen. A key this iPhone approved can be stopped here.
 struct CredentialApprovalSheet: View {
@@ -14,7 +14,7 @@ struct CredentialApprovalSheet: View {
     @State private var check: CredentialWordsCheck?
     @State private var proposal: CredentialGrantProposal?
     @State private var choice: CredentialGrantChoice?
-    @State private var typed: [Int: String] = [:]
+    @State private var typed = ""
     @State private var question: TimeQuestion?
     @State private var failure: String?
     @State private var isWorking = false
@@ -31,8 +31,8 @@ struct CredentialApprovalSheet: View {
                 }
                 Section {
                     Button("Approve with Face ID") { Task { await run(stop: false, nil) } }
-                        .disabled(isWorking || check == nil || choice == nil || typed.values.filter { !$0.isEmpty }.count < 2)
-                    if entry.pausedFor != "ended-by-phone", proposal?.earlierGroups != nil {
+                        .disabled(isWorking || check == nil || choice == nil || Self.wordCount(typed) < 8)
+                    if proposal?.canStop == true {
                         Button("Stop this key", role: .destructive) { Task { await run(stop: true, nil) } }.disabled(isWorking)
                     }
                     Button("Not now", role: .cancel) { dismiss() }
@@ -53,23 +53,23 @@ struct CredentialApprovalSheet: View {
     @ViewBuilder
     private var wordsSection: some View {
         Section {
-            if let check {
-                ForEach(check.positions, id: \.self) { position in
-                    TextField("Word \(position) of 8", text: Binding(get: { typed[position] ?? "" }, set: { typed[position] = $0 }))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
+            if check != nil {
+                TextField("All eight words, in order", text: $typed, axis: .vertical)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
             } else {
                 Text("This key's words cannot be shown, so it cannot be approved.")
             }
         } header: {
             Text("Words from the client tool")
         } footer: {
-            Text("The client tool prints eight words for its key. Type the ones asked for. If they do not match, do not approve: the server may have put in a key that is not yours.")
+            Text("The client tool prints eight words for its key. Type all eight. If they do not match, nothing is approved: the server may have put in a key that is not yours.")
         }
     }
 
+    // Runs again when the "Add" screen closes: what is chosen and typed stays.
     private func load() async {
+        guard proposal == nil else { return }
         check = try? CredentialWordsCheck(for: entry)
         do {
             let found = try await flow.proposal(
@@ -77,6 +77,10 @@ struct CredentialApprovalSheet: View {
             (proposal, choice) = (found, found.choice)
         } catch CredentialReapprovalError.unreadableExpiry {
             failure = "The server gave no readable expiry for this key, so it cannot be approved."
+        } catch CredentialReapprovalError.lifetime {
+            failure = "This key has expired, or nearly, so it cannot be approved."
+        } catch CredentialReapprovalError.serverDisagrees {
+            failure = "The server's record of this key's approval is not the one this iPhone signed. Nothing is approved."
         } catch {
             failure = "This iPhone cannot approve this key: it reads no group this iPhone's keys list."
         }
@@ -117,8 +121,16 @@ struct CredentialApprovalSheet: View {
             dismiss()
         } catch PhoneManifestSigningError.askOwner(let asked) {
             question = asked
+        } catch CredentialReapprovalError.refusedByServer(let status) {
+            failure = "The server refused this approval (\(status)). It is not sent again; you can stop the key here."
+            proposal = nil
+            await load()
         } catch {
             failure = "It did not go through. Try again; nothing is granted twice."
         }
+    }
+
+    static func wordCount(_ text: String) -> Int {
+        text.split { $0.isWhitespace || $0 == "," }.count
     }
 }

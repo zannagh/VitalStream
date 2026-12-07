@@ -27,6 +27,8 @@ final class FakeMoveServer: DeviceRequesting {
     let grantUploads = Locked([Data]())
     /// Whether the next grant upload fails before the server takes it.
     let failNextGrantUpload = Locked(false)
+    /// Whether the server refuses the next grant upload (409).
+    let refuseNextGrantUpload = Locked(false)
     let manifestUploads = Locked([Data]())
 
     init(_ base: FakeSyncServer) {
@@ -49,6 +51,9 @@ final class FakeMoveServer: DeviceRequesting {
             }
             if failNextGrantUpload.withLock({ fail in defer { fail = false }; return fail }) {
                 throw URLError(.networkConnectionLost)
+            }
+            if refuseNextGrantUpload.withLock({ refuse in defer { refuse = false }; return refuse }) {
+                throw APIError.status(409)
             }
             grantUploads.withLock { $0.append(body ?? Data()) }
             return Data()
