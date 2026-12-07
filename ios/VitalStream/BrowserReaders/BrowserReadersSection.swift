@@ -79,11 +79,14 @@ struct BrowserReadersSection: View {
         return BrowserApprovalGate(fetch: { try await client.request($0) }, owner: SystemOwnerAuthenticator())
     }
 
-    /// Signing stays off until the move to phone keys brings this phone the account's keys, so nothing below runs before
-    /// then. Then: the request checked again and the owner authenticated right before the signer signs, wraps and sends.
+    /// Signs, wraps and sends an approval; nil until the move to phone keys brings this phone the account's keys.
+    private static let signer: (@Sendable (BrowserReaderOffer, BrowserApprovalChoice) async throws -> Void)? = nil
+
+    /// While there is no signer, refused before the gate, so no Face ID is asked for nothing. Then: the request checked
+    /// again and the owner authenticated right before the signer signs, wraps and sends.
     private static func approve(_ offer: BrowserReaderOffer, _ choice: BrowserApprovalChoice, keys: (any BrowserApprovalKeys)?) async throws {
-        guard keys != nil else { throw BrowserApprovalUnavailable() }
-        try await gate().approve(offer) { throw BrowserApprovalUnavailable() }
+        guard keys != nil, let signer else { throw BrowserApprovalUnavailable() }
+        try await gate().approve(offer) { try await signer(offer, choice) }
     }
 
     static func state(_ state: BrowserReaderListing.State, until date: Date) -> String {

@@ -27,7 +27,12 @@ public sealed class BrowserReaderRequests(BoundContextFactory contexts, Instance
     /// secret itself is not kept.
     /// </summary>
     public async Task<BrowserRequestResult> CreateAsync(
-        Guid userId, byte[]? publicKey, byte[]? secretHash, byte[]? authSecret, string? userAgent, CancellationToken cancellationToken)
+        Guid userId,
+        byte[]? publicKey,
+        byte[]? secretHash,
+        byte[]? authSecret,
+        string? userAgent,
+        CancellationToken cancellationToken)
     {
         if (publicKey is not { Length: BrowserGrant.ReceiverKeySize } || !DeviceKeys.IsAcceptable(publicKey)
             || secretHash is not { Length: SHA256.HashSizeInBytes } || authSecret is not { Length: ReaderAuthKey.SecretSize })

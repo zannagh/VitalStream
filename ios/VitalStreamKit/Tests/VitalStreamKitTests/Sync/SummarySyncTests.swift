@@ -105,6 +105,15 @@ struct SummarySyncTests {
         #expect(summaries.count == refused + HourlySummaryDays.perRun)
     }
 
+    @Test func fullStoragePausesOnlyTheSummariesForAWeek() async throws {
+        fixture.change { $0.postFailures = [APIError.status(413)] }
+        _ = try await fixture.engine(source(), summaries: Reader(), permission: { .everything }).run()
+        let loaded = try fixture.states.load()
+        #expect(loaded?.summariesPausedUntil == FakeSyncServer.now.addingTimeInterval(SyncState.summaryPause))
+        // Other uploads do not wait for the summaries.
+        #expect(loaded?.pausedUntil == nil)
+    }
+
     @Test func aCancelledSyncStopsBetweenTypes() async throws {
         let reader = Reader(mode: .cancels)
         _ = try? await fixture.engine(source(), summaries: reader, permission: { .everything }).run()

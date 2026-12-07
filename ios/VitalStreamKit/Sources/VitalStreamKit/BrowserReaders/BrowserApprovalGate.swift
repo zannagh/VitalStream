@@ -41,7 +41,7 @@ public struct BrowserApprovalGate: Sendable {
         guard request.publicKey == offer.publicKey else {
             throw BrowserRequestMismatch.otherKey
         }
-        guard request.secretHash == Data(SHA256.hash(data: offer.secret)) else {
+        guard ConstantTime.equals(request.secretHash, Data(SHA256.hash(data: offer.secret))) else {
             throw BrowserRequestMismatch.otherSecret
         }
     }

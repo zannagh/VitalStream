@@ -26,11 +26,15 @@ struct BrowserApprovalView: View {
                 Text("Approve only if the browser in front of you shows exactly these eight words. It may then read the data you tick below, until the date below. This is not a sign-in and approves nothing else.")
                 Text(words).font(.body.monospaced()).textSelection(.enabled)
             }
-            Section("The request") {
-                LabeledContent("Browser", value: request.browser)
+            Section {
+                LabeledContent("Browser (as it says)", value: request.browser)
                 LabeledContent("Asked", value: request.createdAt.formatted(date: .abbreviated, time: .standard))
                 LabeledContent("Server", value: server)
                 LabeledContent("Account", value: offer.accountId.uuidString.lowercased())
+            } header: {
+                Text("The request")
+            } footer: {
+                Text("A browser can call itself anything. What counts are the eight words: approve only if they match.")
             }
             Section("Data this browser may read") {
                 ForEach(listed.map(\.group), id: \.self) { group in
@@ -59,6 +63,7 @@ struct BrowserApprovalView: View {
         .onAppear { choice = .initial(listing: listed) }
     }
 
+    // Until signing exists this is the date the chosen days reach; the signer will show the grant's own end instead.
     private var endDate: Date {
         Date.now.addingTimeInterval(TimeInterval(choice.days) * 24 * 3600)
     }

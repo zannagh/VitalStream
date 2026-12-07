@@ -42,6 +42,18 @@ public sealed class BrowserRequestForPhoneTests
     }
 
     [PostgresFact]
+    public async Task AnotherAccountsPhone_CannotFetchTheRequest()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, phone) = await PhoneAccounts.WithBrowserAsync(host);
+        var (_, _, otherPhone) = await PhoneAccounts.WithBrowserAsync(host);
+        var approval = await RequestAsync(browser);
+
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync($"{PhoneGrants}/requests/{approval.RequestId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherPhone.GetAsync($"{PhoneGrants}/requests/{approval.RequestId}")).StatusCode);
+    }
+
+    [PostgresFact]
     public async Task AnAccountWhoseServerHoldsTheKeys_HasNoRequestsForItsPhone()
     {
         await using var host = IdentityHost.Start();
