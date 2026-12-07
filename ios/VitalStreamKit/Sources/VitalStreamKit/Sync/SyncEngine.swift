@@ -28,6 +28,8 @@ public struct SyncEngine: SyncRunning {
     let permission: @Sendable () async -> UploadPermission
     private let writes: (any WriteQueuePolling)?
     private let breadcrumb: CrashBreadcrumb?
+    /// Reads Health for the hourly summaries; nil (no summaries) unless the account's phone holds the keys.
+    let summaries: (any QuantityDayReading)?
 
     public init(
         store: any CredentialStore,
@@ -41,6 +43,7 @@ public struct SyncEngine: SyncRunning {
         permission: @escaping @Sendable () async -> UploadPermission = { .everything },
         writes: (any WriteQueuePolling)? = nil,
         breadcrumb: CrashBreadcrumb? = nil,
+        summaries: (any QuantityDayReading)? = nil,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.store = store
@@ -53,6 +56,7 @@ public struct SyncEngine: SyncRunning {
         self.permission = permission
         self.writes = writes
         self.breadcrumb = breadcrumb
+        self.summaries = summaries
         gate = ManifestGate(store: store, device: device, now: now)
         uploader = BatchUploader(device: device, wait: wait, now: now)
     }
@@ -151,7 +155,10 @@ public struct SyncEngine: SyncRunning {
         do {
             try await step(.deferredSeries, token) { try await retryDeferred(&run) }
             try await step(.recent, token) { try await pass(recent: true, run: &run) }
-            try await step(.history, token) { try await pass(recent: false, run: &run) }
+            try await step(.history, token) {
+                try await pass(recent: false, run: &run)
+                try await summarize(run: &run)
+            }
         } catch let stop as SyncStop {
             try pause(after: stop, run: &run)
             throw stop

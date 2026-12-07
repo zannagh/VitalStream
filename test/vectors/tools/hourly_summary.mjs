@@ -10,6 +10,8 @@ const H = 3_600_000_000;
 const DAY = Date.parse("2026-10-25T00:00:00Z") * 1000;
 const NEXT = DAY + 24 * H;
 const HR = "HKQuantityTypeIdentifierHeartRate";
+const VITALS = "VitalStreamSummaryVitals";
+const RECORDS = { [HR]: VITALS, HKQuantityTypeIdentifierStepCount: "VitalStreamSummaryActivity", HKQuantityTypeIdentifierAppleSleepingWristTemperature: "VitalStreamSummarySleep" };
 const text = (hours, type = HR, unit = "count/min") => `{"hourlySummary":{"hours":${JSON.stringify(hours)},"type":"${type}","unit":"${unit}"},"kind":"hourlySummary"}`;
 
 const written = [
@@ -19,7 +21,7 @@ const written = [
     [[DAY + 23 * H, 3, -0.5, 0.30000000000000004, 0.1]]],
   ["a day with no hours", HR, "count/min", []],
 ].map(([name, type, unit, hours]) => ({
-  name, startUs: String(DAY), endUs: String(NEXT), type, unit,
+  name, recordType: RECORDS[type], startUs: String(DAY), endUs: String(NEXT), type, unit,
   hours: hours.map(([at, ...rest]) => [String(at), ...rest]),
   payload: text(hours, type, unit),
 }));
@@ -45,13 +47,21 @@ const refused = [
   ["a minimum above the mean", one([DAY, 2, 61, 62, 60])],
   ["a mean above the maximum", one([DAY, 2, 50, 60, 61])],
   ["a number Swift wrote as text (inf)", `{"hourlySummary":{"hours":[[${DAY},1,"inf","inf","inf"]],"type":"${HR}","unit":"count/min"},"kind":"hourlySummary"}`],
-].map(([name, payload]) => ({ name, startUs: String(DAY), endUs: String(NEXT), payload }));
+  ["a record that does not start at midnight UTC", text([]), { startUs: DAY + H, endUs: NEXT + H }],
+  ["a record shorter than a day", text([]), { endUs: NEXT - 1 }],
+  ["a record longer than a day", text([]), { endUs: NEXT + H }],
+  ["an inner type of another group (steps in the vitals record)", text([], "HKQuantityTypeIdentifierStepCount", "count")],
+  ["an inner type the map does not know", text([], "HKQuantityTypeIdentifierNotInTheMap", "count")],
+  ["an inner type that is not a quantity (a summary type)", text([], VITALS, "count")],
+].map(([name, payload, at = {}]) => ({
+  name, recordType: VITALS, startUs: String(at.startUs ?? DAY), endUs: String(at.endUs ?? NEXT), payload,
+}));
 
 const value = {
-  description: "The phone's hourly summaries: one record per group and UTC day (type VitalStreamSummary<Group>, start at "
-    + "midnight UTC, end at the next), its payload the hours of one quantity type, each [hourStartUs, count, min, max, mean] "
-    + "for a UTC hour with samples, in time order. Times as decimal strings here, numbers in the payload. Written by "
-    + "test/vectors/tools/hourly_summary.mjs.",
+  description: "The phone's hourly summaries: records of type VitalStreamSummary<Group> (recordType) that start at "
+    + "midnight UTC and end exactly a day later, each the hours of one quantity type of that group, each hour "
+    + "[hourStartUs, count, min, max, mean] for a UTC hour in which samples start, in time order. Times as decimal strings "
+    + "here, numbers in the payload. Written by test/vectors/tools/hourly_summary.mjs.",
   written,
   refused,
 };

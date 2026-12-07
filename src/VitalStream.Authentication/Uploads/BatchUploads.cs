@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Writes;
@@ -25,6 +26,9 @@ namespace VitalStream.Authentication.Uploads;
 /// </summary>
 public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors anchors, UploadBudget budget, TimeProvider time)
 {
+    /// <summary>The types of the phone's hourly summaries, accepted only for an account whose phone holds its keys.</summary>
+    public const string HourlySummaryPrefix = "VitalStreamSummary";
+
     public static readonly TimeSpan LockWait = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a batch's result is kept for retries; <see cref="DeletedSamplePurge"/> drops older ones.</summary>
@@ -78,6 +82,12 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         if (!await context.Devices.AnyAsync(d => d.Id == deviceId && d.RevokedAt == null && !d.NeedsReconfirm, cancellationToken))
         {
             return UploadResult.NotAllowed;
+        }
+
+        if (batch.Samples.Any(s => s.Type.StartsWith(HourlySummaryPrefix, StringComparison.Ordinal))
+            && !await BrowserReaderRequests.IsPhoneAccountAsync(context, cancellationToken))
+        {
+            return new UploadResult(UploadOutcome.SummariesRefused);
         }
 
         var account = await context.Users.Select(u => new { u.Manifest, u.ContextDataEnabled }).SingleAsync(cancellationToken);

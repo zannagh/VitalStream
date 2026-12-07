@@ -37,8 +37,8 @@ are the reference; the browser's port (`wwwroot/js/sealed/routes.js` and `workou
 
 The phone's sealed hourly summaries for long charts (docs/web-reading.md): the exact payload texts the phone writes for
 given hours, and texts a reader refuses as a whole, with the reason. Written by `test/vectors/tools/hourly_summary.mjs`
-with hand-written expectations; checked by the browser's reader (`web/reader/test/summary.test.ts`) and, from W8b, by
-the phone's writer.
+with hand-written expectations; checked by the browser's reader (`web/reader/test/summary.test.ts`) and the phone's writer
+(`ios/VitalStreamKit/Tests/VitalStreamKitTests/Summaries/HourlySummaryTests.swift`, the written texts byte for byte).
 
 ## Context locations (`vs1/context-location.json`)
 

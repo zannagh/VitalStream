@@ -1,9 +1,11 @@
-// Hourly summaries the phone seals for long chart ranges (docs/web-reading.md, W8). One record per group and UTC day,
-// of type VitalStreamSummary<Group>, starting at that day's midnight and ending at the next; its payload is
+// Hourly summaries the phone seals for long chart ranges (docs/web-reading.md, W8). One record per quantity type and
+// UTC day, of its group's type VitalStreamSummary<Group>, starting at that day's midnight and ending at the next; its
+// payload is
 //   {"hourlySummary":{"hours":[[hourStartUs,count,min,max,mean],…],"type":"HKQuantityTypeIdentifier…","unit":"…"},
 //    "kind":"hourlySummary"}
-// with one entry per UTC hour that had samples, in time order. The phone writes a day once it is 48 hours old and never
-// again, so data that reached it later is not in it. The shared fixture test/vectors/vs1/hourly-summary.json holds the
+// with one entry per UTC hour in which samples start (a sample counts in the hour it starts), in time order. The phone
+// writes a day once it is 48 hours old and never again, so data that reached it later is not in it. Should two records
+// hold the same type and day, the one with the lowest uuid is drawn and the other counted. The shared fixture test/vectors/vs1/hourly-summary.json holds the
 // exact texts the phone writes and the reading rules below; anything off makes the whole record unreadable.
 import type { OpenedRecord } from "../../../clients/typescript/src/records/types.js";
 import { TYPE_GROUPS } from "../../../clients/typescript/src/generated/typeGroups.js";
@@ -18,7 +20,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 export interface HourPart { startUs: number; count: number; min: number; max: number; mean: number }
 
 /** What a summary record gave for the charted type: its hours, or that it could not be read. */
-export interface SummaryEntry { kind: "summary"; startUs: number; unit: string; hours: HourPart[] }
+export interface SummaryEntry { kind: "summary"; startUs: number; uuid: string; unit: string; hours: HourPart[] }
 
 /** The summary type that holds a quantity type's hours (its group's); null for any other type. */
 export function summaryType(type: string): string | null {
@@ -29,11 +31,13 @@ export function summaryType(type: string): string | null {
 const isHour = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) % HOUR_US === 0;
 
 /**
- * The hours of a summary payload, as text, for a record spanning [startUs, endUs); null when it is not a readable
- * summary: anything other than the published shape, an hour outside the record or out of order, a count below 1, or
- * min, mean and max not finite and in that order.
+ * The hours of a summary payload, as text, for a record of `recordType` spanning [startUs, endUs); null when it is not a
+ * readable summary: a record that does not start at midnight UTC or does not last exactly a day, an inner type that is
+ * not a quantity type of the record's group, anything other than the published shape, an hour outside the record or out
+ * of order, a count below 1, or min, mean and max not finite and in that order.
  */
-export function readSummary(text: string, startUs: number, endUs: number): { type: string; unit: string; hours: HourPart[] } | null {
+export function readSummary(text: string, recordType: string, startUs: number, endUs: number): { type: string; unit: string; hours: HourPart[] } | null {
+  if (!Number.isSafeInteger(startUs) || ((startUs % DAY_US) + DAY_US) % DAY_US !== 0 || endUs - startUs !== DAY_US) return null;
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -42,7 +46,8 @@ export function readSummary(text: string, startUs: number, endUs: number): { typ
   }
   const body = (root as { kind?: unknown; hourlySummary?: unknown } | null)?.kind === "hourlySummary" ? (root as { hourlySummary: unknown }).hourlySummary : null;
   const { type, unit, hours } = (typeof body === "object" && body !== null ? body : {}) as { type?: unknown; unit?: unknown; hours?: unknown };
-  if (typeof type !== "string" || type === "" || typeof unit !== "string" || !Array.isArray(hours)) return null;
+  if (typeof type !== "string" || typeof unit !== "string" || !Array.isArray(hours)) return null;
+  if (summaryType(type) !== recordType) return null;
   const parts: HourPart[] = [];
   for (const hour of hours) {
     if (!Array.isArray(hour) || hour.length !== 5 || !hour.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
@@ -62,12 +67,12 @@ export function summaryEntryOf(opened: OpenedRecord, type: string): SummaryEntry
   if (opened.status !== "opened" || !opened.payload) return { ...base, kind: opened.status === "unavailable" ? "tooLarge" : "unreadable" };
   let read: ReturnType<typeof readSummary> = null;
   try {
-    read = readSummary(decoder.decode(opened.payload), base.startUs, base.endUs);
+    read = readSummary(decoder.decode(opened.payload), String(record.type ?? ""), base.startUs, base.endUs);
   } catch {
     read = null;
   }
   if (read === null) return { ...base, kind: "unreadable" };
-  return read.type === type ? { kind: "summary", startUs: base.startUs, unit: read.unit, hours: read.hours } : null;
+  return read.type === type ? { kind: "summary", startUs: base.startUs, uuid: base.uuid, unit: read.unit, hours: read.hours } : null;
 }
 
 /** The bucket width for [fromUs, beforeUs): at most BUCKETS buckets, whole hours, at least one. */
@@ -92,14 +97,25 @@ export function mergeParts(parts: HourPart[], width: number, fromUs: number): Se
   return buckets;
 }
 
+// One summary per day: of two for the same type and day, the one with the lowest uuid; the others' samples counted.
+function oneEachDay(summaries: SummaryEntry[], omitted: { duplicate: number }): SummaryEntry[] {
+  const kept = new Map<number, SummaryEntry>();
+  for (const day of [...summaries].sort((a, b) => (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0))) {
+    if (!kept.has(day.startUs)) kept.set(day.startUs, day);
+    else omitted.duplicate += day.hours.reduce((sum, h) => sum + h.count, 0);
+  }
+  return [...kept.values()].sort((a, b) => b.startUs - a.startUs);
+}
+
 /**
  * A long range's series: summary hours before `summaryBeforeUs`, raw samples from it on, in one unit (the newest raw
- * sample's, else the newest summary's); parts in another unit are counted, not mixed.
+ * sample's, else the newest summary's). Raw samples in another unit count as otherUnit; summary hours in another unit
+ * as summaryUnit, so the chart can say the unit changed over the year.
  */
 export function buildSummarySeries(entries: (SeriesEntry | SummaryEntry)[], query: SeriesQuery, summaryBeforeUs: number): SeriesAnswer {
-  const omitted = { unreadable: 0, tooLarge: 0, noNumber: 0, otherUnit: 0 };
+  const omitted = { unreadable: 0, tooLarge: 0, noNumber: 0, otherUnit: 0, duplicate: 0, summaryUnit: 0 };
   const raw = entries.filter((e): e is SeriesEntry => e.kind !== "summary").sort((a, b) => b.startUs - a.startUs);
-  const days = entries.filter((e): e is SummaryEntry => e.kind === "summary").sort((a, b) => b.startUs - a.startUs);
+  const days = oneEachDay(entries.filter((e): e is SummaryEntry => e.kind === "summary"), omitted);
   const unit = raw.find((e) => e.kind === "point")?.unit ?? days[0]?.unit ?? "";
   const parts: HourPart[] = [];
   let rows = 0;
@@ -113,7 +129,7 @@ export function buildSummarySeries(entries: (SeriesEntry | SummaryEntry)[], quer
     for (const hour of day.hours.filter((h) => h.startUs >= Math.floor(query.fromUs / HOUR_US) * HOUR_US && h.startUs < summaryBeforeUs)) {
       rows += hour.count;
       if (day.unit === unit) parts.push(hour);
-      else omitted.otherUnit += hour.count;
+      else omitted.summaryUnit += hour.count;
     }
   }
   const width = summaryWidth(query.fromUs, query.beforeUs);

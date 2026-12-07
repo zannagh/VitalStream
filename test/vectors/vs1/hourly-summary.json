@@ -1,8 +1,9 @@
 {
- "description": "The phone's hourly summaries: one record per group and UTC day (type VitalStreamSummary<Group>, start at midnight UTC, end at the next), its payload the hours of one quantity type, each [hourStartUs, count, min, max, mean] for a UTC hour with samples, in time order. Times as decimal strings here, numbers in the payload. Written by test/vectors/tools/hourly_summary.mjs.",
+ "description": "The phone's hourly summaries: records of type VitalStreamSummary<Group> (recordType) that start at midnight UTC and end exactly a day later, each the hours of one quantity type of that group, each hour [hourStartUs, count, min, max, mean] for a UTC hour in which samples start, in time order. Times as decimal strings here, numbers in the payload. Written by test/vectors/tools/hourly_summary.mjs.",
  "written": [
   {
    "name": "two hours of heart rate",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "type": "HKQuantityTypeIdentifierHeartRate",
@@ -27,6 +28,7 @@
   },
   {
    "name": "steps, a large count and whole numbers",
+   "recordType": "VitalStreamSummaryActivity",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "type": "HKQuantityTypeIdentifierStepCount",
@@ -44,6 +46,7 @@
   },
   {
    "name": "the last hour of the day, negative numbers, a fraction Swift writes in full",
+   "recordType": "VitalStreamSummarySleep",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "type": "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
@@ -61,6 +64,7 @@
   },
   {
    "name": "a day with no hours",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "type": "HKQuantityTypeIdentifierHeartRate",
@@ -72,117 +76,178 @@
  "refused": [
   {
    "name": "not JSON",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{"
   },
   {
    "name": "another kind",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"kind\":\"quantity\",\"value\":61}"
   },
   {
    "name": "no body",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "no type",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[],\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "an empty type",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "a unit that is not text",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":1},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "hours that are not a list",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":{},\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "an hour of four numbers",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "an hour of six numbers",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,60,60,60,0]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "an hour not on a whole hour",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000001,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "an hour before the record's day",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792882800000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "an hour at the record's end",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792972800000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "hours out of order",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792890000000000,1,60,60,60],[1792886400000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "an hour twice",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,60,60,60],[1792886400000000,1,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "a count of 0",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,0,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "a count with a fraction",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1.5,60,60,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "a minimum above the mean",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,2,61,62,60]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "a mean above the maximum",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,2,50,60,61]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
   },
   {
    "name": "a number Swift wrote as text (inf)",
+   "recordType": "VitalStreamSummaryVitals",
    "startUs": "1792886400000000",
    "endUs": "1792972800000000",
    "payload": "{\"hourlySummary\":{\"hours\":[[1792886400000000,1,\"inf\",\"inf\",\"inf\"]],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a record that does not start at midnight UTC",
+   "recordType": "VitalStreamSummaryVitals",
+   "startUs": "1792890000000000",
+   "endUs": "1792976400000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a record shorter than a day",
+   "recordType": "VitalStreamSummaryVitals",
+   "startUs": "1792886400000000",
+   "endUs": "1792972799999999",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "a record longer than a day",
+   "recordType": "VitalStreamSummaryVitals",
+   "startUs": "1792886400000000",
+   "endUs": "1792976400000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierHeartRate\",\"unit\":\"count/min\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an inner type of another group (steps in the vitals record)",
+   "recordType": "VitalStreamSummaryVitals",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierStepCount\",\"unit\":\"count\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an inner type the map does not know",
+   "recordType": "VitalStreamSummaryVitals",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"HKQuantityTypeIdentifierNotInTheMap\",\"unit\":\"count\"},\"kind\":\"hourlySummary\"}"
+  },
+  {
+   "name": "an inner type that is not a quantity (a summary type)",
+   "recordType": "VitalStreamSummaryVitals",
+   "startUs": "1792886400000000",
+   "endUs": "1792972800000000",
+   "payload": "{\"hourlySummary\":{\"hours\":[],\"type\":\"VitalStreamSummaryVitals\",\"unit\":\"count\"},\"kind\":\"hourlySummary\"}"
   }
  ]
 }

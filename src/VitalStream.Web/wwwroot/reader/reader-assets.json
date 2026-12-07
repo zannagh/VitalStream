@@ -1,10 +1,10 @@
 {
   "reader": {
-    "path": "/reader/reader.ff39010c3e21a70a.js",
-    "integrity": "sha384-QaL1K2iiNXUTCOdONRKalzhPEGIOLtQlLJPc6+D27ahdqSUiWsn/d4XcqFBqzjNl"
+    "path": "/reader/reader.281c6a83c874c06a.js",
+    "integrity": "sha384-um0jwZFTnDBqUfwJml4asrdi+dz8JtBECjJBg0FRuvWewgmwhvjEayehqj/7UKFN"
   },
   "worker": {
-    "path": "/reader/worker.2175e93ab0e7bbd8.js",
-    "integrity": "sha384-DY8PwdARVAeVQtEK5C/oXStBAK70vd3GPabOYUjZ18A29brX0RVhtE4hw368UgKC"
+    "path": "/reader/worker.46fc7c426fc4cd45.js",
+    "integrity": "sha384-qu/v2qq6lfibJXo/CpkWzkholwgY9b6bFulw8e69Rboml2U7KwOjZeesfVlneCd3"
   }
 }
