@@ -16,17 +16,21 @@ public struct PhoneRecoveryFlow: Sendable {
         self.device = device
     }
 
-    /// `minKeyEpoch` and `minCounter` come from the kit, never from the server.
+    /// `minKeyEpoch` and `minCounter` are the two numbers of the kit, never the server's: the manifest must be at least that
+    /// new. Without them (below 1) the recovery is refused, as a server could otherwise serve an older manifest to sign on.
     public func prepare(
-        code: RecoveryCode, userId: UUID, phoneId: UUID, minKeyEpoch: Int64 = 0, minCounter: Int64 = 0, now: Date = Date()
+        code: RecoveryCode, userId: UUID, phoneId: UUID, minKeyEpoch: Int64, minCounter: Int64, now: Date = Date()
     ) async throws -> PhoneRecoveryPrepared {
+        guard minKeyEpoch >= 1, minCounter >= 1 else {
+            throw PhoneRecoveryRefusal.kitNumbersMissing
+        }
         let answer = try JSONDecoder().decode(RecoverySealAnswer.self, from: try await send("GET", nil))
         let opened = try RecoveryOpening.open(
             answer, code: code, userId: userId, minKeyEpoch: minKeyEpoch, minCounter: minCounter, now: now)
         let plan = try PhoneMovePlan.recovering(
             userId: userId, phoneId: phoneId, oldSigned: opened.signed, handoff: opened.keys)
         return PhoneRecoveryPrepared(
-            opened: opened, plan: plan, keyChange: try KeyChangeSigner.signedAhead(plan.manifest, by: opened.keys.identity),
+            oldSigned: opened.signed, oldPin: opened.pin, recoveryId: opened.recoveryId, plan: plan, keyChange: try KeyChangeSigner.signedAhead(plan.manifest, by: opened.keys.identity),
             code: code)
     }
 
@@ -55,7 +59,8 @@ public struct PhoneRecoveryFlow: Sendable {
     }
 
     /// After the 24 hours: true once the server names this phone's change 4 as the account's manifest for it, and the
-    /// slot confirmed it. False while it waits, or when it was cancelled or overtaken.
+    /// slot confirmed it. False until the server carried it out: while it waits, and when it was cancelled or overtaken
+    /// (the server names another manifest, or none for this phone).
     public func settle(userId: UUID, phoneId: UUID, slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
         let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
         return try await settle(userId, phoneId: phoneId, in: store, now: Date())
@@ -72,11 +77,14 @@ public struct PhoneRecoveryFlow: Sendable {
         let signed = try PhoneManifestSigner.sign(
             plan.manifest, identityKey: plan.keys.identity, keyChange: prepared.keyChange, slots: slots, clock: clock)
         try keyStore.store(plan)
-        let code = prepared.code.key.withUnsafeBytes { Data($0) }
+        var code = prepared.code.key.withUnsafeBytes { Data($0) }
+        defer {
+            code.resetBytes(in: 0..<code.count)
+        }
         let body = PhoneRecoveryRequest(
             manifest: signed,
             proof: try RecoveryVerifier.proof(
-                code: code, userId: plan.userId, recoveryId: prepared.opened.recoveryId, manifest: signed),
+                code: code, userId: plan.userId, recoveryId: prepared.recoveryId, manifest: signed),
             seals: plan.seals, recovery: plan.recovery)
         let answer = try await send("POST", try JSONEncoder().encode(body))
         return try JSONDecoder().decode(PhoneRecoveryWaiting.self, from: answer).due
@@ -108,7 +116,7 @@ public struct PhoneRecoveryFlow: Sendable {
     /// The account's slot for this recovery, based on the opened manifest. A slot an earlier attempt left on another base
     /// starts again: the server never carried that one out.
     static func startSlot(_ prepared: PhoneRecoveryPrepared, in store: FilePhoneManifestSlots) throws {
-        let base = PhoneManifestBase.confirmed(prepared.opened.pin)
+        let base = PhoneManifestBase.confirmed(prepared.oldPin)
         let userId = prepared.plan.userId
         do {
             try store.create(userId, base: base)

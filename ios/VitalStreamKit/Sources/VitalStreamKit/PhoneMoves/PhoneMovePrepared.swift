@@ -18,6 +18,16 @@ public struct PhoneMovePrepared: Sendable {
         plan.keys.recoveryCode.formatted()
     }
 
+    /// The key epoch and counter of the new manifest, for the recovery kit: a recovery refuses any manifest older than
+    /// these, so the server cannot serve one from before the kit.
+    public var kitKeyEpoch: Int64 {
+        plan.manifest.keyEpoch
+    }
+
+    public var kitCounter: Int64 {
+        plan.manifest.counter
+    }
+
     /// The new identity key's eight words, for the recovery kit.
     public var identityWords: [String] {
         (try? FingerprintWords.words(for: Fingerprint.of(plan.manifest.identityKey, role: .phoneIdentity))) ?? []

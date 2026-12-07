@@ -445,8 +445,12 @@ Adding one writes the notice `RecoveryDeviceAdded`, which the web and the old ph
 **The recovery seal.** `GET /sync/v1/recovery` gives `{recoveryId, keyEpoch, identityPublicKey, sealed, manifest, seals}`:
 RK sealed under the recovery code for the key epoch of the newest manifest the anchor vouches for, as the move stored it;
 that manifest (signed bytes); and that epoch's keys sealed under RK (`{target, groupEpoch, publicKey, sealed}`: the
-identity key, every group key, the history keys). Only the code opens RK, and only RK the keys; the server opens none. The recovering phone also holds the kit's copy, so a server that withholds or swaps it is
-caught by the kit (the seal's context names the identity key).
+identity key, every group key, the history keys). Only the code opens RK, and only RK the keys; the server opens none.
+Only the account's recovery device and its pinned phone may read it (403 for any other device). No copy of the seal is
+kept outside the server: the kit holds the code, the eight words of the identity key, and the key epoch and counter of
+the manifest at the move or the last new code. The seal's context names the account, the recovery id, the key epoch and
+the identity key, so a swapped seal or manifest does not open; the two numbers stop a server from serving an older
+manifest to sign on, and a recovery without them is refused.
 
 **The freeze.** After a passkey sign-in at most ten minutes old, `POST /account/phone-keys/freeze` (the Security page,
 "Freeze the phone keys") records in the anchor that nothing changes the phone or its identity key for 72 hours; freezing
@@ -515,14 +519,16 @@ Only then are the new seals stored, the recovery device made the phone (recorded
 phone, with a new credential lifetime) and every other phone unpaired. Credentials whose grants were for the old key
 epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`. **On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). After a passkey sign-in the app makes itself the
 recovery device (`AccountLogin.addRecoveryDevice`: its own key and secret, stored first, as at pairing; it pins no server
-key). `prepare` takes the code from the kit and the kit's minimums: it reads the recovery seal, and the code opens RK
+key). `prepare` takes the code and the two numbers from the kit (both required): it reads the recovery seal, and the code opens RK
 only under a context that names the account, the recovery id, the key epoch and the identity key, so a server that swaps
 any of them is caught there; the manifest must then pass as at first use (that identity key, at least the minimums), and
 every key RK opens must be the one its seal and the manifest name. It makes new keys and a new recovery code, and the
 old identity key signs its part of the change 4 at once, so it is not kept. `request` takes the owner's typed groups of
 the new code, signs the change 4 on the account's slot (based on the opened manifest), stores the new RK under the
 Secure Enclave key and sends the change 4 with the proof; `cancel` withdraws it; `settle` confirms it once the server
-names it as the account's manifest for this phone. The screens that drive this come next.
+names it as the account's manifest for this phone, and answers false until the server carried it out (while it waits,
+and when it was cancelled or overtaken). The move screen shows the two numbers with the code and the words; the screen
+for a new code (with the kit-lost rotation) will too. The screens that drive this come next.
 
 ## RK on the phone
 
