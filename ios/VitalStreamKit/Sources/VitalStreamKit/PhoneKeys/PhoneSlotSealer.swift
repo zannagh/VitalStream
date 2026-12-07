@@ -23,10 +23,37 @@ struct PhoneSlotSealer: Sendable {
         PhoneSlotSealer(publicKey: key.publicKey) { try key.sharedSecretFromKeyAgreement(with: $0) }
     }
 
-    /// The phone's Secure Enclave key, kept as its wrapped form in `keyFile`, which only this phone's Secure Enclave can
-    /// use. Made only when the file does not exist, under the file's lock, so two processes end up with one key; no
-    /// Keychain item and no prompt. A file or key that cannot be used now throws `slotKeyUnavailable`, never a new key.
-    static func secureEnclave(keyFile: URL) throws -> PhoneSlotSealer {
+    /// The name of the key file, always in the slot folder: the next slot write flushes the folder, so after a power cut
+    /// the key cannot be gone while slots sealed to it remain.
+    static let keyFileName = "slot.key"
+
+    /// The phone's Secure Enclave key, kept as its wrapped form in the slot folder (`keyFileName`). A key that cannot be
+    /// used now throws `slotKeyUnavailable`; with the phone unlocked and its protected data available, that failure counts
+    /// towards `slotKeyLost` (`SlotKeyFailures`), and a key that opens clears the count.
+    static func secureEnclave(slotFolder: URL, protectedDataAvailable: Bool, nowMs: Int64) throws -> PhoneSlotSealer {
+        try opening(slotFolder: slotFolder, protectedDataAvailable: protectedDataAvailable, nowMs: nowMs, open: secureEnclave(keyFile:))
+    }
+
+    /// `open` with the never-opens rule around it; the Secure Enclave is passed in only so tests can stand in for it.
+    static func opening(
+        slotFolder: URL, protectedDataAvailable: Bool, nowMs: Int64, open: (URL) throws -> PhoneSlotSealer
+    ) throws -> PhoneSlotSealer {
+        do {
+            let sealer = try open(slotFolder.appendingPathComponent(keyFileName))
+            try? SlotKeyFailures.clear(slotFolder)
+            return sealer
+        } catch PhoneManifestSigningError.slotKeyUnavailable where protectedDataAvailable {
+            guard try SlotKeyFailures.record(slotFolder, nowMs: nowMs) else {
+                throw PhoneManifestSigningError.slotKeyUnavailable
+            }
+            throw PhoneManifestSigningError.slotKeyLost
+        }
+    }
+
+    /// The Secure Enclave key whose wrapped form is in `keyFile`, which only this phone's Secure Enclave can use. Made only
+    /// when the file does not exist, under the file's lock, so two processes end up with one key; no Keychain item and no
+    /// prompt. A file or key that cannot be used now throws `slotKeyUnavailable`, never a new key.
+    private static func secureEnclave(keyFile: URL) throws -> PhoneSlotSealer {
         let wrapped = try PhoneSlotKeyFile.loadOrCreate(keyFile) {
             try SecureEnclave.P256.KeyAgreement.PrivateKey().dataRepresentation
         }
