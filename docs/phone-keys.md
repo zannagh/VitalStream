@@ -442,9 +442,10 @@ its own secret as at pairing. It is recorded in the device grant file, outside P
 
 Adding one writes the notice `RecoveryDeviceAdded`, which the web and the old phone see.
 
-**The recovery seal.** `GET /sync/v1/recovery` gives `{recoveryId, keyEpoch, identityPublicKey, sealed}`: RK sealed under
-the recovery code for the key epoch of the newest manifest the anchor vouches for, as the move stored it. Only the code
-opens it; the server cannot. The recovering phone also holds the kit's copy, so a server that withholds or swaps it is
+**The recovery seal.** `GET /sync/v1/recovery` gives `{recoveryId, keyEpoch, identityPublicKey, sealed, manifest, seals}`:
+RK sealed under the recovery code for the key epoch of the newest manifest the anchor vouches for, as the move stored it;
+that manifest (signed bytes); and that epoch's keys sealed under RK (`{target, groupEpoch, publicKey, sealed}`: the
+identity key, every group key, the history keys). Only the code opens RK, and only RK the keys; the server opens none. The recovering phone also holds the kit's copy, so a server that withholds or swaps it is
 caught by the kit (the seal's context names the identity key).
 
 **The freeze.** After a passkey sign-in at most ten minutes old, `POST /account/phone-keys/freeze` (the Security page,
@@ -490,6 +491,20 @@ so the database alone can neither shorten the wait nor change what is carried ou
   recovery is carried out. Otherwise a stolen passkey could hold the owner's recovery back for good. Every web cancel
   writes `RecoveryCancelledOnWeb`, which the phone sees, telling the owner to act if it was not them.
 
+  **What a stolen passkey can still do.** With no recovery waiting, the web's limit does not apply: a passkey holder can
+  remove recovery devices again and again, and can register a recovery device of their own to hold the one-at-a-time
+  place (for a week, or until removed). Neither opens a key (a recovery still needs the code), but together they can delay
+  the owner's recovery for as long as they hold the passkey. Every addition writes `RecoveryDeviceAdded`, which the web
+  and the phone show. How the owner gets out:
+
+  - **The phone still works:** it cancels any recovery the attacker starts (then none may start for seven days) and gives
+    the account a new recovery code, which makes a leaked code useless.
+  - **The phone is lost:** the owner must replace the passkey first; a web session ends at most 12 hours after its
+    sign-in (60 minutes idle), so the attacker is out once the passkey no longer signs in. **VitalStream has no way to
+    remove a passkey yet** (no page, no endpoint): until it has, the owner can only race the attacker, removing the
+    stranger's recovery device on the "Freeze the phone keys" page as it appears (`RecoveryDeviceAdded`) and adding
+    their own in its place.
+
 Any other device gets 403. Cancelling writes `RecoveryCancelled`.
 
 **Carrying it out.** Every minute `RecoveryWorker` takes the recoveries whose 24 hours the anchor counts as over. The
@@ -498,8 +513,16 @@ the request is read again and must still be the one the anchor recorded, from th
 match the current verifier. A cancel committed first wins (the request is gone), and a rotated code fails the proof.
 Only then are the new seals stored, the recovery device made the phone (recorded in the device grant file as an ordinary
 phone, with a new credential lifetime) and every other phone unpaired. Credentials whose grants were for the old key
-epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`. The app's
-recovery screens come with the phone's part of recovery (PR 9).
+epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`. **On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). After a passkey sign-in the app makes itself the
+recovery device (`AccountLogin.addRecoveryDevice`: its own key and secret, stored first, as at pairing; it pins no server
+key). `prepare` takes the code from the kit and the kit's minimums: it reads the recovery seal, and the code opens RK
+only under a context that names the account, the recovery id, the key epoch and the identity key, so a server that swaps
+any of them is caught there; the manifest must then pass as at first use (that identity key, at least the minimums), and
+every key RK opens must be the one its seal and the manifest name. It makes new keys and a new recovery code, and the
+old identity key signs its part of the change 4 at once, so it is not kept. `request` takes the owner's typed groups of
+the new code, signs the change 4 on the account's slot (based on the opened manifest), stores the new RK under the
+Secure Enclave key and sends the change 4 with the proof; `cancel` withdraws it; `settle` confirms it once the server
+names it as the account's manifest for this phone. The screens that drive this come next.
 
 ## RK on the phone
 

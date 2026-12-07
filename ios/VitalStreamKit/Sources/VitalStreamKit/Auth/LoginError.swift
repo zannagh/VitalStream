@@ -16,6 +16,8 @@ public enum LoginError: Error, Equatable, Sendable {
     case sessionEnded
     /// The server's offer names another server than the one signed in to.
     case serverMismatch
+    /// The account already has a recovery device: it is removed on the web, or ends after a week.
+    case recoveryDeviceInUse
     case unreachable
     case unexpected(Int)
 
@@ -35,6 +37,9 @@ public enum LoginError: Error, Equatable, Sendable {
         case .noKeys: "The server cannot pair a phone right now. Check the account on its web page."
         case .sessionEnded: "The sign-in ended. Sign in again."
         case .serverMismatch: "The server answered with another address. Pairing was stopped."
+        case .recoveryDeviceInUse:
+            "Another phone is already set up to recover this account. Remove it on the server's web page (Security, "
+                + "Freeze the phone keys), or wait a week."
         case .unreachable: "Could not reach the server. Check the address and your connection."
         case .unexpected: "The server answered in a way the app does not understand."
         }
