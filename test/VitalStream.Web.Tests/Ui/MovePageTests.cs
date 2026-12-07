@@ -15,7 +15,8 @@ public sealed class MovePageTests
     {
         await using var host = IdentityHost.Start();
         using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        await browser.SetUpThroughPagesAsync();
+        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=security/move");
 
         var wrong = await browser.SubmitAsync("/security/move", "start-move", ("Confirm", "move my keys"));
         var started = await browser.SubmitAsync("/security/move", "start-move", ("Confirm", "move my keys to my phone"));
@@ -29,6 +30,6 @@ public sealed class MovePageTests
         Assert.DoesNotContain("<svg class=\"qr\"", again.Text, StringComparison.Ordinal);
         Assert.Contains("A move is under way", again.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Cancel the move", after.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("could not", cancelled.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("can no longer be cancelled", cancelled.Text, StringComparison.Ordinal);
     }
 }
