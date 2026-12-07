@@ -42,4 +42,16 @@ struct RecoveryVerifierVectorTests {
             #expect(proof == (try entry["proof"].hex), "\(name)")
         }
     }
+
+    @Test func refusedProofsDoNotMatch() throws {
+        let entries = try vector["refused_proofs"].array
+        #expect(entries.count == 3)
+        for entry in entries {
+            let name = try entry["name"].string
+            let proof = try RecoveryVerifier.proof(
+                code: try entry["code"].hex, userId: try entry["user_id"].uuid, recoveryId: try entry["recovery_id"].uuid,
+                manifest: try entry["manifest"].hex)
+            #expect(proof != (try entry["proof"].hex), "\(name)")
+        }
+    }
 }

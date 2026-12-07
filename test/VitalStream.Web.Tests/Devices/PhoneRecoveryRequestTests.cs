@@ -85,6 +85,26 @@ public sealed class PhoneRecoveryRequestTests
     }
 
     [PostgresFact]
+    public async Task TheWebCancelsOneRecovery_ThenOnlyThePhoneCanStopTheNext_UntilThePhoneActs()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var recovery = await AddRecoveryDeviceAsync(host, moved);
+        var change4 = Change4(host, moved, recovery.DeviceId, moved.Change2.RecoveryCode);
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Browser.DeleteAsync("/account/recovery")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await moved.Browser.DeleteAsync("/account/recovery")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await moved.Browser.DeleteAsync("/account/recovery-device")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
+
+        await using var context = host.Contexts.For(moved.UserId);
+        Assert.Equal(1, await context.Notices.CountAsync(n => n.Kind == NoticeKind.RecoveryCancelledOnWeb));
+        Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryCancelled));
+    }
+
+    [PostgresFact]
     public async Task ANewCodeFromThePhone_KillsAWaitingRecovery_EvenWhileFrozen()
     {
         await using var host = IdentityHost.Start();

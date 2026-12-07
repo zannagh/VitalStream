@@ -34,6 +34,12 @@ def proof(name, manifest, code=CODE, user=USER, recovery=RECOVERY):
             "verifier": verifier.hex(), "proof": hmac.new(verifier, message, hashlib.sha256).hexdigest()}
 
 
+def refused(name, user=USER, recovery=RECOVERY, manifest=b"synthetic change 4"):
+    made = proof(name, manifest, user=user, recovery=recovery)
+    return {"name": name, "code": CODE.hex(), "user_id": str(USER), "recovery_id": str(RECOVERY),
+            "manifest": b"synthetic change 4".hex(), "proof": made["proof"]}
+
+
 write("recovery-verifier.json", {
     "description": "The recovery code's verifier, which the server keeps so it can let one recovery through a freeze "
                    "without ever holding the code: HKDF-SHA256(ikm = the 20-byte code, salt = none, info = "
@@ -49,4 +55,8 @@ write("recovery-verifier.json", {
                          "code never leaves the phone; the server checks the proof with the verifier it keeps.",
     "proofs": [proof("a change 4", b"synthetic change 4"), proof("another change 4", b"another synthetic change 4"),
                proof("another account", b"synthetic change 4", user=OTHER)],
+    "refused_proofs_description": "Each entry names the account, recovery id and change 4 a server checks, with the code; its "
+                                  "proof was made for something else and must not match.",
+    "refused_proofs": [refused("made for another account", user=OTHER), refused("made for another recovery id", recovery=OTHER_RECOVERY),
+                       refused("made for another change 4", manifest=b"another synthetic change 4")],
 })
