@@ -60,18 +60,13 @@ final class SlotResetTests {
         #expect(try archives().isEmpty)
     }
 
-    /// A confirmation comes only from an owner authentication that succeeded, dated by the phone's clock.
-    @MainActor @Test func aConfirmationNeedsTheOwnersAuthentication() async throws {
-        let owner = StubOwner()
-        let at = Date(timeIntervalSince1970: Double(nowMs) / 1000)
-        owner.allows = false
+    /// A reason that does not name the account gives no confirmation, before the owner is asked at all.
+    @MainActor @Test func aReasonThatDoesNotNameTheAccountGivesNothing() async {
+        #expect(OwnerResetConfirmation.namesAccount("Reset of vitalstream.test (ada) is confirmed", "vitalstream.test (ada)"))
+        #expect(!OwnerResetConfirmation.namesAccount("Reset is confirmed", "vitalstream.test (ada)"))
+        #expect(!OwnerResetConfirmation.namesAccount("Reset is confirmed", " "))
         #expect(await OwnerResetConfirmation.afterOwnerAuthentication(
-            userId: account.user, reason: "reset", authenticator: owner, now: { at }) == nil)
-        owner.allows = true
-        let confirmed = try #require(await OwnerResetConfirmation.afterOwnerAuthentication(
-            userId: account.user, reason: "reset", authenticator: owner, now: { at }))
-        #expect(confirmed.covers(account.user, nowMs: nowMs))
-        #expect(!confirmed.covers(UUID(), nowMs: nowMs))
+            userId: account.user, accountName: "vitalstream.test (ada)", reason: "Reset is confirmed") == nil)
     }
 
     private var proof: NoServerManifest {

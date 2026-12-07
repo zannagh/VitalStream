@@ -17,10 +17,13 @@ struct NoServerManifestTests {
     }
 
     @Test func theSignedAnswerToThisChallengeProvesIt() throws {
-        let proof = try NoServerManifest(answer: try answer(), challenge: challenge, userId: user, pairing: try pairing(), now: now)
+        let proof = try NoServerManifest(
+            answer: try answer(), challenge: challenge, userId: user, pairing: try pairing(), now: now)
         #expect(proof.userId == user)
         let late = now.addingTimeInterval(NoManifestStatement.maxAge)
-        #expect(try NoServerManifest(answer: try answer(), challenge: challenge, userId: user, pairing: try pairing(), now: late).userId == user)
+        let later = try NoServerManifest(
+            answer: try answer(), challenge: challenge, userId: user, pairing: try pairing(), now: late)
+        #expect(later.userId == user)
         #expect(challenge.count == 32)
         #expect(NoServerManifest.challenge() != challenge)
     }

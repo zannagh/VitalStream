@@ -64,6 +64,9 @@ public static class Vs1Suite
     /// <summary>Label of the old identity key's signature over a key change in a phone-signed manifest.</summary>
     public const string KeyChangeLabel = "key-change";
 
+    /// <summary>Label of the pinned phone's upload key's co-signature over a routine rotation, followed by its version.</summary>
+    public const string KeyCoSignLabel = "key-cosign";
+
     /// <summary>Label of a private key the phone sealed under its root key.</summary>
     public const string KeySealLabel = "key-seal";
 

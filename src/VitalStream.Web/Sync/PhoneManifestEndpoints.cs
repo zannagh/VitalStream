@@ -28,9 +28,9 @@ public static class PhoneManifestEndpoints
     /// The newest phone-signed manifest with the queue-signing key's freshness statement, once the account has one and the
     /// anchor vouches for it; before that, the signed "no manifest" answer, only when the database holds no manifest and the
     /// anchor agrees (<see cref="ManifestAnchors.HoldsNoManifest"/>). 503 whenever the anchor does not vouch for what the
-    /// database holds. An account that still has server-made keys gets 409: moving it comes with the recovery path. The
-    /// "no manifest" answer signs the phone's <paramref name="challenge"/> (32 bytes, base64url), so it cannot be replayed:
-    /// without one, or with a malformed one, 400.
+    /// database holds. An account that still has server-made keys gets 409: moving it comes with the recovery path. Every
+    /// request carries the phone's <paramref name="challenge"/> (32 bytes, base64url), which the "no manifest" answer signs,
+    /// so it cannot be replayed; without one, or with a malformed one, 400 before anything is read.
     /// </summary>
     private static async Task<IResult> GetAsync(
         string? challenge,
@@ -43,14 +43,15 @@ public static class PhoneManifestEndpoints
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var nonce = Challenge(challenge);
-        if (challenge is not null && nonce is null)
+        if (Challenge(challenge) is not { } nonce)
         {
             return Results.BadRequest();
         }
 
         await using var context = contexts.For(caller.UserId);
-        var account = await context.Users.Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin }).SingleAsync(cancellationToken);
+        var account = await context.Users
+            .Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin })
+            .SingleAsync(cancellationToken);
         if (account.KeyAuthority != KeyAuthority.Phone || account.Manifest is not null)
         {
             return account.KeyAuthority != KeyAuthority.Phone ? Results.NotFound() : Results.Conflict();
@@ -69,13 +70,11 @@ public static class PhoneManifestEndpoints
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        return nonce is null
-            ? Results.BadRequest()
-            : Results.Ok(new PhoneManifestView(
-                null,
-                issuedAt,
-                NoManifestStatement.Sign(instance.QueueSigningKey, caller.UserId, issuedAt, nonce),
-                instance.QueueSigningPublicKey));
+        return Results.Ok(new PhoneManifestView(
+            null,
+            issuedAt,
+            NoManifestStatement.Sign(instance.QueueSigningKey, caller.UserId, issuedAt, nonce),
+            instance.QueueSigningPublicKey));
     }
 
     // The phone's challenge: exactly 32 bytes in base64url without padding; null when absent or anything else.

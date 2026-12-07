@@ -24,7 +24,12 @@ public sealed class RecoveryVerifierVectorTests
         }
 
         Assert.Equal(entries.Count, entries.Select(e => e.Text("verifier")).Distinct().Count());
-        Assert.False(RecoveryVerifier.Matches(entries[0].Hex("code"), Guid.Parse(entries[0].Text("user_id")), Guid.NewGuid(), entries[0].Hex("verifier")));
+        var first = entries[0];
+        Assert.False(RecoveryVerifier.Matches(
+            first.Hex("code"),
+            Guid.Parse(first.Text("user_id")),
+            Guid.NewGuid(),
+            first.Hex("verifier")));
     }
 
     [Fact]

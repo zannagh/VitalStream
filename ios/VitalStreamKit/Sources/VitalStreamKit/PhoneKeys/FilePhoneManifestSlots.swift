@@ -23,9 +23,12 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
     /// The store on this phone: slots sealed to its Secure Enclave key, whose key file lives in `folder` too
     /// (`PhoneSlotSealer.secureEnclave(slotFolder:protectedDataAvailable:nowMs:)`).
     /// The folder is made and left out of backups before anything, the key file too, is written into it.
-    static func onThisPhone(folder: URL, protectedDataAvailable: Bool, now: SlotKeyMoment = .now()) throws -> FilePhoneManifestSlots {
+    static func onThisPhone(
+        folder: URL, protectedDataAvailable: Bool, now: SlotKeyMoment = .now()
+    ) throws -> FilePhoneManifestSlots {
         try prepare(folder)
-        let sealer = try PhoneSlotSealer.secureEnclave(slotFolder: folder, protectedDataAvailable: protectedDataAvailable, now: now)
+        let sealer = try PhoneSlotSealer.secureEnclave(
+            slotFolder: folder, protectedDataAvailable: protectedDataAvailable, now: now)
         return try FilePhoneManifestSlots(folder: folder, sealer: sealer)
     }
 

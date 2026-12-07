@@ -38,16 +38,20 @@ check("first use of a new account", "ok", m1, first_use=first())
 check("first use of a later manifest", "ok", m4, first_use=first(IK2, 2, 4))
 check("next manifest", "ok", m2, mem(m1), pin=PIN1)
 check("the identical manifest again", "ok", m2, "same", pin=PIN2)
-check("identity rotated", "rotated", m3, mem(m1, m2), pin=PIN2)
+check("identity rotated, co-signed by the pinned phone", "rotated", make(**P3, cosign_key=UPLOAD), mem(m1, m2), pin=PIN2)
+check("rotation keeping the phone id with new keys, not co-signed", "confirm", m3, mem(m1, m2), pin=PIN2)
 check("identity rotated for cause", "confirm", m3c, mem(m1, m2), pin=PIN2)
 NEW_PHONE = uuid.UUID("00000000-0000-4000-8000-0000000000ab")
-check("rotation that names another phone", "confirm",
-      make(**{**P3, "phones": [(NEW_PHONE, xpub(0x9B), pub(ed(0x7B)))], "signer": NEW_PHONE}), mem(m1, m2), pin=PIN2)
+OTHER_PHONE = {**P3, "phones": [(NEW_PHONE, xpub(0x9B), pub(ed(0x7B)))], "signer": NEW_PHONE}
+check("rotation that names another phone, not co-signed", "confirm", make(**OTHER_PHONE), mem(m1, m2), pin=PIN2)
+check("rotation that names another phone, co-signed by the pinned phone", "rotated", make(**OTHER_PHONE, cosign_key=UPLOAD),
+      mem(m1, m2), pin=PIN2)
 check("next manifest of the new key epoch", "ok", m4, mem(m1, m2, m3), pin=PIN3)
 check("handover from server keys", "confirm", h, OLD_MEMORY, v1_pin=V1PIN)
 check("a group left out, then listed again unchanged", "ok",
       make(**step(m2_without, counter=3, at=P2["at"], change=NONE)), mem(m1, m2_without), pin=PINW)
-check("rotation that leaves a group out", "rotated", m3w, mem(m1, m2), pin=PIN2)
+check("rotation that leaves a group out", "rotated", make(**{**P3, "groups": groups(0xD0, 3)[1:]}, cosign_key=UPLOAD),
+      mem(m1, m2), pin=PIN2)
 check("signed one day ahead of the clock", "ok", make(at=NOW * 1000 + DAY), first_use=first())
 # Versions and domain separation.
 bad("version 3", "unknown_version", make(version=3))
@@ -90,6 +94,14 @@ bad("rotation keeps the key epoch", "broken_chain", make(**{**P3, "epoch": 2}),
     pin={**PIN2, "key_epoch": "2"})
 bad("rotation from a key that is not pinned", "broken_chain", make(**{**P3, "old": IK3}), pin=PIN2)
 bad("handover against a new pin", "broken_chain", make(**{**P3, "change": HANDOVER}), pin=PIN2)
+# Co-signature of the pinned phone.
+bad("rotation co-signed by the new phone's upload key", "bad_cosignature", make(**P3, cosign_key=ed(0x78)), pin=PIN2)
+bad("rotation co-signed by the identity key", "bad_cosignature", make(**P3, cosign_key=IK2), pin=PIN2)
+bad("co-signature over another manifest", "bad_cosignature", make(**P3, cosign_body=b"other"), pin=PIN2)
+bad("co-signature signed without its label", "bad_cosignature", make(**P3, cosign=UPLOAD.sign(sha(b"x"))), pin=PIN2)
+bad("co-signature on a change without a key change", "malformed", make(**P2, cosign_key=UPLOAD), pin=PIN1)
+bad("co-signature on a change for cause", "malformed", make(**{**P3, "change": FOR_CAUSE}, cosign_key=UPLOAD), pin=PIN2)
+bad("co-signature one byte short", "malformed", make(**P3, cosign=bytes(63)), pin=PIN2)
 # Cross-signature.
 for label, over in {"made by the new key": {"cross_key": IK2}, "for another account": {"cross_fields": {**BASE, **P3, "user": OTHER}},
                     "for another key epoch": {"cross_fields": {**BASE, **P3, "epoch": 3}},

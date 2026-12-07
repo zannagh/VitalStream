@@ -44,6 +44,11 @@ def flat(rows):
     return canon(*[f for row in rows for f in row])
 
 
+def cosign_message(body):
+    """What the pinned phone's upload key signs to agree to a routine rotation."""
+    return canon("VS1", "key-cosign", 2, sha(body))
+
+
 def change_message(f, ik_pub):
     return canon("VS1", "key-change", 2, f["user"], pub(f["old"]), ik_pub, f["epoch"], f["change"], f["prev"])
 
@@ -65,6 +70,8 @@ def make(**over):
         fields[index] = raw
     body = canon(*fields) + f.get("tail", b"")
     signed = canon(body, f.get("signer_key", f["ik"]).sign(body))
+    if {"cosign_key", "cosign", "cosign_body"} & f.keys():
+        signed += canon(f.get("cosign", f.get("cosign_key", UPLOAD).sign(cosign_message(f.get("cosign_body", body)))))
     MADE[signed] = f
     return signed
 

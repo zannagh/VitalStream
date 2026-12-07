@@ -18,7 +18,7 @@ public enum PhoneManifestVerifier {
             return PhoneManifestCheck(manifest: manifest, outcome: .accepted, pin: pin)
         }
         let verified = try PhoneManifestSteps.next(signed, after: pin, now: now)
-        return PhoneManifestCheck(manifest: manifest, outcome: outcome(of: manifest, after: pin), pin: verified.pin)
+        return PhoneManifestCheck(manifest: manifest, outcome: try outcome(of: signed, after: pin), pin: verified.pin)
     }
 
     /// Checks the one step from server keys to phone keys. The server held the old identity key, so its signature alone
@@ -28,13 +28,36 @@ public enum PhoneManifestVerifier {
         return PhoneManifestCheck(manifest: verified.manifest, outcome: .needsConfirmation, pin: verified.pin)
     }
 
-    /// A routine rotation is only told to the owner, unless it names another phone: someone holding the identity key could
-    /// move the account to their own phone that way, so the owner must confirm it, as for a change for cause.
-    private static func outcome(of manifest: PhoneManifest, after pin: PhoneManifestPin) -> ManifestOutcome {
-        switch manifest.change {
-        case .none: .accepted
-        case .rotation: manifest.phones.first?.phoneId == pin.phone.phoneId ? .identityRotated : .needsConfirmation
-        case .genesis, .handover, .rotationForCause, .timeCorrection: .needsConfirmation
+    /// What the pinned phone's upload key signs to agree to a routine rotation:
+    /// `canon("VS1", "key-cosign", 2, SHA-256(body))`. The body names the account.
+    static func coSignMessage(body: Data) throws -> Data {
+        try CanonWriter.encode { writer in
+            try writer.add(VS1.name)
+            try writer.add(VS1.keyCoSignLabel)
+            try writer.add(PhoneManifest.version)
+            try writer.add(PhoneManifestSteps.hash(body))
+        }
+    }
+
+    /// A routine rotation is only told to the owner when the pinned phone's upload key co-signed it: the current phone
+    /// agrees. Without that, someone holding the identity key could move the account to keys of their own, also under the
+    /// pinned phone's id, so the owner must confirm it, as for a change for cause. A co-signature that does not verify is
+    /// refused.
+    private static func outcome(of signed: Data, after pin: PhoneManifestPin) throws -> ManifestOutcome {
+        let parsed = try SignedPhoneManifest(parsing: signed)
+        switch parsed.manifest.change {
+        case .none:
+            return .accepted
+        case .rotation where parsed.coSignature.isEmpty:
+            return .needsConfirmation
+        case .rotation:
+            let message = try coSignMessage(body: parsed.body)
+            guard Ed25519Signature.isValid(parsed.coSignature, of: message, publicKey: pin.phone.uploadKey) else {
+                throw PhoneManifestRefusal.badCoSignature
+            }
+            return .identityRotated
+        case .genesis, .handover, .rotationForCause, .timeCorrection:
+            return .needsConfirmation
         }
     }
 }

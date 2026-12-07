@@ -32,7 +32,8 @@ def xpub_of(private):
 
 
 # Every epoch of every group the server held; the newest of each is what its last manifest lists.
-GROUPS = [("activity", 1, x(0x40)), ("activity", 2, x(0x41)), ("sleep", 1, x(0x42)), ("vitals", 1, x(0x43)), ("vitals", 2, x(0x44))]
+GROUPS = [("activity", 1, x(0x40)), ("activity", 2, x(0x41)), ("sleep", 1, x(0x42)),
+          ("vitals", 1, x(0x43)), ("vitals", 2, x(0x44))]
 CURRENT = [("activity", 2, xpub_of(x(0x41))), ("sleep", 1, xpub_of(x(0x42))), ("vitals", 2, xpub_of(x(0x44)))]
 
 
@@ -45,7 +46,8 @@ def payload(identity=IDENTITY, groups=GROUPS, tail=b""):
 
 
 def sealed(plain=None, recipient=PHONE_KEY, **context):
-    enc, ciphertext = seal(recipient.public_key().public_bytes_raw(), info(**context), payload() if plain is None else plain, EPHEMERAL)
+    plain = payload() if plain is None else plain
+    enc, ciphertext = seal(recipient.public_key().public_bytes_raw(), info(**context), plain, EPHEMERAL)
     return {"enc": enc.hex(), "ciphertext": ciphertext.hex()}
 
 
@@ -77,7 +79,8 @@ REFUSED = [
     refused("identity key that is not the pinned one", "identity_mismatch", sealed(payload(identity=seed(0x20)))),
     refused("a listed group missing", "group_mismatch", sealed(payload(groups=GROUPS[:2] + GROUPS[3:]))),
     refused("a listed group with another key", "group_mismatch", sealed(payload(groups=[*GROUPS[:4], ("vitals", 2, x(0x46))]))),
-    refused("a group epoch newer than the manifest's", "group_mismatch", sealed(payload(groups=[*GROUPS, ("vitals", 3, x(0x47))]))),
+    refused("a group epoch newer than the manifest's", "group_mismatch",
+            sealed(payload(groups=[*GROUPS, ("vitals", 3, x(0x47))]))),
     refused("a group the manifest does not list", "group_mismatch", sealed(payload(groups=[*GROUPS, ("workouts", 1, x(0x48))]))),
 ]
 

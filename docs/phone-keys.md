@@ -44,7 +44,10 @@ The fingerprint of a phone-held IK uses the role `phone-ik`, so it never matches
 
 ## Manifest, version 2
 
-`signed = canon(body, signature)`; the signature is Ed25519 by the IK over `body`. `body` is `canon` of:
+`signed = canon(body, signature)`; the signature is Ed25519 by the IK over `body`. A routine rotation (change 3) may
+add a third field, the pinned phone's co-signature: `canon(body, signature, co-signature)`, the co-signature Ed25519 by
+the upload key of the phone the pin lists, over `canon("VS1", "key-cosign", 2, SHA-256(body))`. Any other change with a
+third field is malformed. `body` is `canon` of:
 
 | # | Field | Bytes | Rule |
 |---|---|---|---|
@@ -74,7 +77,7 @@ not of small order. No signing key and no sealing key may appear twice.
 | 0 | Same IK and key epoch | nobody |
 | 1 | First manifest; key epoch 1, counter 1 | first use |
 | 2 | Handover from server keys | always the owner |
-| 3 | Routine change of all keys | nobody, the owner is told; the owner if it names another phone |
+| 3 | Routine change of all keys | nobody when the pinned phone co-signed it, the owner is told; otherwise the owner |
 | 4 | Change because a key may have leaked, or recovery | the owner |
 | 5 | Time correction: same content, earlier time | the owner |
 
@@ -90,6 +93,12 @@ Both languages check in this order and give the same reason for a refusal:
 3. Time: at most one day ahead.
 4. IK signature, then the old IK's signature.
 5. The rules below.
+6. For change 3 against a pin: a co-signature must be the pinned phone's upload key's (`bad_cosignature`); without one,
+   the owner must confirm.
+
+**Change 3 needs the current phone or the owner.** A change 3 brings new phone keys, and the phone's id may stay, so
+neither the id nor the new keys say the current phone agreed. Only the pinned phone's upload key can say that, by
+co-signing. Without it, every device asks the owner, as for a change for cause.
 
 **Against a pin.** The identical manifest is accepted again. Otherwise the counter must be exactly one higher, field 8
 must be the pin's hash, and time must not go back. With change 0 the IK and key epoch stay. With changes 3 and 4 the pinned
@@ -234,6 +243,9 @@ instead of signing a correction no device would accept.
 
 ### Known limits
 
+- **A stolen IK together with the phone's upload key can move the account.** With both it can co-sign a change 3 to
+  keys of its own, and devices only tell the owner. A stolen IK alone needs the owner's confirmation on every device.
+
 - **The app does not use the slot store yet.** Building the proof, setting a slot aside after a reset and the
   never-opens rule exist in VitalStreamKit; the screens that ask the owner come with the move and recovery flows.
 - **A key that never opens leaves its file in place.** `slotKeyLost` says so; making a new key is part of recovery.
@@ -296,6 +308,24 @@ open (`unreadable`), breaks the layout (`malformed`), carries another identity k
 (`identityMismatch`), or whose newest key of a group is not exactly what the last server manifest lists, or that holds
 another group (`groupMismatch`). Older epochs are taken as they are; the move's test read checks them. The identity key
 handed over is the one whose `key-change` signature the change 2 manifest carries.
+
+### What the move must do (checklist for the server's move)
+
+- Start only from the owner on the web: a fresh passkey sign-in, the passphrase within 10 minutes, the typed words. The
+  move code (128 bits, 15 minutes) is used once.
+- `RecordPhoneMove` notes the move in the anchor, bound to the committed server manifest's counter and hash, only while
+  nothing is proposed. The handoff is sealed with the keys of that manifest only.
+- The change 2 manifest is checked against the last server manifest (`VerifyHandover`) and taken as the first phone head
+  only when it names that counter and hash.
+- One transaction stores the manifest, the pin and the seals, sets `key_authority = Phone` and marks the server manifest
+  superseded. The anchor records the move once the phone head is committed, for good: no server-format proposal is taken
+  for the account again, and `GET /sync/v1/manifest` answers 410.
+- **The old keys go.** Once the move is confirmed, the server erases the old identity key's seed and every group's
+  private key from the live database (the wrapped identity key and the wrapped group keys; their public keys stay, so
+  old data and old wraps still name them) and drops them from memory, and the anchor records the erasure with the move.
+  The wraps that let API keys and webhooks read old data are kept 14 days for a backup restore (below), then deleted.
+  The backup taken before the move is the only copy of the old private keys.
+- API keys and webhooks are paused, not deleted, and management keys revoked, until re-approval on the phone.
 
 ## RK on the phone (next step, not built here)
 

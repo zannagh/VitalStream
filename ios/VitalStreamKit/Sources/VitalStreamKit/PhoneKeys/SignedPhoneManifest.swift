@@ -5,16 +5,20 @@ struct SignedPhoneManifest {
     let manifest: PhoneManifest
     let body: Data
     let signature: Data
+    /// The pinned phone's upload key's agreement to a routine rotation (change 3); empty when there is none.
+    let coSignature: Data
 
-    /// Parses and validates the structure. Signatures are checked by `PhoneManifestVerifier`.
+    /// Parses and validates the structure: `canon(body, signature)`, or `canon(body, signature, co-signature)` for a
+    /// routine rotation only. Signatures are checked by `PhoneManifestVerifier`.
     init(parsing signed: Data) throws {
         do {
             var outer = CanonReader(signed)
             body = try outer.readField()
             signature = try outer.readField(length: Ed25519Signature.signatureSize)
+            coSignature = outer.isAtEnd ? Data() : try outer.readField(length: Ed25519Signature.signatureSize)
             try outer.ensureEnd()
             manifest = try Self.decode(body)
-            guard try manifest.body() == body else {
+            guard try manifest.body() == body, coSignature.isEmpty || manifest.change == .rotation else {
                 throw PhoneManifestRefusal.malformed
             }
         } catch is VS1Error {

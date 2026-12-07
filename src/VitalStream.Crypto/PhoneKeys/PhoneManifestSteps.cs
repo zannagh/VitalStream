@@ -99,7 +99,7 @@ internal static class PhoneManifestSteps
     public static PhoneManifest VerifySignatures(byte[] signed, Guid userId, DateTimeOffset? now)
     {
         ArgumentNullException.ThrowIfNull(signed);
-        var (manifest, body, signature) = PhoneManifestCodec.Parse(signed);
+        var (manifest, body, signature, _) = PhoneManifestCodec.Parse(signed);
         Require(manifest.UserId == userId, PhoneManifestRefusal.WrongUser);
         Require(
             now is null || manifest.SignedAtMs <= (now.Value + PhoneManifestVerifier.MaxClockLead).ToUnixTimeMilliseconds(),

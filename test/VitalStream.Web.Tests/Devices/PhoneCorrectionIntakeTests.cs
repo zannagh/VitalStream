@@ -38,7 +38,7 @@ public sealed class PhoneCorrectionIntakeTests
         await AssertHeadAsync(await PostAsync(phone, genesis, future, later, correction), 4, correction);
         await AssertHeadAsync(await PostAsync(phone, future, later, correction), 4, correction);
 
-        var view = await (await phone.GetAsync(Path)).Content.ReadFromJsonAsync<JsonElement>();
+        var view = await (await phone.GetAsync(ManifestRead)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(correction, view.GetProperty("manifest").GetBytesFromBase64());
         await using var context = host.Contexts.For(userId);
         Assert.Equal([1L, 2L, 3L, 4L], await context.PhoneManifests.OrderBy(r => r.Counter).Select(r => r.Counter).ToListAsync());

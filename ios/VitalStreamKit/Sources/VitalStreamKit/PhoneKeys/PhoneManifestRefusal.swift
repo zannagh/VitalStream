@@ -34,4 +34,6 @@ public enum PhoneManifestRefusal: String, Error, Equatable, Sendable {
     case badCorrection = "bad_correction"
     /// More future-dated manifests than one correction may repair.
     case runTooLong = "run_too_long"
+    /// A routine rotation's co-signature is not the pinned phone's upload key's.
+    case badCoSignature = "bad_cosignature"
 }

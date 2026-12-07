@@ -18,7 +18,10 @@ public sealed class KeyHandoffVectorTests
     {
         var context = Context();
         using var phone = Key.Import(KeyAgreementAlgorithm.X25519, Vectors.Hex("phone_private_key"), KeyBlobFormat.RawPrivateKey);
-        using var ephemeral = Key.Import(KeyAgreementAlgorithm.X25519, Vectors.Hex("ephemeral_private_key"), KeyBlobFormat.RawPrivateKey);
+        using var ephemeral = Key.Import(
+            KeyAgreementAlgorithm.X25519,
+            Vectors.Hex("ephemeral_private_key"),
+            KeyBlobFormat.RawPrivateKey);
         var sealedVector = Vectors.GetProperty("sealed");
 
         var sealedHandoff = KeyHandoff.Seal(phone.PublicKey, context, Vectors.Hex("identity_seed"), Groups(), ephemeral);
@@ -33,7 +36,10 @@ public sealed class KeyHandoffVectorTests
     [Fact]
     public void HandedOverIdentity_IsTheKeyThatSignsTheHandover()
     {
-        var handover = VectorFile.Load("vs1/phone-manifest.json").GetProperty("manifests").EnumerateArray().Single(m => m.Text("name") == "handover");
+        var handover = VectorFile.Load("vs1/phone-manifest.json")
+            .GetProperty("manifests")
+            .EnumerateArray()
+            .Single(m => m.Text("name") == "handover");
         var oldManifest = VectorFile.Load("vs1/manifest.json").GetProperty("manifests")[0];
 
         Assert.Equal(handover.Hex("previous_identity_seed"), Vectors.Hex("identity_seed"));
@@ -50,8 +56,10 @@ public sealed class KeyHandoffVectorTests
 
         Assert.Throws<ArgumentException>(() => KeyHandoff.Seal(phone.PublicKey, Context(), seed, [groups[2], groups[0]]));
         Assert.Throws<ArgumentException>(() => KeyHandoff.Seal(phone.PublicKey, Context(), seed, [groups[0], groups[0]]));
-        Assert.Throws<ArgumentException>(() => KeyHandoff.Seal(phone.PublicKey, Context(), seed, [groups[0] with { GroupEpoch = 0 }]));
-        Assert.Throws<ArgumentException>(() => KeyHandoff.Seal(phone.PublicKey, Context(), seed, [groups[0] with { PrivateKey = new byte[31] }]));
+        var epochZero = groups[0] with { GroupEpoch = 0 };
+        var shortKey = groups[0] with { PrivateKey = new byte[31] };
+        Assert.Throws<ArgumentException>(() => KeyHandoff.Seal(phone.PublicKey, Context(), seed, [epochZero]));
+        Assert.Throws<ArgumentException>(() => KeyHandoff.Seal(phone.PublicKey, Context(), seed, [shortKey]));
         Assert.Throws<ArgumentException>(() => KeyHandoff.Seal(phone.PublicKey, Context(), seed[..31], groups));
     }
 

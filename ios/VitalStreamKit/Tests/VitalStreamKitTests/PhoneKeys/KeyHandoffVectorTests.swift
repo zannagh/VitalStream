@@ -46,7 +46,9 @@ struct KeyHandoffVectorTests {
             context: try context(),
             pinnedIdentityKey: try vector["identity_public_key"].hex,
             currentGroups: try vector["current_groups"].array.map { row in
-                ManifestGroupKey(group: try row["group"].string, groupEpoch: try row["group_epoch"].int64, publicKey: try row["public_key"].hex)
+                ManifestGroupKey(
+                    group: try row["group"].string, groupEpoch: try row["group_epoch"].int64,
+                    publicKey: try row["public_key"].hex)
             })
     }
 

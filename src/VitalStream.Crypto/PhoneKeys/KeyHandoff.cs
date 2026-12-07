@@ -19,7 +19,9 @@ public static class KeyHandoff
     private const int KeySize = 32;
 
     /// <summary>Seals the handoff to <paramref name="phoneKey"/>.</summary>
-    /// <exception cref="ArgumentException">A key is not 32 bytes, an epoch is below 1, or the groups are not in order.</exception>
+    /// <exception cref="ArgumentException">
+    /// A key is not 32 bytes, an epoch is below 1, or the groups are not in order.
+    /// </exception>
     public static HpkeSealed Seal(
         PublicKey phoneKey,
         KeyHandoffContext context,
@@ -54,7 +56,9 @@ public static class KeyHandoff
             var ordered = previous is null || Order(previous, group) < 0;
             if (!ordered || group.GroupEpoch < 1 || group.PrivateKey.Length != KeySize || group.Group.Length == 0)
             {
-                throw new ArgumentException("Group keys must be 32 bytes, epochs at least 1, in order, nothing twice.", nameof(groups));
+                throw new ArgumentException(
+                    "Group keys must be 32 bytes, epochs at least 1, in order, nothing twice.",
+                    nameof(groups));
             }
 
             list.Add(group.Group).Add(group.GroupEpoch).Add(group.PrivateKey);
