@@ -24,8 +24,10 @@ final class PhoneRecoveryFlowTests {
         let server = FakeRecoveryServer(answer: try answer(moved))
         let flow = PhoneRecoveryFlow(device: server)
         let prepared = try await flow.prepare(
-            code: moved.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId, now: FakeSyncServer.now)
-        let slots = FakeManifestSlots([FakeSyncServer.userId: PhoneManifestSlot(base: .confirmed(prepared.opened.pin))])
+            code: moved.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId,
+            minKeyEpoch: moved.plan.manifest.keyEpoch, minCounter: moved.plan.manifest.counter, now: FakeSyncServer.now)
+        #expect(prepared.kitKeyEpoch == moved.plan.manifest.keyEpoch + 1)
+        let slots = FakeManifestSlots([FakeSyncServer.userId: PhoneManifestSlot(base: .confirmed(prepared.oldPin))])
         let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
         try FilePhoneManifestSlots.prepare(folder.url)
 
@@ -39,7 +41,7 @@ final class PhoneRecoveryFlowTests {
         let sent = try #require(server.requests.withLock { $0.first })
         let body = try Self.object(sent)
         let manifest = try Self.bytes(body["manifest"])
-        let check = try PhoneManifestVerifier.verify(manifest, against: prepared.opened.pin, now: FakeSyncServer.now)
+        let check = try PhoneManifestVerifier.verify(manifest, against: prepared.oldPin, now: FakeSyncServer.now)
         #expect(check.manifest.change == .rotationForCause)
         #expect(check.manifest.phones.map(\.phoneId) == [phoneId])
         let code = moved.plan.keys.recoveryCode.key.withUnsafeBytes { Data($0) }
@@ -51,10 +53,35 @@ final class PhoneRecoveryFlowTests {
         let files = try folder.store()
         try PhoneRecoveryFlow.startSlot(prepared, in: files)
         try files.update(FakeSyncServer.userId) { $0.unconfirmed = [manifest] }
+        // Until the server carries it out: no manifest for this phone, then another one (the request was overtaken).
+        #expect(try await !flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
+        server.head.withLock { $0 = Data(SHA256.hash(data: moved.signed)) }
         #expect(try await !flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         #expect(try await flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
         #expect(try await flow.cancel())
+    }
+
+    @Test func withoutTheKitsNumbers_OrWithAManifestOlderThanThem_TheRecoveryIsRefused() async throws {
+        let moved = try await move()
+        let flow = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(moved)))
+        let code = moved.plan.keys.recoveryCode
+        let epoch = moved.plan.manifest.keyEpoch
+        let counter = moved.plan.manifest.counter
+        await #expect(throws: PhoneRecoveryRefusal.kitNumbersMissing) {
+            _ = try await flow.prepare(
+                code: code, userId: FakeSyncServer.userId, phoneId: phoneId, minKeyEpoch: 0, minCounter: 0, now: FakeSyncServer.now)
+        }
+        await #expect(throws: PhoneManifestRefusal.rollback) {
+            _ = try await flow.prepare(
+                code: code, userId: FakeSyncServer.userId, phoneId: phoneId, minKeyEpoch: epoch, minCounter: counter + 1,
+                now: FakeSyncServer.now)
+        }
+        await #expect(throws: PhoneManifestRefusal.rollback) {
+            _ = try await flow.prepare(
+                code: code, userId: FakeSyncServer.userId, phoneId: phoneId, minKeyEpoch: epoch + 1, minCounter: counter,
+                now: FakeSyncServer.now)
+        }
     }
 
     @Test func aWrongCode_ASwappedManifest_OrAKeyThatDoesNotFit_StopBeforeAnythingIsMade() async throws {
@@ -63,11 +90,13 @@ final class PhoneRecoveryFlowTests {
         await #expect(throws: PhoneRecoveryRefusal.wrongCode) {
             _ = try await flow.prepare(
                 code: try RecoveryCode(bytes: Data(repeating: 1, count: RecoveryCode.size)), userId: FakeSyncServer.userId,
-                phoneId: phoneId, now: FakeSyncServer.now)
+                phoneId: phoneId, minKeyEpoch: 1, minCounter: 1,
+                now: FakeSyncServer.now)
         }
         await #expect(throws: PhoneRecoveryRefusal.notTheAccountsSeal) {
             _ = try await flow.prepare(
-                code: moved.plan.keys.recoveryCode, userId: UUID(), phoneId: phoneId, now: FakeSyncServer.now)
+                code: moved.plan.keys.recoveryCode, userId: UUID(), phoneId: phoneId, minKeyEpoch: 1, minCounter: 1,
+                now: FakeSyncServer.now)
         }
         var seals = moved.plan.seals
         let first = seals[0]
@@ -76,7 +105,8 @@ final class PhoneRecoveryFlowTests {
         let damaged = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(moved, seals: seals)))
         await #expect(throws: PhoneRecoveryRefusal.keysDoNotFit) {
             _ = try await damaged.prepare(
-                code: moved.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId, now: FakeSyncServer.now)
+                code: moved.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId, minKeyEpoch: 1, minCounter: 1,
+                now: FakeSyncServer.now)
         }
     }
 

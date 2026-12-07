@@ -51,6 +51,9 @@ public sealed class PhoneRecoveryTests
             Assert.True(seals.Count > moved.Change2.Manifest.Groups.Count);
         }
 
+        // The pinned phone may read it too (to check its own kit); any other device gets 403.
+        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync("/sync/v1/recovery")).StatusCode);
+
         var challenge = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         Assert.Equal(HttpStatusCode.OK, (await recovery.GetAsync($"/sync/v1/phone-manifest?challenge={challenge}")).StatusCode);
         using (var chain = await recovery.GetAsync("/sync/v1/phone-manifest/chain?after=0"))
