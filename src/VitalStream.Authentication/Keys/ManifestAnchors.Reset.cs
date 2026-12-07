@@ -179,6 +179,7 @@ public sealed partial class ManifestAnchors
         entry.PhoneCommitted = null;
         entry.PhonePending.Clear();
         entry.PhoneOptInAt = null;
+        (entry.PhoneMove, entry.MovedAtCounter, entry.MovedAt) = (null, null, null);
     }
 
     private static long Micros(DateTimeOffset time) => (time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) / 10;

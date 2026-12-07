@@ -133,6 +133,12 @@ public sealed partial class ManifestAnchors
 
         entry.PhonePending.RemoveAll(p => p.Counter <= entry.PhoneCommitted.Counter);
 
+        // The move's change 2 committed: the account moved for good, and its old private keys went in that transaction.
+        if (entry.PhoneMove is { Proposed: { } moved } move && SamePhone(entry.PhoneCommitted, moved))
+        {
+            (entry.MovedAtCounter, entry.MovedAt, entry.PhoneMove) = (move.Counter, move.ProposedAt, null);
+        }
+
         // A committed phone-signed manifest ends a reset's "no manifest" for good. While one is only proposed, it holds that
         // answer back by itself, and the record stays so the same genesis can be proposed again.
         entry.KeysGoneAtCounter = null;

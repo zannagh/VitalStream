@@ -84,11 +84,13 @@ public sealed class UnlockedKeys : IDisposable
     }
 
     /// <summary>
-    /// Whether these are the account's current keys: same key epoch and identity key as <paramref name="user"/>. Keys a
-    /// session opened before a rotation, recovery or reset are stale and must not be used to change anything.
+    /// Whether these are the account's current keys: same key epoch and identity key as <paramref name="user"/>, whose keys
+    /// the server still holds. Keys a session opened before a rotation, recovery, reset or the move to phone keys are stale
+    /// and must not be used to change anything.
     /// </summary>
     public bool AreCurrentFor(User user) =>
-        user.KeyEpoch == KeyEpoch && user.IdentityPublicKey is not null && user.IdentityPublicKey.AsSpan().SequenceEqual(IdentityPublicKey);
+        user.KeyAuthority == KeyAuthority.Server && user.KeyEpoch == KeyEpoch && user.IdentityPublicKey is not null
+        && user.IdentityPublicKey.AsSpan().SequenceEqual(IdentityPublicKey);
 
     /// <summary>Takes over a group key made by a rotation in this session; it becomes the group's newest key.</summary>
     public void Add(TypeGroup group, int epoch, Key key)

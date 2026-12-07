@@ -86,6 +86,20 @@ public sealed class AnchorEntry
     /// </summary>
     public HashSet<Guid> LeakedManagementKeys { get; set; } = [];
 
+    /// <summary>Gets or sets the move to phone keys the owner started, until it is done or ends; null when none.</summary>
+    public PhoneMoveAnchor? PhoneMove { get; set; }
+
+    /// <summary>
+    /// Gets or sets the counter of the last server manifest when the account moved to phone keys; null while it has not.
+    /// Kept for good (only a reset clears it): no server-format manifest is anchored or vouched for again, and
+    /// <c>GET /sync/v1/manifest</c> answers 410. The move's transaction also erased the old identity seed and every group's
+    /// private key from the database, so this mark records that they are gone.
+    /// </summary>
+    public long? MovedAtCounter { get; set; }
+
+    /// <summary>Gets or sets when the move's change 2 was proposed, for the moved mark.</summary>
+    public DateTimeOffset? MovedAt { get; set; }
+
     /// <summary>
     /// Gets or sets when the account was deleted, on a tombstone only: an entry kept under a key derived from the account
     /// id (<see cref="ManifestAnchors.TombstoneKey"/>) that holds nothing else.
