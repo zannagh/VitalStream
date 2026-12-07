@@ -10,5 +10,11 @@
     {"name": "code one byte short", "code": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2", "user_id": "00000000-0000-4000-8000-000000000001", "recovery_id": "00000000-0000-4000-8000-0000000000e7"},
     {"name": "code one byte long", "code": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d300", "user_id": "00000000-0000-4000-8000-000000000001", "recovery_id": "00000000-0000-4000-8000-0000000000e7"},
     {"name": "no code", "code": "", "user_id": "00000000-0000-4000-8000-000000000001", "recovery_id": "00000000-0000-4000-8000-0000000000e7"}
+  ],
+  "proof_description": "A recovering phone's proof that it holds the code, bound to its change 4: HMAC-SHA256(key = the verifier, canon(\"VS1\", \"recovery-proof\", 2, user_id, recovery_id, SHA-256(manifest))). The code never leaves the phone; the server checks the proof with the verifier it keeps.",
+  "proofs": [
+    {"name": "a change 4", "code": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3", "user_id": "00000000-0000-4000-8000-000000000001", "recovery_id": "00000000-0000-4000-8000-0000000000e7", "manifest": "73796e746865746963206368616e67652034", "verifier": "9e8f23ba3b0ce5b5455f43395845c259c376a6d3c4a5b3b5f494c12b0dc1c31c", "proof": "491a310f5f2a2111b52a765436c4c03ee39abe47d62cd2e43bad2b224258f39a"},
+    {"name": "another change 4", "code": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3", "user_id": "00000000-0000-4000-8000-000000000001", "recovery_id": "00000000-0000-4000-8000-0000000000e7", "manifest": "616e6f746865722073796e746865746963206368616e67652034", "verifier": "9e8f23ba3b0ce5b5455f43395845c259c376a6d3c4a5b3b5f494c12b0dc1c31c", "proof": "bbe2b5b75dfebb71cf36a7f9c6726fdec37e193963ace04f9c3eabb8ccba1362"},
+    {"name": "another account", "code": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3", "user_id": "00000000-0000-4000-8000-000000000002", "recovery_id": "00000000-0000-4000-8000-0000000000e7", "manifest": "73796e746865746963206368616e67652034", "verifier": "43eadf71f73fd43fc10be0b733dc4c245a137756d377e0ad981a580d2210c684", "proof": "8173630336c92509c4e0d2af016277eb2ff591851f02efed71869d61f8cf26e1"}
   ]
 }

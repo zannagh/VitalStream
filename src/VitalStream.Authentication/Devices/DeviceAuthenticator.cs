@@ -6,6 +6,7 @@ using Npgsql;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -87,8 +88,14 @@ public sealed class DeviceAuthenticator(
         return DeviceAuthResult.Refused(deviceId);
     }
 
-    private DeviceAuthResult Accepted(Device device) =>
-        new(DeviceAuthOutcome.Accepted, device.Id, device.UserId, device.NeedsReconfirm, grants.IsUnpairPending(device.Id, device.UserId));
+    // A recovery device is good for a week from its creation, whatever its credential's expiry says.
+    private DeviceAuthResult Accepted(Device device)
+    {
+        var recovery = grants.IsRecovery(device.Id, device.UserId);
+        return recovery && time.GetUtcNow() > device.CreatedAt + RecoveryDevicePolicy.Lifetime
+            ? DeviceAuthResult.Refused(device.Id)
+            : new(DeviceAuthOutcome.Accepted, device.Id, device.UserId, device.NeedsReconfirm, grants.IsUnpairPending(device.Id, device.UserId), recovery);
+    }
 
     // Null when a conditional update found the row changed meanwhile; the caller reads it again.
     private async Task<DeviceAuthResult?> StepAsync(Device device, byte[] hash, byte[]? nextHash, CancellationToken cancellationToken)

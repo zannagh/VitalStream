@@ -118,4 +118,13 @@ public sealed partial class ManifestAnchors
             return Load().GetValueOrDefault(userId) is { MovedAtCounter: not null };
         }
     }
+
+    /// <summary>The counter of the last server manifest when the account moved to phone keys; null while it has not.</summary>
+    public long? MovedAtCounterOf(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId)?.MovedAtCounter;
+        }
+    }
 }

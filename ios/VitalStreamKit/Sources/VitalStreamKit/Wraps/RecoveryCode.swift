@@ -16,6 +16,16 @@ public struct RecoveryCode: Sendable {
         key = SymmetricKey(data: bytes)
     }
 
+    /// A new code from CryptoKit's secure random source. It is shown to the owner once and never sent: only its verifier
+    /// (at the move) and a proof bound to a change 4 (at a recovery) leave the phone.
+    static func generate() -> RecoveryCode {
+        RecoveryCode(key: SymmetricKey(size: SymmetricKeySize(bitCount: size * 8)))
+    }
+
+    private init(key: SymmetricKey) {
+        self.key = key
+    }
+
     public init(parsing text: String) throws {
         guard let bytes = CrockfordBase32.decode(text, byteCount: Self.size) else {
             throw VS1Error.invalidSecret

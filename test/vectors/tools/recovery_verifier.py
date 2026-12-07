@@ -27,6 +27,13 @@ def entry(name, code=CODE, user=USER, recovery=RECOVERY):
             "verifier": hkdf(code, info).hex()}
 
 
+def proof(name, manifest, code=CODE, user=USER, recovery=RECOVERY):
+    verifier = hkdf(code, canon("VS1", "recovery-verify", 2, user, recovery))
+    message = canon("VS1", "recovery-proof", 2, user, recovery, hashlib.sha256(manifest).digest())
+    return {"name": name, "code": code.hex(), "user_id": str(user), "recovery_id": str(recovery), "manifest": manifest.hex(),
+            "verifier": verifier.hex(), "proof": hmac.new(verifier, message, hashlib.sha256).hexdigest()}
+
+
 write("recovery-verifier.json", {
     "description": "The recovery code's verifier, which the server keeps so it can let one recovery through a freeze "
                    "without ever holding the code: HKDF-SHA256(ikm = the 20-byte code, salt = none, info = "
@@ -37,4 +44,9 @@ write("recovery-verifier.json", {
                  entry("another code", code=bytes(range(0x10, 0x24)))],
     "refused": [{"name": n, "code": c.hex(), "user_id": str(USER), "recovery_id": str(RECOVERY)}
                 for n, c in [("code one byte short", CODE[:19]), ("code one byte long", CODE + b"\x00"), ("no code", b"")]],
+    "proof_description": "A recovering phone's proof that it holds the code, bound to its change 4: HMAC-SHA256(key = the "
+                         "verifier, canon(\"VS1\", \"recovery-proof\", 2, user_id, recovery_id, SHA-256(manifest))). The "
+                         "code never leaves the phone; the server checks the proof with the verifier it keeps.",
+    "proofs": [proof("a change 4", b"synthetic change 4"), proof("another change 4", b"another synthetic change 4"),
+               proof("another account", b"synthetic change 4", user=OTHER)],
 })

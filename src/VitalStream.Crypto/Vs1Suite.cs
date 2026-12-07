@@ -76,6 +76,9 @@ public static class Vs1Suite
     /// <summary>Label of the recovery code's verifier, which the server keeps instead of the code.</summary>
     public const string RecoveryVerifierLabel = "recovery-verify";
 
+    /// <summary>The label of a recovering phone's proof that it holds the recovery code (docs/phone-keys.md, recovery).</summary>
+    public const string RecoveryProofLabel = "recovery-proof";
+
     /// <summary>Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.</summary>
     public const string KeyHandoffLabel = "key-handoff";
 

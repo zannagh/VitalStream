@@ -426,6 +426,77 @@ The server's list is only a request; the phone holds against a server that lies 
   the newest manifest no longer lists (`EndedByPhone`, with its webhook and the 7 days), so a dropped grant never ends
   silently; the phone can approve it again later.
 
+## Recovery: the recovery device and the freeze
+
+**A recovery device.** When the phone is lost, the owner installs the app on another phone and signs in with a passkey.
+Within ten minutes of that sign-in, `POST /account/recovery-device` `{publicKey, secretHash, model, osVersion}` (the
+app's session) makes the app a **recovery device** of the phone-keyed account; the app forms its device credential from
+its own secret as at pairing. It is recorded in the device grant file, outside Postgres, as a recovery device
+(`DeviceGrant.Recovery`), so a database writer cannot widen its rights:
+
+- it may only `GET /sync/v1/phone-manifest`, `GET /sync/v1/phone-manifest/chain`, `GET /sync/v1/recovery` and
+  `GET /sync/v1/notices`; everything else answers 403;
+- nothing is ever sealed to it, it takes no writes and no push (`DeviceGrants.Allows` is false for it);
+- it signs in for a week from when it was added, whatever its credential says;
+- one at a time (409 while one is in use); 404 while the server holds the keys; 403 without a fresh sign-in.
+
+Adding one writes the notice `RecoveryDeviceAdded`, which the web and the old phone see.
+
+**The recovery seal.** `GET /sync/v1/recovery` gives `{recoveryId, keyEpoch, identityPublicKey, sealed}`: RK sealed under
+the recovery code for the key epoch of the newest manifest the anchor vouches for, as the move stored it. Only the code
+opens it; the server cannot. The recovering phone also holds the kit's copy, so a server that withholds or swaps it is
+caught by the kit (the seal's context names the identity key).
+
+**The freeze.** After a passkey sign-in at most ten minutes old, `POST /account/phone-keys/freeze` (the Security page,
+"Freeze the phone keys") records in the anchor that nothing changes the phone or its identity key for 72 hours; freezing
+again only lengthens it. Meanwhile the manifest intake refuses any run whose newest pin has another identity key or
+another phone (`409 {"reason":"Frozen"}`), also from the phone itself; change 0 manifests still go through. It writes
+the notice `PhoneKeysFrozen`. **A freeze does not stop a recovery:** what stops one is below.
+
+**Who may change the keys.** Outside a recovery, a run that changes the identity key or the phone (change 3 or 4) is
+taken only from the pinned phone's own device (`409 {"reason":"NotThePhone"}` otherwise).
+
+**The recovery request.** The recovery device opens the recovery seal with the code **on the phone**, RK opens the old
+identity key, and the device signs a **change 4**: key epoch + 1, new identity key cross-signed by the old one, itself as
+the only phone (its device id, new sealing and upload keys), every group at a higher epoch with a new key. The code never
+leaves the phone. As proof that it holds it, the device sends a MAC bound to that change 4:
+`proof = HMAC-SHA256(key = verifier, canon("VS1", "recovery-proof", 2, account, recovery id, SHA-256(change 4)))`, where
+the verifier is `HKDF-SHA256(code, info = canon("VS1", "recovery-verify", 2, account, recovery id))` (vector
+`vs1/recovery-verifier.json`, `proofs`). The server checks it with the verifier it already stores and keeps nothing more.
+A database reader who has the verifier can make such a MAC, but not the change 4: that needs the old identity key,
+which only RK opens, and RK only the code.
+
+`POST /sync/v1/recovery` `{manifest, proof, seals, recovery}` is refused with 409 and a reason, storing nothing, unless the
+device is a recovery device (`not_recovery_device`), no recovery is blocked (`blocked`, below), the change 4 follows the
+newest manifest the anchor vouches for (the shared verifier's reasons), is a change 4 (`change`) naming that device as
+the phone (`phone`), the proof matches the verifier stored for the current key epoch (`code`), and the seals fit
+(`seals`). One recovery waits at a time (`pending`); the same request again answers the same `dueAt`. Every start writes
+the notice `RecoveryRequested`, which the web and the old phone see.
+
+**The wait, and what stops it.** The request is held for **24 hours** (`phone_recoveries`); the anchor records the SHA-256
+of the whole stored request (change 4, proof, seals, new recovery seal and verifier), the recovery device and the time,
+so the database alone can neither shorten the wait nor change what is carried out. It is stopped by:
+
+- **the pinned phone**: `DELETE /sync/v1/recovery` cancels it, and then no recovery may start for **seven days**; and
+  `POST /sync/v1/recovery/code` `{recoveryId, sealed, verifier}` gives the account a new recovery code (a new seal of RK
+  and its verifier for the current key epoch) at any time, a freeze included. That kills a leaked code and every proof
+  made with it, a waiting recovery's too (`RecoveryCodeChanged`);
+- **the recovery device that asked**, withdrawing its own request (`DELETE /sync/v1/recovery`), with no block;
+- **the owner on the web** after a passkey sign-in at most ten minutes old: `DELETE /account/recovery` cancels it, and
+  `DELETE /account/recovery-device` unpairs the recovery device and cancels what it asked (both on the "Freeze the phone
+  keys" page).
+
+Any other device gets 403. Cancelling writes `RecoveryCancelled`.
+
+**Carrying it out.** Every minute `RecoveryWorker` takes the recoveries whose 24 hours the anchor counts as over. The
+change 4 goes through the manifest intake (as a recovery: past a freeze), under the account's lock; in that transaction
+the request is read again and must still be the one the anchor recorded, from that device, and its proof must still
+match the current verifier. A cancel committed first wins (the request is gone), and a rotated code fails the proof.
+Only then are the new seals stored, the recovery device made the phone (recorded in the device grant file as an ordinary
+phone, with a new credential lifetime) and every other phone unpaired. Credentials whose grants were for the old key
+epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`. The app's
+recovery screens come with the phone's part of recovery (PR 9).
+
 ## RK on the phone
 
 RK is sealed to a P-256 key in the Secure Enclave whose use needs Face ID, Touch ID or the passcode

@@ -23,6 +23,12 @@ public sealed class DeviceGrant
     /// <summary>Gets or sets when the phone was recorded, so the sweep leaves an enrollment that is still committing alone.</summary>
     public DateTimeOffset GrantedAt { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether this is a recovery device (docs/phone-keys.md, recovery): it may read the
+    /// manifest chain and the recovery seal and nothing else, and nothing is ever sealed to it.
+    /// </summary>
+    public bool Recovery { get; set; }
+
     /// <summary>Gets or sets the SHA-256 of the APNs token the phone itself registered; null when it registered none.</summary>
     public byte[]? PushTokenHash { get; set; }
 }
