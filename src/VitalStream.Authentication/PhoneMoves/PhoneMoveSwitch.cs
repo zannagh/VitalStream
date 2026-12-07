@@ -19,7 +19,8 @@ namespace VitalStream.Authentication.PhoneMoves;
 /// The switch to phone keys (docs/phone-keys.md): the phone's change 2 is checked against the last server manifest
 /// (<see cref="PhoneManifestVerifier.VerifyHandover"/>; the phone signs it only after its owner agreed), then one
 /// transaction stores it as the first phone head with its pin and seals, sets the account to phone keys, keeps the server
-/// manifest as superseded, and erases the old identity key and every group's private key (their public keys stay). The
+/// manifest as superseded, erases the old identity key and every group's private key (their public keys stay), and pauses
+/// readers and webhooks for the phone to re-approve (<see cref="PhoneMovePause"/>). The
 /// anchor proposes the head for the noted move before the commit; once it is committed the anchor records the move for
 /// good. The unlocked sessions of the account are locked after, so the old keys leave memory too.
 /// </summary>
@@ -134,6 +135,7 @@ public sealed class PhoneMoveSwitch(
         user.WrappedIdentityKey = null;
         await context.SaveChangesAsync(cancellationToken);
         await context.KeyWraps.ExecuteDeleteAsync(cancellationToken);
+        await PhoneMovePause.PauseClientsAsync(context, now, cancellationToken);
         await context.GroupKeys.ExecuteUpdateAsync(
             u => u.SetProperty(g => g.WrappedPrivateKey, Array.Empty<byte>()),
             cancellationToken);

@@ -17,4 +17,13 @@ internal static class BrowserGrantSigner
         var body = grant.ToBody();
         return BrowserGrantCodec.Encode(body, SigningKeys.Algorithm.Sign(identityKey, body));
     }
+
+    /// <exception cref="BrowserGrantException">A field rule is broken.</exception>
+    public static byte[] Sign(CredentialGrant grant, Key identityKey)
+    {
+        ArgumentNullException.ThrowIfNull(grant);
+        SigningKeys.RequireEd25519(identityKey);
+        var body = grant.ToBody();
+        return BrowserGrantCodec.Encode(body, SigningKeys.Algorithm.Sign(identityKey, body));
+    }
 }

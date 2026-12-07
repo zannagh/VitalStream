@@ -75,6 +75,7 @@ def malformed():
         ("the old manifest label", signed(label="manifest")),
         ("another label", signed(label="key-manifest")),
         ("kind api", signed(kind="api")),
+        ("kind credential", signed(kind="credential")),
         ("access write", signed(access="write")),
         ("key epoch 0", signed(epoch=0)),
         ("receiver key 31 bytes", signed(receiver=RECEIVER[:31])),

@@ -166,6 +166,14 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookIssuer
     private async Task<PauseOutcome?> RefusalAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
+
+        // Paused by the move to phone keys: it holds no keys until the phone re-approves it, so nobody else resumes it.
+        if (!paused && await context.Webhooks.Where(h => h.Id == webhookId)
+                .AnyAsync(h => context.ApiCredentials.Any(c => c.Id == h.CredentialId && c.PausedAt != null), cancellationToken))
+        {
+            return PauseOutcome.Refused;
+        }
+
         return await StandingAsync(context, gate, webhookId, cancellationToken) switch
         {
             null => PauseOutcome.NotFound,

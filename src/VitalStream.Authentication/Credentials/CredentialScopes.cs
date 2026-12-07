@@ -115,6 +115,14 @@ public static class CredentialScopes
     public static bool IsManagement(IEnumerable<string?> scopes) =>
         scopes.Any(s => s?.StartsWith(GrantPrefix, StringComparison.Ordinal) == true || s is ManageWebhooks or ReadDeliveries);
 
+    /// <summary>
+    /// Whether the move to phone keys may pause this credential for the phone to re-approve: a reader or a webhook key,
+    /// with a receiver key, no write and no management scope. Write clients and management keys are made again instead.
+    /// </summary>
+    public static bool IsReapprovable(IReadOnlyCollection<string?> scopes, byte[]? publicKey) =>
+        publicKey is not null && !IsManagement(scopes) && AllGroups(scopes).Count > 0
+        && !scopes.Any(s => s?.StartsWith(WritePrefix, StringComparison.Ordinal) == true || s == WritesRead);
+
     /// <summary>Every group whose keys a credential with <paramref name="scopes"/> is given, of whatever kind it is. A management key
     /// that only reads logs is given none: its groups say which webhooks it sees.</summary>
     public static IReadOnlyList<TypeGroup> AllGroups(IReadOnlyCollection<string?> scopes) =>

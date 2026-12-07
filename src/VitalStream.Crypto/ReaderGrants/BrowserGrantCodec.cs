@@ -8,13 +8,16 @@ using VitalStream.Crypto.Keys;
 
 namespace VitalStream.Crypto.ReaderGrants;
 
-/// <summary>Reads and writes <c>canon(body, signature)</c>. Reading is strict: one grant has exactly one encoding.</summary>
+/// <summary>
+/// Reads and writes <c>canon(body, signature)</c> of a grant of one kind; any other kind is malformed. Reading is strict:
+/// one grant has exactly one encoding.
+/// </summary>
 internal static class BrowserGrantCodec
 {
     public static byte[] Encode(byte[] body, byte[] signature) => new CanonicalWriter().Add(body).Add(signature).ToArray();
 
     /// <exception cref="BrowserGrantException">Malformed, or an unknown version.</exception>
-    public static (BrowserGrant Grant, byte[] Body, byte[] Signature) Parse(ReadOnlySpan<byte> signed)
+    public static (GrantFields Grant, byte[] Body, byte[] Signature) Parse(ReadOnlySpan<byte> signed, string kind)
     {
         try
         {
@@ -22,7 +25,7 @@ internal static class BrowserGrantCodec
             var body = outer.ReadField().ToArray();
             var signature = outer.ReadField(SigningKeys.SignatureSize).ToArray();
             outer.EnsureEnd();
-            var grant = ParseBody(body);
+            var grant = ParseBody(body, kind);
             return grant.ToBody().AsSpan().SequenceEqual(body)
                 ? (grant, body, signature)
                 : throw new BrowserGrantException(BrowserGrantRefusal.Malformed);
@@ -33,7 +36,7 @@ internal static class BrowserGrantCodec
         }
     }
 
-    private static BrowserGrant ParseBody(ReadOnlySpan<byte> body)
+    private static GrantFields ParseBody(ReadOnlySpan<byte> body, string kind)
     {
         var reader = new CanonicalReader(body);
         reader.Expect(Vs1Suite.Name);
@@ -45,7 +48,7 @@ internal static class BrowserGrantCodec
 
         var userId = reader.ReadGuid();
         var grantId = reader.ReadGuid();
-        reader.Expect(BrowserGrant.Kind);
+        reader.Expect(kind);
         reader.Expect(BrowserGrant.Access);
         var keyEpoch = reader.ReadInt64();
         var receiver = ImmutableArray.Create(reader.ReadField(BrowserGrant.ReceiverKeySize));
@@ -54,7 +57,7 @@ internal static class BrowserGrantCodec
         var issuedAt = reader.ReadInt64();
         var expiresAt = reader.ReadInt64();
         reader.EnsureEnd();
-        return new BrowserGrant(userId, grantId, keyEpoch, receiver, groups, requestId, issuedAt, expiresAt);
+        return new GrantFields(kind, userId, grantId, keyEpoch, receiver, groups, requestId, issuedAt, expiresAt);
     }
 
     private static List<GrantGroup> ReadGroups(ReadOnlySpan<byte> encoded)

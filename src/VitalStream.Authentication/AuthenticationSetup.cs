@@ -11,6 +11,7 @@ using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Browsing;
+using VitalStream.Authentication.CredentialGrants;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Export;
@@ -160,6 +161,9 @@ public static class AuthenticationSetup
         services.AddScoped<PhoneMoveHead>();
         services.AddScoped<BrowserReaderRequests>();
         services.AddScoped<BrowserGrantIntake>();
+        services.AddScoped<CredentialGrantIntake>();
+        services.AddScoped<CredentialGrantAccess>();
+        services.AddScoped<CredentialGrantList>();
         services.AddScoped<BrowserReaderGrants>();
         services.AddScoped<BrowserReaderAccess>();
         services.AddScoped<PhoneKeyedAccount>();
