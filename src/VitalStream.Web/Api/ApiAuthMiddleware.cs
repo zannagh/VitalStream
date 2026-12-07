@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Security.Cryptography;
+using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Web.Hosting;
@@ -62,8 +63,14 @@ public sealed class ApiAuthMiddleware(RequestDelegate next, IdentityLimiters lim
             }
 
             // A management key reads nothing, whatever its wraps open.
-            IReadOnlyList<string> readable = management ? [] : await keyring.ReadableGroupsAsync(result.Credential!, http.RequestAborted);
-            caller.Set(result.Credential!, secret, readable);
+            SealedReader? reader = null;
+            IReadOnlyList<string> readable = [];
+            if (!management)
+            {
+                (reader, readable) = await keyring.ReadingAsync(result.Credential!, http.RequestAborted);
+            }
+
+            caller.Set(result.Credential!, secret, readable, reader);
             await next(http);
         }
         finally

@@ -53,6 +53,8 @@ public partial class VitalStreamDbContext
             nameof(BrowserReaderRequest.UserId),
             e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<BrowserGrantRow>().OwnedBy(nameof(BrowserGrantRow.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<CredentialGrantRow>().OwnedBy(nameof(CredentialGrantRow.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<CredentialGrantWrap>().OwnedBy(nameof(CredentialGrantWrap.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<BrowserGrantWrap>().OwnedBy(nameof(BrowserGrantWrap.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
     }
 }

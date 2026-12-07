@@ -66,6 +66,7 @@ internal static class WebhookRange
         VitalStreamDbContext context,
         Webhook webhook,
         ApiCredential credential,
+        SealedReader reader,
         WebhookDelivery delivery,
         WebhookContextCut cut,
         CancellationToken cancellationToken)
@@ -74,7 +75,7 @@ internal static class WebhookRange
         var range = await RowsAsync(context, credential, cut, after, delivery.ThroughSeq, WebhookPolicy.MaxRecords, cancellationToken);
         var chosen = range.Where(r => WebhookLocationEvents.Goes(webhook, r)).ToList();
         var rows = await SampleQueries.WithPayloadsAsync(context, chosen, cancellationToken);
-        return WebhookBody.Of(webhook, delivery, await SealedEnvelope.LoadAsync(context, credential, rows, cancellationToken));
+        return WebhookBody.Of(webhook, delivery, await SealedEnvelope.LoadAsync(context, reader, rows, cancellationToken));
     }
 
     private static Task<List<ReadRow>> RowsAsync(

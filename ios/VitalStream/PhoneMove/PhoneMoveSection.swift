@@ -29,9 +29,10 @@ struct PhoneMoveSection: View {
         Section {
             if isSettled {
                 Text("This iPhone holds the account's keys now.")
+            } else {
+                Button("Move the keys to this phone", systemImage: "key") { scanning = true }
+                    .disabled(isWorking)
             }
-            Button("Move the keys to this phone", systemImage: "key") { scanning = true }
-                .disabled(isWorking)
             if isWorking {
                 ProgressView("Checking the server's keys")
             }
@@ -44,14 +45,18 @@ struct PhoneMoveSection: View {
             Text("Moves this account's keys from the server to this iPhone. Afterwards the server cannot open your data, and this app stops syncing until it works with keys on the phone. If this iPhone's Secure Enclave key is lost, the data is lost: there is no recovery yet. Only for synthetic test accounts.")
         }
         .sheet(isPresented: $scanning) { ScannerSheet(onCode: scanned) }
-        .sheet(isPresented: Binding(get: { prepared != nil }, set: { if !$0 { prepared = nil } })) {
+        .sheet(
+            isPresented: Binding(get: { prepared != nil }, set: { if !$0 { prepared = nil } }),
+            onDismiss: { Task { await look() } }
+        ) {
             if let prepared {
                 PhoneMoveView(prepared: prepared, flow: AppServices.shared.pairing.phoneMoveFlow(record: record))
             }
         }
     }
 
-    /// Finishes a move whose reply was lost, else asks the server whether this account may move. Fails closed.
+    /// Finishes a move whose reply was lost, else asks the server whether this account may move. Fails closed. A settled
+    /// move (also one just finished in the sheet) hides the button for good: the server serves no manifest to move from.
     private func look() async {
         let flow = AppServices.shared.pairing.phoneMoveFlow(record: record)
         if let folder = try? PhoneMoveView.folder(),

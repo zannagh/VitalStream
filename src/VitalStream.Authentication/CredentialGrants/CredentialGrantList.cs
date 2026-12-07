@@ -1,0 +1,47 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.BrowserReaders;
+using VitalStream.Authentication.Credentials;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
+
+namespace VitalStream.Authentication.CredentialGrants;
+
+/// <summary>
+/// The account's API readers and webhook keys that the phone may re-approve (docs/phone-keys.md): live, as this server wrote
+/// them, with a receiver key. Null for an account whose keys the server holds.
+/// </summary>
+public sealed class CredentialGrantList(BoundContextFactory contexts, CredentialGuard guard, TimeProvider time)
+{
+    public async Task<IReadOnlyList<CredentialForPhone>?> ListAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        if (!await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
+        {
+            return null;
+        }
+
+        var now = time.GetUtcNow();
+        var (rows, _) = await ReadableCredentials.LoadAsync(
+            context.ApiCredentials.Where(c => c.RevokedAt == null && c.ExpiresAt > now), cancellationToken);
+        var paused = await context.ApiCredentials.Where(c => c.PausedAt != null).ToDictionaryAsync(c => c.Id, c => c.PausedAt, cancellationToken);
+        var approved = await context.CredentialGrants.ToDictionaryAsync(g => g.CredentialId, g => g.ApprovedAt, cancellationToken);
+        var hooks = await context.Webhooks.Where(h => h.State != WebhookState.Stopped).ToDictionaryAsync(h => h.CredentialId, h => h.Url, cancellationToken);
+        return [.. rows
+            .Where(c => CredentialScopes.IsReapprovable(c.Scopes, c.PublicKey) && guard.Check(c) == KeyStanding.Sound
+                && (c.WebhookId is null || hooks.ContainsKey(c.Id)))
+            .OrderBy(c => c.CreatedAt)
+            .Select(c => new CredentialForPhone(
+                c.Id,
+                c.Name,
+                c.WebhookId is null ? "reader" : "webhook",
+                [.. CredentialScopes.AllGroups(c.Scopes).Select(TypeGroupNames.NameOf).Order(StringComparer.Ordinal)],
+                c.PublicKey!,
+                hooks.GetValueOrDefault(c.Id),
+                paused.GetValueOrDefault(c.Id),
+                approved.TryGetValue(c.Id, out var at) ? at : null,
+                c.ExpiresAt))];
+    }
+}

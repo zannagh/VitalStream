@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Manifest;
@@ -10,9 +11,10 @@ namespace VitalStream.Authentication.PhoneMoves;
 
 /// <summary>
 /// What must hold at every step of a move (start, handoff, and again inside the switch's transaction under the account
-/// lock, so nothing made in between survives the move): no API keys, webhook keys, management keys or webhooks in force,
-/// since their re-approval on the phone comes later; when a phone is named, it is the account's only one; and no stored
-/// rows in a context group the server manifest does not list (context data off), whose keys the phone would not get.
+/// lock, so nothing made in between survives the move): no write keys or management keys in force, which are made again
+/// after the move (readers and webhook keys are paused instead, for the phone to re-approve); when a phone is named, it is
+/// the account's only one; and no stored rows in a context group the server manifest does not list (context data off),
+/// whose keys the phone would not get.
 /// </summary>
 internal static class PhoneMoveGuards
 {
@@ -25,8 +27,11 @@ internal static class PhoneMoveGuards
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (await context.ApiCredentials.AnyAsync(c => c.RevokedAt == null && c.ExpiresAt > now, cancellationToken)
-            || await context.Webhooks.AnyAsync(cancellationToken))
+        var live = await context.ApiCredentials
+            .Where(c => c.RevokedAt == null && c.ExpiresAt > now)
+            .Select(c => new { c.Scopes, c.PublicKey })
+            .ToListAsync(cancellationToken);
+        if (live.Any(c => !CredentialScopes.IsReapprovable(c.Scopes, c.PublicKey)))
         {
             return PhoneMoveOutcome.HasClients;
         }

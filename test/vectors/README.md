@@ -93,6 +93,13 @@ A grant the identity key signs for one browser reader key, written by `test/vect
 `docs/web-reading.md`). The C# tests verify, read back and sign each accepted entry; the TypeScript client's tests verify
 and read back each one. Every refused entry must fail with its reason, checked in the same order in both.
 
+## Credential grants (`vs1/credential-grant.json`)
+
+The grant the identity key signs to re-approve an API reader or webhook key after the move to phone keys, written by
+`test/vectors/tools/credential_grant.py` (format in `docs/phone-keys.md`): a browser grant's layout with kind
+`"credential"` and the credential id in field 10. The C# tests verify, read back and sign each accepted entry, refuse each
+refused one for its reason, and check that the browser grant reader refuses every accepted one.
+
 ## Browser reader request signing (`vs1/reader-auth.json`)
 
 The key a browser reader signs each sealed read with, derived from its 32-byte secret, and the MAC of several requests,

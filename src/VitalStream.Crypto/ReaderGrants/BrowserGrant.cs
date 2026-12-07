@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.Immutable;
-using VitalStream.Crypto.Encoding;
 
 namespace VitalStream.Crypto.ReaderGrants;
 
@@ -42,29 +41,12 @@ public sealed record BrowserGrant(
     public override string ToString() => nameof(BrowserGrant);
 
     /// <exception cref="BrowserGrantException">A field rule is broken.</exception>
-    internal byte[] ToBody()
-    {
-        BrowserGrantRules.Validate(this);
-        var groups = new CanonicalWriter();
-        foreach (var group in Groups)
-        {
-            groups.AddAscii(group.Group).Add(group.GroupEpoch);
-        }
+    internal byte[] ToBody() => Fields().ToBody();
 
-        return new CanonicalWriter()
-            .Add(Vs1Suite.Name)
-            .Add(Vs1Suite.GrantLabel)
-            .Add(Version)
-            .Add(UserId)
-            .Add(GrantId)
-            .Add(Kind)
-            .Add(Access)
-            .Add(KeyEpoch)
-            .Add(ReceiverPublicKey.AsSpan())
-            .Add(groups.ToArray())
-            .Add(RequestId)
-            .Add(IssuedAtMs)
-            .Add(ExpiresAtMs)
-            .ToArray();
-    }
+    internal GrantFields Fields() =>
+        new(Kind, UserId, GrantId, KeyEpoch, ReceiverPublicKey, Groups, RequestId, IssuedAtMs, ExpiresAtMs);
+
+    internal static BrowserGrant From(GrantFields fields) => new(
+        fields.UserId, fields.GrantId, fields.KeyEpoch, fields.ReceiverPublicKey, fields.Groups, fields.SubjectId,
+        fields.IssuedAtMs, fields.ExpiresAtMs);
 }

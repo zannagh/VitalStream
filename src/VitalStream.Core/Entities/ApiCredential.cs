@@ -54,6 +54,13 @@ public sealed class ApiCredential
     /// </summary>
     public DateTimeOffset? MutedAt { get; set; }
 
+    /// <summary>
+    /// Gets or sets when the move to phone keys paused this reader or webhook key: its wraps held the server's group keys,
+    /// so it reads nothing until the phone re-approves it with a signed grant and new wraps, which clears this. Outside the
+    /// integrity tag: clearing it gives no key, and the grant the phone signs is checked against the anchored manifest.
+    /// </summary>
+    public DateTimeOffset? PausedAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset ExpiresAt { get; set; }

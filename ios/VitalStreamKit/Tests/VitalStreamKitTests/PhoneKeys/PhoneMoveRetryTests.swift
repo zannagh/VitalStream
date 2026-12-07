@@ -63,6 +63,8 @@ final class PhoneMoveRetryTests {
         server.head.withLock { $0 = Data(SHA256.hash(data: change2)) }
         #expect(try await flow.settle(FakeSyncServer.userId, in: slots, now: FakeSyncServer.now))
         #expect(try slots.update(FakeSyncServer.userId) { $0.unconfirmed }.isEmpty)
+        server.head.withLock { $0 = nil }
+        #expect(try await flow.settle(FakeSyncServer.userId, in: slots, now: FakeSyncServer.now))
         #expect(throws: PhoneManifestSigningError.slotExists) { try PhoneMoveFlow.startSlot(second, in: slots) }
     }
 

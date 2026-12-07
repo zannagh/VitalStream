@@ -11,4 +11,10 @@ public enum SealedReaderKind
 
     /// <summary>A browser reader grant: wraps in <c>browser_grant_wraps</c>, made by the phone (docs/web-reading.md).</summary>
     BrowserGrant,
+
+    /// <summary>
+    /// An API credential re-approved by the phone after the move to phone keys: the wraps of its grant in
+    /// <c>credential_grant_wraps</c>. Only <c>CredentialGrantAccess</c> makes such a reader, after checking the grant.
+    /// </summary>
+    CredentialGrant,
 }
