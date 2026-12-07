@@ -337,8 +337,10 @@ Built as described in "The move" below, except where it says otherwise.
   keys. **Residual:** the database's own backups and write-ahead log keep the erased rows until they age out; whoever
   reads those within that window still finds the old wrapped keys (and needs the passphrase, the recovery code or a
   credential secret to open them).
-- API keys and webhooks are paused, not deleted, and management keys revoked, until re-approval on the phone. **Not yet:**
-  until that re-approval exists, a move is refused while the account has any of them (`HasClients`).
+- API readers and webhook keys are paused, not deleted, until the phone re-approves them (see "API keys and webhooks at the
+  move"). **Decision (#218):** write keys and management keys are not revoked in the switch, as first planned; the move
+  is refused while any is in force (`HasClients`), so the owner deletes them first. Revoking them inside the switch would
+  add anchor writes before its commit.
 - Other paired phones are unpaired with a notice. **Not yet:** a move is refused while another phone is paired
   (`OtherDevices`).
 
@@ -347,12 +349,19 @@ Built as described in "The move" below, except where it says otherwise.
 **Paused, not deleted.** A key that only reads (with a receiver key, no `write:` or `writes:read` scope, no management
 scope) and a webhook's key may stay through the move. Their wraps held the server's group keys and go with every other
 wrap; the switch sets `paused_at` on each credential and the webhook's state to `Paused`, in its transaction. Write keys
-and management keys still refuse the move (`HasClients`): they are made again afterwards.
+and management keys still refuse the move (`HasClients`; the decision above).
+
+**Not yet: new keys after the move.** `CredentialIssuer` and `WebhookIssuer` refuse phone-keyed accounts: the server
+holds no group key to wrap. So after a move no API key, webhook or management key can be made, and a write key or
+management key deleted for the move, or a webhook stopped after 7 days, cannot be made again, until issuing for
+phone-keyed accounts exists (the phone wraps the keys; write keys get their own signing key): **PR 12, "Issuing API
+keys, webhooks and management keys for phone-keyed accounts"**, a new row in the plan after the re-approval screen (PR 7).
 
 **While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is
 stored meanwhile waits for it; nobody but the phone resumes it (the owner's and a management key's resume answer
 `Refused`). A webhook still paused 7 days after the move is stopped by the webhook worker's hourly sweep, with a
-`WebhookStopped` notice; its waiting deliveries go, and it is made again.
+`WebhookStopped` notice; its waiting deliveries go, and it cannot be made again until issuing for phone-keyed accounts
+exists (above).
 
 **Re-approval.** `GET /sync/v1/credential-grants` (the phone's device auth; 404 while the server holds the keys) lists the
 live readers and webhook keys: id, name, `reader` or `webhook`, the groups a grant must cover, the receiver key (whose
@@ -374,9 +383,11 @@ reader's (`groups`); the manifest lists it (`not_listed`); one wrap per group (`
 wraps are replaced (wraps at the manifest's key epoch, which sealed reads give the client to open them), its pause is
 lifted, and a webhook the owner did not pause becomes active and sends what queued. The same approval again is accepted.
 
-**Every read checks it.** A reader's groups, and whether a webhook sends, come from its grant while the newest vouched
-manifest lists it and it verifies, names the credential and its receiver key, and has not expired. A grant the phone
-drops from its manifest ends at once. Clients still accept the new keys only after checking the handover (old identity
+**Every read and delivery checks it.** `CredentialGrantAccess` checks the grant as the intake does, every time: the newest
+vouched manifest lists it, it verifies (so it has not expired), names the credential and its receiver key, and its key
+epoch and group epochs are that manifest's. Only then does it make the reader the grant's wraps are served to; sealed
+reads serve them to no other, so API reads, webhook deliveries and manual redeliveries all pass the check. A grant the
+phone drops, or one older than the phone's next key change, ends at once; the phone signs a new one. Clients still accept the new keys only after checking the handover (old identity
 key's signature, owner's confirmation in the client tool); that is the clients' part, later.
 
 ## RK on the phone
@@ -439,7 +450,8 @@ memory as well. A change 2 proposed but never committed holds back server-format
 The moves under way live in this server's memory (one replica); a restart ends them.
 
 **Every step checks again.** The start, the handoff and the switch (inside its transaction, under the account's row
-lock) refuse with 409: `HasClients` while API keys, webhook keys, management keys or webhooks are in force;
+lock) refuse with 409: `HasClients` while write keys or management keys are in force (readers and webhook keys are
+paused instead);
 `OtherDevices` while another phone is paired (handoff and switch); `ContextRows` while rows are stored in a context
 group (location, device) the server manifest does not list, because context data is off. The server hands over only the
 groups its manifest lists, as the phone checks, so those rows could not be read after the move: the page tells the

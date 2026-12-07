@@ -9,7 +9,7 @@ namespace VitalStream.Authentication.ApiReads;
 /// Who a sealed read is for: the id that stands in the wraps' HPKE info (a credential id or a grant id), the account, the
 /// key epoch of the wraps, and where they are kept. Cursors are bound to it.
 /// </summary>
-public sealed record SealedReader(Guid Id, Guid UserId, int KeyEpoch, SealedReaderKind Kind)
+public sealed record SealedReader(Guid Id, Guid UserId, int KeyEpoch, SealedReaderKind Kind, Guid? GrantId = null)
 {
     public static SealedReader Of(ApiCredential credential)
     {

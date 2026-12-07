@@ -55,7 +55,11 @@ public static class PhoneMovePause
         foreach (var (userId, id, credentialId) in overdue)
         {
             await using var context = contexts.For(userId);
-            var stopped = await context.Webhooks.Where(h => h.Id == id && h.State != WebhookState.Stopped)
+
+            // Checked again here: a re-approval since the query above lifted the pause.
+            var stopped = await context.Webhooks
+                .Where(h => h.Id == id && h.State != WebhookState.Stopped && context.ApiCredentials
+                    .Any(c => c.Id == h.CredentialId && c.PausedAt != null && c.PausedAt <= cutoff))
                 .ExecuteUpdateAsync(u => u.SetProperty(h => h.State, WebhookState.Stopped), cancellationToken);
             if (stopped == 0)
             {

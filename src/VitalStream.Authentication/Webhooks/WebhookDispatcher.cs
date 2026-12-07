@@ -107,7 +107,8 @@ public sealed class WebhookDispatcher(
 
     private bool MaySend(Webhook webhook, WebhookDelivery delivery) => delivery.Event == WebhookEvent.Ping || gate.IsActive(webhook);
 
-    // Records are cut as context data stands now; while it is off, the delivery's range is passed over for good. Null
+    // Records are cut as context data stands now; while it is off, the delivery's range is passed over for good. After the
+    // move to phone keys, records go, manual redeliveries too, only under a grant in force, whose wraps they carry. Null
     // when nothing may go now.
     private async Task<(byte[] Body, WebhookContextCut Cut)?> BodyAsync(
         VitalStreamDbContext context,
@@ -121,14 +122,24 @@ public sealed class WebhookDispatcher(
             return (WebhookBody.Of(webhook, delivery, envelope: null), default);
         }
 
+        if (await ReaderAsync(context, credential, cancellationToken) is not { } reader)
+        {
+            return null;
+        }
+
         if (await WebhookContextCut.ReadAsync(context, anchors, webhook.UserId, webhook.Id, cancellationToken) is not { } read || read.Holds(credential)
             || await read.SkipAsync(context, integrity, webhook.Id, delivery.ThroughSeq, cancellationToken) is not { } cut)
         {
             return null;
         }
 
-        return (await WebhookRange.BodyAsync(context, webhook, credential, delivery, cut, cancellationToken), cut);
+        return (await WebhookRange.BodyAsync(context, webhook, credential, reader, delivery, cut, cancellationToken), cut);
     }
+
+    // The hook's own wraps while the server holds the keys; after the move, its grant's, or none.
+    private async Task<SealedReader?> ReaderAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken) =>
+        !await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken) ? SealedReader.Of(credential)
+        : (await grants.InForceAsync(context, credential, cancellationToken))?.Reader;
 
     // The gate on the rows as they are now, the location choice the body was cut under, and context data not turned off since.
     private async Task<bool> StillAllowedAsync(VitalStreamDbContext context, Webhook webhook, WebhookDelivery delivery, WebhookContextCut cut, CancellationToken cancellationToken)
