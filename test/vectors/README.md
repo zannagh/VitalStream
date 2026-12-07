@@ -33,6 +33,13 @@ Not part of suite VS1: the location page's workout routes (series, assembly, thi
 points and timeline rows) for made-up records, written by `test/vectors/tools/context_routes.mjs`. The server's pages
 are the reference; the browser's port (`wwwroot/js/sealed/routes.js` and `workouts.js`) is tested against the same file.
 
+## Hourly summaries (`vs1/hourly-summary.json`)
+
+The phone's sealed hourly summaries for long charts (docs/web-reading.md): the exact payload texts the phone writes for
+given hours, and texts a reader refuses as a whole, with the reason. Written by `test/vectors/tools/hourly_summary.mjs`
+with hand-written expectations; checked by the browser's reader (`web/reader/test/summary.test.ts`) and, from W8b, by
+the phone's writer.
+
 ## Context locations (`vs1/context-location.json`)
 
 The exact plaintext the phone seals for each location source, padded to 448 bytes, with its type and group, and the

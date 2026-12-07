@@ -1116,6 +1116,30 @@
   {
    "type": "VitalStreamContextWorkout",
    "name": "Workout"
+  },
+  {
+   "type": "VitalStreamSummaryActivity",
+   "name": "Hourly summaries of activity"
+  },
+  {
+   "type": "VitalStreamSummaryBody",
+   "name": "Hourly summaries of body measurements"
+  },
+  {
+   "type": "VitalStreamSummaryNutrition",
+   "name": "Hourly summaries of nutrition"
+  },
+  {
+   "type": "VitalStreamSummaryReproductive",
+   "name": "Hourly summaries of reproductive health"
+  },
+  {
+   "type": "VitalStreamSummarySleep",
+   "name": "Hourly summaries of sleep"
+  },
+  {
+   "type": "VitalStreamSummaryVitals",
+   "name": "Hourly summaries of vitals"
   }
  ]
 }

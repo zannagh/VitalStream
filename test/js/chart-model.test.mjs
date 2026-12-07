@@ -90,6 +90,12 @@ test("a limit and everything left out are said in words", () => {
   assert.match(notes(toSeries(answer([], { limit: "time" })))[0], /No sample of this range was read, because reading took too long/);
 });
 
+test("a long range says where the phone's hourly summaries end and that late data is not in them", () => {
+  const [summaries] = notes(toSeries(answer([0], { fromUs: 0, beforeUs: 100 * 86_400_000_000, summaryBeforeUs: 86_400_000_000 })));
+  assert.match(summaries, /^Before 1970-01-02 00:00:00 UTC the chart is drawn from your phone's hourly summaries\. A day is summed up once it is two days old/);
+  assert.deepEqual(notes(toSeries(answer([0], { fromUs: 5, summaryBeforeUs: 5 }))), []);
+});
+
 test("items read as value, unit and time; sleep codes by name", () => {
   const point = toSeries(answer([0]));
   assert.equal(describe(point, "HKQuantityTypeIdentifierStepCount", point.items[0]), "0 count; 1970-01-01 00:00:00 UTC");

@@ -14,7 +14,7 @@ const TEXTS = {
   403: "The session is locked. Unlock, then try again.",
   410: "This browser's approval has ended or was stopped. Approve it again with your phone.",
   413: "This range holds too many samples. Select a shorter range.",
-  416: "Select a range of at most 31 days.",
+  416: "Select a range of at most 31 days, or of a year for numbers such as heart rate or steps.",
   429: "Too many requests. Wait a minute, then try again.",
   503: "The server is busy, or the range took too long. Try again, or select a shorter range.",
 };
@@ -46,16 +46,21 @@ export function serverSource({ url, type, token, fetch }) {
   };
 }
 
-/** The longest range a browser reader charts: 31 days. */
+/** The longest range a browser reader charts from samples alone: 31 days. */
 export const MAX_SEALED_US = 31 * 86_400_000_000;
+
+/** The longest range charted with the phone's hourly summaries, for quantity types: a year. */
+export const MAX_SUMMARY_US = 366 * 86_400_000_000;
 
 /**
  * The series of an account whose phone holds the keys: the browser reader reads the samples signed and sums them up in
- * its Worker. type() names the charted type. Open or longer ranges are refused here (416), before anything is read.
+ * its Worker. type() names the charted type. Past 31 days a quantity type's older part comes from the phone's hourly
+ * summaries, up to a year. Open ranges and anything longer are refused here (416), before anything is read.
  */
 export function sealedSource({ reader, type }) {
   return async ({ fromUs, beforeUs }, signal) => {
-    if (fromUs === null || beforeUs === null || beforeUs - fromUs > MAX_SEALED_US) {
+    const longest = type().startsWith("HKQuantityTypeIdentifier") ? MAX_SUMMARY_US : MAX_SEALED_US;
+    if (fromUs === null || beforeUs === null || beforeUs - fromUs > longest) {
       throw new SourceError(416);
     }
 

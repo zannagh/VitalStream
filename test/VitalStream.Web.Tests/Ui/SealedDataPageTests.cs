@@ -37,6 +37,9 @@ public sealed class SealedDataPageTests
             Assert.Equal(1, Regex.Count(page, $"data-part=\"sealed-{name}\""));
         }
 
+        // The cache setting says plainly what a copied browser profile can open offline.
+        Assert.Contains("someone with a copy of this browser's profile", page, StringComparison.Ordinal);
+
         Assert.Equal(1, Regex.Count(page, "data-part=\"table\""));
         Assert.True(page.IndexOf("data-sealed-data", StringComparison.Ordinal) < page.IndexOf("data-explorer", StringComparison.Ordinal));
 

@@ -28,6 +28,7 @@ export function toSeries(answer) {
     limit: answer.limit,
     coveredFromUs: answer.coveredFromUs,
     startedBefore: answer.startedBefore ?? 0,
+    summaryBeforeUs: answer.summaryBeforeUs ?? null,
     fromUs: answer.fromUs,
     beforeUs: answer.beforeUs,
   };

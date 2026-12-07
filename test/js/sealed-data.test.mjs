@@ -104,9 +104,14 @@ test("the chart asks the reader for the shown type and days, and refuses open or
 
   assert.deepEqual(r.charted, [{ type: STEPS, fromUs: 1795996800000000, beforeUs: 1796083200000000 }]);
   const source = sealedSource({ reader: r, type: () => STEPS });
-  for (const range of [{ fromUs: null, beforeUs: 1 }, { fromUs: 0, beforeUs: 31 * 86_400_000_000 + 1 }]) {
+  for (const range of [{ fromUs: null, beforeUs: 1 }, { fromUs: 0, beforeUs: 366 * 86_400_000_000 + 1 }]) {
     await assert.rejects(source(range), (error) => error instanceof SourceError && error.status === 416);
   }
+  // Past 31 days only quantity types are charted (from the phone's hourly summaries), up to a year.
+  await source({ fromUs: 0, beforeUs: 366 * 86_400_000_000 });
+  assert.deepEqual(r.charted.at(-1), { type: STEPS, fromUs: 0, beforeUs: 366 * 86_400_000_000 });
+  const sleep = sealedSource({ reader: r, type: () => "HKCategoryTypeIdentifierSleepAnalysis" });
+  await assert.rejects(sleep({ fromUs: 0, beforeUs: 31 * 86_400_000_000 + 1 }), (error) => error.status === 416);
   const ended = sealedSource({ reader: { series: async () => { throw Object.assign(new Error(), { name: "ReaderClosedError" }); } }, type: () => STEPS });
   await assert.rejects(ended({ fromUs: 0, beforeUs: 1 }), (error) => error.status === 410);
 });

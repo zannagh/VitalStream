@@ -24,12 +24,14 @@
       "HKCategoryTypeIdentifierAppleWalkingSteadinessEvent", "HKQuantityTypeIdentifierCrossCountrySkiingSpeed",
       "HKQuantityTypeIdentifierPaddleSportsSpeed", "HKQuantityTypeIdentifierRowingSpeed",
       "HKQuantityTypeIdentifierWorkoutEffortScore", "HKQuantityTypeIdentifierEstimatedWorkoutEffortScore",
-      "HKCategoryTypeIdentifierHandwashingEvent", "HKCategoryTypeIdentifierToothbrushingEvent"
+      "HKCategoryTypeIdentifierHandwashingEvent", "HKCategoryTypeIdentifierToothbrushingEvent",
+      "VitalStreamSummaryActivity"
     ],
     "body": [
       "HKQuantityTypeIdentifierBodyMass", "HKQuantityTypeIdentifierBodyMassIndex",
       "HKQuantityTypeIdentifierBodyFatPercentage", "HKQuantityTypeIdentifierLeanBodyMass",
-      "HKQuantityTypeIdentifierHeight", "HKQuantityTypeIdentifierWaistCircumference"
+      "HKQuantityTypeIdentifierHeight", "HKQuantityTypeIdentifierWaistCircumference",
+      "VitalStreamSummaryBody"
     ],
     "vitals": [
       "HKQuantityTypeIdentifierHeartRate", "HKQuantityTypeIdentifierRestingHeartRate",
@@ -50,11 +52,13 @@
       "HKCategoryTypeIdentifierHighHeartRateEvent", "HKCategoryTypeIdentifierLowHeartRateEvent",
       "HKCategoryTypeIdentifierIrregularHeartRhythmEvent", "HKCategoryTypeIdentifierLowCardioFitnessEvent",
       "HKCategoryTypeIdentifierAudioExposureEvent", "HKCategoryTypeIdentifierHeadphoneAudioExposureEvent",
-      "HKDataTypeIdentifierHeartbeatSeries"
+      "HKDataTypeIdentifierHeartbeatSeries",
+      "VitalStreamSummaryVitals"
     ],
     "sleep": [
       "HKCategoryTypeIdentifierSleepAnalysis", "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
-      "HKQuantityTypeIdentifierAppleSleepingBreathingDisturbances", "HKCategoryTypeIdentifierSleepApneaEvent"
+      "HKQuantityTypeIdentifierAppleSleepingBreathingDisturbances", "HKCategoryTypeIdentifierSleepApneaEvent",
+      "VitalStreamSummarySleep"
     ],
     "nutrition": [
       "HKQuantityTypeIdentifierDietaryEnergyConsumed", "HKQuantityTypeIdentifierDietaryProtein",
@@ -77,7 +81,8 @@
       "HKQuantityTypeIdentifierDietaryFolate", "HKQuantityTypeIdentifierDietaryBiotin",
       "HKQuantityTypeIdentifierDietaryPantothenicAcid", "HKQuantityTypeIdentifierDietaryCaffeine",
       "HKQuantityTypeIdentifierDietaryWater", "HKQuantityTypeIdentifierNumberOfAlcoholicBeverages",
-      "HKCorrelationTypeIdentifierFood"
+      "HKCorrelationTypeIdentifierFood",
+      "VitalStreamSummaryNutrition"
     ],
     "mindfulness": [
       "HKCategoryTypeIdentifierMindfulSession"
@@ -91,7 +96,8 @@
       "HKCategoryTypeIdentifierInfrequentMenstrualCycles", "HKCategoryTypeIdentifierIrregularMenstrualCycles",
       "HKCategoryTypeIdentifierPersistentIntermenstrualBleeding", "HKCategoryTypeIdentifierProlongedMenstrualPeriods",
       "HKCategoryTypeIdentifierBleedingDuringPregnancy", "HKCategoryTypeIdentifierBleedingAfterPregnancy",
-      "HKQuantityTypeIdentifierBasalBodyTemperature"
+      "HKQuantityTypeIdentifierBasalBodyTemperature",
+      "VitalStreamSummaryReproductive"
     ],
     "symptoms": [
       "HKCategoryTypeIdentifierAbdominalCramps", "HKCategoryTypeIdentifierAcne", "HKCategoryTypeIdentifierAppetiteChanges",
