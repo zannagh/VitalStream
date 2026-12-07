@@ -94,6 +94,10 @@ test("a long range says where the phone's hourly summaries end and that late dat
   const [summaries] = notes(toSeries(answer([0], { fromUs: 0, beforeUs: 100 * 86_400_000_000, summaryBeforeUs: 86_400_000_000 })));
   assert.match(summaries, /^Before 1970-01-02 00:00:00 UTC the chart is drawn from your phone's hourly summaries\. A day is summed up once it is two days old/);
   assert.deepEqual(notes(toSeries(answer([0], { fromUs: 5, summaryBeforeUs: 5 }))), []);
+  const omitted = { unreadable: 0, tooLarge: 0, noNumber: 0, otherUnit: 0, summaryUnit: 40, duplicate: 3 };
+  assert.equal(notes(toSeries(answer([0], { rows: 50, omitted })))[0],
+    "Not drawn, of 50 samples read: 40 were summed up by your phone in another unit than the newest samples, as the unit "
+    + "changed in this range, 3 were in a second summary of the same day and are drawn once.");
 });
 
 test("items read as value, unit and time; sleep codes by name", () => {

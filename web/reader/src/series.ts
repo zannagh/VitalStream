@@ -28,7 +28,8 @@ export interface SeriesAnswer {
   points: Point[];
   buckets: Bucket[];
   bucketUs: number;
-  omitted: { unreadable: number; tooLarge: number; noNumber: number; otherUnit: number };
+  /** Raw samples left out by reason; with summaries also duplicate days and hours summed up in another unit. */
+  omitted: { unreadable: number; tooLarge: number; noNumber: number; otherUnit: number; duplicate?: number; summaryUnit?: number };
   limit: null;
   coveredFromUs: null;
   startedBefore: number;

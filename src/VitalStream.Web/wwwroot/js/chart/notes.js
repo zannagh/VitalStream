@@ -12,6 +12,8 @@ const OMITTED = [
   ["tooLarge", "are too large to read here"],
   ["noNumber", "carry no number"],
   ["otherUnit", "are in another unit"],
+  ["summaryUnit", "were summed up by your phone in another unit than the newest samples, as the unit changed in this range"],
+  ["duplicate", "were in a second summary of the same day and are drawn once"],
 ];
 
 const samples = (count) => (count === 1 ? "1 sample" : `${count} samples`);
