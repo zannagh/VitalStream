@@ -225,9 +225,9 @@ instead of signing a correction no device would accept.
   written, so after a power cut the key could be gone while slots sealed to it remain. Keep the key file in the slot
   folder, whose next slot write flushes it; the recovery work must settle this.
 
-- **After an account reset, the old slot stays.** The server forgets the account's manifest, but the phone's slot for it
-  remains (`slotExists`), and nothing removes it yet. The phone cannot sign for that account until the recovery path
-  exists.
+- **After an account reset, the old slot stays.** The server forgets the account's manifests and pin (see "Reset"
+  below), but the phone's slot for it remains (`slotExists`), and nothing removes it yet. The phone cannot sign for that
+  account until it archives the slot after its owner agrees, which comes with the recovery path.
 - **A reset carried out before the anchor kept its counter** gets 503, never the signed "no manifest" answer: the anchor
   cannot tell it from a restored database. Such an account goes the recovery path.
 
@@ -249,9 +249,6 @@ instead of signing a correction no device would accept.
 
 - **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The server
   takes at most 32 new manifests per account in any 24 hours.
-- **A reset does not clear a phone chain yet; that stays for the recovery path.** The server's reset removes server-made keys only. An account whose phone
-  holds the keys keeps its stored chain and pin, and the anchor keeps its head, so it gets neither a "no manifest" answer
-  nor a new genesis until the recovery path clears both.
 - **The start check does not count phone chains.** It notices a missing anchor file from accounts with server-made
   manifests. With only phone chains, a lost anchor file shows as every phone account answering 503, never as accepted
   manifests: no head is vouched for without its anchor.
@@ -354,8 +351,28 @@ retry must resend the genesis alone, byte-identical, never with manifests signed
 genesis and ended with a correction is resent as the same run, byte-identical. Anything else names another head than the
 one the anchor holds, and gets 503 until the recovery path. A reset clears the opt-in,
 so a genesis after a reset needs an opt-in recorded after it. Only the newest stored manifest is served, since only it
-is vouched for by the anchor; an older one must be checked against the chain up to the anchored newest one before
-anything ever serves it.
+is vouched for by the anchor; older ones only through the chain below.
+
+### `GET /chain?after=N`: older manifests
+
+A reader that is behind (a phone that lost manifests, a client catching up) asks for the manifests after counter `N`:
+`{"manifests": [base64, …], "headCounter": n}`, oldest first, at most 32; a reader further behind asks again after the
+last one. The server serves only rows on the chain that ends in the head the anchor vouches for: walking back from that
+head, each row must hash to field 8 of the one after it and carry its own counter and account. A row a database writer
+changed, inserted or removed breaks the walk, and nothing past it is served (503). Readers check every manifest against
+their own pin again, and the newest against `GET`'s freshness statement. With no manifest yet the answer is an empty list
+and head counter 0, but only where `GET` would give the signed "no manifest"; 400 without `after` or with a negative one;
+404 and 409 as for `GET`.
+
+### Reset
+
+An account whose phone holds the keys can be reset like any other (`POST /account/reset` after a fresh sign-in; the
+phone can cancel it within the 72 hours). The reset's transaction also deletes the account's phone-signed manifests, its
+pin and its browser readers (requests, grants and their wraps); the account stays one whose phone holds the keys. Once it
+committed, the anchor forgets the phone chain and its proposals and records the keys as gone, as for server-made keys. So
+a chain put back into the database is never vouched for again (503), and `GET` gives the signed "no manifest". The reset
+also clears the opt-in: a new genesis needs an opt-in recorded after it. A due time set in the database alone never resets
+an account whose anchor holds a phone chain; that needs a request anchored through this server, as for server-made keys.
 
 **Correction runs.** The server splits the manifests it does not store yet exactly as the phone splits its waiting list
 (shared vector `vs1/manifest-segments.json`): a time correction ends a segment that holds every manifest since the

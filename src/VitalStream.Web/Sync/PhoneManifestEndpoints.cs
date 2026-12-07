@@ -20,6 +20,7 @@ public static class PhoneManifestEndpoints
     {
         device.MapGet("/phone-manifest", GetAsync);
         device.MapPost("/phone-manifest", PostAsync);
+        device.MapGet("/phone-manifest/chain", GetChainAsync);
     }
 
     /// <summary>
@@ -65,6 +66,50 @@ public static class PhoneManifestEndpoints
 
         var signature = NoManifestStatement.Sign(instance.QueueSigningKey, caller.UserId, issuedAt);
         return Results.Ok(new PhoneManifestView(null, issuedAt, signature));
+    }
+
+    /// <summary>
+    /// The manifests after counter <paramref name="after"/>, for a reader that is behind: only rows on the chain that ends in
+    /// the head the anchor vouches for (<see cref="PhoneManifestHistory"/>). An empty list with head counter 0 only where
+    /// the signed "no manifest" answer would be given; 503 whenever the anchor does not vouch for the head or the stored
+    /// rows break the chain; 400 for a missing or negative counter. 404 and 409 as for <c>GET /phone-manifest</c>.
+    /// </summary>
+    private static async Task<IResult> GetChainAsync(
+        long? after,
+        DeviceCaller caller,
+        BoundContextFactory contexts,
+        ManifestAnchors anchors,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (after is not >= 0)
+        {
+            return Results.BadRequest();
+        }
+
+        await using var context = contexts.For(caller.UserId);
+        var account = await context.Users.Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin }).SingleAsync(cancellationToken);
+        if (account.KeyAuthority != KeyAuthority.Phone)
+        {
+            return Results.NotFound();
+        }
+
+        if (account.Manifest is not null)
+        {
+            return Results.Conflict();
+        }
+
+        var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, caller.UserId, account.PhonePin, cancellationToken);
+        if (vouched && head is null && anchors.HoldsNoManifest(caller.UserId))
+        {
+            return Results.Ok(new PhoneManifestChainView([], 0));
+        }
+
+        var chain = head is null ? null : await PhoneManifestHistory.ReadAfterAsync(context, head, after.Value, cancellationToken);
+        return chain is null
+            ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+            : Results.Ok(new PhoneManifestChainView(chain, head!.Row.Counter));
     }
 
     /// <summary>
