@@ -44,6 +44,10 @@ public sealed class CredentialGrantDeliveryTests
 
         host.Clock.Advance(TimeSpan.FromSeconds(1));
         await ListAfterAsync(host, moved, counter + 1, dropped, grant);
+        Assert.False(await DispatchAsync(host, moved, sender));
+
+        // The drop paused the hook for the phone; it sends again once the phone approves it again.
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(moved, Upload(moved, moved.HookCredentialId, grant))).StatusCode);
         Assert.True(await DispatchAsync(host, moved, sender));
 
         host.Clock.Advance(TimeSpan.FromDays(91));

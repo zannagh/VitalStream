@@ -38,6 +38,14 @@ else
                             <span>Failed @hook.ConsecutiveFailures times in a row.</span>
                         }
                     </p>
+                    @if (hook.PausedAt is { } paused && hook.State == "paused")
+                    {
+                        <p class="meta">
+                            <strong>Waiting for your phone:</strong> @CredentialList.PauseText(hook.PausedFor) since <Moment At="paused" />,
+                            this webhook sends nothing until you approve it again in the VitalStream app. What comes meanwhile waits for it
+                            until <Moment At="paused.AddDays(7)" />; after that it stops for good and cannot be made again yet.
+                        </p>
+                    }
                     @if (hook.WaitingFor == WebhookView.ContextUnconfirmed)
                     {
                         <p class="meta">

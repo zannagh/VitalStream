@@ -7,6 +7,7 @@ using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
+using VitalStream.Web.Credentials;
 
 namespace VitalStream.Web.Webhooks;
 
@@ -41,7 +42,11 @@ public static class WebhookViews
             r.Webhook.ConsecutiveFailures,
             r.Webhook.CreatedAt,
             r.Webhook.LastSuccessAt,
-            Expiry(r.Credential.ExpiresAt)))))];
+            Expiry(r.Credential.ExpiresAt)) with
+        {
+            PausedAt = r.Credential.PausedAt,
+            PausedFor = CredentialView.NameOf(r.Credential.PauseReason),
+        })))];
     }
 
     /// <summary>The expiry to show: null for a webhook that does not expire.</summary>

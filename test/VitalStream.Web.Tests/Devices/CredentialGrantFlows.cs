@@ -8,7 +8,9 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NSec.Cryptography;
 using VitalStream.Authentication.Keys;
+using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Crypto.ReaderGrants;
 using VitalStream.Crypto.Wraps;
@@ -54,14 +56,14 @@ internal static class CredentialGrantFlows
         return new MovedWithClients(userId, browser, phone, readerId, hookId, WebhookFlows.CredentialId(secret), change2);
     }
 
-    /// <summary>A grant of the moved account's vitals group to <paramref name="credentialId"/>, for 90 days from now.</summary>
-    public static byte[] Grant(MovedWithClients moved, Guid credentialId, DateTimeOffset now, byte[]? receiver = null)
+    /// <summary>A grant of the moved account's vitals group to <paramref name="credentialId"/>, for <paramref name="days"/> days.</summary>
+    public static byte[] Grant(MovedWithClients moved, Guid credentialId, DateTimeOffset now, byte[]? receiver = null, int days = 30)
     {
         var manifest = moved.Change2.Manifest;
         var vitals = manifest.Groups.Single(g => g.Group == "vitals");
         var grant = new CredentialGrant(
             moved.UserId, Guid.NewGuid(), manifest.KeyEpoch, [.. receiver ?? ReceiverKey.Shared.PublicBytes],
-            [new GrantGroup("vitals", vitals.GroupEpoch)], credentialId, now.ToUnixTimeMilliseconds(), now.AddDays(90).ToUnixTimeMilliseconds());
+            [new GrantGroup("vitals", vitals.GroupEpoch)], credentialId, now.ToUnixTimeMilliseconds(), now.AddDays(days).ToUnixTimeMilliseconds());
         using var identity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
         return BrowserGrantSigner.Sign(grant, identity);
     }
@@ -82,6 +84,34 @@ internal static class CredentialGrantFlows
 
     public static Task<HttpResponseMessage> PostAsync(MovedWithClients moved, object upload) =>
         moved.Phone.SendAsync(HttpMethod.Post, GrantsPath, body: upload);
+
+    /// <summary>
+    /// Sends a change 3 at <paramref name="counter"/> after <paramref name="previous"/>: a new identity key at the next key
+    /// epoch, co-signed by the pinned phone's upload key, as a routine rotation is.
+    /// </summary>
+    public static async Task RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
+    {
+        var manifest = moved.Change2.Manifest;
+        using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
+        using var newIdentity = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
+
+        // A new identity key comes with new phone keys and new group keys, each group one epoch up: none may be used before.
+        using var newUpload = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
+        var phone = new ManifestPhone(manifest.SigningPhoneId, X25519(), SigningKeys.PublicKeyBytes(newUpload));
+        var next = manifest with
+        {
+            KeyEpoch = manifest.KeyEpoch + 1, Counter = counter, SignedAtMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds(),
+            PreviousHash = SHA256.HashData(previous), Change = KeyChange.Rotation, IdentityPublicKey = SigningKeys.PublicKeyBytes(newIdentity),
+            PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = [], Phones = [phone],
+            Groups = [.. manifest.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, X25519()))],
+        };
+        var (_, body, signature, _) = PhoneManifestCodec.Parse(PhoneManifestSigner.Sign(next, newIdentity, oldIdentity));
+        using var upload = SigningKeys.FromSeed(moved.Change2.UploadSeed);
+        var coSignature = SigningKeys.Algorithm.Sign(upload, PhoneManifestVerifier.CoSignMessage(body));
+        byte[][] manifests = [new CanonicalWriter().Add(body).Add(signature).Add(coSignature).ToArray()];
+        using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+    }
 
     /// <summary>Sends the change 0 after the change 2, listing <paramref name="grants"/>.</summary>
     public static Task<byte[]> ListAsync(IdentityHost host, MovedWithClients moved, params byte[][] grants) =>
@@ -106,5 +136,11 @@ internal static class CredentialGrantFlows
         using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
         return manifests[0];
+    }
+
+    private static byte[] X25519()
+    {
+        using var key = Key.Create(KeyAgreementAlgorithm.X25519);
+        return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
     }
 }

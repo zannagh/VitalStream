@@ -69,10 +69,50 @@ struct PhoneRootKeyStore: Sendable {
 
     /// RK of the account's stored key epoch, opened with `opener` (which asked the owner).
     func rootKey(userId: UUID, opener: PhoneSlotSealer) throws -> SymmetricKey {
+        try rootKey(of: try file(userId), userId: userId, opener: opener)
+    }
+
+    /// The identity key and the keys of the `wanted` groups `pin` lists, opened under RK with `opener` (which asked the
+    /// owner); no other group key is opened. The pin's key epoch must be the stored one, and every key must belong to the
+    /// public key the pin lists.
+    func heldKeys(pin: PhoneManifestPin, opener: PhoneSlotSealer, groups wanted: Set<String>) throws -> PhoneHeldKeys {
+        let file = try file(pin.userId)
+        guard file.keyEpoch == pin.keyEpoch else {
+            throw VS1Error.unacceptableKey
+        }
+        let rootKey = try rootKey(of: file, userId: pin.userId, opener: opener)
+        let identity = try Curve25519.Signing.PrivateKey(
+            rawRepresentation: try open(file, KeySealContext.identityTarget, 0, pin.identityKey, pin.userId, rootKey))
+        var groups: [String: Curve25519.KeyAgreement.PrivateKey] = [:]
+        for listed in pin.listed where wanted.contains(listed.group) {
+            let raw = try open(file, listed.group, listed.groupEpoch, listed.publicKey, pin.userId, rootKey)
+            groups["\(listed.group)/\(listed.groupEpoch)"] = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw)
+        }
+        return PhoneHeldKeys(pin: pin, identity: identity, groups: groups)
+    }
+
+    private func file(_ userId: UUID) throws -> PhoneKeyFile {
         guard let data = try SlotFiles.read(folder.appendingPathComponent(name(userId))) else {
             throw PhoneManifestSigningError.noSlot
         }
-        let file = try JSONDecoder().decode(PhoneKeyFile.self, from: data)
+        return try JSONDecoder().decode(PhoneKeyFile.self, from: data)
+    }
+
+    // The seal of `target` at `groupEpoch` with `publicKey`; KeySealContext makes the content prove that public key.
+    private func open(
+        _ file: PhoneKeyFile, _ target: String, _ groupEpoch: Int64, _ publicKey: Data, _ userId: UUID, _ rootKey: SymmetricKey
+    ) throws -> Data {
+        guard let seal = file.seals.first(where: {
+            $0.target == target && $0.groupEpoch == groupEpoch && $0.publicKey == publicKey
+        }) else {
+            throw VS1Error.unacceptableKey
+        }
+        let context = try KeySealContext.key(
+            userId: userId, keyEpoch: file.keyEpoch, target: target, groupEpoch: groupEpoch, publicKey: publicKey)
+        return try PhoneKeySeal.open(seal.sealed, under: rootKey, context: context)
+    }
+
+    private func rootKey(of file: PhoneKeyFile, userId: UUID, opener: PhoneSlotSealer) throws -> SymmetricKey {
         var plain = try opener.open(file.sealedRootKey, context: try Self.context(userId, file.keyEpoch))
         defer {
             plain.resetBytes(in: 0..<plain.count)

@@ -61,6 +61,9 @@ public sealed class ApiCredential
     /// </summary>
     public DateTimeOffset? PausedAt { get; set; }
 
+    /// <summary>Gets or sets why it waits for the phone, while <see cref="PausedAt"/> is set.</summary>
+    public CredentialPause? PauseReason { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset ExpiresAt { get; set; }

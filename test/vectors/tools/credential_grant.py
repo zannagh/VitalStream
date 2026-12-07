@@ -7,9 +7,15 @@ credential's id in field 10, and may run 366 days.
 
 Run from the repository root: uv run --no-project --with cryptography python test/vectors/tools/credential_grant.py
 """
+import hashlib
+import pathlib
+import struct
 import uuid
 
 from vs1_canon import USER, canon, ed, pub, write, xpub
+
+WORDS = (pathlib.Path(__file__).parents[3] / "src/VitalStream.Authentication/Passphrases/eff-large-wordlist.txt").read_text().split()
+assert len(WORDS) == 7776
 
 IK, OTHER_IK = ed(0x61), ed(0x62)
 OTHER_USER = uuid.UUID("00000000-0000-4000-8000-000000000002")
@@ -76,17 +82,25 @@ def refused():
     ]
 
 
+# The receiver key's eight words, as the phone shows them and the client tool prints them.
+FINGERPRINT = hashlib.sha256(canon("VS1", "fingerprint", "api-receiver", RECEIVER)).digest()
+
 write("credential-grant.json", {
     "description": "A credential grant signed by the account's identity key, see docs/phone-keys.md: the layout of "
                    "browser-grant.json with kind \"credential\" and the credential id in field 10. body = canon(\"VS1\", "
                    "\"key-grant\", 2, user_id, grant_id, \"credential\", \"read\", key_epoch, receiver_public_key, groups, "
                    "credential_id, issued_at_ms, expires_at_ms). Each accepted entry verifies against user_id and "
                    "identity_public_key at now_ms and reads back as grant; each refused entry fails with its reason, in the "
-                   "order of browser grants. A browser grant reader refuses every entry here as malformed.",
+                   "order of browser grants. A browser grant reader refuses every entry here as malformed. receiver_words: the eight "
+                   "words of receiver_public_key, fingerprint = SHA-256(canon(\"VS1\", \"fingerprint\", \"api-receiver\", key)), "
+                   "word i from bytes 4i..4i+3 as at pairing.",
     "user_id": str(USER),
     "identity_seed": bytes(range(0x61, 0x61 + 32)).hex(),
     "identity_public_key": pub(IK).hex(),
     "max_lifetime_ms": str(366 * DAY),
+    "receiver_public_key": RECEIVER.hex(),
+    "receiver_fingerprint": FINGERPRINT.hex(),
+    "receiver_words": [WORDS[struct.unpack(">I", FINGERPRINT[4 * i:4 * i + 4])[0] % 7776] for i in range(8)],
     "accepted": accepted(),
     "refused": refused(),
 })
