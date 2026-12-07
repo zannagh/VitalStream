@@ -14,6 +14,7 @@ using VitalStream.Web.Devices;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Limits;
 using VitalStream.Web.PhoneMoves;
+using VitalStream.Web.PhoneRecovery;
 
 namespace VitalStream.Web.Sync;
 
@@ -35,6 +36,7 @@ public static class SyncEndpoints
         device.MapGet("/manifest", ManifestAsync);
         device.MapPhoneManifests();
         device.MapPhoneMoveDevice();
+        device.MapPhoneRecoveryDevice();
         device.MapBrowserGrants();
         device.MapCredentialGrants();
         device.MapGet("/notices", NoticesAsync);

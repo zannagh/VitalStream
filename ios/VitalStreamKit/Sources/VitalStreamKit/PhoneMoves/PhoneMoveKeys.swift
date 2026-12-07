@@ -19,7 +19,7 @@ struct PhoneMoveKeys: Sendable {
             sealing: Curve25519.KeyAgreement.PrivateKey(),
             upload: Curve25519.Signing.PrivateKey(),
             groups: old.map { HandoffGroupKey(group: $0.group, groupEpoch: $0.groupEpoch + 1, privateKey: .init()) },
-            recoveryCode: try RecoveryCode(bytes: Data((0..<RecoveryCode.size).map { _ in UInt8.random(in: .min ... .max) })),
+            recoveryCode: RecoveryCode.generate(),
             recoveryId: UUID())
     }
 }

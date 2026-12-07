@@ -53,6 +53,13 @@ public sealed class DeviceAuthMiddleware(RequestDelegate next, IdentityLimiters 
             return;
         }
 
+        // A recovery device may only read the manifest chain, the recovery seal and notices.
+        if (result.Recovery && !SyncPaths.IsRecoveryAllowed(http.Request))
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         caller.Set(result);
         await next(http);
     }

@@ -35,6 +35,7 @@ internal static class AccountRows
         Of(c => c.BrowserGrantWraps),
         Of(c => c.BrowserGrants),
         Of(c => c.BrowserReaderRequests),
+        Of(c => c.PhoneRecoveries),
         Of(c => c.PhoneKeySeals),
         Of(c => c.PhoneManifests),
         Of(c => c.Devices),

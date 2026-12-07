@@ -33,7 +33,11 @@ public static class SyncPaths
 
         // A change 2 and up to 1,024 key seals of about 240 bytes each as base64 inside JSON.
         [Version + "/phone-move/complete"] = 384 * 1024,
+        [Version + "/recovery"] = 384 * 1024,
     };
+
+    private static readonly string[] RecoveryReads =
+        [Version + "/phone-manifest", Version + "/phone-manifest/chain", Version + "/recovery", Version + "/notices"];
 
     public static bool IsSync(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);
 
@@ -41,6 +45,13 @@ public static class SyncPaths
     public static bool IsCancel(PathString path) =>
         string.Equals(path.Value?.TrimEnd('/'), Version + "/reset", StringComparison.OrdinalIgnoreCase)
         || string.Equals(path.Value?.TrimEnd('/'), Version + "/deletion", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What a recovery device may do: read the manifest, its chain, the recovery seal and notices, and ask for or cancel the recovery.</summary>
+    public static bool IsRecoveryAllowed(HttpRequest request) =>
+        request.Path.Value?.TrimEnd('/') is { } path
+        && (HttpMethods.IsGet(request.Method) ? RecoveryReads.Contains(path, StringComparer.OrdinalIgnoreCase)
+            : (HttpMethods.IsPost(request.Method) || HttpMethods.IsDelete(request.Method))
+                && string.Equals(path, Version + "/recovery", StringComparison.OrdinalIgnoreCase));
 
     public static bool IsEnrollment(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && string.Equals(request.Path.Value?.TrimEnd('/'), Enrollment, StringComparison.OrdinalIgnoreCase);

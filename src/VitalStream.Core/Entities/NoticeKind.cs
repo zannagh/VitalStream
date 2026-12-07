@@ -157,4 +157,25 @@ public enum NoticeKind
 
     /// <summary>A browser reader was stopped from the web; the phone signs its removal.</summary>
     BrowserReaderStopped,
+
+    /// <summary>A recovery device was added after a passkey sign-in: an app that may recover the keys with the recovery code.</summary>
+    RecoveryDeviceAdded,
+
+    /// <summary>The owner froze changes of the phone and the recovery for 72 hours.</summary>
+    PhoneKeysFrozen,
+
+    /// <summary>A recovery device asked to recover the keys with the recovery code; it is carried out after 24 hours.</summary>
+    RecoveryRequested,
+
+    /// <summary>A waiting recovery was cancelled.</summary>
+    RecoveryCancelled,
+
+    /// <summary>A recovery was carried out: the recovering device is the phone now, and other phones are unpaired.</summary>
+    RecoveryDone,
+
+    /// <summary>A waiting recovery was dropped: the keys changed meanwhile, or the stored request was not the one asked.</summary>
+    RecoveryStale,
+
+    /// <summary>The phone gave the account a new recovery code; the old one no longer works.</summary>
+    RecoveryCodeChanged,
 }
