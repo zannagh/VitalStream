@@ -35,6 +35,8 @@ export class SeriesTooLargeError extends Error {
 
 /** The most samples one chart range reads: about a month of heart rate. */
 export const MAX_SERIES_ROWS = 50_000;
+/** The most summary records one long chart reads: a year of 50 types of one group. */
+export const MAX_SUMMARY_RECORDS = 20_000;
 /** The longest range the server lets one sample read span, and the raw part of a longer chart: 31 days. */
 export const MAX_RANGE_US = 31 * DAY_US;
 
@@ -140,8 +142,11 @@ export class BrowserReader {
       signal?.throwIfAborted();
     }
     if (long && summaries !== null) {
+      let summaryRows = 0;
       for (let from = Math.floor(query.fromUs / DAY_US) * DAY_US; from < cut; from += MAX_RANGE_US) {
         for await (const page of rangePages(json, cache, summaries, from, Math.min(from + MAX_RANGE_US, cut))) {
+          summaryRows += page.records?.length ?? 0;
+          if (summaryRows > MAX_SUMMARY_RECORDS) throw new SeriesTooLargeError("The range holds too many summaries.");
           signal?.throwIfAborted();
           await this.#call({ op: "seriesPage", read, page, summaryOf: query.type });
         }
