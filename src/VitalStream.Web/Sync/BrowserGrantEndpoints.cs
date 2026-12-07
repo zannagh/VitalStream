@@ -23,7 +23,12 @@ public static class BrowserGrantEndpoints
     /// A browser's request, which the phone fetches by the QR's id and checks before showing it as approvable: pending,
     /// the QR's public key, the SHA-256 of the QR's secret. 404 for an unknown request or another account's kind.
     /// </summary>
-    private static async Task<IResult> RequestAsync(Guid id, DeviceCaller caller, BrowserReaderRequests requests, HttpContext http, CancellationToken cancellationToken)
+    private static async Task<IResult> RequestAsync(
+        Guid id,
+        DeviceCaller caller,
+        BrowserReaderRequests requests,
+        HttpContext http,
+        CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         return await requests.ForPhoneAsync(caller.UserId, id, cancellationToken) is { } request ? Results.Ok(request) : Results.NotFound();

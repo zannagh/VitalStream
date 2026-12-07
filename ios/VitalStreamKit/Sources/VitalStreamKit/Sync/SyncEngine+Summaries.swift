@@ -2,12 +2,13 @@ import Foundation
 
 extension SyncEngine {
     /// `summarize`, after the writes, in a step of its own: its errors end only the summaries of this sync. A refused
-    /// batch pauses them for a week, so the refusal is not repeated every sync; a server asking to wait (429, 413)
-    /// pauses uploads as it does after any batch; anything else, cancellation included, waits for the next sync.
+    /// batch, or full storage (413), pauses summaries alone for a week, so neither is repeated every sync and no other
+    /// upload waits for them; a server asking to wait (429) pauses uploads until then, as after any batch; anything
+    /// else, cancellation included, waits for the next sync.
     func summarizeQuietly(run: inout SyncRun) async {
         do {
             try await summarize(run: &run)
-        } catch SyncStop.batchRefused {
+        } catch SyncStop.batchRefused, SyncStop.storageFull {
             run.state.summariesPausedUntil = now().addingTimeInterval(SyncState.summaryPause)
             try? save(run)
         } catch let stop as SyncStop {
