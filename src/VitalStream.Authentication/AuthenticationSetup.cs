@@ -18,6 +18,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.PhoneKeys;
+using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
@@ -151,6 +152,10 @@ public static class AuthenticationSetup
         services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<RotationWriter>();
         services.AddScoped<PhoneManifestIntake>();
+        services.AddSingleton<PendingPhoneMoves>();
+        services.AddScoped<PhoneMoveStart>();
+        services.AddScoped<PhoneMoveHandoff>();
+        services.AddScoped<PhoneMoveSwitch>();
         services.AddScoped<BrowserReaderRequests>();
         services.AddScoped<BrowserGrantIntake>();
         services.AddScoped<BrowserReaderGrants>();

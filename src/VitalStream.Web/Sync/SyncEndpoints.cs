@@ -11,6 +11,7 @@ using VitalStream.Crypto.Sync;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Limits;
+using VitalStream.Web.PhoneMoves;
 
 namespace VitalStream.Web.Sync;
 
@@ -31,6 +32,7 @@ public static class SyncEndpoints
         var device = sync.MapGroup(string.Empty);
         device.MapGet("/manifest", ManifestAsync);
         device.MapPhoneManifests();
+        device.MapPhoneMoveDevice();
         device.MapBrowserGrants();
         device.MapGet("/notices", NoticesAsync);
         device.MapPost("/device/confirm", ConfirmAsync);
@@ -70,6 +72,12 @@ public static class SyncEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
+        // Moved to phone keys through this server, for good: whatever the database says, no server manifest is served.
+        if (anchors.IsMoved(caller.UserId))
+        {
+            return Results.StatusCode(StatusCodes.Status410Gone);
+        }
+
         await using var context = contexts.For(caller.UserId);
         var manifest = await context.Users.Select(u => u.Manifest).SingleAsync(cancellationToken);
         if (manifest is null)

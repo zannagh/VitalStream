@@ -36,14 +36,27 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         var proposed = Describe(signedManifest);
         lock (gate)
         {
-            if (Tombstoned(userId) || !AnchorRules.MayAnchor(Load().GetValueOrDefault(userId), userId, signedManifest, time.GetUtcNow()))
+            var current = Load().GetValueOrDefault(userId);
+            var now = time.GetUtcNow();
+
+            // A move's change 2 blocks server-format manifests while the move lasts; after it, the move is stale (its commit
+            // never showed: the database still holds server keys) and goes.
+            var moving = current is { MovedAtCounter: not null }
+                || (current?.PhoneMove is { Proposed: not null } m && now <= m.Until);
+            if (Tombstoned(userId) || moving || !AnchorRules.MayAnchor(current, userId, signedManifest, now))
             {
                 throw new InvalidOperationException("The manifest does not follow the anchored one.");
             }
 
             // Any manifest proposed after a reset ends the reset's "no manifest" (see HoldsNoManifest).
-            var entry = Copy(Load().GetValueOrDefault(userId));
+            var entry = Copy(current);
             entry.KeysGoneAtCounter = null;
+            if (entry.PhoneMove is { } stale)
+            {
+                entry.PhonePending.RemoveAll(p => stale.Proposed is { } q && SamePhone(p, q));
+                entry.PhoneMove = null;
+            }
+
             entry.Pending.Add(proposed);
             if (entry.Pending.Count > MaxPending)
             {
@@ -100,8 +113,9 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         var presented = Describe(signedManifest);
         lock (gate)
         {
-            // A deleted account (its rows put back from an older backup, say) is never vouched for again.
-            if (Tombstoned(userId))
+            // A deleted account (its rows put back from an older backup, say) is never vouched for again, and neither is
+            // a server manifest of an account that moved to phone keys.
+            if (Tombstoned(userId) || Load().GetValueOrDefault(userId) is { MovedAtCounter: not null })
             {
                 return null;
             }
@@ -170,6 +184,9 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         PhoneOptInAt = entry?.PhoneOptInAt,
         PhoneCommitted = entry?.PhoneCommitted,
         PhonePending = [.. entry?.PhonePending ?? []],
+        PhoneMove = entry?.PhoneMove,
+        MovedAtCounter = entry?.MovedAtCounter,
+        MovedAt = entry?.MovedAt,
         DeleteRequestedAt = entry?.DeleteRequestedAt,
         DeleteRequestIntent = entry?.DeleteRequestIntent,
         DeleteCarryingOut = entry?.DeleteCarryingOut,

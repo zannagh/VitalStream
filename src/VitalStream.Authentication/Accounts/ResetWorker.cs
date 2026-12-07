@@ -100,6 +100,8 @@ public sealed partial class ResetWorker(
                         .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
                         .SetProperty(x => x.Manifest, (byte[]?)null)
                         .SetProperty(x => x.PhonePin, (byte[]?)null)
+                        .SetProperty(x => x.SupersededManifest, (byte[]?)null)
+                        .SetProperty(x => x.SupersededAt, (DateTimeOffset?)null)
                         .SetProperty(x => x.ContextDataEnabled, false),
                     cancellationToken);
             if (claimed == 0)
@@ -175,6 +177,7 @@ public sealed partial class ResetWorker(
         await context.BrowserGrants.ExecuteDeleteAsync(cancellationToken);
         await context.BrowserReaderRequests.ExecuteDeleteAsync(cancellationToken);
         await context.PhoneManifests.ExecuteDeleteAsync(cancellationToken);
+        await context.PhoneKeySeals.ExecuteDeleteAsync(cancellationToken);
         await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true), cancellationToken);
     }
 

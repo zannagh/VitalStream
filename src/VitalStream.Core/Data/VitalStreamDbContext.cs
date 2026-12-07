@@ -47,6 +47,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<PhoneManifestRow> PhoneManifests => Set<PhoneManifestRow>();
 
+    public DbSet<PhoneKeySealRow> PhoneKeySeals => Set<PhoneKeySealRow>();
+
     public DbSet<BrowserReaderRequest> BrowserReaderRequests => Set<BrowserReaderRequest>();
 
     public DbSet<BrowserGrantRow> BrowserGrants => Set<BrowserGrantRow>();

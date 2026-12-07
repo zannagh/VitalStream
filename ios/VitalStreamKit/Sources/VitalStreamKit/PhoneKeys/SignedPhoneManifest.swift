@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The served form `canon(body, signature)`. Parsing is strict: one manifest has exactly one encoding.
@@ -23,6 +24,23 @@ struct SignedPhoneManifest {
             }
         } catch is VS1Error {
             throw PhoneManifestRefusal.malformed
+        }
+    }
+
+    /// Adds the co-signature of the phone the pin lists, `uploadKey` being that phone's upload key, to a signed routine
+    /// rotation (change 3), so devices take it as only told to the owner. The phone calls it on the bytes it signed, before
+    /// it stores and sends them; a rotation without it asks the owner on every device. Any other change, or bytes that
+    /// already carry one, throw `malformed`.
+    static func coSigned(_ signed: Data, uploadKey: Curve25519.Signing.PrivateKey) throws -> Data {
+        let parsed = try SignedPhoneManifest(parsing: signed)
+        guard parsed.manifest.change == .rotation, parsed.coSignature.isEmpty else {
+            throw PhoneManifestRefusal.malformed
+        }
+        let coSignature = try uploadKey.signature(for: try PhoneManifestVerifier.coSignMessage(body: parsed.body))
+        return try CanonWriter.encode { writer in
+            try writer.add(parsed.body)
+            try writer.add(parsed.signature)
+            try writer.add(coSignature)
         }
     }
 
