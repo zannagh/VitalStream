@@ -30,6 +30,15 @@ public sealed class CredentialGrantVectorTests
     public void Limits_AreThePublishedOnes() =>
         Assert.Equal(CredentialGrant.MaxLifetimeMs, Number(Vectors, "max_lifetime_ms"));
 
+    [Fact]
+    public void TheReceiverKey_HasThePublishedFingerprintAndWords()
+    {
+        var fingerprint = SigningKeys.Fingerprint(SigningKeys.ApiReceiverRole, Vectors.Hex("receiver_public_key"));
+
+        Assert.Equal(Vectors.Hex("receiver_fingerprint"), fingerprint);
+        Assert.Equal(Vectors.GetProperty("receiver_words").EnumerateArray().Select(w => w.GetString()), FingerprintWords.For(fingerprint));
+    }
+
     [Theory]
     [MemberData(nameof(Entries), "accepted")]
     public void Accepted_VerifiesReadsBackSignsToTheSameBytes_AndIsNoBrowserGrant(string name)

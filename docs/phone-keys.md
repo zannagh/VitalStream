@@ -386,9 +386,26 @@ lifted, and a webhook the owner did not pause becomes active and sends what queu
 **Every read and delivery checks it.** `CredentialGrantAccess` checks the grant as the intake does, every time: the newest
 vouched manifest lists it, it verifies (so it has not expired), names the credential and its receiver key, and its key
 epoch and group epochs are that manifest's. Only then does it make the reader the grant's wraps are served to; sealed
-reads serve them to no other, so API reads, webhook deliveries and manual redeliveries all pass the check. A grant the
-phone drops, or one older than the phone's next key change, ends at once; the phone signs a new one. Clients still accept the new keys only after checking the handover (old identity
-key's signature, owner's confirmation in the client tool); that is the clients' part, later.
+reads serve them to no other (`SealedReader.CheckedCredentialGrant` is internal and called only there), so API reads,
+webhook deliveries and manual redeliveries all pass the check. A grant the phone drops from its manifest ends at once.
+Clients still accept the new keys only after checking the handover (old identity key's signature, owner's confirmation in
+the client tool); that is the clients' part, later.
+
+**After a phone key change.** A grant is for one key epoch. When the intake stores a phone manifest with a newer key epoch
+(a change 3 or 4), every credential whose grant is older is paused again in the same transaction, with the reason
+`KeyChange` (`pause_reason`; the move's is `Move`), and its webhook set to `Paused`: the 7 days start then, as at the move.
+The owner's API access and webhooks pages say "Waiting for your phone" with the reason and, for a webhook, the day it
+stops; the phone's list says `pausedFor: key-change`; the phone re-approves it on the same screen as after the move.
+
+**On the phone.** Under Sync diagnostics, "API keys and webhooks" lists what waits (`CredentialReapproval.list`), each with
+its name, what it reads, why it waits, and the receiver key's **eight words** (fingerprint role `api-receiver`:
+`SHA-256(canon("VS1", "fingerprint", "api-receiver", key))`, words as at pairing; in `vs1/credential-grant.json`), to
+compare with what the client tool shows. "Approve this key" asks for Face ID, whose context opens RK, the identity key
+and the newest manifest's group keys (`PhoneRootKeyStore.heldKeys`, each checked against the public key the manifest
+lists). The phone then signs a grant for exactly that key and its groups at the manifest's epochs, until the key's expiry
+(at most 366 days), wraps each group key to the key (the credential id in the HPKE info), signs the next change 0 with
+the grant listed (manifests that still wait go first), sends it, and posts the grant and wraps. The client tools do not
+print the eight words yet; that comes with their handover check.
 
 ## RK on the phone
 
@@ -639,6 +656,6 @@ A third implementation writes both files. Each refused manifest names its reason
   bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.
 - `vs1/credential-grant.json`: `uv run --no-project --with cryptography python test/vectors/tools/credential_grant.py`.
   The C# tests verify, read back and sign each accepted entry and refuse each refused one; the browser grant reader
-  refuses every one. The phone reads it once it signs grants.
+  refuses every one; the phone (Swift) does the same and checks the receiver key's eight words.
 - `vs1/manifest-segments.json`: `uv run --no-project --with cryptography python test/vectors/tools/manifest_segments.py`.
   How waiting manifests split into runs and single steps; the phone and the server both check it.

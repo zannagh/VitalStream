@@ -32,4 +32,16 @@ public struct BrowserGrantWrap: Encodable, Equatable, Sendable {
         let sealed = try VS1HPKE.seal(groupKey.rawRepresentation, to: receiver, info: info)
         return BrowserGrantWrap(wrapId: wrapId, group: group, groupEpoch: groupEpoch, enc: sealed.encapsulatedKey, ciphertext: sealed.ciphertext)
     }
+
+    /// A group key sealed for a credential grant: the credential's id stands in the info, as in the server's own wraps of
+    /// API credentials, so the client opens it unchanged.
+    static func seal(
+        _ groupKey: Curve25519.KeyAgreement.PrivateKey, for grant: CredentialGrant, group: String, groupEpoch: Int64, wrapId: UUID = UUID()
+    ) throws -> BrowserGrantWrap {
+        let receiver = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: grant.receiverKey)
+        let info = try info(
+            userId: grant.userId, wrapId: wrapId, grantId: grant.credentialId, keyEpoch: grant.keyEpoch, group: group, groupEpoch: groupEpoch)
+        let sealed = try VS1HPKE.seal(groupKey.rawRepresentation, to: receiver, info: info)
+        return BrowserGrantWrap(wrapId: wrapId, group: group, groupEpoch: groupEpoch, enc: sealed.encapsulatedKey, ciphertext: sealed.ciphertext)
+    }
 }
