@@ -90,7 +90,9 @@ public sealed class PhoneMoveRecheckTests
         Assert.Equal(HttpStatusCode.Conflict, confirmed.StatusCode);
         var answer = await confirmed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("MovedToPhone", answer.GetProperty("reason").GetString());
-        Assert.Equal((manifest, counter), await ServerManifestAsync(host, userId));
+        var (after, afterCounter) = await ServerManifestAsync(host, userId);
+        Assert.Equal(manifest, after);
+        Assert.Equal(counter, afterCounter);
     }
 
     private static async Task<object> HandedOffAsync(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone)
@@ -112,28 +114,35 @@ public sealed class PhoneMoveRecheckTests
         Func<Task<HttpResponseMessage>> request)
     {
         await using var holder = host.Contexts.For(userId);
-        await using var transaction = await holder.Database.BeginTransactionAsync();
-        await holder.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyAuthority, KeyAuthority.Phone));
-        var pending = request();
-        await using (var watcher = host.Contexts.For(null))
+
+        // Once, never retried: the request is sent inside.
+        return await holder.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            for (var tries = 0; tries < 200; tries++)
+            await using var transaction = await holder.Database.BeginTransactionAsync();
+            await holder.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyAuthority, KeyAuthority.Phone));
+            var pending = request();
+            await WaitForLockAsync(host, pending);
+            Assert.False(pending.IsCompleted, "The request should wait for the account's row lock.");
+            await transaction.CommitAsync();
+            return await pending;
+        });
+    }
+
+    private static async Task WaitForLockAsync(IdentityHost host, Task pending)
+    {
+        await using var watcher = host.Contexts.For(null);
+        for (var tries = 0; tries < 200 && !pending.IsCompleted; tries++)
+        {
+            var waiting = await watcher.Database
+                .SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE wait_event_type = 'Lock'""")
+                .SingleAsync();
+            if (waiting > 0)
             {
-                var waiting = await watcher.Database
-                    .SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM pg_stat_activity WHERE wait_event_type = 'Lock'""")
-                    .SingleAsync();
-                if (waiting > 0 || pending.IsCompleted)
-                {
-                    break;
-                }
-
-                await Task.Delay(50);
+                return;
             }
-        }
 
-        Assert.False(pending.IsCompleted, "The request should wait for the account's row lock.");
-        await transaction.CommitAsync();
-        return await pending;
+            await Task.Delay(50);
+        }
     }
 
     private static async Task<Guid?> PassphraseWrapAsync(IdentityHost host, Guid userId)
