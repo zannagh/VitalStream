@@ -54,16 +54,20 @@ give the same words.
 
 ### Required before the phone signs any grant
 
-The change that lets the phone sign must also bring these; none of them is optional:
+These three are in place (`BrowserApprovalGate`, `BrowserApprovalView`); signing itself stays off until the move to
+phone keys gives the phone the account's keys, and none of them may be dropped when it is turned on:
 
-1. **The screen names the browser and the request.** Besides the eight words: a short summary of the user agent the
-   server recorded with the request, when the request was made, the server, the account, and the end date as a date,
-   not only a number of days.
-2. **The phone fetches the request first.** From the server, by its id: it must still be pending, its public key must
-   be the QR's, and its secret hash the SHA-256 of the QR's secret. The screen shows its creation time. A request that
-   does not match is refused before anything is shown as approvable.
-3. **Face ID first.** Owner authentication is a hard precondition: nothing is signed, wrapped or sent unless it
-   succeeded for this approval, right before signing.
+1. **The screen names the browser and the request.** Besides the eight words: which browser asked, in the server's
+   fixed words made from the request's user agent (`BrowserNames`: "Firefox on macOS", else "Unknown browser"; nothing
+   of the header itself reaches the phone), when the request was made, the server, the account, and the end date as a
+   date, not only a number of days.
+2. **The phone fetches the request first.** `GET /sync/v1/browser-grants/requests/{id}` (the phone's device auth; 404
+   for an unknown request or an account whose phone does not hold its keys) gives its state, public key, secret hash,
+   times and browser. It must still be pending, its public key must be the QR's, and its secret hash the SHA-256 of the
+   QR's secret; a request that does not match is refused, with the reason, before anything is shown as approvable.
+   Approving checks it once more.
+3. **Owner authentication first.** Face ID, Touch ID or the passcode, as for unpairing: nothing is signed, wrapped or
+   sent unless it succeeded for this approval, right after the last check and right before signing.
 
 ## The grant, version 2
 

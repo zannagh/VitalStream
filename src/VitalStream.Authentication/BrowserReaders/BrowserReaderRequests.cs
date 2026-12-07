@@ -27,7 +27,7 @@ public sealed class BrowserReaderRequests(BoundContextFactory contexts, Instance
     /// secret itself is not kept.
     /// </summary>
     public async Task<BrowserRequestResult> CreateAsync(
-        Guid userId, byte[]? publicKey, byte[]? secretHash, byte[]? authSecret, CancellationToken cancellationToken)
+        Guid userId, byte[]? publicKey, byte[]? secretHash, byte[]? authSecret, string? userAgent, CancellationToken cancellationToken)
     {
         if (publicKey is not { Length: BrowserGrant.ReceiverKeySize } || !DeviceKeys.IsAcceptable(publicKey)
             || secretHash is not { Length: SHA256.HashSizeInBytes } || authSecret is not { Length: ReaderAuthKey.SecretSize })
@@ -56,7 +56,7 @@ public sealed class BrowserReaderRequests(BoundContextFactory contexts, Instance
             var authKey = ReaderAuthKey.Derive(authSecret, userId, id);
             var request = new BrowserReaderRequest
             {
-                Id = id, UserId = userId, PublicKey = publicKey, SecretHash = secretHash,
+                Id = id, UserId = userId, PublicKey = publicKey, SecretHash = secretHash, Browser = BrowserNames.Of(userAgent),
                 SealedAuthKey = ReaderAuthKey.Seal(instance.Pepper, userId, id, authKey),
                 CreatedAt = now, ExpiresAt = now + BrowserReaderPolicy.RequestLifetime,
             };
@@ -80,6 +80,33 @@ public sealed class BrowserReaderRequests(BoundContextFactory contexts, Instance
             _ when time.GetUtcNow() >= request.ExpiresAt => new BrowserRequestStatus(BrowserRequestState.Expired, null, request.ExpiresAt),
             _ => new BrowserRequestStatus(BrowserRequestState.Pending, null, request.ExpiresAt),
         };
+    }
+
+    /// <summary>
+    /// The request as the phone checks it before showing it as approvable (docs/web-reading.md): its state, public key,
+    /// secret hash, times and which browser asked. Null for an unknown request or an account whose phone does not hold
+    /// its keys.
+    /// </summary>
+    public async Task<BrowserRequestForPhone?> ForPhoneAsync(Guid userId, Guid requestId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        if (!await IsPhoneAccountAsync(context, cancellationToken))
+        {
+            return null;
+        }
+
+        var request = await context.BrowserReaderRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, cancellationToken);
+        if (request is null)
+        {
+            return null;
+        }
+
+        var state = request.GrantId is not null ? BrowserRequestState.Granted
+            : time.GetUtcNow() >= request.ExpiresAt ? BrowserRequestState.Expired
+            : BrowserRequestState.Pending;
+        return new BrowserRequestForPhone(
+            request.Id, state.ToString().ToLowerInvariant(), request.PublicKey, request.SecretHash,
+            request.CreatedAt.ToUnixTimeMilliseconds(), request.ExpiresAt.ToUnixTimeMilliseconds(), request.Browser ?? BrowserNames.Unknown);
     }
 
     public override string ToString() => nameof(BrowserReaderRequests);
