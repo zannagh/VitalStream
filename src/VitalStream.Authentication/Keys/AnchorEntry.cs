@@ -99,6 +99,13 @@ public sealed class AnchorEntry
     public DateTimeOffset? RecoveryBlockedUntil { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the web already cancelled a recovery or removed a recovery device that had
+    /// one waiting: until the pinned phone acts (a cancel or a new code) or a recovery is carried out, the web may not do
+    /// it again, so a stolen passkey cannot hold the owner's recovery back for good.
+    /// </summary>
+    public bool RecoveryWebCancelUsed { get; set; }
+
+    /// <summary>
     /// Gets or sets the counter of the last server manifest when the account moved to phone keys; null while it has not.
     /// Kept for good (only a reset clears it): no server-format manifest is anchored or vouched for again, and
     /// <c>GET /sync/v1/manifest</c> answers 410. The move's transaction also erased the old identity seed and every group's

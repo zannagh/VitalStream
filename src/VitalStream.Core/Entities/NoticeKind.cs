@@ -178,4 +178,7 @@ public enum NoticeKind
 
     /// <summary>The phone gave the account a new recovery code; the old one no longer works.</summary>
     RecoveryCodeChanged,
+
+    /// <summary>A waiting recovery was cancelled on the web; the next one only the phone can cancel.</summary>
+    RecoveryCancelledOnWeb,
 }

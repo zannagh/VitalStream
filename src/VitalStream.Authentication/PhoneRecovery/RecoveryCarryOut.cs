@@ -45,6 +45,11 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
             ? null
             : await intake.AcceptRecoveryAsync(userId, manifest, (context, pin) => StoreAsync(context, userId, due, manifest, pin, now, cancellationToken), cancellationToken);
         var done = result?.Outcome == PhoneIntakeOutcome.Accepted;
+        if (done)
+        {
+            anchors.RestoreWebCancel(userId);
+        }
+
         await EndAsync(userId, done ? null : NoticeKind.RecoveryStale, now, cancellationToken);
         return done;
     }
