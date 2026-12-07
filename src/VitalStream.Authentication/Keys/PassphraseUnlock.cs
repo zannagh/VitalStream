@@ -132,7 +132,9 @@ public sealed partial class PassphraseUnlock(
     {
         await using var context = contexts.For(userId);
         var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-        if (user?.IdentityPublicKey is null)
+
+        // An account whose phone holds the keys has nothing the passphrase opens: refused before any Argon2id work.
+        if (user?.IdentityPublicKey is null || user.KeyAuthority == KeyAuthority.Phone)
         {
             return (UnlockOutcome.NotSetUp, null);
         }

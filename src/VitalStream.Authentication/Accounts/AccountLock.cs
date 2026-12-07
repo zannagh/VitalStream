@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Accounts;
 
@@ -19,6 +20,21 @@ internal static class AccountLock
             .SqlQuery<int>($"""SELECT key_epoch AS "Value" FROM users WHERE id = {userId} FOR UPDATE""")
             .ToListAsync(cancellationToken);
         return epochs.Count == 1 ? epochs[0] : null;
+    }
+
+    /// <summary>
+    /// <see cref="TakeAsync"/>, giving null as well for an account whose phone holds the keys: nothing may be issued or
+    /// wrapped from server-made keys for it, even by a session that opened them before the move.
+    /// </summary>
+    public static async Task<int?> TakeForServerKeysAsync(
+        VitalStreamDbContext context,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var epoch = await TakeAsync(context, userId, cancellationToken);
+        var serverKeyed = await context.Users
+            .AnyAsync(u => u.Id == userId && u.KeyAuthority == KeyAuthority.Server, cancellationToken);
+        return serverKeyed ? epoch : null;
     }
 
     /// <summary>

@@ -1,0 +1,101 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using NSec.Cryptography;
+using VitalStream.Crypto.Encoding;
+using VitalStream.Crypto.Hpke;
+using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.Manifest;
+using VitalStream.Crypto.PhoneKeys;
+using VitalStream.Web.Tests.Identity;
+
+namespace VitalStream.Web.Tests.Devices;
+
+/// <summary>The steps of a move to phone keys as the web page and a synthetic phone take them.</summary>
+internal static class PhoneMoveFlows
+{
+    public const string Start = "/account/phone-move";
+
+    public const string Handoff = "/sync/v1/phone-move/handoff";
+
+    public const string Complete = "/sync/v1/phone-move/complete";
+
+    public static async Task<(Guid MoveId, byte[] Code)> StartAsync(Browser browser)
+    {
+        using var response = await browser.PostAsync(Start, new { confirm = "move my keys to my phone" });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var view = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (view.GetProperty("moveId").GetGuid(), view.GetProperty("code").GetBytesFromBase64());
+    }
+
+    public static Task<HttpResponseMessage> HandOffAsync(SyntheticPhone phone, Guid moveId, byte[] code, Key oneTime) =>
+        phone.SendAsync(
+            HttpMethod.Post,
+            Handoff,
+            body: new { moveId, code, publicKey = oneTime.PublicKey.Export(KeyBlobFormat.RawPublicKey) });
+
+    /// <summary>Opens the handoff as the phone does, bound to the account, the move and the last server manifest.</summary>
+    public static (byte[] Seed, List<(string Group, long Epoch, byte[] Key)> Groups) Open(
+        JsonElement handoff, Key oneTime, Guid userId, Guid moveId, byte[] oldManifest, long oldCounter)
+    {
+        var info = new KeyHandoffContext(userId, moveId, oldCounter, SHA256.HashData(oldManifest)).ToHpkeInfo();
+        var ciphertext = handoff.GetProperty("ciphertext").GetBytesFromBase64();
+        var plain = new byte[ciphertext.Length - Vs1Hpke.TagSize];
+        Vs1Hpke.Open(oneTime, handoff.GetProperty("enc").GetBytesFromBase64(), info, [], ciphertext, plain);
+        var reader = new CanonicalReader(plain);
+        var seed = reader.ReadField(32).ToArray();
+        var list = new CanonicalReader(reader.ReadField());
+        var groups = new List<(string, long, byte[])>();
+        while (!list.AtEnd)
+        {
+            groups.Add((System.Text.Encoding.UTF8.GetString(list.ReadField()), list.ReadInt64(), list.ReadField(32).ToArray()));
+        }
+
+        return (seed, groups);
+    }
+
+    /// <summary>The change 2 after <paramref name="oldManifest"/>, cross-signed by the old identity key, and its seals.</summary>
+    public static object Change2(Guid moveId, Guid userId, byte[] oldManifest, byte[] oldSeed, Guid phoneId, long atMs)
+    {
+        var old = ManifestSigner.Decode(oldManifest);
+        using var identity = SigningKeys.Create();
+        using var previous = SigningKeys.FromSeed(oldSeed);
+        var groups = old.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, NewX25519())).ToList();
+        var manifest = new PhoneManifest(
+            userId, old.KeyEpoch + 1, old.Counter + 1, atMs, SHA256.HashData(oldManifest), KeyChange.Handover,
+            SigningKeys.PublicKeyBytes(identity), [], [], phoneId,
+            [new ManifestPhone(phoneId, NewX25519(), SigningKeys.PublicKeyBytes(SigningKeys.Create()))], groups, []);
+        var signed = PhoneManifestSigner.Sign(manifest, identity, previous);
+        var seals = groups.Select(g => Seal(g.Group, g.GroupEpoch, g.PublicKey))
+            .Prepend(Seal("identity", 0, SigningKeys.PublicKeyBytes(identity)))
+            .ToList();
+        var recovery = new
+        {
+            recoveryId = Guid.NewGuid(),
+            @sealed = RandomNumberGenerator.GetBytes(80),
+            verifier = RandomNumberGenerator.GetBytes(32),
+        };
+        return new { moveId, manifest = signed, seals, recovery };
+    }
+
+    public static async Task<(byte[] Manifest, long Counter)> ServerManifestAsync(IdentityHost host, Guid userId)
+    {
+        await using var context = host.Contexts.For(userId);
+        var user = await context.Users.AsNoTracking().SingleAsync();
+        return (user.Manifest!, user.ManifestCounter);
+    }
+
+    private static object Seal(string target, long groupEpoch, byte[] publicKey) =>
+        new { target, groupEpoch, publicKey, @sealed = RandomNumberGenerator.GetBytes(80) };
+
+    private static byte[] NewX25519()
+    {
+        using var key = Key.Create(KeyAgreementAlgorithm.X25519);
+        return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
+    }
+}

@@ -243,6 +243,13 @@ instead of signing a correction no device would accept.
 
 ### Known limits
 
+- **A relaying server can strip a co-signature.** The co-signature is part of the signed bytes the chain hash covers, so
+  a server that drops it changes what devices see: they ask the owner for that rotation, and when the phone's next
+  manifests name the hash of the co-signed bytes, a device that took the stripped copy refuses them (`broken_chain`)
+  until it is given the stored bytes again. Denial of service only, which a server can cause anyway.
+- **The phone does not co-sign yet.** `SignedPhoneManifest.coSigned` makes the co-signature from the pinned phone's
+  upload key; the phone signs no change 3 until the phone-to-phone move (opt-in PR 10), which calls it before storing and
+  sending a rotation. Until then every change 3 would ask the owner.
 - **A stolen IK together with the phone's upload key can move the account.** With both it can co-sign a change 3 to
   keys of its own, and devices only tell the owner. A stolen IK alone needs the owner's confirmation on every device.
 
@@ -301,7 +308,7 @@ Its own label: it never equals a key that opens the recovery seal. A code of ano
 At the move to phone keys the server seals the keys it held to the phone's one-time X25519 key: HPKE base mode
 (DHKEM X25519 HKDF-SHA256, HKDF-SHA256, ChaCha20-Poly1305), empty aad, `info = canon("VS1", "key-handoff", 2, account,
 move id, counter of the last server manifest, SHA-256 of that manifest)`. The payload is `canon(identity seed (32),
-canon(name, group epoch, X25519 private key (32), …))`: every epoch of every group, names ascending by their bytes, epochs
+canon(name, group epoch, X25519 private key (32), …))`: every epoch of every group the last server manifest lists, names ascending by their bytes, epochs
 ascending within a name, each at least 1, nothing twice. The phone takes the account, the move and the last server
 manifest from its own pin and the move it started, never from the server's answer. It refuses a handoff that does not
 open (`unreadable`), breaks the layout (`malformed`), carries another identity key than the one it pinned
@@ -310,6 +317,8 @@ another group (`groupMismatch`). Older epochs are taken as they are; the move's 
 handed over is the one whose `key-change` signature the change 2 manifest carries.
 
 ### What the move must do (checklist for the server's move)
+
+Built as described in "The move" below, except where it says otherwise.
 
 - Start only from the owner on the web: a fresh passkey sign-in, the passphrase within 10 minutes, the typed words. The
   move code (128 bits, 15 minutes) is used once.
@@ -323,9 +332,15 @@ handed over is the one whose `key-change` signature the change 2 manifest carrie
 - **The old keys go.** Once the move is confirmed, the server erases the old identity key's seed and every group's
   private key from the live database (the wrapped identity key and the wrapped group keys; their public keys stay, so
   old data and old wraps still name them) and drops them from memory, and the anchor records the erasure with the move.
-  The wraps that let API keys and webhooks read old data are kept 14 days for a backup restore (below), then deleted.
-  The backup taken before the move is the only copy of the old private keys.
-- API keys and webhooks are paused, not deleted, and management keys revoked, until re-approval on the phone.
+  Every key wrap goes in the same transaction: the passphrase and recovery wraps of the old root key, and every
+  credential wrap, also of expired credentials. The backup taken before the move is the only copy of the old private
+  keys. **Residual:** the database's own backups and write-ahead log keep the erased rows until they age out; whoever
+  reads those within that window still finds the old wrapped keys (and needs the passphrase, the recovery code or a
+  credential secret to open them).
+- API keys and webhooks are paused, not deleted, and management keys revoked, until re-approval on the phone. **Not yet:**
+  until that re-approval exists, a move is refused while the account has any of them (`HasClients`).
+- Other paired phones are unpaired with a notice. **Not yet:** a move is refused while another phone is paired
+  (`OtherDevices`).
 
 ## RK on the phone (next step, not built here)
 
@@ -355,6 +370,54 @@ They can read and change every row, but hold neither the server's secrets nor th
 a phone that has not moved yet. That is why a handover always needs the owner, and why other phones pair again by QR.
 
 ## The server
+
+### The move
+
+The owner starts it on the web, the phone completes it. Nothing here moves an account on its own.
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /account/phone-move` `{"confirm": "move my keys to my phone"}` | Web | A sign-in within 10 minutes and the passphrase within 10 minutes in this unlocked session (403 otherwise). 200 `{moveId, code, codeExpiresAt, until, state}`: the 16-byte code is shown once, for the QR, and works 15 minutes; the move lasts an hour. 409 `{reason}`: `NotServerKeys`, `HasClients`, `ContextRows`. 503 when the anchor does not allow it. |
+| `GET`, `DELETE /account/phone-move` | Web | The move under way (`state` `started` or `handedOff`), or cancel it; 409 once the phone's change 2 was proposed. |
+| `POST /sync/v1/phone-move/handoff` `{moveId, code, publicKey}` | Phone | The server's keys sealed to the phone's one-time X25519 key ("The server's keys at the move"), `{enc, ciphertext}`, straight from the web session that started the move. The code is used once; 5 wrong ones end the move (403 each). 409 `OtherDevices`, `HasClients`, `ContextRows`, `NotServerKeys`, or `Locked` when that session locked: start again. |
+| `POST /sync/v1/phone-move/complete` `{moveId, manifest, seals, recovery}` | Phone | The change 2 with its seals; only the phone the keys were handed to. 200 `{counter, hash}`; 409 `{reason}` for a manifest the handover rules refuse or `Seals`; 503 when the anchor does not allow it. |
+
+`seals` are `{target, groupEpoch, publicKey, sealed}`: the identity key (`identity`, group epoch 0) and every group key
+the manifest lists, with the manifest's public keys, and any older group keys kept for history, each 80 bytes under the
+new RK (`key-seal`). `recovery` is `{recoveryId, sealed, verifier}`: RK under the recovery code and the code's verifier.
+The server cannot open any of them; it keeps them for a phone that has to recover.
+
+The switch is one transaction under the account's row lock: the change 2 is checked against the server's own last
+manifest (`VerifyHandover`; the phone signs only after its owner agreed), stored as the first phone head with its pin
+and the seals; the account is set to phone keys; the server manifest is kept as superseded (14 days); the wrapped
+identity key and every wrapped group private key are erased (their public keys stay). The anchor proposes the head only
+for the noted move, before the commit; once it is committed the anchor records the move for good (`MovedAtCounter`),
+also when only a later read finds it committed. Then every session of the account is locked, so the old keys leave
+memory as well. A change 2 proposed but never committed holds back server-format manifests only until the move ends.
+The moves under way live in this server's memory (one replica); a restart ends them.
+
+**Every step checks again.** The start, the handoff and the switch (inside its transaction, under the account's row
+lock) refuse with 409: `HasClients` while API keys, webhook keys, management keys or webhooks are in force;
+`OtherDevices` while another phone is paired (handoff and switch); `ContextRows` while rows are stored in a context
+group (location, device) the server manifest does not list, because context data is off. The server hands over only the
+groups its manifest lists, as the phone checks, so those rows could not be read after the move: the page tells the
+owner to turn context data on, or delete those rows, and then move. Nothing is lost silently.
+
+**The old keys leave memory before the commit.** The switch locks every session of the account right before its commit,
+and a retry that finds the account already moved (a commit whose reply was lost) locks them again. No session's keys
+count as current for an account whose phone holds the keys (`AreCurrentFor`), and the credential and webhook issuers
+refuse such an account under its row lock, so a session opened before the move issues nothing after it.
+`GET /sync/v1/manifest` answers 410 as soon as the database holds phone keys, also before the anchor recorded the move.
+
+**Known limits of the move.**
+- The one-time X25519 key is not bound to the phone's own device key: whoever holds the phone's device credential and
+  the move code within its 15 minutes gets the handoff. The code comes only from the owner's screen.
+- Noting the move in the anchor and keeping it in memory are two steps; if the second fails, the anchor holds a move
+  nobody can complete, which refuses nothing and is replaced by the next start.
+- The superseded server manifest is not purged after 14 days yet; that comes with retiring the old keys (opt-in PR 11).
+
+The QR the web page shows is for the phone's move screen, which comes with the phone's side of the move (opt-in PR 5),
+as does the page itself.
 
 `/sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404, and its
 `GET /sync/v1/manifest` is unchanged. No way to opt in exists yet. An opt-in is recorded in the anchor file too, and only

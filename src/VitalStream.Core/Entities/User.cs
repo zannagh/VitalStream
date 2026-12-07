@@ -57,4 +57,13 @@ public sealed class User
     /// null before the first one. The next manifest is checked against it. Opaque here.
     /// </summary>
     public byte[]? PhonePin { get; set; }
+
+    /// <summary>
+    /// The last server manifest of an account that moved to phone keys, kept 14 days for a backup restore; null otherwise.
+    /// Nothing vouches for it any more: the anchor records the move.
+    /// </summary>
+    public byte[]? SupersededManifest { get; set; }
+
+    /// <summary>When the account moved to phone keys; null while it has not.</summary>
+    public DateTimeOffset? SupersededAt { get; set; }
 }

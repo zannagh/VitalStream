@@ -139,7 +139,8 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
         {
             await using var context = contexts.For(credential.UserId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch || !guard.IsAnchorReadable)
+            var epoch = await AccountLock.TakeForServerKeysAsync(context, credential.UserId, cancellationToken);
+            if (epoch != credential.KeyEpoch || !guard.IsAnchorReadable)
             {
                 return false;
             }
