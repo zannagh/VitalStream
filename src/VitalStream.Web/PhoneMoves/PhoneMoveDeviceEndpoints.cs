@@ -23,8 +23,8 @@ public static class PhoneMoveDeviceEndpoints
     }
 
     /// <summary>
-    /// The test read: one stored record per listed group and epoch, sealed, for the phone the keys were handed to. 404
-    /// when no such move waits.
+    /// The test read: every listed group and epoch that holds data, and one stored record of each, sealed, for the phone
+    /// the keys were handed to. 404 when no such move waits.
     /// </summary>
     private static async Task<IResult> SamplesAsync(
         Guid moveId,
@@ -34,8 +34,8 @@ public static class PhoneMoveDeviceEndpoints
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var records = await testRead.ReadAsync(caller.UserId, caller.DeviceId, moveId, cancellationToken);
-        return records is null ? Results.NotFound() : Results.Ok(new { records });
+        var answer = await testRead.ReadAsync(caller.UserId, caller.DeviceId, moveId, cancellationToken);
+        return answer is null ? Results.NotFound() : Results.Ok(answer);
     }
 
     private static async Task<IResult> HandOffAsync(

@@ -9,17 +9,15 @@ using VitalStream.Crypto.Manifest;
 namespace VitalStream.Authentication.PhoneMoves;
 
 /// <summary>
-/// The records the phone opens before it moves: for every group the server manifest lists and every epoch of it that
-/// sealed data, the newest stored record of that epoch. Only for the phone the keys were handed to, while the account
-/// still holds server keys. The phone stops the move if any of them does not open with the handed-over keys.
+/// What the phone opens before it moves: every group the server manifest lists and every epoch of it that holds stored
+/// data (a row with its sealed payload), each with its newest such record. Only for the phone the keys were handed to,
+/// while the account still holds server keys. The phone refuses the move unless one record of every epoch listed opens with
+/// the handed-over keys, so no epoch's history seal goes unchecked. There is no cap: an account has few group epochs.
 /// </summary>
 public sealed class PhoneMoveTestRead(BoundContextFactory contexts, PendingPhoneMoves moves)
 {
-    /// <summary>At most this many records; an account has far fewer group epochs.</summary>
-    public const int MaxRecords = 256;
-
-    /// <summary>The records, or null when no move of this phone waits for them.</summary>
-    public async Task<IReadOnlyList<PhoneMoveTestRecord>?> ReadAsync(
+    /// <summary>The epochs and their records, or null when no move of this phone waits for them.</summary>
+    public async Task<PhoneMoveTestAnswer?> ReadAsync(
         Guid userId,
         Guid deviceId,
         Guid moveId,
@@ -41,22 +39,28 @@ public sealed class PhoneMoveTestRead(BoundContextFactory contexts, PendingPhone
             .Select(g => TypeGroupNames.TryParse(g.Group, out var group) ? group : (TypeGroup?)null)
             .OfType<TypeGroup>()
             .ToList();
-        var epochs = await context.DataKeys
+        var held = await context.Samples
+            .Where(s => listed.Contains(s.Group) && s.DeletedAt == null && s.Nonce != null && s.Ciphertext != null)
+            .Join(context.DataKeys, s => s.DataKeyId, k => k.Id, (s, k) => new { k.Group, k.GroupEpoch })
             .Where(k => listed.Contains(k.Group))
-            .Select(k => new { k.Group, k.GroupEpoch })
             .Distinct()
-            .Take(MaxRecords)
             .ToListAsync(cancellationToken);
+        var epochs = held
+            .Select(e => new PhoneMoveTestEpoch(TypeGroupNames.NameOf(e.Group), e.GroupEpoch))
+            .OrderBy(e => e.Group, StringComparer.Ordinal)
+            .ThenBy(e => e.GroupEpoch)
+            .ToList();
         var records = new List<PhoneMoveTestRecord>();
         foreach (var epoch in epochs)
         {
-            if (await NewestAsync(context, epoch.Group, epoch.GroupEpoch, cancellationToken) is { } record)
+            var group = TypeGroupNames.Parse(epoch.Group);
+            if (await NewestAsync(context, group, epoch.GroupEpoch, cancellationToken) is { } record)
             {
                 records.Add(record);
             }
         }
 
-        return records;
+        return new PhoneMoveTestAnswer(epochs, records);
     }
 
     private static Task<PhoneMoveTestRecord?> NewestAsync(

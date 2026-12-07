@@ -56,13 +56,17 @@ struct PhoneMovePlanTests {
         #expect(Set((body as? [String: Any])?.keys.map { $0 } ?? []) == ["moveId", "manifest", "seals", "recovery"])
     }
 
-    @Test func theOwnerConfirmsTheRecoveryCodesLastGroup() throws {
+    @Test func theOwnerTypesBackTwoRandomGroupsOfTheRecoveryCode() throws {
         let plan = try PhoneMovePlan.make(userId: userId, phoneId: UUID(), oldSigned: oldSigned, handoff: handoff)
-        let last = try #require(plan.keys.recoveryCode.formatted().split(separator: "-").last.map(String.init))
+        let groups = plan.keys.recoveryCode.formatted().split(separator: "-").map(String.init)
+        let (first, second) = (plan.recoveryChallenge[0], plan.recoveryChallenge[1])
+        #expect(plan.recoveryChallenge.count == 2 && first < second && second < 8)
 
-        #expect(plan.confirmsRecovery(lastGroup: last))
-        #expect(plan.confirmsRecovery(lastGroup: " \(last.lowercased()) "))
-        #expect(!plan.confirmsRecovery(lastGroup: last == "0000" ? "1111" : "0000"))
+        #expect(plan.confirmsRecovery([first: groups[first], second: " \(groups[second].lowercased()) "]))
+        #expect(!plan.confirmsRecovery([first: groups[first]]))
+        #expect(!plan.confirmsRecovery([first: groups[first], second: groups[first] == groups[second] ? "!!!!" : groups[first]]))
+        let other = (0..<8).first { !plan.recoveryChallenge.contains($0) }!
+        #expect(!plan.confirmsRecovery([first: groups[first], other: groups[other]]))
         #expect(plan.recovery.verifier.count == 32)
     }
 
@@ -73,28 +77,48 @@ struct PhoneMovePlanTests {
         }
     }
 
-    @Test func theTestReadOpensEveryRecord_AndStopsAtOneThatDoesNot() throws {
+    @Test func theTestReadNeedsARecordThatOpensForEveryListedEpoch() throws {
         let group = try #require(handoff.groups.first { $0.group == "activity" })
+        let epoch = PhoneMoveTestEpoch(group: "activity", groupEpoch: 1)
         let good = try record(group, payload: Data("{\"v\":1}".utf8))
-        try PhoneMoveTestRead.check([good], keys: handoff, userId: userId)
+        try PhoneMoveTestRead.check(PhoneMoveTestAnswer(epochs: [epoch], records: [good]), keys: handoff, userId: userId)
+        try PhoneMoveTestRead.check(PhoneMoveTestAnswer(epochs: [], records: []), keys: handoff, userId: userId)
 
-        var damaged = try record(group, payload: Data("{\"v\":1}".utf8))
-        damaged = PhoneMoveTestRecord(
-            uuid: damaged.uuid, type: damaged.type, group: damaged.group, groupEpoch: damaged.groupEpoch,
-            startUs: damaged.startUs,
-            endUs: damaged.endUs, sourceId: damaged.sourceId, payloadVersion: damaged.payloadVersion, nonce: damaged.nonce,
-            ciphertext: Data(damaged.ciphertext.reversed()), enc: damaged.enc, wrapped: damaged.wrapped,
-            commitTag: damaged.commitTag)
-        #expect(throws: PhoneMoveRefusal.testReadFailed(group: "activity", groupEpoch: 1)) {
-            try PhoneMoveTestRead.check([good, damaged], keys: handoff, userId: userId)
+        let refusal = PhoneMoveRefusal.testReadFailed(group: "activity", groupEpoch: 1)
+        let damaged = try record(group, payload: Data("{}".utf8), damaged: true)
+        let refused: [(String, PhoneMoveTestAnswer)] = [
+            ("a listed epoch without a record", PhoneMoveTestAnswer(epochs: [epoch], records: [])),
+            ("a listed epoch whose record does not open", PhoneMoveTestAnswer(epochs: [epoch], records: [damaged])),
+            ("a record of an epoch not listed", PhoneMoveTestAnswer(epochs: [], records: [good])),
+            ("an epoch listed twice", PhoneMoveTestAnswer(epochs: [epoch, epoch], records: [good])),
+        ]
+        for (name, answer) in refused {
+            #expect(throws: refusal, "\(name)") { try PhoneMoveTestRead.check(answer, keys: handoff, userId: userId) }
         }
         let elsewhere = HandoffGroupKey(group: "activity", groupEpoch: 7, privateKey: .init())
+        let unknown = PhoneMoveTestAnswer(
+            epochs: [PhoneMoveTestEpoch(group: "activity", groupEpoch: 7)],
+            records: [try record(elsewhere, payload: Data("{}".utf8))])
         #expect(throws: PhoneMoveRefusal.testReadFailed(group: "activity", groupEpoch: 7)) {
-            try PhoneMoveTestRead.check([try record(elsewhere, payload: Data("{}".utf8))], keys: handoff, userId: userId)
+            try PhoneMoveTestRead.check(unknown, keys: handoff, userId: userId)
         }
     }
 
-    private func record(_ group: HandoffGroupKey, payload: Data) throws -> PhoneMoveTestRecord {
+    /// `vs1/move-samples.json`: the server's answer decodes, and its record opens with the vector's group key.
+    @Test func theServersAnswerOpens() throws {
+        let vector = try VectorFile.load("vs1/move-samples.json")
+        let raw = try JSONSerialization.data(withJSONObject: try #require(vector["answer"].value))
+        let answer = try JSONDecoder().decode(PhoneMoveTestAnswer.self, from: raw)
+        let keys = KeyHandoffKeys(
+            identity: Curve25519.Signing.PrivateKey(),
+            groups: [HandoffGroupKey(
+                group: "vitals", groupEpoch: 1,
+                privateKey: try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: try vector["group_private_key"].hex))])
+        try PhoneMoveTestRead.check(answer, keys: keys, userId: try vector["user_id"].uuid)
+        #expect(answer.epochs == [PhoneMoveTestEpoch(group: "vitals", groupEpoch: 1)])
+    }
+
+    private func record(_ group: HandoffGroupKey, payload: Data, damaged: Bool = false) throws -> PhoneMoveTestRecord {
         let context = DataKeyContext(userId: userId, group: group.group, groupEpoch: group.groupEpoch)
         let (dataKey, sealedKey) = try DataKeySealer.create(groupKey: group.privateKey.publicKey, context: context)
         let (uuid, source) = (UUID(), UUID())
@@ -106,7 +130,9 @@ struct PhoneMovePlanTests {
             uuid: uuid, type: type, group: group.group, groupEpoch: group.groupEpoch, startUs: 1000, endUs: 2000,
             sourceId: source,
             payloadVersion: 1, nonce: sealed.prefix(SamplePayloadCipher.nonceSize),
-            ciphertext: sealed.dropFirst(SamplePayloadCipher.nonceSize), enc: sealedKey.encapsulatedKey,
+            ciphertext: damaged ? Data(sealed.dropFirst(SamplePayloadCipher.nonceSize).reversed())
+                : sealed.dropFirst(SamplePayloadCipher.nonceSize),
+            enc: sealedKey.encapsulatedKey,
             wrapped: sealedKey.wrappedKey, commitTag: sealedKey.commitTag)
     }
 }
