@@ -310,12 +310,15 @@ Every other account keeps the passphrase pages unchanged.
   - **Final once written.** The phone writes a day once it is 48 hours old and never again: samples cannot be
     replaced, and deleting to rewrite would spend the daily delete budget. Data that reaches the phone later is in the
     samples, not in the summary. Only quantity types are summed up; categories, workouts and series keep the 31 days.
-  - **Writing (W8b).** After the history pass, and only while history may go out (Wi-Fi or power, or the owner's
-    mobile-data setting), the phone writes the due days of each group whose key it holds: from a year back, at most
+  - **Writing (W8b).** In a sync step of its own after the writes, and only while history may go out (Wi-Fi or power,
+    or the owner's mobile-data setting), the phone writes the due days of each group whose key it holds: from a year back, at most
     14 days per group and sync, each once it ended 48 hours ago (`SyncEngine+Summaries.swift`, `HourlySummaryDays`). It
     reads each quantity type's samples that start in the day from Health (`HealthKitQuantityDays`), in the unit raw
     samples of the type carry; values in another unit than the day's first are left out of that record. A group's next
-    day moves on only once its records were acknowledged; Health not answering ends the summaries of that sync. A type
+    day moves on only once its records were acknowledged; Health not answering ends the summaries of that sync. Their
+    errors never fail the sync nor hold back what came before: a refused batch (a 4xx) pauses summaries for a week, a
+    server asking to wait pauses uploads as after any batch, anything else waits for the next sync. A background task
+    out of time ends them between types. A type
     the owner allows later gets no summaries for days already written. Only with a summary reader, which the app passes
     for an account whose phone holds its keys; until the move to phone keys exists in the app it passes none, and no
     summary is written. The server refuses summary types (422) for an account whose phone does not hold its keys, so
