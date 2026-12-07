@@ -1,5 +1,6 @@
 import { FormatError, fromBase64, toBase64 } from "../crypto/bytes.js";
 import { newPrivateKey, publicKeyOf } from "../crypto/hpke.js";
+import { receiverWords } from "../crypto/receiverWords.js";
 
 const INSPECT = Symbol.for("nodejs.util.inspect.custom");
 
@@ -27,6 +28,14 @@ export class ReceiverKey {
     const bytes = fromBase64(String(privateKeyBase64).trim(), "a private key in base64");
     if (bytes.length !== 32) throw new FormatError("A private key has 32 bytes.");
     return new ReceiverKey(bytes);
+  }
+
+  /**
+   * The public key's eight words. After the account's keys move to the owner's phone, the phone shows the words of the key
+   * it is asked to approve; approve only when they are these.
+   */
+  words(): string[] {
+    return receiverWords(fromBase64(this.publicKey));
   }
 
   /** The private key in base64. Never send it anywhere. */

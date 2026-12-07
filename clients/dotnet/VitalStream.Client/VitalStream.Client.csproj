@@ -23,6 +23,8 @@
     <None Include="README.md" Pack="true" PackagePath="/" />
     <!-- The server's own type-to-group list, so a record cannot claim a type of another group. -->
     <EmbeddedResource Include="../../../src/VitalStream.Crypto/TypeGroups/vs1-type-groups.json" Link="Crypto/vs1-type-groups.json" LogicalName="VitalStream.Client.vs1-type-groups.json" />
+    <!-- The server's word list, for the eight words of a receiver key that the phone shows before approving it. -->
+    <EmbeddedResource Include="../../../src/VitalStream.Authentication/Passphrases/eff-large-wordlist.txt" Link="Crypto/eff-large-wordlist.txt" LogicalName="VitalStream.Client.eff-large-wordlist.txt" />
   </ItemGroup>
 
   <ItemGroup>

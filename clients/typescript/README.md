@@ -99,6 +99,10 @@ to the group of its seal.
 only you can read. Neither a key nor a secret appears in `String()`, `util.inspect`, `JSON.stringify` or an error
 message. That protects logs, not a debugger: browser DevTools show private (`#`) fields of an object you inspect there.
 
+`words()` gives the public key's eight words. Once your account's keys move to your phone, the phone asks you to approve
+each API key and webhook again and shows the words of the key it would let read your data. Approve only when they are the
+words your key prints: a server could otherwise put a key of its own in the list.
+
 ## What the seal does and does not prove
 
 VS1 keeps the content **confidential**: the server never holds a key that opens it. It does **not** prove to you that

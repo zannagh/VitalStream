@@ -105,5 +105,16 @@ def keygen(path):
     return base64.b64encode(key.public_key().public_bytes_raw()).decode()
 
 
+def words(path, wordlist):
+    """The eight words of the public key whose private key is in `path`, as the phone shows them before approving this
+    key after the account's keys moved to it. `wordlist` is the EFF large wordlist (its dice numbers are skipped)."""
+    listed = [w for w in open(wordlist, encoding="utf-8").read().split() if not w.isdigit()]
+    public = X25519PrivateKey.from_private_bytes(base64.b64decode(open(path).read().strip())).public_key().public_bytes_raw()
+    fingerprint = hashlib.sha256(canon("VS1", "fingerprint", "api-receiver", public)).digest()
+    return [listed[int.from_bytes(fingerprint[4 * i:4 * i + 4], "big") % 7776] for i in range(8)]
+
+
 if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "keygen":
     print(keygen(sys.argv[2]))
+if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "words":
+    print(" ".join(words(sys.argv[2], sys.argv[3])))

@@ -89,6 +89,10 @@ still open.
 `ReceiverKey.Generate()` makes a key pair: paste `PublicKey` into VitalStream and keep `ExportPrivateKey()` in a file
 only you can read. Neither a key nor a secret appears in `ToString()` or in an exception message.
 
+`Words` gives the public key's eight words. Once your account's keys move to your phone, the phone asks you to approve
+each API key and webhook again and shows the words of the key it would let read your data. Approve only when they are the
+words your key prints: a server could otherwise put a key of its own in the list.
+
 ## What the seal does and does not prove
 
 VS1 keeps the content **confidential**: the server never holds a key that opens it. It does **not** prove to you that
@@ -102,6 +106,8 @@ See `docs/webhooks.md` and `docs/api.md` in the repository for the formats.
 
 ### 0.2.0 (next release)
 
+- `ReceiverKey.Words`: the public key's eight words, which the phone shows before approving the key (vector
+  `vs1/receiver-words.json`).
 - **Breaking:** `TypeSpan` gains `LatestStartUs`, the start of the type's newest sample, as a fifth positional
   parameter, because `GET /api/v1/types` now answers it. Code that reads `TypeSpan` is unaffected; code that constructs
   one itself (in tests, for example) must pass the new value.
