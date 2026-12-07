@@ -36,12 +36,15 @@ public sealed class WebhookReceiver
         return (Convert.ToBase64String(key.Export(KeyBlobFormat.RawPrivateKey)), Convert.ToBase64String(key.PublicKey.Export(KeyBlobFormat.RawPublicKey)));
     }
 
-    // The eight words of a public key (base64), as the phone shows them before approving this key after the account's keys
-    // moved to it. The word list is the EFF large wordlist; its dice numbers are skipped.
-    public static IReadOnlyList<string> Words(string publicKey, string wordList)
+    // The eight words of the public key of your own private key (base64), as the phone shows them before approving this key
+    // after the account's keys moved to it; you type them back there. The word list is the EFF large wordlist; its dice
+    // numbers are skipped.
+    public static IReadOnlyList<string> Words(string privateKey, string wordList)
     {
         var listed = wordList.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => !w.All(char.IsAsciiDigit)).ToArray();
-        var fingerprint = SHA256.HashData(Canon("VS1", "fingerprint", "api-receiver", Convert.FromBase64String(publicKey)));
+        using var key = Key.Import(KeyAgreementAlgorithm.X25519, Convert.FromBase64String(privateKey.Trim()), KeyBlobFormat.RawPrivateKey);
+        var publicKey = key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
+        var fingerprint = SHA256.HashData(Canon("VS1", "fingerprint", "api-receiver", publicKey));
         return [.. Enumerable.Range(0, 8).Select(i => listed[(int)(BinaryPrimitives.ReadUInt32BigEndian(fingerprint.AsSpan(4 * i)) % 7776)])];
     }
 

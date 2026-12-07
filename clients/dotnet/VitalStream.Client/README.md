@@ -90,8 +90,8 @@ still open.
 only you can read. Neither a key nor a secret appears in `ToString()` or in an exception message.
 
 `Words` gives the public key's eight words. Once your account's keys move to your phone, the phone asks you to approve
-each API key and webhook again and shows the words of the key it would let read your data. Approve only when they are the
-words your key prints: a server could otherwise put a key of its own in the list.
+each API key and webhook again and asks you to type this key's eight words back, as your key prints them. The phone
+approves only when they match: a server could otherwise put a key of its own in the list.
 
 ## What the seal does and does not prove
 

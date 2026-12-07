@@ -101,7 +101,7 @@ public sealed class WebhookSnippetTests
         var wordList = File.ReadAllText(WordList);
         foreach (var key in ReceiverWordKeys())
         {
-            Assert.Equal(key.Words, WebhookReceiver.Words(key.PublicKey, wordList));
+            Assert.Equal(key.Words, WebhookReceiver.Words(key.PrivateKey, wordList));
         }
     }
 

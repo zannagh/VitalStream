@@ -24,7 +24,7 @@ This page is the guide; the [README](../README.md) is the reference, and the gen
    It saves the private key in `vitalstream.key` and prints the **public** key. `receiver.py words vitalstream.key
    eff_large_wordlist.txt` (or `node receiver.mjs words …`) prints the key's eight words, from the
    [EFF large wordlist](https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt): after a move to phone keys the
-   phone shows them before approving this key again, and you approve only when they match.
+   phone asks you to type them back before it approves this key again, and approves only when they match.
 2. Sign in, unlock your data, and open **API access** in the menu.
 3. Enter a name, paste the **public** key, choose the data groups (none is preselected) and an expiry (90 days by default,
    at most 365).
