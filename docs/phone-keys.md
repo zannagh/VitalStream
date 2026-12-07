@@ -308,7 +308,7 @@ Its own label: it never equals a key that opens the recovery seal. A code of ano
 At the move to phone keys the server seals the keys it held to the phone's one-time X25519 key: HPKE base mode
 (DHKEM X25519 HKDF-SHA256, HKDF-SHA256, ChaCha20-Poly1305), empty aad, `info = canon("VS1", "key-handoff", 2, account,
 move id, counter of the last server manifest, SHA-256 of that manifest)`. The payload is `canon(identity seed (32),
-canon(name, group epoch, X25519 private key (32), …))`: every epoch of every group, names ascending by their bytes, epochs
+canon(name, group epoch, X25519 private key (32), …))`: every epoch of every group the last server manifest lists, names ascending by their bytes, epochs
 ascending within a name, each at least 1, nothing twice. The phone takes the account, the move and the last server
 manifest from its own pin and the move it started, never from the server's answer. It refuses a handoff that does not
 open (`unreadable`), breaks the layout (`malformed`), carries another identity key than the one it pinned
@@ -392,6 +392,11 @@ for the noted move, before the commit; once it is committed the anchor records t
 also when only a later read finds it committed. Then every session of the account is locked, so the old keys leave
 memory as well. A change 2 proposed but never committed holds back server-format manifests only until the move ends.
 The moves under way live in this server's memory (one replica); a restart ends them.
+
+**Context groups while context data is off.** The server lists the context groups (location, device) only while the
+owner has context data on, and the phone refuses a handoff that holds a group the manifest does not list. So the server
+hands over only the listed groups: context rows stored while context data was on, and kept after it was switched off,
+cannot be read after the move. The owner should switch context data on before moving if those rows matter.
 
 The QR the web page shows is for the phone's move screen, which comes with the phone's side of the move (opt-in PR 5),
 as does the page itself.

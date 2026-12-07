@@ -8,6 +8,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Hpke;
+using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.PhoneKeys;
 
 namespace VitalStream.Authentication.PhoneMoves;
@@ -108,8 +109,12 @@ public sealed class PhoneMoveHandoff(
             return null;
         }
 
+        // Only the groups the last server manifest lists, every epoch of each: the phone refuses any other (context groups
+        // are listed only while the owner has context data on).
+        var listed = ManifestSigner.Decode(user.Manifest!).Groups.Select(g => g.Group).ToHashSet(StringComparer.Ordinal);
         var seed = keys.IdentityKey.Export(KeyBlobFormat.RawPrivateKey);
         var groups = keys.AllGroupKeys
+            .Where(k => listed.Contains(TypeGroupNames.NameOf(k.Key.Group)))
             .Select(k => new HandoffGroupKey(
                 TypeGroupNames.NameOf(k.Key.Group),
                 k.Key.Epoch,

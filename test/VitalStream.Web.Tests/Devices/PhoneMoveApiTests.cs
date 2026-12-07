@@ -11,6 +11,7 @@ using NSec.Cryptography;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Crypto.Manifest;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
@@ -54,7 +55,9 @@ public sealed class PhoneMoveApiTests
             Assert.Null(user.WrappedIdentityKey);
             Assert.Equal(old, user.SupersededManifest);
             Assert.All(await context.GroupKeys.ToListAsync(), g => Assert.Empty(g.WrappedPrivateKey));
-            Assert.Equal(groups.Select(g => g.Group).Distinct().Count() + 2, await context.PhoneKeySeals.CountAsync());
+            var listed = ManifestSigner.Decode(old).Groups.Select(g => g.Group).Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(listed, groups.Select(g => g.Group).Distinct().Order(StringComparer.Ordinal).ToList());
+            Assert.Equal(listed.Count + 2, await context.PhoneKeySeals.CountAsync());
         }
 
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
