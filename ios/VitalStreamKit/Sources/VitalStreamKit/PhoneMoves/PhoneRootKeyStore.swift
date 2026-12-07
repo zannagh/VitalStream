@@ -72,9 +72,10 @@ struct PhoneRootKeyStore: Sendable {
         try rootKey(of: try file(userId), userId: userId, opener: opener)
     }
 
-    /// The identity key and the group keys `pin` lists, opened under RK with `opener` (which asked the owner). The pin's
-    /// key epoch must be the stored one, and every key must belong to the public key the pin lists.
-    func heldKeys(pin: PhoneManifestPin, opener: PhoneSlotSealer) throws -> PhoneHeldKeys {
+    /// The identity key and the keys of the `wanted` groups `pin` lists, opened under RK with `opener` (which asked the
+    /// owner); no other group key is opened. The pin's key epoch must be the stored one, and every key must belong to the
+    /// public key the pin lists.
+    func heldKeys(pin: PhoneManifestPin, opener: PhoneSlotSealer, groups wanted: Set<String>) throws -> PhoneHeldKeys {
         let file = try file(pin.userId)
         guard file.keyEpoch == pin.keyEpoch else {
             throw VS1Error.unacceptableKey
@@ -83,7 +84,7 @@ struct PhoneRootKeyStore: Sendable {
         let identity = try Curve25519.Signing.PrivateKey(
             rawRepresentation: try open(file, KeySealContext.identityTarget, 0, pin.identityKey, pin.userId, rootKey))
         var groups: [String: Curve25519.KeyAgreement.PrivateKey] = [:]
-        for listed in pin.listed {
+        for listed in pin.listed where wanted.contains(listed.group) {
             let raw = try open(file, listed.group, listed.groupEpoch, listed.publicKey, pin.userId, rootKey)
             groups["\(listed.group)/\(listed.groupEpoch)"] = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw)
         }

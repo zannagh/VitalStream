@@ -3,7 +3,7 @@ import Foundation
 
 /// A group key sealed to a browser key, as the phone sends it: HPKE with the `receiver-wrap` info and the grant id in
 /// place of a credential id, so the browser opens it as an API reader opens its keys.
-public struct BrowserGrantWrap: Encodable, Equatable, Sendable {
+public struct BrowserGrantWrap: Codable, Equatable, Sendable {
     public let wrapId: UUID
     public let group: String
     public let groupEpoch: Int64

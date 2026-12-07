@@ -11,4 +11,7 @@ public enum CredentialPause
 
     /// <summary>The phone changed its keys: the grant it signed is for the keys before.</summary>
     KeyChange,
+
+    /// <summary>The phone dropped the grant from its manifest: the owner stopped this key on the phone.</summary>
+    EndedByPhone,
 }

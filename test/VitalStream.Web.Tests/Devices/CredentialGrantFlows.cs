@@ -56,14 +56,14 @@ internal static class CredentialGrantFlows
         return new MovedWithClients(userId, browser, phone, readerId, hookId, WebhookFlows.CredentialId(secret), change2);
     }
 
-    /// <summary>A grant of the moved account's vitals group to <paramref name="credentialId"/>, for 90 days from now.</summary>
-    public static byte[] Grant(MovedWithClients moved, Guid credentialId, DateTimeOffset now, byte[]? receiver = null)
+    /// <summary>A grant of the moved account's vitals group to <paramref name="credentialId"/>, for <paramref name="days"/> days.</summary>
+    public static byte[] Grant(MovedWithClients moved, Guid credentialId, DateTimeOffset now, byte[]? receiver = null, int days = 30)
     {
         var manifest = moved.Change2.Manifest;
         var vitals = manifest.Groups.Single(g => g.Group == "vitals");
         var grant = new CredentialGrant(
             moved.UserId, Guid.NewGuid(), manifest.KeyEpoch, [.. receiver ?? ReceiverKey.Shared.PublicBytes],
-            [new GrantGroup("vitals", vitals.GroupEpoch)], credentialId, now.ToUnixTimeMilliseconds(), now.AddDays(90).ToUnixTimeMilliseconds());
+            [new GrantGroup("vitals", vitals.GroupEpoch)], credentialId, now.ToUnixTimeMilliseconds(), now.AddDays(days).ToUnixTimeMilliseconds());
         using var identity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
         return BrowserGrantSigner.Sign(grant, identity);
     }

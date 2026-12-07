@@ -25,6 +25,8 @@ final class FakeMoveServer: DeviceRequesting {
     /// What `GET /sync/v1/credential-grants` answers (JSON), and what the phone posted to it and to the phone manifests.
     let credentials = Locked(Data("[]".utf8))
     let grantUploads = Locked([Data]())
+    /// Whether the next grant upload fails before the server takes it.
+    let failNextGrantUpload = Locked(false)
     let manifestUploads = Locked([Data]())
 
     init(_ base: FakeSyncServer) {
@@ -44,6 +46,9 @@ final class FakeMoveServer: DeviceRequesting {
         if path == "sync/v1/credential-grants" {
             if method == "GET" {
                 return credentials.withLock { $0 }
+            }
+            if failNextGrantUpload.withLock({ fail in defer { fail = false }; return fail }) {
+                throw URLError(.networkConnectionLost)
             }
             grantUploads.withLock { $0.append(body ?? Data()) }
             return Data()

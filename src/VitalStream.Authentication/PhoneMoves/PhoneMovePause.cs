@@ -1,10 +1,12 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Notices;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
+using VitalStream.Crypto.PhoneKeys;
 
 namespace VitalStream.Authentication.PhoneMoves;
 
@@ -36,29 +38,23 @@ public static class PhoneMovePause
     }
 
     /// <summary>
-    /// After the phone changed its keys (a new key epoch in its newest manifest): every credential whose grant is for an
-    /// earlier key epoch reads nothing any more, so it is paused for the phone to re-approve, with its webhook, and the
-    /// 7 days start, as at the move. In the intake's transaction.
+    /// After a new phone manifest: every credential whose grant it no longer lists, or lists for an earlier key epoch, reads
+    /// nothing any more, so it is paused for the phone to re-approve, with its webhook, and the 7 days start, as at the move.
+    /// The reason says which: <see cref="CredentialPause.KeyChange"/> or <see cref="CredentialPause.EndedByPhone"/>. In the
+    /// intake's transaction.
     /// </summary>
-    public static async Task PauseOutdatedGrantsAsync(VitalStreamDbContext context, long keyEpoch, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task PauseEndedGrantsAsync(VitalStreamDbContext context, PhoneManifestPin pin, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var outdated = await context.CredentialGrants.Where(g => g.KeyEpoch < keyEpoch).Select(g => g.CredentialId).ToListAsync(cancellationToken);
-        if (outdated.Count == 0)
-        {
-            return;
-        }
-
-        await context.ApiCredentials
-            .Where(c => outdated.Contains(c.Id) && c.RevokedAt == null && c.PausedAt == null)
-            .ExecuteUpdateAsync(
-                u => u.SetProperty(c => c.PausedAt, now).SetProperty(c => c.PauseReason, CredentialPause.KeyChange),
-                cancellationToken);
-        await context.Webhooks
-            .Where(h => outdated.Contains(h.CredentialId) && (h.State == WebhookState.Active || h.State == WebhookState.Failing))
-            .ExecuteUpdateAsync(
-                u => u.SetProperty(h => h.State, WebhookState.Paused).SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
-                cancellationToken);
+        ArgumentNullException.ThrowIfNull(pin);
+        var grants = await context.CredentialGrants.Select(g => new { g.Id, g.CredentialId, g.KeyEpoch, g.Signed }).ToListAsync(cancellationToken);
+        var outdated = grants.Where(g => g.KeyEpoch < pin.KeyEpoch).Select(g => g.CredentialId).ToList();
+        var dropped = grants
+            .Where(g => g.KeyEpoch >= pin.KeyEpoch && !pin.Grants.Any(l => l.GrantId == g.Id && l.Hash.AsSpan().SequenceEqual(SHA256.HashData(g.Signed))))
+            .Select(g => g.CredentialId)
+            .ToList();
+        await PauseAsync(context, outdated, CredentialPause.KeyChange, now, cancellationToken);
+        await PauseAsync(context, dropped, CredentialPause.EndedByPhone, now, cancellationToken);
     }
 
     /// <summary>
@@ -99,5 +95,23 @@ public static class PhoneMovePause
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.WebhookStopped, now, credentialId: credentialId));
             await context.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    private static async Task PauseAsync(
+        VitalStreamDbContext context, List<Guid> credentials, CredentialPause reason, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (credentials.Count == 0)
+        {
+            return;
+        }
+
+        await context.ApiCredentials
+            .Where(c => credentials.Contains(c.Id) && c.RevokedAt == null && c.PausedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.PausedAt, now).SetProperty(c => c.PauseReason, reason), cancellationToken);
+        await context.Webhooks
+            .Where(h => credentials.Contains(h.CredentialId) && (h.State == WebhookState.Active || h.State == WebhookState.Failing))
+            .ExecuteUpdateAsync(
+                u => u.SetProperty(h => h.State, WebhookState.Paused).SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
+                cancellationToken);
     }
 }
