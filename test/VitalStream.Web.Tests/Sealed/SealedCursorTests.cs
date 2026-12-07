@@ -15,8 +15,8 @@ public sealed class SealedCursorTests
         using var instance = InstanceKeys.Load(TestKeyFile.Path);
         var cursors = new ApiCursors(instance);
         var id = Guid.NewGuid();
-        var credential = new SealedReader(id, Guid.NewGuid(), 1, SealedReaderKind.Credential);
-        var grant = credential with { Kind = SealedReaderKind.BrowserGrant };
+        var credential = SealedReader.Credential(id, Guid.NewGuid(), 1);
+        var grant = SealedReader.BrowserGrant(id, credential.UserId, 1);
         var range = new SampleRange("HKQuantityTypeIdentifierStepCount", 0, 100);
 
         var forGrant = cursors.SealChanges(grant, 7, 9);

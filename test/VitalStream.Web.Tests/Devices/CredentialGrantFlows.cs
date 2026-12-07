@@ -83,6 +83,23 @@ internal static class CredentialGrantFlows
     public static Task<HttpResponseMessage> PostAsync(MovedWithClients moved, object upload) =>
         moved.Phone.SendAsync(HttpMethod.Post, GrantsPath, body: upload);
 
+    /// <summary>Sends a change 3 at <paramref name="counter"/> after <paramref name="previous"/>: a new identity key at the next key epoch.</summary>
+    public static async Task RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
+    {
+        var manifest = moved.Change2.Manifest;
+        using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
+        using var newIdentity = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
+        var next = manifest with
+        {
+            KeyEpoch = manifest.KeyEpoch + 1, Counter = counter, SignedAtMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds(),
+            PreviousHash = SHA256.HashData(previous), Change = KeyChange.Rotation, IdentityPublicKey = SigningKeys.PublicKeyBytes(newIdentity),
+            PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = [],
+        };
+        byte[][] manifests = [PhoneManifestSigner.Sign(next, newIdentity, oldIdentity)];
+        using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
+        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+    }
+
     /// <summary>Sends the change 0 after the change 2, listing <paramref name="grants"/>.</summary>
     public static Task<byte[]> ListAsync(IdentityHost host, MovedWithClients moved, params byte[][] grants) =>
         ListAfterAsync(host, moved, moved.Change2.Manifest.Counter + 1, moved.Change2.Signed, grants);

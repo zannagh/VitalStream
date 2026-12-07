@@ -24,12 +24,40 @@ public static class PhoneMovePause
         ArgumentNullException.ThrowIfNull(context);
         await context.ApiCredentials
             .Where(c => c.RevokedAt == null && c.PausedAt == null)
-            .ExecuteUpdateAsync(u => u.SetProperty(c => c.PausedAt, now), cancellationToken);
+            .ExecuteUpdateAsync(
+                u => u.SetProperty(c => c.PausedAt, now).SetProperty(c => c.PauseReason, CredentialPause.Move),
+                cancellationToken);
         await context.Webhooks
             .Where(h => h.State != WebhookState.Stopped)
             .ExecuteUpdateAsync(
                 u => u.SetProperty(h => h.State, WebhookState.Paused)
                     .SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// After the phone changed its keys (a new key epoch in its newest manifest): every credential whose grant is for an
+    /// earlier key epoch reads nothing any more, so it is paused for the phone to re-approve, with its webhook, and the
+    /// 7 days start, as at the move. In the intake's transaction.
+    /// </summary>
+    public static async Task PauseOutdatedGrantsAsync(VitalStreamDbContext context, long keyEpoch, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var outdated = await context.CredentialGrants.Where(g => g.KeyEpoch < keyEpoch).Select(g => g.CredentialId).ToListAsync(cancellationToken);
+        if (outdated.Count == 0)
+        {
+            return;
+        }
+
+        await context.ApiCredentials
+            .Where(c => outdated.Contains(c.Id) && c.RevokedAt == null && c.PausedAt == null)
+            .ExecuteUpdateAsync(
+                u => u.SetProperty(c => c.PausedAt, now).SetProperty(c => c.PauseReason, CredentialPause.KeyChange),
+                cancellationToken);
+        await context.Webhooks
+            .Where(h => outdated.Contains(h.CredentialId) && (h.State == WebhookState.Active || h.State == WebhookState.Failing))
+            .ExecuteUpdateAsync(
+                u => u.SetProperty(h => h.State, WebhookState.Paused).SetProperty(h => h.NextAttemptAt, (DateTimeOffset?)null),
                 cancellationToken);
     }
 

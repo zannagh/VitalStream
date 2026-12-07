@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.PhoneKeys;
@@ -110,6 +111,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         }));
         user.PhonePin = PhoneManifestPinCodec.Encode(pin);
         await context.SaveChangesAsync(cancellationToken);
+        await PhoneMovePause.PauseOutdatedGrantsAsync(context, pin.KeyEpoch, now, cancellationToken);
 
         var anchor = new PhoneAnchor(pin.Counter, pin.ManifestHash, SHA256.HashData(user.PhonePin));
         try
