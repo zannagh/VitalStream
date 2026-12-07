@@ -17,7 +17,8 @@ public sealed class PageAccessTests
     private static readonly string[] Protected =
     [
         "/", "/setup", "/setup/confirm", "/unlock", "/data", "/devices", "/sessions",
-        "/security", "/security/keys", "/security/keys/confirm", "/security/recover", "/security/reset", "/security/delete", "/security/export",
+        "/security", "/security/keys", "/security/keys/confirm", "/security/recover", "/security/reset", "/security/delete",
+        "/security/export", "/security/move",
     ];
 
     public static TheoryData<string> ProtectedPages() => new(Protected);

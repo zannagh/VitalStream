@@ -12,6 +12,9 @@ struct SyncDiagnosticsView: View {
     var body: some View {
         List {
             UploadStatusSection()
+            if case .paired(let record) = AppServices.shared.pairing.state {
+                PhoneMoveSection(record: record)
+            }
             lastRun
             Section {
                 Button("Count samples in Health", systemImage: "number") {
