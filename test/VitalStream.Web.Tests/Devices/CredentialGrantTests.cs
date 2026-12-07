@@ -118,7 +118,7 @@ public sealed class CredentialGrantTests
         Assert.Equal(HttpStatusCode.OK, (await PostAsync(moved, Upload(moved, moved.HookCredentialId, hookGrant))).StatusCode);
 
         host.Clock.Advance(TimeSpan.FromSeconds(1));
-        await RotateAsync(host, moved, moved.Change2.Manifest.Counter + 2, listed);
+        Assert.Equal(HttpStatusCode.OK, await RotateAsync(host, moved, moved.Change2.Manifest.Counter + 2, listed));
 
         var reader = await CredentialFlows.RowAsync(host, moved.UserId, moved.ReaderId);
         var (hook, hookCredential) = await WebhookFlows.RowsAsync(host, moved.UserId, moved.HookId);

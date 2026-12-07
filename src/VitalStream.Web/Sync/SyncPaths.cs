@@ -35,12 +35,20 @@ public static class SyncPaths
         [Version + "/phone-move/complete"] = 384 * 1024,
     };
 
+    private static readonly string[] RecoveryReads =
+        [Version + "/phone-manifest", Version + "/phone-manifest/chain", Version + "/recovery", Version + "/notices"];
+
     public static bool IsSync(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A path that cancels a pending reset or account deletion (with <c>DELETE</c>), ignoring case like routing.</summary>
     public static bool IsCancel(PathString path) =>
         string.Equals(path.Value?.TrimEnd('/'), Version + "/reset", StringComparison.OrdinalIgnoreCase)
         || string.Equals(path.Value?.TrimEnd('/'), Version + "/deletion", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What a recovery device may do: read the manifest, its chain, the recovery seal and notices.</summary>
+    public static bool IsRecoveryAllowed(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method) && request.Path.Value?.TrimEnd('/') is { } path
+        && RecoveryReads.Contains(path, StringComparer.OrdinalIgnoreCase);
 
     public static bool IsEnrollment(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && string.Equals(request.Path.Value?.TrimEnd('/'), Enrollment, StringComparison.OrdinalIgnoreCase);

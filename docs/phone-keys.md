@@ -426,6 +426,37 @@ The server's list is only a request; the phone holds against a server that lies 
   the newest manifest no longer lists (`EndedByPhone`, with its webhook and the 7 days), so a dropped grant never ends
   silently; the phone can approve it again later.
 
+## Recovery: the recovery device and the freeze
+
+**A recovery device.** When the phone is lost, the owner installs the app on another phone and signs in with a passkey.
+Within ten minutes of that sign-in, `POST /account/recovery-device` `{publicKey, secretHash, model, osVersion}` (the
+app's session) makes the app a **recovery device** of the phone-keyed account; the app forms its device credential from
+its own secret as at pairing. It is recorded in the device grant file, outside Postgres, as a recovery device
+(`DeviceGrant.Recovery`), so a database writer cannot widen its rights:
+
+- it may only `GET /sync/v1/phone-manifest`, `GET /sync/v1/phone-manifest/chain`, `GET /sync/v1/recovery` and
+  `GET /sync/v1/notices`; everything else answers 403;
+- nothing is ever sealed to it, it takes no writes and no push (`DeviceGrants.Allows` is false for it);
+- it signs in for a week from when it was added, whatever its credential says;
+- one at a time (409 while one is in use); 404 while the server holds the keys; 403 without a fresh sign-in.
+
+Adding one writes the notice `RecoveryDeviceAdded`, which the web and the old phone see.
+
+**The recovery seal.** `GET /sync/v1/recovery` gives `{recoveryId, keyEpoch, identityPublicKey, sealed}`: RK sealed under
+the recovery code for the key epoch of the newest manifest the anchor vouches for, as the move stored it. Only the code
+opens it; the server cannot. The recovering phone also holds the kit's copy, so a server that withholds or swaps it is
+caught by the kit (the seal's context names the identity key).
+
+**The freeze.** After a passkey sign-in at most ten minutes old, `POST /account/phone-keys/freeze` (the Security page,
+"Freeze the phone keys") records in the anchor that nothing changes the phone or its identity key for 72 hours; freezing
+again only lengthens it. Meanwhile the manifest intake refuses any run whose newest pin has another identity key or
+another phone (`409 {"reason":"Frozen"}`), also from the phone itself; change 0 manifests still go through. It writes
+the notice `PhoneKeysFrozen`. A recovery that proves the code will pass the freeze; that and the 24-hour wait come next.
+
+**Not yet.** The recovery request itself (the change 4 from the recovery device with the code's proof), its 24-hour wait,
+cancelling it from the old phone or the web, and the worker that carries it out come in the next step, as does the app's
+recovery screen. Until then a change 4 from the account's own phone is taken as before, unless the keys are frozen.
+
 ## RK on the phone
 
 RK is sealed to a P-256 key in the Secure Enclave whose use needs Face ID, Touch ID or the passcode

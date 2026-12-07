@@ -157,4 +157,10 @@ public enum NoticeKind
 
     /// <summary>A browser reader was stopped from the web; the phone signs its removal.</summary>
     BrowserReaderStopped,
+
+    /// <summary>A recovery device was added after a passkey sign-in: an app that may recover the keys with the recovery code.</summary>
+    RecoveryDeviceAdded,
+
+    /// <summary>The owner froze changes of the phone and the recovery for 72 hours.</summary>
+    PhoneKeysFrozen,
 }
