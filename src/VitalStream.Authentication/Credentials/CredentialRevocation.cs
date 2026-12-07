@@ -154,6 +154,7 @@ public sealed class CredentialRevocation(
             var anchoredUntil = integrity.Verify(credential) && !CredentialScopes.IsHook(credential.Scopes) ? credential.ExpiresAt : WebhookPolicy.NoExpiry;
             anchors.RevokeCredential(userId, credentialId, anchoredUntil, now);
             await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
+            await context.CredentialGrants.Where(g => g.CredentialId == credentialId).ExecuteDeleteAsync(cancellationToken);
             if (credential.RevokedAt is not null)
             {
                 await transaction.CommitAsync(cancellationToken);

@@ -67,6 +67,8 @@ public sealed class SyntheticAccount
         context.AddRange(webhook, NewDelivery(webhook.Id), NewUsage());
         var grant = NewBrowserGrant();
         context.AddRange(grant, NewBrowserGrantWrap(grant.Id), NewBrowserReaderRequest());
+        var credentialGrant = NewCredentialGrant();
+        context.AddRange(credentialGrant, NewCredentialGrantWrap(credentialGrant.Id));
         await context.SaveChangesAsync();
     }
 
@@ -128,6 +130,17 @@ public sealed class SyntheticAccount
     private BrowserGrantWrap NewBrowserGrantWrap(Guid grantId) => new()
     {
         Id = Guid.NewGuid(), UserId = User.Id, GrantId = grantId, Group = TypeGroup.Activity, GroupEpoch = 1, Enc = Bytes(), Ciphertext = Bytes(),
+    };
+
+    private CredentialGrantRow NewCredentialGrant() => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, CredentialId = Credential.Id, Signed = Bytes(), KeyEpoch = 2, ApprovedAt = Now,
+        ExpiresAt = Now.AddDays(90),
+    };
+
+    private CredentialGrantWrap NewCredentialGrantWrap(Guid grantId) => new()
+    {
+        Id = Guid.NewGuid(), UserId = User.Id, GrantId = grantId, Group = TypeGroup.Activity, GroupEpoch = 2, Enc = Bytes(), Ciphertext = Bytes(),
     };
 
     private BrowserReaderRequest NewBrowserReaderRequest() => new()

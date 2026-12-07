@@ -113,23 +113,21 @@ public sealed class CredentialGrantIntake(BoundContextFactory contexts, Manifest
         upload.Wraps!.Count == grant.Groups.Count
         && grant.Groups.All(g => upload.Wraps!.Count(w => w.Group == g.Group && w.GroupEpoch == g.GroupEpoch) == 1);
 
-    // The old grant and wraps go; the new ones carry the manifest's key epoch, which sealed reads give the client.
+    // The old grant goes with its wraps; the new ones carry the manifest's key epoch, which sealed reads give the client.
     private static async Task StoreAsync(
         VitalStreamDbContext context, ApiCredential credential, CredentialGrant grant, CredentialGrantUpload upload, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         await context.CredentialGrants.Where(g => g.CredentialId == credential.Id).ExecuteDeleteAsync(cancellationToken);
-        await context.KeyWraps.Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credential.Id).ExecuteDeleteAsync(cancellationToken);
         context.CredentialGrants.Add(new CredentialGrantRow
         {
             Id = grant.GrantId, UserId = credential.UserId, CredentialId = credential.Id, Signed = upload.Grant!, KeyEpoch = grant.KeyEpoch,
             ApprovedAt = now, ExpiresAt = DateTimeOffset.FromUnixTimeMilliseconds(grant.ExpiresAtMs),
         });
-        context.KeyWraps.AddRange(upload.Wraps!.Select(w => new KeyWrap
+        context.CredentialGrantWraps.AddRange(upload.Wraps!.Select(w => new CredentialGrantWrap
         {
-            Id = w.WrapId, UserId = credential.UserId, Kind = KeyWrapKind.Credential, Group = TypeGroupNames.Parse(w.Group!),
-            GroupEpoch = (int)w.GroupEpoch, CredentialId = credential.Id, KeyEpoch = (int)grant.KeyEpoch, Kdf = "{}",
-            Nonce = w.Enc!, Ciphertext = w.Ciphertext!,
+            Id = w.WrapId, UserId = credential.UserId, GrantId = grant.GrantId, Group = TypeGroupNames.Parse(w.Group!),
+            GroupEpoch = w.GroupEpoch, Enc = w.Enc!, Ciphertext = w.Ciphertext!,
         }));
         credential.PausedAt = null;
     }

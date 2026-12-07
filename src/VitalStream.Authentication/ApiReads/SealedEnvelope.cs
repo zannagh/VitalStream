@@ -65,10 +65,36 @@ internal sealed record SealedEnvelope(SealedKeys Keys, IReadOnlyList<SealedRecor
             .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credentialId
                 && w.Nonce.Length + w.Ciphertext.Length <= ApiReadLimits.MaxKeyWrapBytes && (w.Salt == null || w.Salt.Length <= ApiReadLimits.MaxKeyWrapBytes))
             .ToListAsync(cancellationToken);
+        if (wraps.Count == 0)
+        {
+            return await CredentialGrantWrapsAsync(context, reader, cancellationToken);
+        }
+
         var epochs = wraps.Select(w => w.KeyEpoch).Distinct().ToList();
         return epochs.Count > 1 ? ([], reader.KeyEpoch)
             : ([.. wraps.Select(w => (w.Group!.Value, new SealedGroupKey(w.Id, TypeGroupNames.NameOf(w.Group!.Value), w.GroupEpoch!.Value, w.Nonce, w.Ciphertext)))],
                 epochs.Count == 1 ? epochs[0] : reader.KeyEpoch);
+    }
+
+    // After the move to phone keys: the wraps of the credential's grant from the phone, under the grant's key epoch.
+    private static async Task<(List<(TypeGroup Group, SealedGroupKey Key)> Wraps, int KeyEpoch)> CredentialGrantWrapsAsync(
+        VitalStreamDbContext context, SealedReader reader, CancellationToken cancellationToken)
+    {
+        var grant = await context.CredentialGrants.AsNoTracking()
+            .Where(g => g.CredentialId == reader.Id && g.KeyEpoch <= int.MaxValue)
+            .Select(g => new { g.Id, g.KeyEpoch })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (grant is null)
+        {
+            return ([], reader.KeyEpoch);
+        }
+
+        var wraps = await context.CredentialGrantWraps.AsNoTracking()
+            .Where(w => w.GrantId == grant.Id && w.GroupEpoch <= int.MaxValue
+                && w.Enc.Length == ReceiverWraps.EncapsulatedKeySize && w.Ciphertext.Length == ReceiverWraps.CiphertextSize)
+            .ToListAsync(cancellationToken);
+        return ([.. wraps.Select(w => (w.Group, new SealedGroupKey(w.Id, TypeGroupNames.NameOf(w.Group), (int)w.GroupEpoch, w.Enc, w.Ciphertext)))],
+            (int)grant.KeyEpoch);
     }
 
     // The phone's wraps of a browser grant, at the sizes of VS1's receiver wraps only; data keys have int group epochs.
