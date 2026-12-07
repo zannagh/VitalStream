@@ -397,15 +397,29 @@ the client tool); that is the clients' part, later.
 The owner's API access and webhooks pages say "Waiting for your phone" with the reason and, for a webhook, the day it
 stops; the phone's list says `pausedFor: key-change`; the phone re-approves it on the same screen as after the move.
 
-**On the phone.** Under Sync diagnostics, "API keys and webhooks" lists what waits (`CredentialReapproval.list`), each with
-its name, what it reads, why it waits, and the receiver key's **eight words** (fingerprint role `api-receiver`:
-`SHA-256(canon("VS1", "fingerprint", "api-receiver", key))`, words as at pairing; in `vs1/credential-grant.json`), to
-compare with what the client tool shows. "Approve this key" asks for Face ID, whose context opens RK, the identity key
-and the newest manifest's group keys (`PhoneRootKeyStore.heldKeys`, each checked against the public key the manifest
-lists). The phone then signs a grant for exactly that key and its groups at the manifest's epochs, until the key's expiry
-(at most 366 days), wraps each group key to the key (the credential id in the HPKE info), signs the next change 0 with
-the grant listed (manifests that still wait go first), sends it, and posts the grant and wraps. The client tools do not
-print the eight words yet; that comes with their handover check.
+**On the phone.** Under Sync diagnostics, "API keys and webhooks" lists the keys the server names
+(`CredentialReapproval.list`): name, kind, what it asks to read, why it waits (`move`, `key-change`, `ended-by-phone`).
+The server's list is only a request; the phone holds against a server that lies about it:
+
+- **The words decide which key.** The client tools print their key's eight words (`ReceiverKey.Words`, `words()`,
+  `receiver.py words`; fingerprint role `api-receiver`, vector `vs1/receiver-words.json`). The phone asks the owner to
+  type back two of them, at places it picks at random (`CredentialWordsCheck`), and approves nothing without that, nor
+  when the key's words cannot be made. **A key the server put in place of the client's, or a credential the owner never
+  made, is caught only by this check:** the phone has no other way to know which key is the client's.
+- **Groups and end.** The phone shows plainly what a grant reads and until when (`proposal`). A first grant after the
+  move reads what the key asks for of the groups the manifest lists, until the key's own expiry, at most 366 days; an
+  expiry the phone cannot read is refused, never guessed. When the server's list carries the key's stored grant and that
+  grant checks against the phone's own manifest (signed by its identity key, listed in the newest manifest, for this key),
+  a new grant reads no more groups and ends no later than it, unless the owner adds groups or a later end on the separate
+  "Add" screen. The server refuses a grant that ends after the credential does (`lifetime`).
+- **Only the chosen groups are opened.** Face ID's context opens RK, the identity key and the keys of the chosen groups
+  only (`PhoneRootKeyStore.heldKeys`, each checked against the public key the manifest lists), and is invalidated after.
+- **One listing per key.** The grant goes into the next change 0 in place of the key's earlier grant, not beside it.
+  Before signing, the grant and wraps are kept in the slot folder (`PendingCredentialGrants`): a retry after a lost upload
+  sends that same grant once the manifest lists it, and signs nothing new.
+- **Stopping a key.** "Stop this key" signs a change 0 without its grant. The intake pauses every credential whose grant
+  the newest manifest no longer lists (`EndedByPhone`, with its webhook and the 7 days), so a dropped grant never ends
+  silently; the phone can approve it again later.
 
 ## RK on the phone
 

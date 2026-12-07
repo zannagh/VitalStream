@@ -1,26 +1,27 @@
 import SwiftUI
 import VitalStreamKit
 
-/// One key waiting for approval: its name and kind, what it reads, why it waits, and its eight words.
+/// One key waiting for the phone: its name and kind, what it asks to read, and why it waits. Opening it starts the approval.
 struct CredentialApprovalRow: View {
     let entry: CredentialForPhone
-    let isWorking: Bool
-    let approve: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(entry.name).font(.headline)
-            Text("\(entry.kind == "webhook" ? "Webhook" : "API key") · reads \(entry.groups.joined(separator: ", "))")
+            Text("\(entry.kind == "webhook" ? "Webhook" : "API key") · asks to read \(entry.groups.joined(separator: ", "))")
                 .font(.subheadline)
             if let url = entry.webhookUrl {
                 Text(url).font(.caption).foregroundStyle(.secondary)
             }
-            Text(entry.pausedFor == "key-change" ? "Waiting since this iPhone changed its keys." : "Waiting since the keys moved to this iPhone.")
-                .font(.caption)
-            Text(((try? entry.words()) ?? []).joined(separator: " "))
-                .font(.body.monospaced())
-            Button(isWorking ? "Approving…" : "Approve this key", action: approve)
-                .disabled(isWorking)
+            Text(Self.reason(entry.pausedFor)).font(.caption)
+        }
+    }
+
+    static func reason(_ pausedFor: String?) -> String {
+        switch pausedFor {
+        case "key-change": "Waiting since this iPhone changed its keys."
+        case "ended-by-phone": "Stopped on this iPhone."
+        default: "Waiting since the keys moved to this iPhone."
         }
     }
 }

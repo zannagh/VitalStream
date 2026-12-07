@@ -28,7 +28,7 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
             context.ApiCredentials.Where(c => c.RevokedAt == null && c.ExpiresAt > now), cancellationToken);
         var paused = await context.ApiCredentials.Where(c => c.PausedAt != null)
             .ToDictionaryAsync(c => c.Id, c => (c.PausedAt, c.PauseReason), cancellationToken);
-        var approved = await context.CredentialGrants.ToDictionaryAsync(g => g.CredentialId, g => g.ApprovedAt, cancellationToken);
+        var approved = await context.CredentialGrants.ToDictionaryAsync(g => g.CredentialId, g => (g.ApprovedAt, g.Signed), cancellationToken);
         var hooks = await context.Webhooks.Where(h => h.State != WebhookState.Stopped).ToDictionaryAsync(h => h.CredentialId, h => h.Url, cancellationToken);
         return [.. rows
             .Where(c => CredentialScopes.IsReapprovable(c.Scopes, c.PublicKey) && guard.Check(c) == KeyStanding.Sound
@@ -43,7 +43,8 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
                 hooks.GetValueOrDefault(c.Id),
                 paused.GetValueOrDefault(c.Id).PausedAt,
                 ReasonName(paused.GetValueOrDefault(c.Id).PauseReason),
-                approved.TryGetValue(c.Id, out var at) ? at : null,
+                approved.TryGetValue(c.Id, out var grant) ? grant.ApprovedAt : null,
+                approved.TryGetValue(c.Id, out var earlier) ? earlier.Signed : null,
                 c.ExpiresAt))];
     }
 
@@ -52,6 +53,7 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
     {
         CredentialPause.Move => "move",
         CredentialPause.KeyChange => "key-change",
+        CredentialPause.EndedByPhone => "ended-by-phone",
         _ => null,
     };
 }

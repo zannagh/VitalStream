@@ -6,7 +6,8 @@ namespace VitalStream.Authentication.CredentialGrants;
 /// <summary>
 /// An API reader or webhook key as the phone lists it to re-approve: its receiver key (whose eight words the owner compares
 /// with the client tool), the groups a grant must cover (all of them for a webhook), and where it stands: <c>pausedFor</c>
-/// is <c>move</c> or <c>key-change</c> while it waits for a grant.
+/// is <c>move</c>, <c>key-change</c> or <c>ended-by-phone</c> while it waits for a grant. <c>grant</c> is the signed grant
+/// stored for it, if any: the phone checks it against its own manifest before it lets a new grant read more or longer.
 /// </summary>
 public sealed record CredentialForPhone(
     Guid Id,
@@ -18,6 +19,7 @@ public sealed record CredentialForPhone(
     DateTimeOffset? PausedAt,
     string? PausedFor,
     DateTimeOffset? ApprovedAt,
+    byte[]? Grant,
     DateTimeOffset ExpiresAt)
 {
     public override string ToString() => nameof(CredentialForPhone);

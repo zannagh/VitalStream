@@ -46,6 +46,7 @@ internal static class CredentialGrantChecks
             : grant.KeyEpoch != pin.KeyEpoch || grant.KeyEpoch > int.MaxValue ? "key_epoch"
             : !grant.Groups.All(g => pin.Listed.Any(l => l.Group == g.Group && l.GroupEpoch == g.GroupEpoch)) ? "group_epoch"
             : !CoversGroups(credential, grant) ? "groups"
+            : grant.ExpiresAtMs > credential.ExpiresAt.ToUnixTimeMilliseconds() ? "lifetime"
             : !pin.Grants.Any(g => g.GrantId == grant.GrantId && g.Hash.AsSpan().SequenceEqual(hash)) ? "not_listed"
             : null;
         return reason is null ? (grant, null) : (null, reason);

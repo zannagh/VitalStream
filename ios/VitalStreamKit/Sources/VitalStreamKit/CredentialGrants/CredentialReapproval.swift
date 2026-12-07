@@ -2,10 +2,11 @@ import CryptoKit
 import Foundation
 import LocalAuthentication
 
-/// The phone re-approves an API reader or webhook key after the move to phone keys, or after its own key change
-/// (docs/phone-keys.md): it signs a credential grant for exactly the key the server lists, wraps each group key of its
-/// newest manifest to that key, lists the grant in the next change 0 manifest, sends that manifest, and then the grant
-/// and wraps. The screen shows the key's eight words first, and asks for Face ID, which opens the keys.
+/// The phone re-approves an API reader or webhook key after the move to phone keys, or after its own key change, and
+/// stops one it approved (docs/phone-keys.md). The server only lists keys: the owner first types back two of the key's
+/// words from the client tool (`CredentialWordsCheck`), sees the groups and end (`proposal`), and Face ID opens only the
+/// keys of the chosen groups. The phone then signs a grant for exactly that key, lists it in the next change 0 manifest in
+/// place of the key's earlier grant, sends the manifest, and then the grant and wraps.
 public struct CredentialReapproval: Sendable {
     private let device: any DeviceRequesting
     private let userId: UUID
@@ -25,65 +26,78 @@ public struct CredentialReapproval: Sendable {
         }
     }
 
-    /// Approves `entry` with the keys `owner` opens (an evaluated Face ID context). The phone's first manifest of a run may
-    /// ask for the date: it throws `askOwner(question)`; on a yes call again with `question.answered(atMs:)`.
+    /// What to show before approving `entry`: the groups and end, and what the phone granted before.
+    public func proposal(for entry: CredentialForPhone, slotFolder: URL, protectedDataAvailable: Bool) async throws -> CredentialGrantProposal {
+        let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        return try CredentialGrantBuilder.proposal(entry, pin: try await currentPin(slots, now: Date()), nowMs: CredentialGrantBuilder.ms(Date()))
+    }
+
+    /// Approves `entry` for `choice`, after the owner confirmed its words; `owner` is an evaluated Face ID context. The
+    /// first manifest of a run may ask for the date: it throws `askOwner(question)`; on a yes call again with the answer.
     public func approve(
+        _ entry: CredentialForPhone, words: ConfirmedWords, choice: CredentialGrantChoice, slotFolder: URL,
+        protectedDataAvailable: Bool, owner: LAContext, timeConfirmation: OwnerTimeConfirmation? = nil
+    ) async throws {
+        let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        let pin = try await currentPin(slots, now: Date())
+        let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
+        let keys = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).heldKeys(pin: pin, opener: opener, groups: Set(choice.groups))
+        try await approve(
+            entry, words: words, choice: choice, keys: keys, slots: slots,
+            pending: PendingCredentialGrants(folder: slotFolder, userId: userId),
+            clock: SigningClock(now: Date(), server: nil, confirmation: timeConfirmation))
+    }
+
+    /// Stops a key this phone approved: the next change 0 leaves its grant out, and the server pauses the key.
+    public func stop(
         _ entry: CredentialForPhone, slotFolder: URL, protectedDataAvailable: Bool, owner: LAContext,
         timeConfirmation: OwnerTimeConfirmation? = nil
     ) async throws {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
         let pin = try await currentPin(slots, now: Date())
         let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
-        let keys = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).heldKeys(pin: pin, opener: opener)
-        try await approve(entry, keys: keys, slots: slots, clock: SigningClock(now: Date(), server: nil, confirmation: timeConfirmation))
+        let keys = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).heldKeys(pin: pin, opener: opener, groups: [])
+        try await stop(entry, keys: keys, slots: slots, clock: SigningClock(now: Date(), server: nil, confirmation: timeConfirmation))
     }
 
-    /// As the public `approve`, with the opened keys, the slot and the clock given.
-    func approve(_ entry: CredentialForPhone, keys: PhoneHeldKeys, slots: any PhoneManifestSlots, clock: SigningClock) async throws {
-        let (grant, wraps) = try Self.grant(for: entry, keys: keys, nowMs: clock.nowMs)
-        let identity = try keys.identityKey()
-        let signedGrant = try grant.signed(by: identity)
-        let listing = ManifestGrant(grantId: grant.grantId, hash: Data(SHA256.hash(data: signedGrant)))
-        let signed = try PhoneManifestSigner.sign(
-            try Self.next(after: keys.pin, adding: listing), identityKey: identity, slots: slots, clock: clock)
+    func approve(
+        _ entry: CredentialForPhone, words: ConfirmedWords, choice: CredentialGrantChoice, keys: PhoneHeldKeys,
+        slots: any PhoneManifestSlots, pending: PendingCredentialGrants, clock: SigningClock
+    ) async throws {
+        guard words.credentialId == entry.id, words.publicKey == entry.publicKey else { throw CredentialReapprovalError.wordsDoNotMatch }
+        let pin = keys.pin
+        if let waiting = try pending.load(entry.id) {
+            if pin.grants.contains(try CredentialGrantBuilder.listing(waiting.grant)) {
+                try await upload(waiting)
+                return try pending.remove(entry.id)
+            }
+            try pending.remove(entry.id)
+        }
+        try CredentialGrantBuilder.check(choice, entry, pin: pin, nowMs: clock.nowMs)
+        let (grant, wraps) = try CredentialGrantBuilder.grant(entry, choice, keys: keys, nowMs: clock.nowMs)
+        let waiting = PendingCredentialGrant(credentialId: entry.id, grant: try grant.signed(by: try keys.identityKey()), wraps: wraps)
+        try pending.save(waiting)
+        let earlier = CredentialGrantBuilder.earlier(entry, pin: pin)?.grantId
+        try await sign(try CredentialGrantBuilder.next(after: pin, adding: try CredentialGrantBuilder.listing(waiting.grant), dropping: earlier),
+                       keys: keys, slots: slots, clock: clock)
+        try await upload(waiting)
+        try pending.remove(entry.id)
+    }
+
+    func stop(_ entry: CredentialForPhone, keys: PhoneHeldKeys, slots: any PhoneManifestSlots, clock: SigningClock) async throws {
+        guard let earlier = CredentialGrantBuilder.earlier(entry, pin: keys.pin) else { throw CredentialReapprovalError.notGranted }
+        try await sign(try CredentialGrantBuilder.next(after: keys.pin, adding: nil, dropping: earlier.grantId), keys: keys, slots: slots, clock: clock)
+    }
+
+    private func sign(_ manifest: PhoneManifest, keys: PhoneHeldKeys, slots: any PhoneManifestSlots, clock: SigningClock) async throws {
+        let signed = try PhoneManifestSigner.sign(manifest, identityKey: try keys.identityKey(), slots: slots, clock: clock)
         try await sendManifests([signed])
         try PhoneManifestSigner.confirm(signed, userId: userId, slots: slots, now: clock.now)
-        let body = CredentialGrantUploadBody(credentialId: entry.id, grant: signedGrant, wraps: wraps)
+    }
+
+    private func upload(_ waiting: PendingCredentialGrant) async throws {
+        let body = CredentialGrantUploadBody(credentialId: waiting.credentialId, grant: waiting.grant, wraps: waiting.wraps)
         _ = try await device.send("sync/v1/credential-grants", method: "POST", body: try JSONEncoder().encode(body))
-    }
-
-    /// The grant for exactly the listed key and groups, at the epochs of the newest manifest, and each group key wrapped.
-    static func grant(for entry: CredentialForPhone, keys: PhoneHeldKeys, nowMs: Int64) throws -> (CredentialGrant, [BrowserGrantWrap]) {
-        let chosen = keys.listed.filter { entry.groups.contains($0.group) }.sorted { $0.group.utf8.lexicographicallyPrecedes($1.group.utf8) }
-        guard !chosen.isEmpty, chosen.count == Set(entry.groups).count else {
-            throw CredentialReapprovalError.groupNotListed
-        }
-        let lastMs = nowMs + CredentialGrant.maxLifetimeMs
-        let expiresMs = entry.expiresAtDate.map { min(Int64($0.timeIntervalSince1970 * 1000), lastMs) } ?? lastMs
-        let grant = CredentialGrant(
-            userId: keys.accountId, grantId: UUID(), keyEpoch: keys.keyEpoch, receiverKey: entry.publicKey,
-            groups: chosen.map { ManifestGroupKey(group: $0.group, groupEpoch: $0.groupEpoch, publicKey: Data()) },
-            credentialId: entry.id, issuedAtMs: nowMs, expiresAtMs: expiresMs)
-        let wraps = try chosen.map { listed in
-            let key = try keys.groupKey(listed.group, epoch: listed.groupEpoch)
-            guard key.publicKey.rawRepresentation == listed.publicKey else { throw VS1Error.unacceptableKey }
-            return try BrowserGrantWrap.seal(key, for: grant, group: listed.group, groupEpoch: listed.groupEpoch)
-        }
-        return (grant, wraps)
-    }
-
-    /// The change 0 after `pin`: the same keys, phone and groups, with `listing` among the grants (ids ascending).
-    static func next(after pin: PhoneManifestPin, adding listing: ManifestGrant) throws -> PhoneManifest {
-        let grants = (pin.grants + [listing]).sorted {
-            Array($0.grantId.networkBytes).lexicographicallyPrecedes(Array($1.grantId.networkBytes))
-        }
-        guard grants.count <= PhoneManifest.maxGrants else {
-            throw CredentialReapprovalError.tooManyGrants
-        }
-        return PhoneManifest(
-            userId: pin.userId, keyEpoch: pin.keyEpoch, counter: pin.counter + 1, signedAtMs: pin.signedAtMs,
-            previousHash: pin.manifestHash, change: .none, identityKey: pin.identityKey, signingPhoneId: pin.phone.phoneId,
-            phones: [pin.phone], groups: pin.listed, grants: grants)
     }
 
     // What waits in the slot goes first; then the newest confirmed manifest is what the next one builds on.

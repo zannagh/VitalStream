@@ -14,6 +14,8 @@ public struct CredentialForPhone: Decodable, Equatable, Identifiable, Sendable {
     public let pausedFor: String?
     let pausedAt: String?
     let expiresAt: String
+    /// The signed grant the server stores for the key, if any; trusted only once it checks against the phone's manifest.
+    let grant: Data?
 
     /// Whether it waits for the phone's grant.
     public var isWaiting: Bool { pausedAt != nil }
