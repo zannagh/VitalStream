@@ -51,4 +51,21 @@ public sealed partial class ManifestAnchors
             return [.. Load().Where(e => e.Value.PhoneRecovery is { } waiting && waiting.RequestedAt + wait <= now).Select(e => e.Key)];
         }
     }
+
+    /// <summary>Records that the web cancelled a recovery; the next one only the pinned phone can cancel.</summary>
+    public void UseWebCancel(Guid userId) =>
+        ChangeOrAdd(userId, entry => !entry.RecoveryWebCancelUsed, entry => entry.RecoveryWebCancelUsed = true);
+
+    /// <summary>Gives the web its one cancel back: the pinned phone acted, or a recovery was carried out.</summary>
+    public void RestoreWebCancel(Guid userId) =>
+        ChangeOrAdd(userId, entry => entry.RecoveryWebCancelUsed, entry => entry.RecoveryWebCancelUsed = false);
+
+    /// <summary>Whether the web used its one cancel.</summary>
+    public bool WebCancelUsed(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId)?.RecoveryWebCancelUsed == true;
+        }
+    }
 }

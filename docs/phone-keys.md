@@ -480,11 +480,15 @@ so the database alone can neither shorten the wait nor change what is carried ou
 - **the pinned phone**: `DELETE /sync/v1/recovery` cancels it, and then no recovery may start for **seven days**; and
   `POST /sync/v1/recovery/code` `{recoveryId, sealed, verifier}` gives the account a new recovery code (a new seal of RK
   and its verifier for the current key epoch) at any time, a freeze included. That kills a leaked code and every proof
-  made with it, a waiting recovery's too (`RecoveryCodeChanged`);
+  made with it, a waiting recovery's too (`RecoveryCodeChanged`, written only when a seal was replaced). The rotation takes
+  the account's lock, and carrying out a recovery checks the proof under the same lock, so a committed rotation wins;
 - **the recovery device that asked**, withdrawing its own request (`DELETE /sync/v1/recovery`), with no block;
 - **the owner on the web** after a passkey sign-in at most ten minutes old: `DELETE /account/recovery` cancels it, and
   `DELETE /account/recovery-device` unpairs the recovery device and cancels what it asked (both on the "Freeze the phone
-  keys" page).
+  keys" page). **Once:** the web may cancel one recovery (or remove a recovery device that has one waiting); the next one
+  only the pinned phone can stop (403 on the web), until the pinned phone cancels a recovery, gives a new code, or a
+  recovery is carried out. Otherwise a stolen passkey could hold the owner's recovery back for good. Every web cancel
+  writes `RecoveryCancelledOnWeb`, which the phone sees, telling the owner to act if it was not them.
 
 Any other device gets 403. Cancelling writes `RecoveryCancelled`.
 

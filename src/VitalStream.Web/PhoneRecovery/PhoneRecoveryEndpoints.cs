@@ -65,7 +65,10 @@ public static class PhoneRecoveryEndpoints
             ? Results.NoContent()
             : Results.StatusCode(StatusCodes.Status403Forbidden);
 
-    /// <summary>The owner cancels the waiting recovery on the web, after a passkey sign-in at most ten minutes old.</summary>
+    /// <summary>
+    /// The owner cancels the waiting recovery on the web, after a passkey sign-in at most ten minutes old: once, until the
+    /// pinned phone acts or a recovery is carried out (403 after that).
+    /// </summary>
     private static async Task<IResult> CancelOnWebAsync(RequestUser user, PhoneRecoveryControls controls, TimeProvider time, CancellationToken cancellationToken) =>
         user.UserId is not { } userId ? Results.Unauthorized()
         : !RecoveryDevicePolicy.IsFresh(user.SignedInAt, time.GetUtcNow()) ? Results.StatusCode(StatusCodes.Status403Forbidden)
@@ -75,7 +78,12 @@ public static class PhoneRecoveryEndpoints
     private static async Task<IResult> RemoveDevicesAsync(RequestUser user, PhoneRecoveryControls controls, TimeProvider time, CancellationToken cancellationToken) =>
         user.UserId is not { } userId ? Results.Unauthorized()
         : !RecoveryDevicePolicy.IsFresh(user.SignedInAt, time.GetUtcNow()) ? Results.StatusCode(StatusCodes.Status403Forbidden)
-        : await controls.RemoveRecoveryDevicesAsync(userId, cancellationToken) > 0 ? Results.NoContent() : Results.NotFound();
+        : await controls.RemoveRecoveryDevicesAsync(userId, cancellationToken) switch
+        {
+            null => Results.StatusCode(StatusCodes.Status403Forbidden),
+            > 0 => Results.NoContent(),
+            _ => Results.NotFound(),
+        };
 
     private static IResult Answer(RecoveryCancelOutcome outcome) => outcome switch
     {
