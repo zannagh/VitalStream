@@ -62,7 +62,7 @@ struct PhoneManifestVectorTests {
     @Test func everyCheckHasThePublishedResult() throws {
         let outcomes: [String: ManifestOutcome] = ["ok": .accepted, "rotated": .identityRotated, "confirm": .needsConfirmation]
         let checks = try vector["checks"].array
-        #expect(checks.count == 142)
+        #expect(checks.count == 152)
         for check in checks {
             let name = try check["name"].string
             let expect = try check["expect"].string

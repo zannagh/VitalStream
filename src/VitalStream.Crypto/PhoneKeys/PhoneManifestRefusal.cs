@@ -53,4 +53,7 @@ public enum PhoneManifestRefusal
 
     /// <summary>More future-dated manifests than one correction may repair.</summary>
     RunTooLong,
+
+    /// <summary>A routine rotation's co-signature is not the pinned phone's upload key's.</summary>
+    BadCoSignature,
 }

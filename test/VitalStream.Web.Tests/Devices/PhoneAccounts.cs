@@ -13,6 +13,9 @@ namespace VitalStream.Web.Tests.Devices;
 /// <summary>Accounts whose phone holds the keys, made the only way phase 2 allows: in the database and the anchor directly.</summary>
 internal static class PhoneAccounts
 {
+    /// <summary><c>GET /sync/v1/phone-manifest</c> with a challenge of 32 zero bytes, which every read must carry.</summary>
+    public const string ManifestRead = "/sync/v1/phone-manifest?challenge=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
     /// <summary>
     /// A paired phone on an account set to phone keys, after a reset the anchor recorded, so it holds no manifest and may
     /// take its first phone-signed one.

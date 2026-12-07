@@ -38,8 +38,8 @@ public sealed class NoManifestVectorTests
             var user = Guid.Parse(entry.Text("user_id"));
             var issuedAt = Number(entry, "issued_at_ms");
 
-            Assert.Equal(entry.Hex("message"), NoManifestStatement.Message(user, issuedAt));
-            Assert.Equal(entry.Hex("signature"), NoManifestStatement.Sign(qsk, user, issuedAt));
+            Assert.Equal(entry.Hex("message"), NoManifestStatement.Message(user, issuedAt, entry.Hex("challenge")));
+            Assert.Equal(entry.Hex("signature"), NoManifestStatement.Sign(qsk, user, issuedAt, entry.Hex("challenge")));
             Assert.True(Verify(entry), entry.Text("name"));
         }
     }
@@ -53,11 +53,20 @@ public sealed class NoManifestVectorTests
         Assert.False(Verify(entry));
     }
 
+    [Fact]
+    public void Sign_RefusesAChallengeOfAnotherLength()
+    {
+        using var qsk = SigningKeys.FromSeed(Vectors.Hex("queue_signing_seed"));
+
+        Assert.Throws<ArgumentException>(() => NoManifestStatement.Sign(qsk, Guid.NewGuid(), 1, new byte[31]));
+    }
+
     private static bool Verify(JsonElement entry) =>
         NoManifestStatement.Verify(
             Vectors.Hex("queue_signing_public_key"),
             Guid.Parse(entry.Text("user_id")),
             Number(entry, "issued_at_ms"),
+            entry.Hex("challenge"),
             entry.Hex("signature"),
             DateTimeOffset.FromUnixTimeMilliseconds(Number(entry, "now_ms")));
 

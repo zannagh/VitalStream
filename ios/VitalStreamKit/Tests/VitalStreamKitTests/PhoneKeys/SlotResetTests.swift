@@ -46,10 +46,10 @@ final class SlotResetTests {
         try SlotFolder.startNewAccount(store, account.user)
         let before = try Data(contentsOf: store.file(account.user))
         let refused: [(OwnerResetConfirmation, Int64)] = [
-            (OwnerResetConfirmation(userId: UUID(), confirmedAtMs: nowMs), nowMs),
+            (OwnerResetConfirmation(testingOnly: UUID(), confirmedAtMs: nowMs), nowMs),
             (confirmation(), nowMs + OwnerResetConfirmation.windowMs + 1),
             (confirmation(), nowMs - 1),
-            (OwnerResetConfirmation(userId: account.user, confirmedAtMs: 0), 0),
+            (OwnerResetConfirmation(testingOnly: account.user, confirmedAtMs: 0), 0),
         ]
         for (confirmed, at) in refused {
             #expect(throws: PhoneManifestSigningError.resetUnconfirmed) {
@@ -60,12 +60,21 @@ final class SlotResetTests {
         #expect(try archives().isEmpty)
     }
 
+    /// A reason that does not name the account gives no confirmation, before the owner is asked at all.
+    @MainActor @Test func aReasonThatDoesNotNameTheAccountGivesNothing() async {
+        #expect(OwnerResetConfirmation.namesAccount("Reset of vitalstream.test (ada) is confirmed", "vitalstream.test (ada)"))
+        #expect(!OwnerResetConfirmation.namesAccount("Reset is confirmed", "vitalstream.test (ada)"))
+        #expect(!OwnerResetConfirmation.namesAccount("Reset is confirmed", " "))
+        #expect(await OwnerResetConfirmation.afterOwnerAuthentication(
+            userId: account.user, accountName: "vitalstream.test (ada)", reason: "Reset is confirmed") == nil)
+    }
+
     private var proof: NoServerManifest {
         NoServerManifest(testingOnly: account.user)
     }
 
     private func confirmation() -> OwnerResetConfirmation {
-        OwnerResetConfirmation(userId: account.user, confirmedAtMs: nowMs)
+        OwnerResetConfirmation(testingOnly: account.user, confirmedAtMs: nowMs)
     }
 
     private func archives() throws -> [String] {

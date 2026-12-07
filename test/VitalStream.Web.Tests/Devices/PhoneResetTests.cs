@@ -49,13 +49,13 @@ public sealed class PhoneResetTests
             Assert.Equal(0, await context.BrowserReaderRequests.CountAsync());
         }
 
-        var view = await (await phone.GetAsync("/sync/v1/phone-manifest")).Content.ReadFromJsonAsync<JsonElement>();
+        var view = await (await phone.GetAsync(ManifestRead)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.Null, view.GetProperty("manifest").ValueKind);
         await AssertChainAsync(phone, 0, 0);
 
         // The old chain put back into the database is never vouched for again, and takes no manifest after it.
         await PutBackAsync(host, userId, rows, pin);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync("/sync/v1/phone-manifest")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(ManifestRead)).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostManifestsAsync(phone, chain.Next(run[1], 3, Start(host)))).StatusCode);
         await PutBackAsync(host, userId, [], null);
 

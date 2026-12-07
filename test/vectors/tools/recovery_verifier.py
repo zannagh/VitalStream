@@ -1,0 +1,40 @@
+# Copyright (c) 2026 zannagh.
+# Licensed under the MIT License. See LICENSE in the project root for license information.
+"""Writes vs1/recovery-verifier.json: what the server keeps to check a recovery code, see docs/phone-keys.md.
+
+Run from the repository root: uv run --no-project --with cryptography python test/vectors/tools/recovery_verifier.py
+"""
+import hashlib
+import hmac
+import uuid
+
+from vs1_canon import USER, canon, write
+
+OTHER = uuid.UUID("00000000-0000-4000-8000-000000000002")
+RECOVERY = uuid.UUID("00000000-0000-4000-8000-0000000000e7")
+OTHER_RECOVERY = uuid.UUID("00000000-0000-4000-8000-0000000000e8")
+CODE = bytes(range(0xC0, 0xD4))
+
+
+def hkdf(ikm, info):
+    prk = hmac.new(bytes(32), ikm, hashlib.sha256).digest()
+    return hmac.new(prk, info + b"\x01", hashlib.sha256).digest()
+
+
+def entry(name, code=CODE, user=USER, recovery=RECOVERY):
+    info = canon("VS1", "recovery-verify", 2, user, recovery)
+    return {"name": name, "code": code.hex(), "user_id": str(user), "recovery_id": str(recovery), "info": info.hex(),
+            "verifier": hkdf(code, info).hex()}
+
+
+write("recovery-verifier.json", {
+    "description": "The recovery code's verifier, which the server keeps so it can let one recovery through a freeze "
+                   "without ever holding the code: HKDF-SHA256(ikm = the 20-byte code, salt = none, info = "
+                   "canon(\"VS1\", \"recovery-verify\", 2, user_id, recovery_id), 32 bytes). Its own label, so it "
+                   "never equals a key that opens the recovery seal. Every accepted entry's verifier differs from the "
+                   "others; a code of another length is refused.",
+    "accepted": [entry("the code"), entry("another account", user=OTHER), entry("another recovery id", recovery=OTHER_RECOVERY),
+                 entry("another code", code=bytes(range(0x10, 0x24)))],
+    "refused": [{"name": n, "code": c.hex(), "user_id": str(USER), "recovery_id": str(RECOVERY)}
+                for n, c in [("code one byte short", CODE[:19]), ("code one byte long", CODE + b"\x00"), ("no code", b"")]],
+})

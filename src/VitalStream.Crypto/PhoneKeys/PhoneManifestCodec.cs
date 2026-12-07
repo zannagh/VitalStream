@@ -13,18 +13,24 @@ internal static class PhoneManifestCodec
 {
     public static byte[] Encode(byte[] body, byte[] signature) => new CanonicalWriter().Add(body).Add(signature).ToArray();
 
+    /// <summary>
+    /// Reads <c>canon(body, signature)</c>, or <c>canon(body, signature, co-signature)</c> for a routine rotation (change
+    /// 3) that the pinned phone's upload key co-signed; a co-signature on any other change is malformed.
+    /// </summary>
     /// <exception cref="PhoneManifestException">Malformed, an unknown version, or the old format.</exception>
-    public static (PhoneManifest Manifest, byte[] Body, byte[] Signature) Parse(ReadOnlySpan<byte> signed)
+    public static (PhoneManifest Manifest, byte[] Body, byte[] Signature, byte[] CoSignature) Parse(ReadOnlySpan<byte> signed)
     {
         try
         {
             var outer = new CanonicalReader(signed);
             var body = outer.ReadField().ToArray();
             var signature = outer.ReadField(SigningKeys.SignatureSize).ToArray();
+            var coSignature = outer.AtEnd ? [] : outer.ReadField(SigningKeys.SignatureSize).ToArray();
             outer.EnsureEnd();
             var manifest = ParseBody(body);
-            return manifest.ToBody().AsSpan().SequenceEqual(body)
-                ? (manifest, body, signature)
+            var allowed = coSignature.Length == 0 || manifest.Change == KeyChange.Rotation;
+            return allowed && manifest.ToBody().AsSpan().SequenceEqual(body)
+                ? (manifest, body, signature, coSignature)
                 : throw new PhoneManifestException(PhoneManifestRefusal.Malformed);
         }
         catch (CryptographicException e) when (e is not PhoneManifestException)

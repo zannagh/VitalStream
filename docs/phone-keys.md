@@ -44,7 +44,10 @@ The fingerprint of a phone-held IK uses the role `phone-ik`, so it never matches
 
 ## Manifest, version 2
 
-`signed = canon(body, signature)`; the signature is Ed25519 by the IK over `body`. `body` is `canon` of:
+`signed = canon(body, signature)`; the signature is Ed25519 by the IK over `body`. A routine rotation (change 3) may
+add a third field, the pinned phone's co-signature: `canon(body, signature, co-signature)`, the co-signature Ed25519 by
+the upload key of the phone the pin lists, over `canon("VS1", "key-cosign", 2, SHA-256(body))`. Any other change with a
+third field is malformed. `body` is `canon` of:
 
 | # | Field | Bytes | Rule |
 |---|---|---|---|
@@ -74,7 +77,7 @@ not of small order. No signing key and no sealing key may appear twice.
 | 0 | Same IK and key epoch | nobody |
 | 1 | First manifest; key epoch 1, counter 1 | first use |
 | 2 | Handover from server keys | always the owner |
-| 3 | Routine change of all keys | nobody; the owner is told |
+| 3 | Routine change of all keys | nobody when the pinned phone co-signed it, the owner is told; otherwise the owner |
 | 4 | Change because a key may have leaked, or recovery | the owner |
 | 5 | Time correction: same content, earlier time | the owner |
 
@@ -90,6 +93,12 @@ Both languages check in this order and give the same reason for a refusal:
 3. Time: at most one day ahead.
 4. IK signature, then the old IK's signature.
 5. The rules below.
+6. For change 3 against a pin: a co-signature must be the pinned phone's upload key's (`bad_cosignature`); without one,
+   the owner must confirm.
+
+**Change 3 needs the current phone or the owner.** A change 3 brings new phone keys, and the phone's id may stay, so
+neither the id nor the new keys say the current phone agreed. Only the pinned phone's upload key can say that, by
+co-signing. Without it, every device asks the owner, as for a change for cause.
 
 **Against a pin.** The identical manifest is accepted again. Otherwise the counter must be exactly one higher, field 8
 must be the pin's hash, and time must not go back. With change 0 the IK and key epoch stay. With changes 3 and 4 the pinned
@@ -140,19 +149,24 @@ phone without a server time sign more future-dated manifests than one correction
   changed bytes do not open. The slot then counts as lost; only the recovery code helps. A missing file is lost too.
 - **A new account needs the server's word.** A slot for a new account starts only with proof that the server holds no
   manifest for the account (`NoServerManifest`). No HTTP status is that proof: 409 also answers a device-secret conflict.
-  The proof is the server's signed "no manifest" answer (below): the answer's queue-signing key must match the
-  fingerprint the phone pinned at pairing, and its statement must name the account the phone takes from its own pin or
-  pairing, within five minutes of the phone's clock. Its only constructor checks exactly that; nothing in the app calls it
-  yet. The verifier also refuses a second genesis against a pin (shared vector "second genesis against a pin"). The
+  The proof is the server's signed "no manifest" answer (below) to a fresh 32-byte challenge the phone sent: the
+  answer's queue-signing key must match the fingerprint in the phone's pairing record, and its statement must name the
+  account the phone takes from its own pin and the phone's challenge, within five minutes of the phone's clock. Its only
+  constructor checks exactly that. Nothing in the app calls it yet; the caller that comes with the move must pass the
+  pairing record and the pinned account, with a test. The verifier also refuses a second genesis against a pin (shared vector "second genesis against a pin"). The
   recovery path for a lost slot comes later.
 - **After a reset: set aside, never dropped.** The phone never drops a slot on its own. With the signed "no manifest" and
-  the owner's "yes, this account was reset" (after Face ID, Touch ID or the passcode, at most 10 minutes old), the old
+  the owner's "yes, this account was reset" (at most 10 minutes old), the old
   slot, readable or not, is renamed to `<slot>.<ms>-<id>.archived` and a new account's slot takes its place. Archived
-  files are kept and never read by the store.
-- **A key that never opens.** A key file or Secure Enclave key that fails while the phone is unlocked and its protected
-  data is available counts. After 3 such failures on 2 different days (UTC) the key, and every slot sealed to it, counts
-  as lost (`slotKeyLost`) and the app offers recovery. A key that opens clears the count (`slot.key.failures`, in the
-  slot folder).
+  files are kept and never read by the store. The owner's "yes" (`OwnerResetConfirmation`) can only be made by a
+  successful device-owner authentication (Face ID, Touch ID or the passcode, through the app's authenticator).
+- **A key that never opens.** Only a Secure Enclave key the Secure Enclave cannot open or decode counts, and only while
+  the phone is unlocked and its protected data is available; a key file that cannot be read does not. After 3 such
+  failures, the first and last at least 24 hours apart, the key, and every slot sealed to it, counts as lost
+  (`slotKeyLost`) and the app offers recovery. Within one boot the span is measured on the clock nobody can set (time
+  since boot, sleep included); across a restart on the wall clock. Failures older than 7 days, or after now (a clock set
+  back), are forgotten. A key that opens clears the count (`slot.key.failures`, in the slot folder, which is left out of
+  backups before the key file is written).
 - **Retry, not lost.** A key file or Secure Enclave key that cannot be used now (before the first unlock after a
   restart) throws `slotKeyUnavailable`, until the rule above says it never will, a folder that cannot be used now `slotStoreUnavailable`, and a key agreement that
   fails its own error. None of them makes a new key or counts as lost. If only the folder's flush fails after a write,
@@ -229,6 +243,9 @@ instead of signing a correction no device would accept.
 
 ### Known limits
 
+- **A stolen IK together with the phone's upload key can move the account.** With both it can co-sign a change 3 to
+  keys of its own, and devices only tell the owner. A stolen IK alone needs the owner's confirmation on every device.
+
 - **The app does not use the slot store yet.** Building the proof, setting a slot aside after a reset and the
   never-opens rule exist in VitalStreamKit; the screens that ask the owner come with the move and recovery flows.
 - **A key that never opens leaves its file in place.** `slotKeyLost` says so; making a new key is part of recovery.
@@ -256,7 +273,6 @@ instead of signing a correction no device would accept.
 - **The start check does not count phone chains.** It notices a missing anchor file from accounts with server-made
   manifests. With only phone chains, a lost anchor file shows as every phone account answering 503, never as accepted
   manifests: no head is vouched for without its anchor.
-- **A stolen IK can move the account.** With change 3 it can name another phone, and the owner is only told, not asked.
 
 ## Locked keys
 
@@ -275,6 +291,41 @@ instead of signing a correction no device would accept.
 `target` is `identity` (group epoch 0) or a group name. Before sealing and after opening, the private key must
 match the public key in the context. `key epoch` is RK's: old group keys are locked again under each new RK. An RK from the recovery code counts only
 once the IK it opens matches.
+
+**Recovery verifier.** The server keeps `HKDF-SHA256(ikm = recovery code, salt = none, info = canon("VS1",
+"recovery-verify", 2, account, recovery id), 32 bytes)` instead of the code, so it can let one recovery through a freeze.
+Its own label: it never equals a key that opens the recovery seal. A code of another length than 20 bytes is refused.
+
+## The server's keys at the move
+
+At the move to phone keys the server seals the keys it held to the phone's one-time X25519 key: HPKE base mode
+(DHKEM X25519 HKDF-SHA256, HKDF-SHA256, ChaCha20-Poly1305), empty aad, `info = canon("VS1", "key-handoff", 2, account,
+move id, counter of the last server manifest, SHA-256 of that manifest)`. The payload is `canon(identity seed (32),
+canon(name, group epoch, X25519 private key (32), …))`: every epoch of every group, names ascending by their bytes, epochs
+ascending within a name, each at least 1, nothing twice. The phone takes the account, the move and the last server
+manifest from its own pin and the move it started, never from the server's answer. It refuses a handoff that does not
+open (`unreadable`), breaks the layout (`malformed`), carries another identity key than the one it pinned
+(`identityMismatch`), or whose newest key of a group is not exactly what the last server manifest lists, or that holds
+another group (`groupMismatch`). Older epochs are taken as they are; the move's test read checks them. The identity key
+handed over is the one whose `key-change` signature the change 2 manifest carries.
+
+### What the move must do (checklist for the server's move)
+
+- Start only from the owner on the web: a fresh passkey sign-in, the passphrase within 10 minutes, the typed words. The
+  move code (128 bits, 15 minutes) is used once.
+- `RecordPhoneMove` notes the move in the anchor, bound to the committed server manifest's counter and hash, only while
+  nothing is proposed. The handoff is sealed with the keys of that manifest only.
+- The change 2 manifest is checked against the last server manifest (`VerifyHandover`) and taken as the first phone head
+  only when it names that counter and hash.
+- One transaction stores the manifest, the pin and the seals, sets `key_authority = Phone` and marks the server manifest
+  superseded. The anchor records the move once the phone head is committed, for good: no server-format proposal is taken
+  for the account again, and `GET /sync/v1/manifest` answers 410.
+- **The old keys go.** Once the move is confirmed, the server erases the old identity key's seed and every group's
+  private key from the live database (the wrapped identity key and the wrapped group keys; their public keys stay, so
+  old data and old wraps still name them) and drops them from memory, and the anchor records the erasure with the move.
+  The wraps that let API keys and webhooks read old data are kept 14 days for a backup restore (below), then deleted.
+  The backup taken before the move is the only copy of the old private keys.
+- API keys and webhooks are paused, not deleted, and management keys revoked, until re-approval on the phone.
 
 ## RK on the phone (next step, not built here)
 
@@ -324,8 +375,10 @@ first checks it, so a database writer could otherwise remove the manifest of an 
 file began.
 
 The "no manifest" answer is `{"manifest": null, "issuedAtMs": t, "signature": s, "queueSigningKey": k}`, with `s` the queue-signing key's
-Ed25519 signature over `canon("VS1", "no-manifest", 2, account, t)`. It is valid while `t` lies within five minutes of the
-verifier's clock, either way. A carried-out reset records, in the anchor, the counter of the manifest committed at that
+Ed25519 signature over `canon("VS1", "no-manifest", 2, account, t, challenge)`. The phone asks with
+`?challenge=` (32 random bytes, base64url without padding); the answer is given only with one (400 without, or with a
+malformed one), so a recorded answer cannot be replayed to a phone. It is valid only for that phone's own challenge and
+while `t` lies within five minutes of the verifier's clock, either way. A carried-out reset records, in the anchor, the counter of the manifest committed at that
 moment; any manifest proposed later, in either format, ends the answer. With a manifest, `signature` is the freshness
 statement `canon("VS1", "sync-fresh", account, SHA-256(manifest), t)`, as for server-made manifests. Both answers carry
 `queueSigningKey`, the key's public key, for a phone that pinned only its fingerprint at pairing and checks it against
@@ -403,6 +456,10 @@ A third implementation writes both files. Each refused manifest names its reason
 - `vs1/phone-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_keys.py`
 - `vs1/key-seal.json`: `uv run --no-project --with cryptography python test/vectors/tools/key_seal.py`
 - `vs1/no-manifest.json`: `uv run --no-project --with cryptography python test/vectors/tools/no_manifest.py`
+- `vs1/key-handoff.json`: `uv run --no-project --with cryptography python test/vectors/tools/key_handoff.py`. The server
+  seals it byte for byte (C#); the phone opens it and refuses each refused one for its reason. HPKE comes from
+  `test/vectors/tools/hpke.py`, written from RFC 9180 and checked against the device seal in `vs1/wraps.json`.
+- `vs1/recovery-verifier.json`: `uv run --no-project --with cryptography python test/vectors/tools/recovery_verifier.py`
 - `vs1/phone-pin.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_pin.py`. The pin as
   bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.
 - `vs1/manifest-segments.json`: `uv run --no-project --with cryptography python test/vectors/tools/manifest_segments.py`.

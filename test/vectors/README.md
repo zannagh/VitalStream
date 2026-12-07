@@ -56,7 +56,18 @@ embeds. Every implementation must give the vector's words.
 
 The queue-signing key's statement that the server holds no manifest for an account, written by
 `test/vectors/tools/no_manifest.py`. The C# tests sign and verify each accepted entry; the Swift tests verify. Every
-refused entry must fail.
+refused entry must fail. Each statement answers the phone's own 32-byte challenge.
+
+## Server keys at the move (`vs1/key-handoff.json`)
+
+The old identity key and every group key sealed to the phone's one-time key at the move to phone keys, written by
+`test/vectors/tools/key_handoff.py` (HPKE from `hpke.py`). C# seals it byte for byte with the vector's ephemeral key;
+Swift opens it and refuses each refused entry for its reason.
+
+## Recovery verifier (`vs1/recovery-verifier.json`)
+
+What the server keeps instead of the recovery code, written by `test/vectors/tools/recovery_verifier.py`. C# and Swift
+derive each verifier; codes of another length are refused.
 
 ## Phone manifest pins (`vs1/phone-pin.json`)
 
