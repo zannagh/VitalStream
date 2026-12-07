@@ -186,6 +186,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         PhonePending = [.. entry?.PhonePending ?? []],
         PhoneMove = entry?.PhoneMove,
         PhoneFrozenUntil = entry?.PhoneFrozenUntil,
+        PhoneRecovery = entry?.PhoneRecovery,
         MovedAtCounter = entry?.MovedAtCounter,
         MovedAt = entry?.MovedAt,
         DeleteRequestedAt = entry?.DeleteRequestedAt,

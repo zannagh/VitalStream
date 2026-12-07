@@ -94,13 +94,15 @@ internal static class PhoneMoveFlows
         var seals = groups.Select(g => Seal(g.Group, g.GroupEpoch, g.PublicKey))
             .Prepend(Seal("identity", 0, SigningKeys.PublicKeyBytes(identity)))
             .ToList();
+        var recoveryCode = RandomNumberGenerator.GetBytes(RecoveryVerifier.CodeSize);
+        var recoveryId = Guid.NewGuid();
         var recovery = new
         {
-            recoveryId = Guid.NewGuid(),
+            recoveryId,
             @sealed = RandomNumberGenerator.GetBytes(80),
-            verifier = RandomNumberGenerator.GetBytes(32),
+            verifier = RecoveryVerifier.Derive(recoveryCode, userId, recoveryId),
         };
-        return new MovedChange2(new { moveId, manifest = signed, seals, recovery }, signed, manifest, identitySeed, uploadSeed);
+        return new MovedChange2(new { moveId, manifest = signed, seals, recovery }, signed, manifest, identitySeed, uploadSeed, recoveryCode);
     }
 
     public static async Task<(byte[] Manifest, long Counter)> ServerManifestAsync(IdentityHost host, Guid userId)
@@ -145,10 +147,10 @@ internal static class PhoneMoveFlows
         return uuid;
     }
 
-    private static object Seal(string target, long groupEpoch, byte[] publicKey) =>
+    public static object Seal(string target, long groupEpoch, byte[] publicKey) =>
         new { target, groupEpoch, publicKey, @sealed = RandomNumberGenerator.GetBytes(80) };
 
-    private static byte[] NewX25519()
+    public static byte[] NewX25519()
     {
         using var key = Key.Create(KeyAgreementAlgorithm.X25519);
         return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);

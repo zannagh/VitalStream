@@ -7,9 +7,10 @@ namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
 /// A change 2 a test phone signed: the body it sends, the signed bytes, its content, and the seeds of the new identity key
-/// and of the phone's upload key (which co-signs a routine rotation).
+/// and of the phone's upload key (which co-signs a routine rotation), and the recovery code whose verifier it stored.
 /// </summary>
-internal sealed record MovedChange2(object Body, byte[] Signed, PhoneManifest Manifest, byte[] IdentitySeed, byte[] UploadSeed)
+internal sealed record MovedChange2(
+    object Body, byte[] Signed, PhoneManifest Manifest, byte[] IdentitySeed, byte[] UploadSeed, byte[] RecoveryCode)
 {
     public override string ToString() => nameof(MovedChange2);
 }

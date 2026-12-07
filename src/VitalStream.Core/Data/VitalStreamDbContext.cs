@@ -59,6 +59,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<CredentialGrantWrap> CredentialGrantWraps => Set<CredentialGrantWrap>();
 
+    public DbSet<PhoneRecoveryRow> PhoneRecoveries => Set<PhoneRecoveryRow>();
+
     public DbSet<GroupKey> GroupKeys => Set<GroupKey>();
 
     public DbSet<KeyWrap> KeyWraps => Set<KeyWrap>();

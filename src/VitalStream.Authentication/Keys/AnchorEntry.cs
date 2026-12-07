@@ -92,6 +92,9 @@ public sealed class AnchorEntry
     /// <summary>Gets or sets until when the owner froze changes of the phone or recovery (docs/phone-keys.md, freeze).</summary>
     public DateTimeOffset? PhoneFrozenUntil { get; set; }
 
+    /// <summary>Gets or sets the recovery waiting its 24 hours: the SHA-256 (hex) of its change 4, and when it was asked.</summary>
+    public PhoneRecoveryAnchor? PhoneRecovery { get; set; }
+
     /// <summary>
     /// Gets or sets the counter of the last server manifest when the account moved to phone keys; null while it has not.
     /// Kept for good (only a reset clears it): no server-format manifest is anchored or vouched for again, and

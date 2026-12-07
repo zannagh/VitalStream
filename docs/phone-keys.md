@@ -453,9 +453,29 @@ again only lengthens it. Meanwhile the manifest intake refuses any run whose new
 another phone (`409 {"reason":"Frozen"}`), also from the phone itself; change 0 manifests still go through. It writes
 the notice `PhoneKeysFrozen`. A recovery that proves the code will pass the freeze; that and the 24-hour wait come next.
 
-**Not yet.** The recovery request itself (the change 4 from the recovery device with the code's proof), its 24-hour wait,
-cancelling it from the old phone or the web, and the worker that carries it out come in the next step, as does the app's
-recovery screen. Until then a change 4 from the account's own phone is taken as before, unless the keys are frozen.
+**The recovery request.** The recovery device opens RK with the recovery code (from the seal above or the kit), RK opens
+the old identity key, and the device signs a **change 4**: key epoch + 1, new identity key cross-signed by the old one,
+itself as the only phone (its device id, new sealing and upload keys), every group at a higher epoch with a new key. It
+sends `POST /sync/v1/recovery` `{manifest, code, seals, recovery}`: the code itself (20 bytes) as proof, the new keys
+sealed under the new RK as at the move, and the new recovery seal with its verifier. The server refuses with 409 and a
+reason, storing nothing, unless the device is a recovery device (`not_recovery_device`), the change 4 follows the newest
+manifest the anchor vouches for (the shared verifier's reasons), is a change 4 (`change`) naming that device as the phone
+(`phone`), the code matches the verifier stored for the current key epoch (`code`; `RecoveryVerifier.Matches`, so the
+server never keeps the code), and the seals fit (`seals`). One recovery waits at a time (`pending`); the same request
+again answers the same `dueAt`. A freeze does not stop it: proving the code is the one change it lets through.
+
+**The wait.** The request is held for **24 hours** (`phone_recoveries`); the anchor records its change 4's SHA-256 and the
+time first, so the database alone can neither shorten the wait nor swap the change. The notice `RecoveryRequested`
+reaches the web and the old phone. `DELETE /sync/v1/recovery` from the old phone (or the recovery device) cancels it
+(`RecoveryCancelled`).
+
+**Carrying it out.** Every minute `RecoveryWorker` takes the recoveries whose 24 hours the anchor counts as over. The
+change 4 goes through the manifest intake (as a recovery: past a freeze), and in the same transaction the new seals are
+stored, the recovery device becomes the phone (recorded in the device grant file as an ordinary phone, with a new
+credential lifetime), and every other phone is unpaired. Credentials whose grants were for the old key epoch are paused
+as after any key change. If the stored request is not the one the anchor recorded, or the old phone signed on meanwhile
+so that the change 4 no longer follows, it is dropped with the notice `RecoveryStale`. The app's recovery screens come
+with the phone's part of recovery (PR 9).
 
 ## RK on the phone
 

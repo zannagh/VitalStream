@@ -40,10 +40,23 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
 
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy()
-            .ExecuteAsync(async () => await AttemptAsync(userId, manifests, cancellationToken));
+            .ExecuteAsync(async () => await AttemptAsync(userId, manifests, null, cancellationToken));
     }
 
-    private async Task<PhoneIntakeResult> AttemptAsync(Guid userId, IReadOnlyList<byte[]> manifests, CancellationToken cancellationToken)
+    /// <summary>
+    /// Takes a recovery's change 4 after its wait: like <see cref="AcceptAsync"/>, but through a freeze (the recovery
+    /// proved the code), and with <paramref name="alsoStore"/> run in the same transaction before the anchor proposal.
+    /// </summary>
+    public async Task<PhoneIntakeResult> AcceptRecoveryAsync(
+        Guid userId, byte[] manifest, Func<VitalStreamDbContext, PhoneManifestPin, Task> alsoStore, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () => await AttemptAsync(userId, [manifest], alsoStore, cancellationToken));
+    }
+
+    private async Task<PhoneIntakeResult> AttemptAsync(
+        Guid userId, IReadOnlyList<byte[]> manifests, Func<VitalStreamDbContext, PhoneManifestPin, Task>? recovery, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -79,7 +92,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             var (added, pin) = PhoneManifestChain.Apply(userId, head?.Pin, manifests, stored, now);
 
             // While the owner froze the phone keys, nothing that changes the identity key or the phone is taken here.
-            if (anchors.PhoneFrozenUntil(userId, now) is not null && head is not null && pin is not null
+            if (recovery is null && anchors.PhoneFrozenUntil(userId, now) is not null && head is not null && pin is not null
                 && (!pin.IdentityPublicKey.AsSpan().SequenceEqual(head.Pin.IdentityPublicKey) || pin.Phone.PhoneId != head.Pin.Phone.PhoneId))
             {
                 return PhoneIntakeResult.Refused(FrozenReason);
@@ -87,7 +100,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
 
             return added.Count == 0
                 ? Head(head!.Pin)
-                : await StoreAsync(context, transaction, user, head, added, pin!, now, cancellationToken);
+                : await StoreAsync(context, transaction, user, head, added, pin!, recovery, now, cancellationToken);
         }
         catch (PhoneManifestException exception)
         {
@@ -102,6 +115,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         PhoneManifestHead? head,
         IReadOnlyList<byte[]> added,
         PhoneManifestPin pin,
+        Func<VitalStreamDbContext, PhoneManifestPin, Task>? recovery,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -123,6 +137,11 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         user.PhonePin = PhoneManifestPinCodec.Encode(pin);
         await context.SaveChangesAsync(cancellationToken);
         await PhoneMovePause.PauseEndedGrantsAsync(context, pin, now, cancellationToken);
+        if (recovery is not null)
+        {
+            await recovery(context, pin);
+            await context.SaveChangesAsync(cancellationToken);
+        }
 
         var anchor = new PhoneAnchor(pin.Counter, pin.ManifestHash, SHA256.HashData(user.PhonePin));
         try
