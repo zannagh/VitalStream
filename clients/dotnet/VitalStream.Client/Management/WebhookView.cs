@@ -18,4 +18,6 @@ public sealed record WebhookView(
     DateTimeOffset? ExpiresAt,
     IReadOnlyList<string>? LocationEvents = null,
     int? CollectMinutes = null,
-    string? WaitingFor = null);
+    string? WaitingFor = null,
+    DateTimeOffset? PausedAt = null,
+    string? PausedFor = null);
