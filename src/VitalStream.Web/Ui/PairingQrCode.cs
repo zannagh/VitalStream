@@ -18,9 +18,12 @@ public sealed record PairingQrCode(int Size, string Path)
     /// <summary>What a phone reads: the same JSON the pairing route answers with.</summary>
     public static string Payload(PairingOffer offer) => JsonSerializer.Serialize(offer, JsonSerializerOptions.Web);
 
-    public static PairingQrCode For(PairingOffer offer)
+    public static PairingQrCode For(PairingOffer offer) => ForText(Payload(offer));
+
+    /// <summary>Any single-use text as a QR code, such as the move to phone keys.</summary>
+    public static PairingQrCode ForText(string text)
     {
-        var code = QrCode.EncodeText(Payload(offer), QrCode.Ecc.Medium);
+        var code = QrCode.EncodeText(text, QrCode.Ecc.Medium);
         return new PairingQrCode(code.Size + (2 * Border), code.ToGraphicsPath(Border));
     }
 

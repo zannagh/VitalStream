@@ -342,10 +342,15 @@ Built as described in "The move" below, except where it says otherwise.
 - Other paired phones are unpaired with a notice. **Not yet:** a move is refused while another phone is paired
   (`OtherDevices`).
 
-## RK on the phone (next step, not built here)
+## RK on the phone
 
-RK is locked to a P-256 key in the Secure Enclave that needs Face ID or the passcode. The result stays in this phone's
-Keychain, outside iCloud and backups. Only this phone reads it, so it needs no shared vector.
+RK is sealed to a P-256 key in the Secure Enclave whose use needs Face ID, Touch ID or the passcode
+(`PhoneRootKeyStore`), the same seal as the slot files with the context `canon("VS1", "phone-rk", account, key epoch)`.
+The Secure Enclave key is kept only as its wrapped form, written once, in the slot folder (left out of backups), as is
+the sealed RK: no Keychain item. Sealing needs no prompt; opening asks the owner. Beside it the move's key seals (already
+under RK) and the phone's sealing and upload keys, under a key derived from RK
+(`HKDF-SHA256(RK, info = "VS1 phone-own-keys" ‖ account)`, ChaCha20-Poly1305). Only this phone reads any of it, so it
+needs no shared vector.
 
 ## What an attacker with the database can do
 
@@ -441,6 +446,20 @@ sealed under RK as a history key; RK sealed under a new recovery code with the c
 groups of the code the phone picks at random (40 bits), and the phone opens the recovery seal as a test
 (`confirmsRecovery`). The upload is
 `PhoneMoveCompletion`.
+
+**The screens.** The web page `/security/move` asks for the typed words (with a fresh sign-in and passphrase) and shows
+the QR once; it can cancel the move until the phone sent its change 2. On the iPhone, under Sync diagnostics and marked
+for test accounts only, "Move the keys to this phone" scans the QR, asks for Face ID, and runs `PhoneMoveFlow.prepare`:
+the QR checked against the pairing and the pin, the server's manifest fetched and checked, the handoff opened and checked,
+the test read, the new keys. Then it shows the new recovery code and identity words, asks for two groups of the code,
+asks for the date (the phone's first manifest always does), signs the change 2 on the account's slot (based on the
+server's last manifest), stores RK, sends the change 2 with its seals and confirms it. After the move the app stops
+syncing until sync works with phone-held keys, which is why the entry is only for test accounts so far.
+
+**Residual: the server's list of epochs.** The phone checks every epoch the server lists, and refuses a record of an
+epoch not listed, but it cannot know from the server manifest which older epochs hold data: the manifest lists only
+each group's newest key. A server that leaves an epoch out of the list leaves that epoch's history seal unchecked. The
+server held those keys anyway; a wrong key there loses that epoch's data, not secrecy.
 
 `/sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404, and its
 `GET /sync/v1/manifest` is unchanged. No way to opt in exists yet. An opt-in is recorded in the anchor file too, and only

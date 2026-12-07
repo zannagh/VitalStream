@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why the phone will not sign or confirm a manifest.
-enum PhoneManifestSigningError: Error, Equatable {
+public enum PhoneManifestSigningError: Error, Equatable, Sendable {
     /// A different manifest with this counter already waits for the server's confirmation.
     case awaitingConfirmation
     /// 16 manifests already wait for the server's confirmation.
