@@ -25,8 +25,12 @@ internal static class CredentialGrantFlows
 {
     public const string GrantsPath = "/sync/v1/credential-grants";
 
-    /// <summary>An account with a reader of vitals and a webhook of vitals, moved to phone keys.</summary>
-    public static async Task<MovedWithClients> MovedWithClientsAsync(IdentityHost host)
+    /// <summary>
+    /// An account with a reader of vitals and a webhook of vitals, moved to phone keys; <paramref name="beforeMove"/> runs
+    /// once both exist (with the account, its phone and the webhook's id).
+    /// </summary>
+    public static async Task<MovedWithClients> MovedWithClientsAsync(
+        IdentityHost host, Func<Guid, SyntheticPhone, Guid, Task>? beforeMove = null)
     {
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
         AllowMove(host, userId);
@@ -34,6 +38,11 @@ internal static class CredentialGrantFlows
         var (readerId, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["vitals"]));
         var (hookId, secret) = await WebhookFlows.CreatedAsync(browser);
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(GrantsPath)).StatusCode);
+        if (beforeMove is not null)
+        {
+            await beforeMove(userId, phone, hookId);
+        }
+
         var (old, counter) = await ServerManifestAsync(host, userId);
         var (moveId, code) = await StartAsync(browser);
         using var oneTime = Key.Create(KeyAgreementAlgorithm.X25519);
@@ -75,7 +84,11 @@ internal static class CredentialGrantFlows
         moved.Phone.SendAsync(HttpMethod.Post, GrantsPath, body: upload);
 
     /// <summary>Sends the change 0 after the change 2, listing <paramref name="grants"/>.</summary>
-    public static async Task ListAsync(IdentityHost host, MovedWithClients moved, params byte[][] grants)
+    public static Task<byte[]> ListAsync(IdentityHost host, MovedWithClients moved, params byte[][] grants) =>
+        ListAfterAsync(host, moved, moved.Change2.Manifest.Counter + 1, moved.Change2.Signed, grants);
+
+    /// <summary>Sends the change 0 at <paramref name="counter"/> after <paramref name="previous"/>, listing <paramref name="grants"/>; its bytes.</summary>
+    public static async Task<byte[]> ListAfterAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous, params byte[][] grants)
     {
         var manifest = moved.Change2.Manifest;
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
@@ -85,12 +98,13 @@ internal static class CredentialGrantFlows
             .ToList();
         var next = manifest with
         {
-            Counter = manifest.Counter + 1, SignedAtMs = now, PreviousHash = SHA256.HashData(moved.Change2.Signed), Change = KeyChange.None,
+            Counter = counter, SignedAtMs = now, PreviousHash = SHA256.HashData(previous), Change = KeyChange.None,
             PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = listed,
         };
         using var identity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
         byte[][] manifests = [PhoneManifestSigner.Sign(next, identity)];
         using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+        return manifests[0];
     }
 }

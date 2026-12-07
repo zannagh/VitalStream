@@ -21,6 +21,8 @@ public sealed class ApiCaller
 
     private IReadOnlyList<string> readable = [];
 
+    private SealedReader? reader;
+
     public ApiCredential Credential => credential ?? throw new InvalidOperationException("The request has no credential.");
 
     public byte[] Secret => secret ?? throw new InvalidOperationException("The request has no credential.");
@@ -32,11 +34,12 @@ public sealed class ApiCaller
     public IReadOnlyList<string> ReadableGroups => credential is null ? throw new InvalidOperationException("The request has no credential.") : readable;
 
     /// <summary>Gets what data reads may use: the credential, its secret and the readable groups.</summary>
-    public ApiReadAccess Access => ApiReadAccess.For(Credential, [.. ReadableGroups.Select(TypeGroupNames.Parse)]);
+    public ApiReadAccess Access => new(reader ?? SealedReader.Of(Credential), [.. ReadableGroups.Select(TypeGroupNames.Parse)]);
 
     public bool CanRead(string group) => credential is not null && readable.Contains(group, StringComparer.Ordinal);
 
-    public void Set(ApiCredential authenticated, byte[] presentedSecret, IReadOnlyList<string> readableGroups)
+    /// <summary>Sets the credential; <paramref name="sealedReader"/> is whom its wraps are served to (its own by default).</summary>
+    public void Set(ApiCredential authenticated, byte[] presentedSecret, IReadOnlyList<string> readableGroups, SealedReader? sealedReader = null)
     {
         ArgumentNullException.ThrowIfNull(authenticated);
         ArgumentNullException.ThrowIfNull(presentedSecret);
@@ -46,7 +49,7 @@ public sealed class ApiCaller
             throw new InvalidOperationException("The request already has a credential.");
         }
 
-        (credential, secret, readable) = (authenticated, presentedSecret, readableGroups);
+        (credential, secret, readable, reader) = (authenticated, presentedSecret, readableGroups, sealedReader);
     }
 
     public override string ToString() => nameof(ApiCaller);

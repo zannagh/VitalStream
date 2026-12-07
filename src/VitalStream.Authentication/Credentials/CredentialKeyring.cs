@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.CredentialGrants;
 using VitalStream.Core.Data;
@@ -18,20 +19,25 @@ namespace VitalStream.Authentication.Credentials;
 public sealed class CredentialKeyring(BoundContextFactory contexts, CredentialGrantAccess grants)
 {
     /// <summary>The readable groups, sorted by name.</summary>
-    public async Task<IReadOnlyList<string>> ReadableGroupsAsync(ApiCredential credential, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<string>> ReadableGroupsAsync(ApiCredential credential, CancellationToken cancellationToken) =>
+        (await ReadingAsync(credential, cancellationToken)).Groups;
+
+    /// <summary>The reader its wraps are served to, and the readable groups, sorted by name.</summary>
+    public async Task<(SealedReader Reader, IReadOnlyList<string> Groups)> ReadingAsync(ApiCredential credential, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(credential);
         if (credential.PublicKey is null)
         {
-            return [];
+            return (SealedReader.Of(credential), []);
         }
 
         await using var context = contexts.For(credential.UserId);
         var granted = CredentialScopes.ReadGroups(credential.Scopes);
         if (await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
         {
-            var held = await grants.GroupsAsync(context, credential, cancellationToken);
-            return [.. held.Where(granted.Contains).Select(TypeGroupNames.NameOf).Order(StringComparer.Ordinal)];
+            return await grants.InForceAsync(context, credential, cancellationToken) is { } held
+                ? (held.Reader, [.. held.Groups.Where(granted.Contains).Select(TypeGroupNames.NameOf).Order(StringComparer.Ordinal)])
+                : (SealedReader.Of(credential), []);
         }
 
         var newest = await context.GroupKeys.AsNoTracking()
@@ -43,6 +49,6 @@ public sealed class CredentialKeyring(BoundContextFactory contexts, CredentialGr
             .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credential.Id && w.Group != null)
             .Select(w => new { Group = w.Group!.Value, Epoch = w.GroupEpoch!.Value })
             .ToListAsync(cancellationToken)).ToHashSet();
-        return [.. newest.Where(wrapped.Contains).Select(g => TypeGroupNames.NameOf(g.Group)).Order(StringComparer.Ordinal)];
+        return (SealedReader.Of(credential), [.. newest.Where(wrapped.Contains).Select(g => TypeGroupNames.NameOf(g.Group)).Order(StringComparer.Ordinal)]);
     }
 }
