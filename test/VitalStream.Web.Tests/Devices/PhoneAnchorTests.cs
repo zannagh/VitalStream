@@ -118,6 +118,29 @@ public sealed class PhoneAnchorTests : IDisposable
     }
 
     [Fact]
+    public void ConfirmationArrivingAfterAReset_DoesNotBringTheForgottenHeadBack()
+    {
+        var (userId, anchors) = WithGenesis();
+        anchors.ProposePhone(userId, Head(2), Head(1));
+
+        // The upload committed, then the reset deleted its rows and finished before the upload confirmed.
+        Reset(anchors, userId);
+        anchors.ConfirmPhone(userId, Head(2));
+
+        Assert.False(anchors.CheckPhone(userId, Head(2)));
+        Assert.True(anchors.HoldsNoManifest(userId));
+
+        // A head confirmed twice, or one never proposed, changes nothing either.
+        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
+        anchors.ProposePhone(userId, Head(1, "new"), null);
+        anchors.ConfirmPhone(userId, Head(1, "new"));
+        anchors.ConfirmPhone(userId, Head(1, "new"));
+        anchors.ConfirmPhone(userId, Head(5, "never"));
+        Assert.True(Open().CheckPhone(userId, Head(1, "new")));
+        Assert.False(Open().CheckPhone(userId, Head(5, "never")));
+    }
+
+    [Fact]
     public void ResetFinishedByReconcile_ForgetsThePhoneChain_OnlyWhenTheKeysAreGone()
     {
         var (kept, anchors) = WithGenesis();

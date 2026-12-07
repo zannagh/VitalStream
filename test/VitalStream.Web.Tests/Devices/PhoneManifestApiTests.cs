@@ -84,6 +84,7 @@ public sealed class PhoneManifestApiTests
         var signature = view.GetProperty("signature").GetBytesFromBase64();
         using var instance = InstanceKeys.Load(TestKeyFile.Path);
         Assert.Equal(now.ToUnixTimeMilliseconds(), issuedAt);
+        Assert.Equal(instance.QueueSigningPublicKey, view.GetProperty("queueSigningKey").GetBytesFromBase64());
         Assert.True(NoManifestStatement.Verify(instance.QueueSigningPublicKey, userId, issuedAt, signature, now));
         Assert.False(NoManifestStatement.Verify(instance.QueueSigningPublicKey, Guid.NewGuid(), issuedAt, signature, now));
     }

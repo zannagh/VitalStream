@@ -8,6 +8,7 @@ namespace VitalStream.Web.Sync;
 /// manifest, and <paramref name="Signature"/> is the queue-signing key's freshness statement for it at
 /// <paramref name="IssuedAtMs"/> (unix milliseconds), see <c>SyncFreshness</c>. With none, the server holds no manifest for
 /// the account, and <paramref name="Signature"/> is the queue-signing key's statement of that (<c>NoManifestStatement</c>);
-/// only that statement, verified, lets a phone start a new account's keys.
+/// only that statement, verified, lets a phone start a new account's keys. <paramref name="QueueSigningKey"/> is the
+/// queue-signing key's public key, for a phone that pinned only its fingerprint at pairing and checks it against that.
 /// </summary>
-public sealed record PhoneManifestView(byte[]? Manifest, long IssuedAtMs, byte[] Signature);
+public sealed record PhoneManifestView(byte[]? Manifest, long IssuedAtMs, byte[] Signature, byte[] QueueSigningKey);

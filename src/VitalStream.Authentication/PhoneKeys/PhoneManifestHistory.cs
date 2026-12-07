@@ -38,22 +38,29 @@ public static class PhoneManifestHistory
             return [];
         }
 
-        var rows = await context.PhoneManifests.AsNoTracking()
+        // Rows above the page window only carry the expected hash down to it; only the window's rows are kept, and the
+        // walk ends at its bottom, so an answer holds one page whatever the chain's length.
+        var last = Math.Min(top, after + MaxPerPage);
+        var page = new List<byte[]>((int)(last - after));
+        var expected = head.Row.Hash;
+        var counter = top;
+        var rows = context.PhoneManifests.AsNoTracking()
             .Where(r => r.Counter > after && r.Counter <= top)
             .OrderByDescending(r => r.Counter)
             .Select(r => new { r.Counter, r.Signed })
-            .ToListAsync(cancellationToken);
-        var chain = new List<byte[]>(rows.Count);
-        var expected = head.Row.Hash;
-        var counter = top;
-        foreach (var row in rows)
+            .AsAsyncEnumerable();
+        await foreach (var row in rows.WithCancellation(cancellationToken))
         {
             if (row.Counter != counter || Previous(row.Signed, head.Pin.UserId, counter, expected) is not { } previous)
             {
                 return null;
             }
 
-            chain.Add(row.Signed);
+            if (counter <= last)
+            {
+                page.Add(row.Signed);
+            }
+
             expected = previous;
             counter--;
         }
@@ -63,8 +70,8 @@ public static class PhoneManifestHistory
             return null;
         }
 
-        chain.Reverse();
-        return chain.Count > MaxPerPage ? chain.GetRange(0, MaxPerPage) : chain;
+        page.Reverse();
+        return page;
     }
 
     // The previous hash of a row that is the expected manifest of this account at this counter; null otherwise.

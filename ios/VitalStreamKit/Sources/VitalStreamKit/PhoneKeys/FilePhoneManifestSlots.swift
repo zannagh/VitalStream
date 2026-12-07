@@ -28,9 +28,42 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
         self.syncFolder = syncFolder
     }
 
-    /// Starts the signing state of a new account, which the server says has no manifest. Nothing can build that proof yet.
+    /// The store on this phone: slots sealed to its Secure Enclave key, whose key file lives in `folder` too
+    /// (`PhoneSlotSealer.secureEnclave(slotFolder:protectedDataAvailable:nowMs:)`).
+    static func onThisPhone(folder: URL, protectedDataAvailable: Bool, nowMs: Int64) throws -> FilePhoneManifestSlots {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            throw PhoneManifestSigningError.slotStoreUnavailable
+        }
+        let sealer = try PhoneSlotSealer.secureEnclave(slotFolder: folder, protectedDataAvailable: protectedDataAvailable, nowMs: nowMs)
+        return try FilePhoneManifestSlots(folder: folder, sealer: sealer)
+    }
+
+    /// Starts the signing state of a new account, which the server says has no manifest.
     func createNewAccount(_ proof: NoServerManifest) throws {
         try start(proof.userId, base: .newAccount)
+    }
+
+    /// After a reset: the account's slot, readable or not, is set aside as `<slot>.<ms>-<id>.archived` (kept, never read
+    /// again by the store) and a new account's slot takes its place. Only with the server's signed "no manifest" and the
+    /// owner's fresh "yes, this account was reset"; a missing slot is simply started. A crash between the two steps leaves
+    /// no slot, and the same call starts it.
+    func startAgainAfterReset(_ proof: NoServerManifest, confirmed: OwnerResetConfirmation, nowMs: Int64) throws {
+        guard confirmed.covers(proof.userId, nowMs: nowMs) else {
+            throw PhoneManifestSigningError.resetUnconfirmed
+        }
+        try locked(proof.userId) {
+            let current = file(proof.userId)
+            if FileManager.default.fileExists(atPath: current.path) {
+                let archived = folder.appendingPathComponent("\(name(proof.userId)).\(nowMs)-\(UUID().uuidString.lowercased()).archived")
+                guard rename(current.path, archived.path) == 0 else {
+                    throw PhoneManifestSigningError.slotStoreUnavailable
+                }
+            }
+            // The write below flushes the folder, the rename with it.
+            try store(PhoneManifestSlot(base: .newAccount), proof.userId)
+        }
     }
 
     /// Starts the signing state of an account the server holds manifests for: server-made keys or a confirmed pin. A new
