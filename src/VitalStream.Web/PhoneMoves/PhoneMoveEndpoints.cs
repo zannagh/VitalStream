@@ -54,6 +54,7 @@ public static class PhoneMoveEndpoints
         {
             { Outcome: PhoneMoveOutcome.Done, Value: (PendingPhoneMove move, byte[] code) } => Results.Ok(ViewOf(move, code)),
             { Outcome: PhoneMoveOutcome.Unavailable } => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            { Outcome: PhoneMoveOutcome.NotFound } => Results.NotFound(),
             _ => Refused(result.Outcome),
         };
     }

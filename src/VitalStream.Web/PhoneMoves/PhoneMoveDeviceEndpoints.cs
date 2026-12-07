@@ -20,6 +20,22 @@ public static class PhoneMoveDeviceEndpoints
         device.MapPost("/phone-move/handoff", HandOffAsync);
         device.MapPost("/phone-move/complete", CompleteAsync);
         device.MapGet("/phone-move/samples", SamplesAsync);
+        device.MapGet("/phone-move/head", HeadAsync);
+    }
+
+    /// <summary>
+    /// The account's newest phone manifest, for the phone the keys moved to: after a lost reply to its change 2 it confirms
+    /// that change if this is it. 404 for any other phone, or while the account holds server keys.
+    /// </summary>
+    private static async Task<IResult> HeadAsync(
+        DeviceCaller caller,
+        PhoneMoveHead heads,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var head = await heads.FindAsync(caller.UserId, caller.DeviceId, cancellationToken);
+        return head is null ? Results.NotFound() : Results.Ok(new PhoneManifestReceipt(head.Counter, head.Hash));
     }
 
     /// <summary>

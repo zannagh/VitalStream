@@ -53,6 +53,11 @@ final class FakeSyncServer: DeviceRequesting {
             manifest: signed, issuedAtMs: issued, freshnessSignature: try keys.queueSigning.signature(for: message)))
     }
 
+    /// The bytes this server signed for `manifest` (signed once, kept), as its manifest endpoint gives them.
+    func signed(_ manifest: KeyManifest, keys: TestKeys) throws -> Data {
+        try stored(manifest, keys: keys)
+    }
+
     private func stored(_ manifest: KeyManifest, keys: TestKeys) throws -> Data {
         let body = try manifest.body()
         if let signed = state.withLock({ $0.signed[body] }) {

@@ -29,6 +29,7 @@ public sealed class PhoneMoveTestReadTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         var sample = await AddRowAsync(host, userId, phone.DeviceId, TypeGroup.Activity);
         var (moveId, code) = await StartAsync(browser);
@@ -56,7 +57,8 @@ public sealed class PhoneMoveTestReadTests
     public async Task AfterCancelOrPastItsEnd_TheMoveGivesNothing()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         using var oneTime = Key.Create(KeyAgreementAlgorithm.X25519);
 
@@ -77,6 +79,7 @@ public sealed class PhoneMoveTestReadTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         var (old, counter) = await ServerManifestAsync(host, userId);
         var (moveId, code) = await StartAsync(browser);
