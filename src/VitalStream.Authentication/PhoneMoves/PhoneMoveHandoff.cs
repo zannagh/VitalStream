@@ -88,16 +88,7 @@ public sealed class PhoneMoveHandoff(
             return PhoneMoveOutcome.NotServerKeys;
         }
 
-        if (await PhoneMoveStart.HasClientsAsync(context, now, cancellationToken))
-        {
-            return PhoneMoveOutcome.HasClients;
-        }
-
-        var phones = await context.Devices
-            .Where(d => d.RevokedAt == null && d.ExpiresAt > now)
-            .Select(d => d.Id)
-            .ToListAsync(cancellationToken);
-        return phones.SequenceEqual([deviceId]) ? null : PhoneMoveOutcome.OtherDevices;
+        return await PhoneMoveGuards.RefusalAsync(context, user, deviceId, now, cancellationToken);
     }
 
     // Under the vault's lock: the keys must be the ones of the account's current key epoch and identity key.

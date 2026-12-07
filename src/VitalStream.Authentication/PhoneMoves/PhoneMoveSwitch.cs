@@ -62,6 +62,13 @@ public sealed class PhoneMoveSwitch(
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         await AccountLock.TakeAsync(context, userId, cancellationToken);
         var user = await context.Users.SingleAsync(cancellationToken);
+        if (user.KeyAuthority == KeyAuthority.Phone)
+        {
+            // Moved already (an earlier attempt committed, its reply was lost): the old keys must not stay in memory.
+            vault.LockUser(userId);
+            return PhoneMoveResult.Of(PhoneMoveOutcome.NotServerKeys);
+        }
+
         if (user.KeyAuthority != KeyAuthority.Server || user.Manifest is null || user.ManifestCounter != move.OldCounter
             || !SHA256.HashData(user.Manifest).AsSpan().SequenceEqual(move.OldHash)
             || anchors.Check(userId, user.Manifest) is null)
@@ -70,6 +77,13 @@ public sealed class PhoneMoveSwitch(
         }
 
         var now = time.GetUtcNow();
+
+        // Again under the account lock: an API key, webhook, phone or context row made since the handoff must not survive.
+        if (await PhoneMoveGuards.RefusalAsync(context, user, move.HandedOffTo, now, cancellationToken) is { } refusal)
+        {
+            return PhoneMoveResult.Of(refusal);
+        }
+
         PhoneManifestCheck check;
         try
         {
@@ -108,9 +122,11 @@ public sealed class PhoneMoveSwitch(
         user.KeyAuthority = KeyAuthority.Phone;
         (user.SupersededManifest, user.SupersededAt, user.Manifest) = (user.Manifest, now, null);
 
-        // The old private keys go; their public keys stay, so old data and old wraps still name them.
+        // The old private keys go; their public keys stay, so old data still names them. Every wrap of the root key or a
+        // group key goes too: the passphrase and recovery wraps, and those of credentials, also expired ones.
         user.WrappedIdentityKey = null;
         await context.SaveChangesAsync(cancellationToken);
+        await context.KeyWraps.ExecuteDeleteAsync(cancellationToken);
         await context.GroupKeys.ExecuteUpdateAsync(
             u => u.SetProperty(g => g.WrappedPrivateKey, Array.Empty<byte>()),
             cancellationToken);
@@ -134,6 +150,8 @@ public sealed class PhoneMoveSwitch(
             return PhoneMoveResult.Of(PhoneMoveOutcome.Unavailable);
         }
 
+        // The old keys leave memory before the commit, whatever happens to its reply or to the confirmation after it.
+        vault.LockUser(userId);
         await transaction.CommitAsync(cancellationToken);
         anchors.ConfirmPhone(userId, anchor);
         return new PhoneMoveResult(PhoneMoveOutcome.Done, Value: anchor);

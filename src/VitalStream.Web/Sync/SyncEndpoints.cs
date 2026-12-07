@@ -79,7 +79,15 @@ public static class SyncEndpoints
         }
 
         await using var context = contexts.For(caller.UserId);
-        var manifest = await context.Users.Select(u => u.Manifest).SingleAsync(cancellationToken);
+        var account = await context.Users.Select(u => new { u.Manifest, u.KeyAuthority }).SingleAsync(cancellationToken);
+
+        // Also between the switch's commit and the anchor's record of it: an account whose phone holds the keys has none.
+        if (account.KeyAuthority == KeyAuthority.Phone)
+        {
+            return Results.StatusCode(StatusCodes.Status410Gone);
+        }
+
+        var manifest = account.Manifest;
         if (manifest is null)
         {
             return Results.Conflict();

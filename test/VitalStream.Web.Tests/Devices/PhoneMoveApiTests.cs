@@ -118,5 +118,133 @@ public sealed class PhoneMoveApiTests
         Assert.Equal(HttpStatusCode.Forbidden, late.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task PhoneOrApiKeyMadeAfterTheHandoff_StopsTheSwitch_AndEveryWrapGoesWithTheMove()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
+        var (old, counter) = await ServerManifestAsync(host, userId);
+        var (moveId, code) = await StartAsync(browser);
+        using var oneTime = Key.Create(KeyAgreementAlgorithm.X25519);
+        using var handed = await HandOffAsync(phone, moveId, code, oneTime);
+        var (seed, _) = Open(await handed.Content.ReadFromJsonAsync<JsonElement>(), oneTime, userId, moveId, old, counter);
+        var change2 = Change2(moveId, userId, old, seed, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
+
+        var second = await SyntheticPhone.PairAsync(host, browser);
+        await AssertRefusedAsync(await phone.SendAsync(HttpMethod.Post, Complete, body: change2), "OtherDevices");
+        using (var unpaired = await second.SendAsync(HttpMethod.Delete, "/sync/v1/device"))
+        {
+            Assert.True(unpaired.IsSuccessStatusCode);
+        }
+
+        var credentialId = await AddCredentialAsync(host, userId, expiresIn: TimeSpan.FromDays(1));
+        await AssertRefusedAsync(await phone.SendAsync(HttpMethod.Post, Complete, body: change2), "HasClients");
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.ApiCredentials.Where(c => c.Id == credentialId).ExecuteDeleteAsync();
+        }
+
+        // An expired credential does not stop the move, but its wraps go with every other wrap.
+        await AddCredentialAsync(host, userId, expiresIn: TimeSpan.FromDays(-1));
+        await using (var context = host.Contexts.For(userId))
+        {
+            Assert.NotEqual(0, await context.KeyWraps.CountAsync());
+        }
+
+        using var done = await phone.SendAsync(HttpMethod.Post, Complete, body: change2);
+        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        await using (var context = host.Contexts.For(userId))
+        {
+            Assert.Equal(0, await context.KeyWraps.CountAsync());
+        }
+
+        Assert.Empty(host.Factory.Services.GetRequiredService<KeyVault>().Sessions());
+        var late = new { name = "late", scopes = new[] { "read:activity" } };
+        using var issue = await browser.PostAsync("/account/credentials", late);
+        Assert.False(issue.IsSuccessStatusCode);
+    }
+
+    [PostgresFact]
+    public async Task RetryAfterALostCommitReply_LocksTheSessions_AndContextRowsOfAnUnlistedGroupStopTheStart()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
+        var (old, counter) = await ServerManifestAsync(host, userId);
+        var (moveId, code) = await StartAsync(browser);
+        using var oneTime = Key.Create(KeyAgreementAlgorithm.X25519);
+        using var handed = await HandOffAsync(phone, moveId, code, oneTime);
+        var (seed, _) = Open(await handed.Content.ReadFromJsonAsync<JsonElement>(), oneTime, userId, moveId, old, counter);
+        var change2 = Change2(moveId, userId, old, seed, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
+        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
+        Assert.NotEmpty(vault.Sessions());
+
+        // What a committed switch whose reply was lost leaves: the account holds phone keys; the retry finds it so.
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyAuthority, KeyAuthority.Phone));
+        }
+
+        await AssertRefusedAsync(await phone.SendAsync(HttpMethod.Post, Complete, body: change2), "NotServerKeys");
+        Assert.Empty(vault.Sessions());
+        Assert.Equal(HttpStatusCode.Gone, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+
+        // Location rows stored while context data is off: their keys would not be handed over, so no move starts.
+        var (otherId, otherBrowser, _, otherPhone) = await PairedWithPassphraseAsync(host);
+        await AddLocationRowAsync(host, otherId, otherPhone.DeviceId);
+        var words = new { confirm = "move my keys to my phone" };
+        await AssertRefusedAsync(await otherBrowser.PostAsync(Start, words), "ContextRows");
+    }
+
+    private static async Task AssertRefusedAsync(HttpResponseMessage response, string reason)
+    {
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal(reason, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        }
+    }
+
+    private static async Task<Guid> AddCredentialAsync(IdentityHost host, Guid userId, TimeSpan expiresIn)
+    {
+        var now = host.Clock.GetUtcNow();
+        var credential = new ApiCredential
+        {
+            Id = Guid.NewGuid(), UserId = userId, Name = "Synthetic", Verifier = RandomNumberGenerator.GetBytes(32),
+            Scopes = ["read:activity"], KeyEpoch = 1, CreatedAt = now - TimeSpan.FromDays(2), ExpiresAt = now + expiresIn,
+        };
+        await using var context = host.Contexts.For(userId);
+        context.ApiCredentials.Add(credential);
+        context.KeyWraps.Add(new KeyWrap
+        {
+            Id = Guid.NewGuid(), UserId = userId, Kind = KeyWrapKind.Credential, Group = TypeGroup.Activity, GroupEpoch = 1,
+            CredentialId = credential.Id, KeyEpoch = 1, Kdf = "hkdf-sha256", Nonce = RandomNumberGenerator.GetBytes(24),
+            Ciphertext = RandomNumberGenerator.GetBytes(48),
+        });
+        await context.SaveChangesAsync();
+        return credential.Id;
+    }
+
+    private static async Task AddLocationRowAsync(IdentityHost host, Guid userId, Guid deviceId)
+    {
+        var dataKey = new DataKey
+        {
+            Id = Guid.NewGuid(), UserId = userId, Group = TypeGroup.Location, GroupEpoch = 1,
+            HpkeEnc = RandomNumberGenerator.GetBytes(32), WrappedDek = RandomNumberGenerator.GetBytes(32),
+            CommitTag = RandomNumberGenerator.GetBytes(32),
+        };
+        await using var context = host.Contexts.For(userId);
+        context.DataKeys.Add(dataKey);
+        context.Samples.Add(new Sample
+        {
+            UserId = userId, Uuid = Guid.NewGuid(), Type = "SyntheticLocation", Group = TypeGroup.Location, StartUs = 1000,
+            EndUs = 2000, SourceId = Guid.NewGuid(), PayloadVersion = 1, DataKeyId = dataKey.Id,
+            Nonce = RandomNumberGenerator.GetBytes(24), Ciphertext = RandomNumberGenerator.GetBytes(32),
+            UploadedByDevice = deviceId, UploadedAt = host.Clock.GetUtcNow(),
+        });
+        await context.SaveChangesAsync();
+    }
+
     private static byte[] SigningKeysSeed() => RandomNumberGenerator.GetBytes(32);
 }

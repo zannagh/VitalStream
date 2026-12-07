@@ -30,9 +30,9 @@ public sealed class PhoneMoveStart(
             return PhoneMoveResult.Of(PhoneMoveOutcome.NotServerKeys);
         }
 
-        if (await HasClientsAsync(context, time.GetUtcNow(), cancellationToken))
+        if (await PhoneMoveGuards.RefusalAsync(context, user, null, time.GetUtcNow(), cancellationToken) is { } refusal)
         {
-            return PhoneMoveResult.Of(PhoneMoveOutcome.HasClients);
+            return PhoneMoveResult.Of(refusal);
         }
 
         var moveId = Guid.NewGuid();
@@ -45,12 +45,4 @@ public sealed class PhoneMoveStart(
         var (pending, code) = moves.Start(userId, sessionId, moveId, move.Counter, move.Hash);
         return new PhoneMoveResult(PhoneMoveOutcome.Done, Value: (pending, code));
     }
-
-    /// <summary>Whether the account has API keys, webhook keys or management keys in force, or webhooks.</summary>
-    internal static async Task<bool> HasClientsAsync(
-        VitalStreamDbContext context,
-        DateTimeOffset now,
-        CancellationToken cancellationToken) =>
-        await context.ApiCredentials.AnyAsync(c => c.RevokedAt == null && c.ExpiresAt > now, cancellationToken)
-        || await context.Webhooks.AnyAsync(cancellationToken);
 }
