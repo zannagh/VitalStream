@@ -54,16 +54,23 @@ give the same words.
 
 ### Required before the phone signs any grant
 
-The change that lets the phone sign must also bring these; none of them is optional:
+These three are in place (`BrowserApprovalGate`, `BrowserApprovalView`); signing itself stays off until the move to
+phone keys gives the phone the account's keys, and none of them may be dropped when it is turned on:
 
-1. **The screen names the browser and the request.** Besides the eight words: a short summary of the user agent the
-   server recorded with the request, when the request was made, the server, the account, and the end date as a date,
-   not only a number of days.
-2. **The phone fetches the request first.** From the server, by its id: it must still be pending, its public key must
-   be the QR's, and its secret hash the SHA-256 of the QR's secret. The screen shows its creation time. A request that
-   does not match is refused before anything is shown as approvable.
-3. **Face ID first.** Owner authentication is a hard precondition: nothing is signed, wrapped or sent unless it
-   succeeded for this approval, right before signing.
+1. **The screen names the browser and the request.** Besides the eight words: which browser asked, labelled
+   "Browser (as it says)", in the server's fixed words made from the user agent the browser sent (`BrowserNames`:
+   "Firefox on macOS", else "Unknown browser"; nothing of the header itself reaches the phone). A browser can claim
+   any name, so the screen says the eight words are what counts. Then when the request was made, the server, the
+   account, and the end date as a date, not only a number of days; once signing exists, the screen shows the end of
+   the grant it signs rather than the date the chosen days reach.
+2. **The phone fetches the request first.** `GET /sync/v1/browser-grants/requests/{id}` (the phone's device auth; 404
+   for an unknown request or an account whose phone does not hold its keys) gives its state, public key, secret hash,
+   times and browser. It must still be pending, its public key must be the QR's, and its secret hash the SHA-256 of the
+   QR's secret; a request that does not match is refused, with the reason, before anything is shown as approvable.
+   Approving checks it once more.
+3. **Owner authentication first.** Face ID, Touch ID or the passcode, as for unpairing: nothing is signed, wrapped or
+   sent unless it succeeded for this approval, right after the last check and right before signing. While there is no
+   signer, approving is refused before that, so no Face ID is asked for nothing.
 
 ## The grant, version 2
 
@@ -310,12 +317,16 @@ Every other account keeps the passphrase pages unchanged.
   - **Final once written.** The phone writes a day once it is 48 hours old and never again: samples cannot be
     replaced, and deleting to rewrite would spend the daily delete budget. Data that reaches the phone later is in the
     samples, not in the summary. Only quantity types are summed up; categories, workouts and series keep the 31 days.
-  - **Writing (W8b).** After the history pass, and only while history may go out (Wi-Fi or power, or the owner's
-    mobile-data setting), the phone writes the due days of each group whose key it holds: from a year back, at most
+  - **Writing (W8b).** In a sync step of its own after the writes, and only while history may go out (Wi-Fi or power,
+    or the owner's mobile-data setting), the phone writes the due days of each group whose key it holds: from a year back, at most
     14 days per group and sync, each once it ended 48 hours ago (`SyncEngine+Summaries.swift`, `HourlySummaryDays`). It
     reads each quantity type's samples that start in the day from Health (`HealthKitQuantityDays`), in the unit raw
     samples of the type carry; values in another unit than the day's first are left out of that record. A group's next
-    day moves on only once its records were acknowledged; Health not answering ends the summaries of that sync. A type
+    day moves on only once its records were acknowledged; Health not answering ends the summaries of that sync. Their
+    errors never fail the sync nor hold back what came before: a refused batch (a 4xx) or full storage (413) pauses
+    summaries alone for a week, a server asking to wait (429) pauses uploads as after any batch, anything else waits
+    for the next sync. A background task
+    out of time ends them between types. A type
     the owner allows later gets no summaries for days already written. Only with a summary reader, which the app passes
     for an account whose phone holds its keys; until the move to phone keys exists in the app it passes none, and no
     summary is written. The server refuses summary types (422) for an account whose phone does not hold its keys, so

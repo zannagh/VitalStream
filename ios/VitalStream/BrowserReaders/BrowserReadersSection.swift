@@ -12,6 +12,8 @@ struct BrowserReadersSection: View {
     @State private var readers: [BrowserReaderListing]?
     @State private var scanning = false
     @State private var offer: BrowserReaderOffer?
+    /// The server's request for `offer`, fetched and matched to the QR before the approval screen opens.
+    @State private var request: BrowserRequestView?
     @State private var scanFailure: String?
 
     var body: some View {
@@ -29,7 +31,13 @@ struct BrowserReadersSection: View {
             }
             .sheet(isPresented: $scanning) { ScannerSheet(onCode: scanned) }
             .sheet(item: $offer) { offer in
-                NavigationStack { BrowserApprovalView(offer: offer, listed: keys?.listed ?? [], approve: Self.approve) }
+                if let request {
+                    NavigationStack {
+                        BrowserApprovalView(
+                            offer: offer, request: request, server: serverOrigin, listed: keys?.listed ?? [],
+                            approve: { [keys] choice in try await Self.approve(offer, choice, keys: keys) })
+                    }
+                }
             }
         } else {
             EmptyView().task { readers = try? await Self.client.list() }
@@ -50,20 +58,35 @@ struct BrowserReadersSection: View {
 
     private func scanned(_ text: String) {
         scanning = false
+        Task { await check(text) }
+    }
+
+    /// The QR read, then the request fetched from the server and matched to it: only then is it shown as approvable.
+    private func check(_ text: String) async {
         do {
             guard let keys else { throw BrowserApprovalUnavailable() }
             let parsed = try BrowserReaderOffer(parsing: text)
             try parsed.requireFor(server: serverOrigin, account: keys.accountId)
-            (offer, scanFailure) = (parsed, nil)
+            let matched = try await Self.gate().check(parsed)
+            (request, offer, scanFailure) = (matched, parsed, nil)
         } catch {
             scanFailure = Self.text(for: error)
         }
     }
 
-    /// Approving needs the account's keys on this phone, which the move to phone keys brings, and, before signing, the
-    /// checks docs/web-reading.md requires (the request fetched and matched, the screen's details, Face ID first).
-    private static func approve(_ choice: BrowserApprovalChoice) async throws {
-        throw BrowserApprovalUnavailable()
+    private static func gate() -> BrowserApprovalGate {
+        let client = client
+        return BrowserApprovalGate(fetch: { try await client.request($0) }, owner: SystemOwnerAuthenticator())
+    }
+
+    /// Signs, wraps and sends an approval; nil until the move to phone keys brings this phone the account's keys.
+    private static let signer: (@Sendable (BrowserReaderOffer, BrowserApprovalChoice) async throws -> Void)? = nil
+
+    /// While there is no signer, refused before the gate, so no Face ID is asked for nothing. Then: the request checked
+    /// again and the owner authenticated right before the signer signs, wraps and sends.
+    private static func approve(_ offer: BrowserReaderOffer, _ choice: BrowserApprovalChoice, keys: (any BrowserApprovalKeys)?) async throws {
+        guard keys != nil, let signer else { throw BrowserApprovalUnavailable() }
+        try await gate().approve(offer) { try await signer(offer, choice) }
     }
 
     static func state(_ state: BrowserReaderListing.State, until date: Date) -> String {
@@ -81,6 +104,10 @@ struct BrowserReadersSection: View {
         case BrowserReaderOfferError.otherAccount: "This browser is signed in to another account."
         case is BrowserReaderOfferError: "This is not a browser's approval code."
         case is BrowserApprovalUnavailable: "This phone does not hold this account's keys yet, so it cannot approve a browser."
+        case BrowserRequestMismatch.notFound: "The server knows no such request. Start again in the browser."
+        case BrowserRequestMismatch.notPending: "This request no longer waits: it was approved or has ended. Start again in the browser."
+        case is BrowserRequestMismatch: "The server's request does not match this code. Do not approve it; start again in the browser."
+        case is BrowserApprovalNotAuthenticated: "Approving needs Face ID, Touch ID or your passcode. Nothing was approved."
         default: "The approval did not go through. Try again."
         }
     }
