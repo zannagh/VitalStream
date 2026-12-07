@@ -6,4 +6,8 @@ public enum PhoneMoveRefusal: Error, Equatable, Sendable {
     case testReadFailed(group: String, groupEpoch: Int64)
     /// The last group the owner typed is not the recovery code's, or the recovery seal does not open.
     case recoveryNotConfirmed
+    /// The server does not let this account move to phone keys.
+    case notAllowed
+    /// The reply to the change 2 was lost and the server does not name it as this phone's manifest yet: try again.
+    case notConfirmedYet
 }

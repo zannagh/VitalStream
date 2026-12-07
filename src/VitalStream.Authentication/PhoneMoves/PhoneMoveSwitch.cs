@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -27,6 +28,7 @@ public sealed class PhoneMoveSwitch(
     ManifestAnchors anchors,
     KeyVault vault,
     PendingPhoneMoves moves,
+    IOptions<PhoneMoveOptions> options,
     TimeProvider time)
 {
     public async Task<PhoneMoveResult> CompleteAsync(
@@ -35,6 +37,11 @@ public sealed class PhoneMoveSwitch(
         PhoneMoveCompletion? request,
         CancellationToken cancellationToken)
     {
+        if (!options.Value.Allows(userId))
+        {
+            return PhoneMoveResult.Of(PhoneMoveOutcome.NotFound);
+        }
+
         if (request?.Manifest is null || moves.Find(userId, request.MoveId) is not { } move || move.HandedOffTo != deviceId)
         {
             return PhoneMoveResult.Of(request?.Manifest is null ? PhoneMoveOutcome.BadRequest : PhoneMoveOutcome.NotFound);

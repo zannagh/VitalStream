@@ -5,6 +5,7 @@
 @inject KdfQueue Queue
 @inject PageActions Actions
 @inject NavigationManager Navigation
+@inject Microsoft.Extensions.Options.IOptions<VitalStream.Authentication.PhoneMoves.PhoneMoveOptions> PhoneMoves
 
 <PageTitle>Security · VitalStream</PageTitle>
 
@@ -18,6 +19,10 @@
     <li><a href="/security/recover">Use the recovery code</a> if you lost the passphrase</li>
     <li><a href="/security/reset">Erase the account</a> if you lost both</li>
     <li><a href="/security/context">Location and device data</a>, off until you turn it on</li>
+    @if (Viewer.UserId is { } moving && PhoneMoves.Value.Allows(moving))
+    {
+        <li><a href="/security/move">Move the keys to your phone</a>, so only your phone holds them (test accounts)</li>
+    }
     <li><a href="/security/export">Export your data</a>, encrypted, to open with your recovery code</li>
     <li><a href="/security/delete">Delete the account</a> and everything stored for it</li>
 </ul>

@@ -8,4 +8,4 @@ namespace VitalStream.Web.Sync;
 /// <paramref name="IssuedAtMs"/> (unix milliseconds), see <c>SyncFreshness</c>. The phone checks the manifest against its
 /// pinned identity key and the statement against its pinned queue-signing key before it uploads anything.
 /// </summary>
-public sealed record ManifestView(byte[] Manifest, long IssuedAtMs, byte[] FreshnessSignature);
+public sealed record ManifestView(byte[] Manifest, long IssuedAtMs, byte[] FreshnessSignature, bool PhoneMoveAllowed = false);
