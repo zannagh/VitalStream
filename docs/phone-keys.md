@@ -422,20 +422,24 @@ reply, a confirmation that failed) opens nothing; the vault sweeper drops such a
 
 **The QR.** Compact JSON with exactly `v` (1), `type` (`"vs-phone-move"`), `server` (the origin the phone is paired
 with), `account` and `move` (UUIDs in lowercase) and `code` (16 bytes, base64url without padding), in that order
-(`PhoneMoveQr`); vector `vs1/move-qr.json`. The phone reads it strictly and refuses a QR for another server or account
+(`PhoneMoveQr`, which takes only a bare https origin); vector `vs1/move-qr.json`. Version 1 only, written as an
+integer. The phone reads it strictly and refuses a QR for another server or account
 than its own (`PhoneMoveOffer`). The web page that shows it, and the phone's screens, come with opt-in PR 5b.
 
-**The test read.** `GET /sync/v1/phone-move/samples?moveId=…` gives the phone the keys were handed to, while the account
-still holds server keys, the newest stored record of every listed group and every epoch that sealed data (at most 256),
-each with its data key sealed to that group key: `{records: [{uuid, type, group, groupEpoch, startUs, endUs, sourceId,
-payloadVersion, nonce, ciphertext, enc, wrapped, commitTag}]}`; 404 otherwise. The phone opens every one with the keys
-handed over (`PhoneMoveTestRead`); any that does not open stops the move, and nothing is signed or sent.
+**The test read.** `GET /sync/v1/phone-move/samples?moveId=…` gives the phone the keys were handed to, while the move
+waits and the account still holds server keys, every listed group and epoch that holds stored data, in order, and the
+newest stored record of each with its data key sealed to that group key: `{epochs: [{group, groupEpoch}], records:
+[{uuid, type, group, groupEpoch, startUs, endUs, sourceId, payloadVersion, nonce, ciphertext, enc, wrapped,
+commitTag}]}` (vector `vs1/move-samples.json`); 404 otherwise. There is no cap. The phone refuses the move unless one
+record of every listed epoch opens with the keys handed over, and refuses a record of an epoch not listed or an epoch
+listed twice (`PhoneMoveTestRead`): no history seal goes unchecked. Nothing is signed or sent before that.
 
 **On the phone** (`PhoneMovePlan`, VitalStreamKit): new RK, IK, sealing and upload keys, and a new key for every listed
 group at its epoch + 1; the change 2 (signed by `PhoneManifestSigner` on a slot whose base is the server's last
 manifest, cross-signed by the handed-over IK); the IK and every new group key sealed under RK, every handed-over group key
-sealed under RK as a history key; RK sealed under a new recovery code with the code's verifier. The owner types the
-code's last group, and the phone opens the recovery seal as a test (`confirmsRecovery`). The upload is
+sealed under RK as a history key; RK sealed under a new recovery code with the code's verifier. The owner types back two
+groups of the code the phone picks at random (40 bits), and the phone opens the recovery seal as a test
+(`confirmsRecovery`). The upload is
 `PhoneMoveCompletion`.
 
 `/sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404, and its
@@ -543,6 +547,8 @@ A third implementation writes both files. Each refused manifest names its reason
   `test/vectors/tools/hpke.py`, written from RFC 9180 and checked against the device seal in `vs1/wraps.json`.
 - `vs1/move-qr.json`: `uv run --no-project --with cryptography python test/vectors/tools/move_qr.py`. The server writes
   the first accepted payload byte for byte; the phone reads every accepted one and refuses every refused one.
+- `vs1/move-samples.json`: `uv run --no-project --with cryptography python test/vectors/tools/move_samples.py`. The test
+  read's answer, built from `data-key.json` and `sample-payload.json`; the server writes these fields, the phone opens it.
 - `vs1/recovery-verifier.json`: `uv run --no-project --with cryptography python test/vectors/tools/recovery_verifier.py`
 - `vs1/phone-pin.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_pin.py`. The pin as
   bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.
