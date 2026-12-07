@@ -713,6 +713,61 @@ namespace VitalStream.Core.Migrations
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
 
+            modelBuilder.Entity("VitalStream.Core.Entities.PhoneKeySealRow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("GroupEpoch")
+                        .HasColumnType("bigint")
+                        .HasColumnName("group_epoch");
+
+                    b.Property<bool>("IsRecovery")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_recovery");
+
+                    b.Property<long>("KeyEpoch")
+                        .HasColumnType("bigint")
+                        .HasColumnName("key_epoch");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.Property<Guid?>("RecoveryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recovery_id");
+
+                    b.Property<byte[]>("Sealed")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("target");
+
+                    b.Property<byte[]>("Verifier")
+                        .HasColumnType("bytea")
+                        .HasColumnName("verifier");
+
+                    b.HasKey("UserId", "Id");
+
+                    b.HasIndex("UserId", "KeyEpoch", "Target", "GroupEpoch")
+                        .IsUnique();
+
+                    b.ToTable("phone_key_seals", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
             modelBuilder.Entity("VitalStream.Core.Entities.PhoneManifestRow", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1174,6 +1229,14 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("stored_samples");
 
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<byte[]>("SupersededManifest")
+                        .HasColumnType("bytea")
+                        .HasColumnName("superseded_manifest");
+
                     b.Property<byte[]>("WrappedIdentityKey")
                         .HasColumnType("bytea")
                         .HasColumnName("wrapped_identity_key");
@@ -1567,6 +1630,15 @@ namespace VitalStream.Core.Migrations
                     b.HasOne("VitalStream.Core.Entities.Sample", null)
                         .WithMany()
                         .HasForeignKey("UserId", "SampleUuid")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.PhoneKeySealRow", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
