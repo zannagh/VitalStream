@@ -53,7 +53,7 @@ public sealed class CredentialGrantAccess(ManifestAnchors anchors, TimeProvider 
         }
 
         var groups = CredentialGrantChecks.Groups(credential, grant);
-        var reader = new SealedReader(credential.Id, credential.UserId, (int)grant.KeyEpoch, SealedReaderKind.CredentialGrant, grant.GrantId);
+        var reader = SealedReader.CheckedCredentialGrant(credential.Id, credential.UserId, (int)grant.KeyEpoch, grant.GrantId);
         return new CredentialGrantInForce(reader, groups);
     }
 

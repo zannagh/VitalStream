@@ -129,6 +129,6 @@ public sealed class CredentialGrantIntake(BoundContextFactory contexts, Manifest
             Id = w.WrapId, UserId = credential.UserId, GrantId = grant.GrantId, Group = TypeGroupNames.Parse(w.Group!),
             GroupEpoch = w.GroupEpoch, Enc = w.Enc!, Ciphertext = w.Ciphertext!,
         }));
-        credential.PausedAt = null;
+        (credential.PausedAt, credential.PauseReason) = (null, null);
     }
 }

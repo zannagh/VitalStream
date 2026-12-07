@@ -92,6 +92,40 @@ public sealed class CredentialGrantTests
     }
 
     [PostgresFact]
+    public async Task APhoneKeyChange_PausesEveryReapprovedKeyAndHookAgain_ForTheOwnerAndThePhoneToSee()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var now = host.Clock.GetUtcNow();
+        var readerGrant = Grant(moved, moved.ReaderId, now);
+        var hookGrant = Grant(moved, moved.HookCredentialId, now);
+        var listed = await ListAsync(host, moved, readerGrant, hookGrant);
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(moved, Upload(moved, moved.ReaderId, readerGrant))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostAsync(moved, Upload(moved, moved.HookCredentialId, hookGrant))).StatusCode);
+
+        host.Clock.Advance(TimeSpan.FromSeconds(1));
+        await RotateAsync(host, moved, moved.Change2.Manifest.Counter + 2, listed);
+
+        var reader = await CredentialFlows.RowAsync(host, moved.UserId, moved.ReaderId);
+        var (hook, hookCredential) = await WebhookFlows.RowsAsync(host, moved.UserId, moved.HookId);
+        Assert.Equal(CredentialPause.KeyChange, reader.PauseReason);
+        Assert.Equal(CredentialPause.KeyChange, hookCredential.PauseReason);
+        Assert.Equal(WebhookState.Paused, hook.State);
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            Assert.Empty(await scope.ServiceProvider.GetRequiredService<CredentialKeyring>().ReadableGroupsAsync(reader, CancellationToken.None));
+        }
+
+        using var forPhone = await moved.Phone.GetAsync(GrantsPath);
+        var list = (await forPhone.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        Assert.All(list, e => Assert.Equal("key-change", e.GetProperty("pausedFor").GetString()));
+        var credentials = await CredentialFlows.ListedAsync(moved.Browser);
+        Assert.Equal("key-change", credentials.EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == moved.ReaderId).GetProperty("pausedFor").GetString());
+        var hooks = await WebhookFlows.ListedAsync(moved.Browser);
+        Assert.Equal("key-change", hooks.EnumerateArray().Single(h => h.GetProperty("id").GetGuid() == moved.HookId).GetProperty("pausedFor").GetString());
+    }
+
+    [PostgresFact]
     public async Task AHookLeftPausedMoreThanAWeek_IsStoppedWithANotice_AndCannotBeReapproved()
     {
         await using var host = IdentityHost.Start();
