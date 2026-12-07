@@ -22,6 +22,10 @@ final class FakeMoveServer: DeviceRequesting {
     let completions = Locked([Data]())
     /// The hash of the change 2 the server stored, if any.
     let head = Locked<Data?>(nil)
+    /// What `GET /sync/v1/credential-grants` answers (JSON), and what the phone posted to it and to the phone manifests.
+    let credentials = Locked(Data("[]".utf8))
+    let grantUploads = Locked([Data]())
+    let manifestUploads = Locked([Data]())
 
     init(_ base: FakeSyncServer) {
         self.base = base
@@ -36,6 +40,17 @@ final class FakeMoveServer: DeviceRequesting {
         }
         if path == "sync/v1/phone-move/complete" {
             return try complete(body ?? Data())
+        }
+        if path == "sync/v1/credential-grants" {
+            if method == "GET" {
+                return credentials.withLock { $0 }
+            }
+            grantUploads.withLock { $0.append(body ?? Data()) }
+            return Data()
+        }
+        if path == "sync/v1/phone-manifest" {
+            manifestUploads.withLock { $0.append(body ?? Data()) }
+            return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
         }
         if path == "sync/v1/phone-move/head" {
             guard let hash = head.withLock({ $0 }) else {

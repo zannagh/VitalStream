@@ -14,6 +14,7 @@ struct SyncDiagnosticsView: View {
             UploadStatusSection()
             if case .paired(let record) = AppServices.shared.pairing.state {
                 PhoneMoveSection(record: record)
+                CredentialApprovalSection(record: record)
             }
             lastRun
             Section {

@@ -98,7 +98,8 @@ and read back each one. Every refused entry must fail with its reason, checked i
 The grant the identity key signs to re-approve an API reader or webhook key after the move to phone keys, written by
 `test/vectors/tools/credential_grant.py` (format in `docs/phone-keys.md`): a browser grant's layout with kind
 `"credential"` and the credential id in field 10. The C# tests verify, read back and sign each accepted entry, refuse each
-refused one for its reason, and check that the browser grant reader refuses every accepted one.
+refused one for its reason, and check that the browser grant reader refuses every accepted one; the phone does the same.
+`receiver_words` are the receiver key's eight words with the fingerprint role `api-receiver`, checked in C# and Swift.
 
 ## Receiver words (`vs1/receiver-words.json`)
 

@@ -30,49 +30,29 @@ public struct BrowserGrant: Equatable, Sendable {
         (self.groups, self.requestId, self.issuedAtMs, self.expiresAtMs) = (groups, requestId, issuedAtMs, expiresAtMs)
     }
 
+    var fields: GrantFields {
+        GrantFields(
+            kind: Self.kind, userId: userId, grantId: grantId, keyEpoch: keyEpoch, receiverKey: receiverKey, groups: groups,
+            subjectId: requestId, issuedAtMs: issuedAtMs, expiresAtMs: expiresAtMs)
+    }
+
+    init(_ fields: GrantFields) {
+        self.init(
+            userId: fields.userId, grantId: fields.grantId, keyEpoch: fields.keyEpoch, receiverKey: fields.receiverKey,
+            groups: fields.groups, requestId: fields.subjectId, issuedAtMs: fields.issuedAtMs, expiresAtMs: fields.expiresAtMs)
+    }
+
     /// The signed body; throws `BrowserGrantRefusal.malformed` when a field rule is broken.
     func body() throws -> Data {
-        guard isWellFormed else { throw BrowserGrantRefusal.malformed }
-        let list = try CanonWriter.encode { writer in
-            for group in groups {
-                try writer.addASCII(group.group)
-                try writer.add(group.groupEpoch)
-            }
-        }
-        return try CanonWriter.encode { writer in
-            try writer.add(VS1.name)
-            try writer.add(VS1.grantLabel)
-            try writer.add(Self.version)
-            try writer.add(userId)
-            try writer.add(grantId)
-            try writer.add(Self.kind)
-            try writer.add(Self.access)
-            try writer.add(keyEpoch)
-            try writer.add(receiverKey)
-            try writer.add(list)
-            try writer.add(requestId)
-            try writer.add(issuedAtMs)
-            try writer.add(expiresAtMs)
-        }
+        try fields.body()
     }
 
     /// `canon(body, signature)`. CryptoKit's signatures differ each time; the bytes returned are the grant.
     public func signed(by identityKey: Curve25519.Signing.PrivateKey) throws -> Data {
-        let body = try body()
-        let signature = try identityKey.signature(for: body)
-        return try CanonWriter.encode { writer in
-            try writer.add(body)
-            try writer.add(signature)
-        }
+        try fields.signed(by: identityKey)
     }
 
     var isWellFormed: Bool {
-        let nonZero = { (id: UUID) in id != UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) }
-        let names = groups.map(\.group)
-        return nonZero(userId) && nonZero(grantId) && nonZero(requestId)
-            && (1 ... Self.maxEpoch).contains(keyEpoch) && issuedAtMs >= 1
-            && receiverKey.count == 32 && PublicKeyRules.isAcceptableX25519(receiverKey)
-            && !groups.isEmpty && zip(names, names.dropFirst()).allSatisfy { $0.utf8.lexicographicallyPrecedes($1.utf8) }
-            && groups.allSatisfy { VS1TypeGroups.groups.contains($0.group) && (1 ... Self.maxEpoch).contains($0.groupEpoch) }
+        fields.isWellFormed
     }
 }
