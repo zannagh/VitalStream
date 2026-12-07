@@ -49,6 +49,7 @@ write("move-qr.json", {
         bad("not JSON", "vs-phone-move " + str(MOVE)),
         bad("version 2", payload(v=2)),
         bad("version as text", payload(v="1")),
+        bad("version 1.0", payload(v=1.0)),
         bad("a browser reader QR", payload(type="vs-browser-reader")),
         bad("an extra field", payload(key=b64u(bytes(32)))),
         bad("no code", payload(code=None)),

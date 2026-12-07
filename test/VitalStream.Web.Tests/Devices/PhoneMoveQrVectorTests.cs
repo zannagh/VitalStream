@@ -25,5 +25,14 @@ public sealed class PhoneMoveQrVectorTests
         Assert.Equal(first.GetProperty("payload").GetString(), text);
         var (userId, moveId) = (Guid.NewGuid(), Guid.NewGuid());
         Assert.Throws<ArgumentException>(() => PhoneMoveQr.Text("https://a.example", userId, moveId, new byte[15]));
+        string[] servers =
+        [
+            "http://a.example", "https://a.example/", "https://a.example/x", "https://u@a.example", "https://A.example",
+            string.Empty,
+        ];
+        foreach (var server in servers)
+        {
+            Assert.Throws<ArgumentException>(() => PhoneMoveQr.Text(server, userId, moveId, new byte[16]));
+        }
     }
 }

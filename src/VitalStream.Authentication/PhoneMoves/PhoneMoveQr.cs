@@ -18,7 +18,11 @@ public static class PhoneMoveQr
 
     public static string Text(string serverOrigin, Guid userId, Guid moveId, ReadOnlySpan<byte> code)
     {
-        ArgumentException.ThrowIfNullOrEmpty(serverOrigin);
+        if (!IsOrigin(serverOrigin))
+        {
+            throw new ArgumentException("The server must be a bare https origin.", nameof(serverOrigin));
+        }
+
         if (code.Length != PendingPhoneMoves.CodeSize)
         {
             throw new ArgumentException("The move code is 16 bytes.", nameof(code));
@@ -39,4 +43,9 @@ public static class PhoneMoveQr
 
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
+
+    // Scheme, host and perhaps a port, written as the phone compares it: no path, query, fragment or user info.
+    private static bool IsOrigin(string? text) =>
+        Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+        && uri.GetLeftPart(UriPartial.Authority) == text && string.IsNullOrEmpty(uri.UserInfo);
 }
