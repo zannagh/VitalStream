@@ -55,6 +55,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<BrowserGrantWrap> BrowserGrantWraps => Set<BrowserGrantWrap>();
 
+    public DbSet<CredentialGrantRow> CredentialGrants => Set<CredentialGrantRow>();
+
     public DbSet<GroupKey> GroupKeys => Set<GroupKey>();
 
     public DbSet<KeyWrap> KeyWraps => Set<KeyWrap>();

@@ -6,6 +6,8 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.ApiReads;
+using VitalStream.Authentication.BrowserReaders;
+using VitalStream.Authentication.CredentialGrants;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -32,6 +34,7 @@ public sealed class WebhookDispatcher(
     IWebhookSender sender,
     WebhookResults results,
     WebhookIntegrity integrity,
+    CredentialGrantAccess grants,
     TimeProvider time)
 {
     /// <summary>True when an attempt was made.</summary>
@@ -155,6 +158,11 @@ public sealed class WebhookDispatcher(
             : null;
     }
 
+    // After the move to phone keys, a hook sends only under a grant in force; until then what comes queues (docs/phone-keys.md).
+    private async Task<bool> HoldsKeysAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken) =>
+        !await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken)
+        || (await grants.GroupsAsync(context, credential, cancellationToken)).Count > 0;
+
     // What the owner asked for, else the automatic delivery waiting, else a new one for the next range.
     private async Task<WebhookDelivery?> ChooseAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -167,7 +175,7 @@ public sealed class WebhookDispatcher(
             return asked;
         }
 
-        if (!gate.IsActive(webhook) || webhook.NextAttemptAt > now)
+        if (!gate.IsActive(webhook) || webhook.NextAttemptAt > now || !await HoldsKeysAsync(context, credential, cancellationToken))
         {
             return null;
         }

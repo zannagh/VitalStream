@@ -28,15 +28,22 @@ namespace VitalStream.Web.Tests.Devices;
 public sealed class PhoneMoveRecheckTests
 {
     [PostgresFact]
-    public async Task WebhookOrContextRowsMadeAfterTheHandoff_StopTheSwitch()
+    public async Task AWebhookMadeAfterTheHandoffIsPaused_AndContextRowsMadeAfterItStopTheSwitch()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
         AllowMove(host, userId);
         await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
         var change2 = await HandedOffAsync(host, userId, browser, phone);
-        await WebhookFlows.CreatedAsync(browser);
-        await AssertRefusedAsync(await phone.SendAsync(HttpMethod.Post, Complete, body: change2), "HasClients");
+        var (hookId, _) = await WebhookFlows.CreatedAsync(browser);
+        using (var done = await phone.SendAsync(HttpMethod.Post, Complete, body: change2))
+        {
+            Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+        }
+
+        var (hook, credential) = await WebhookFlows.RowsAsync(host, userId, hookId);
+        Assert.Equal(WebhookState.Paused, hook.State);
+        Assert.NotNull(credential.PausedAt);
 
         var (otherId, otherBrowser, _, otherPhone) = await PairedWithPassphraseAsync(host);
         AllowMove(host, otherId);

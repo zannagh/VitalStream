@@ -342,6 +342,43 @@ Built as described in "The move" below, except where it says otherwise.
 - Other paired phones are unpaired with a notice. **Not yet:** a move is refused while another phone is paired
   (`OtherDevices`).
 
+## API keys and webhooks at the move
+
+**Paused, not deleted.** A key that only reads (with a receiver key, no `write:` or `writes:read` scope, no management
+scope) and a webhook's key may stay through the move. Their wraps held the server's group keys and go with every other
+wrap; the switch sets `paused_at` on each credential and the webhook's state to `Paused`, in its transaction. Write keys
+and management keys still refuse the move (`HasClients`): they are made again afterwards.
+
+**While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is
+stored meanwhile waits for it; nobody but the phone resumes it (the owner's and a management key's resume answer
+`Refused`). A webhook still paused 7 days after the move is stopped by the webhook worker's hourly sweep, with a
+`WebhookStopped` notice; its waiting deliveries go, and it is made again.
+
+**Re-approval.** `GET /sync/v1/credential-grants` (the phone's device auth; 404 while the server holds the keys) lists the
+live readers and webhook keys: id, name, `reader` or `webhook`, the groups a grant must cover, the receiver key (whose
+eight words the owner compares with the client tool), the webhook's URL, `pausedAt`, `approvedAt`, `expiresAt`. The
+phone signs a **credential grant** and lists it in the next change 0 manifest, then posts
+`{credentialId, grant, wraps: [{wrapId, group, groupEpoch, enc, ciphertext}]}` to `POST /sync/v1/credential-grants`.
+
+The grant has the layout of a browser grant ([web-reading.md](web-reading.md)): `canon("VS1", "key-grant", 2, user_id,
+grant_id, "credential", "read", key_epoch, receiver_public_key, groups, credential_id, issued_at_ms, expires_at_ms)`,
+signed by the identity key, at most 366 days long. A browser grant reader refuses it as malformed, and the reverse.
+Vector: `vs1/credential-grant.json`.
+
+The server takes it under the account's row lock against the pin of the newest manifest the anchor vouches for (503
+otherwise), and refuses with 409 and a reason, storing nothing, unless: the credential is live, re-approvable and as this
+server wrote it (`unknown_credential`, `credential`); its webhook is not stopped (`stopped`); the grant verifies (the
+browser grant's reasons); it names this credential and its stored receiver key (`other_credential`); its key epoch and
+group epochs are the manifest's (`key_epoch`, `group_epoch`); its groups are the webhook's exactly, or some of the
+reader's (`groups`); the manifest lists it (`not_listed`); one wrap per group (`wraps`). Then the credential's grant and
+wraps are replaced (wraps at the manifest's key epoch, which sealed reads give the client to open them), its pause is
+lifted, and a webhook the owner did not pause becomes active and sends what queued. The same approval again is accepted.
+
+**Every read checks it.** A reader's groups, and whether a webhook sends, come from its grant while the newest vouched
+manifest lists it and it verifies, names the credential and its receiver key, and has not expired. A grant the phone
+drops from its manifest ends at once. Clients still accept the new keys only after checking the handover (old identity
+key's signature, owner's confirmation in the client tool); that is the clients' part, later.
+
 ## RK on the phone
 
 RK is sealed to a P-256 key in the Secure Enclave whose use needs Face ID, Touch ID or the passcode
@@ -588,5 +625,8 @@ A third implementation writes both files. Each refused manifest names its reason
 - `vs1/recovery-verifier.json`: `uv run --no-project --with cryptography python test/vectors/tools/recovery_verifier.py`
 - `vs1/phone-pin.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_pin.py`. The pin as
   bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.
+- `vs1/credential-grant.json`: `uv run --no-project --with cryptography python test/vectors/tools/credential_grant.py`.
+  The C# tests verify, read back and sign each accepted entry and refuse each refused one; the browser grant reader
+  refuses every one. The phone reads it once it signs grants.
 - `vs1/manifest-segments.json`: `uv run --no-project --with cryptography python test/vectors/tools/manifest_segments.py`.
   How waiting manifests split into runs and single steps; the phone and the server both check it.

@@ -36,7 +36,8 @@
 <ul>
     <li>There is no way back except a backup restore within 14 days, which an operator does.</li>
     <li>The phone shows a new recovery code. Write it down: without your phone it is the only way back in.</li>
-    <li>API keys, webhooks, management keys and other phones must be gone first.</li>
+    <li>API keys that write, management keys and other phones must be gone first; make them again afterwards.</li>
+    <li>API keys that read and webhooks are paused until you approve each on the phone; a webhook keeps what comes for 7 days, then stops.</li>
 </ul>
 
 @if (qr is not null && move is not null)
@@ -130,7 +131,7 @@ else if (pending is not null)
     private static string Refusal(object? value) => (value as PhoneMoveRefused)?.Reason switch
     {
         nameof(PhoneMoveOutcome.HasClients) =>
-            "Delete the API keys, webhooks and management keys first; make them again on the phone afterwards.",
+            "Delete the API keys that write and the management keys first; make them again afterwards. Keys that only read and webhooks may stay: they are paused for the phone to approve.",
         nameof(PhoneMoveOutcome.ContextRows) =>
             "Location or device data is stored while location and device data is off. Turn it on under Location and "
             + "device data, or delete those rows, then move.",
