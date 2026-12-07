@@ -3,8 +3,11 @@
 
 namespace VitalStream.Authentication.Keys;
 
-/// <summary>A recovery waiting its 24 hours, as the anchor file holds it: the change 4's SHA-256 in hex, and when it was asked.</summary>
-public sealed record PhoneRecoveryAnchor(string ManifestHash, DateTimeOffset RequestedAt)
+/// <summary>
+/// A recovery waiting its 24 hours, as the anchor file holds it: the SHA-256 (hex) of the whole stored request (its change
+/// 4, proof, seals and new recovery seal with its verifier), the recovery device that sent it, and when it was asked.
+/// </summary>
+public sealed record PhoneRecoveryAnchor(string RequestHash, Guid DeviceId, DateTimeOffset RequestedAt)
 {
     public override string ToString() => nameof(PhoneRecoveryAnchor);
 }

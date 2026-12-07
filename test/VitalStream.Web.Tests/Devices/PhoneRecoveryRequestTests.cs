@@ -17,11 +17,14 @@ using static VitalStream.Web.Tests.Devices.RecoveryFlows;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>A recovery that proves the code waits 24 hours, through a freeze; the old phone can cancel it; then it takes over.</summary>
+/// <summary>
+/// A recovery proves the code with a MAC, never the code; it waits 24 hours, through a freeze; the pinned phone cancels it
+/// (and blocks new ones for a week) or rotates the code under it; the owner cancels it or removes the device on the web.
+/// </summary>
 public sealed class PhoneRecoveryRequestTests
 {
     [PostgresFact]
-    public async Task ARecoveryProvingTheCode_WaitsADay_CanBeCancelledByTheOldPhone_ThenTakesOverAndUnpairsIt()
+    public async Task ARecoveryProvingTheCode_WaitsADay_ThenTakesOverAndUnpairsTheOldPhone_AndTheCodeIsNeverStored()
     {
         await using var host = IdentityHost.Start();
         var moved = await MovedWithClientsAsync(host);
@@ -33,8 +36,13 @@ public sealed class PhoneRecoveryRequestTests
 
         var change4 = Change4(host, moved, recovery.DeviceId, moved.Change2.RecoveryCode);
         Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await recovery.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            var stored = (await context.PhoneRecoveries.SingleAsync()).Request;
+            Assert.DoesNotContain(Convert.ToBase64String(moved.Change2.RecoveryCode), System.Text.Encoding.UTF8.GetString(stored), StringComparison.Ordinal);
+        }
 
         var worker = host.Factory.Services.GetRequiredService<RecoveryWorker>();
         host.Clock.Advance(PhoneRecoveries.Wait - TimeSpan.FromMinutes(1));
@@ -45,18 +53,57 @@ public sealed class PhoneRecoveryRequestTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await moved.Phone.GetAsync(GrantsPath)).StatusCode);
         using (var listed = await recovery.GetAsync(GrantsPath))
         {
-            Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
             Assert.Equal(2, (await listed.Content.ReadFromJsonAsync<JsonElement>()).GetArrayLength());
         }
 
-        await using var context = host.Contexts.For(moved.UserId);
-        Assert.True(await context.PhoneKeySeals.AnyAsync(s => s.IsRecovery && s.KeyEpoch == moved.Change2.Manifest.KeyEpoch + 1));
-        Assert.Empty(await context.PhoneRecoveries.ToListAsync());
-        var kinds = await context.Notices.Select(n => n.Kind).ToListAsync();
+        await using var after = host.Contexts.For(moved.UserId);
+        Assert.True(await after.PhoneKeySeals.AnyAsync(s => s.IsRecovery && s.KeyEpoch == moved.Change2.Manifest.KeyEpoch + 1));
+        Assert.Empty(await after.PhoneRecoveries.ToListAsync());
+        var kinds = await after.Notices.Select(n => n.Kind).ToListAsync();
         Assert.Contains(NoticeKind.RecoveryRequested, kinds);
-        Assert.Contains(NoticeKind.RecoveryCancelled, kinds);
         Assert.Contains(NoticeKind.RecoveryDone, kinds);
         Assert.NotNull((await CredentialFlows.RowAsync(host, moved.UserId, moved.ReaderId)).PausedAt);
+    }
+
+    [PostgresFact]
+    public async Task TheOwnerCancelsOnTheWeb_ThePhoneCancelsAndBlocksAWeek_AndCanRemoveTheRecoveryDevice()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var recovery = await AddRecoveryDeviceAsync(host, moved);
+        var change4 = Change4(host, moved, recovery.DeviceId, moved.Change2.RecoveryCode);
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Browser.DeleteAsync("/account/recovery")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
+        await AssertRefusedAsync(await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4), "blocked");
+        Assert.Equal(HttpStatusCode.NotFound, (await recovery.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Browser.DeleteAsync("/account/recovery-device")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await recovery.GetAsync(RecoveryPath)).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task ANewCodeFromThePhone_KillsAWaitingRecovery_EvenWhileFrozen()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var recovery = await AddRecoveryDeviceAsync(host, moved);
+        Assert.Equal(HttpStatusCode.OK, (await moved.Browser.PostAsync("/account/phone-keys/freeze", new { })).StatusCode);
+        var change4 = Change4(host, moved, recovery.DeviceId, moved.Change2.RecoveryCode);
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+
+        var code = "/sync/v1/recovery/code";
+        Assert.Equal(HttpStatusCode.Forbidden, (await recovery.SendAsync(HttpMethod.Post, code, body: NewRecovery(moved.UserId))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Post, code, body: NewRecovery(moved.UserId))).StatusCode);
+
+        host.Clock.Advance(PhoneRecoveries.Wait + TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await host.Factory.Services.GetRequiredService<RecoveryWorker>().RunOnceAsync(CancellationToken.None));
+        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync(GrantsPath)).StatusCode);
+        await using var context = host.Contexts.For(moved.UserId);
+        Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryStale));
+        Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryCodeChanged));
     }
 
     [PostgresFact]

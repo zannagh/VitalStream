@@ -7,14 +7,27 @@ namespace VitalStream.Authentication.Keys;
 public sealed partial class ManifestAnchors
 {
     /// <summary>Records a recovery request. Call under the account's lock before its row commits; another one waiting throws.</summary>
-    public void RecordRecovery(Guid userId, string manifestHash, DateTimeOffset requestedAt)
+    public void RecordRecovery(Guid userId, PhoneRecoveryAnchor recovery)
     {
-        if (RecoveryOf(userId) is { } waiting && waiting.ManifestHash != manifestHash)
+        if (RecoveryOf(userId) is { } waiting && waiting.RequestHash != recovery.RequestHash)
         {
             throw new InvalidOperationException("Another recovery waits.");
         }
 
-        ChangeOrAdd(userId, entry => entry.PhoneRecovery is null, entry => entry.PhoneRecovery = new PhoneRecoveryAnchor(manifestHash, requestedAt));
+        ChangeOrAdd(userId, entry => entry.PhoneRecovery is null, entry => entry.PhoneRecovery = recovery);
+    }
+
+    /// <summary>Lets no recovery start before <paramref name="until"/>; a later block only lengthens it.</summary>
+    public void BlockRecoveries(Guid userId, DateTimeOffset until) =>
+        ChangeOrAdd(userId, entry => entry.RecoveryBlockedUntil is not { } current || current < until, entry => entry.RecoveryBlockedUntil = until);
+
+    /// <summary>Until when no recovery may start; null when one may.</summary>
+    public DateTimeOffset? RecoveryBlockedUntil(Guid userId, DateTimeOffset now)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId)?.RecoveryBlockedUntil is { } until && until > now ? until : null;
+        }
     }
 
     /// <summary>Forgets the waiting recovery: cancelled, carried out, or no longer fitting.</summary>

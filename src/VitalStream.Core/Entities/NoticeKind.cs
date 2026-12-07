@@ -175,4 +175,7 @@ public enum NoticeKind
 
     /// <summary>A waiting recovery was dropped: the keys changed meanwhile, or the stored request was not the one asked.</summary>
     RecoveryStale,
+
+    /// <summary>The phone gave the account a new recovery code; the old one no longer works.</summary>
+    RecoveryCodeChanged,
 }

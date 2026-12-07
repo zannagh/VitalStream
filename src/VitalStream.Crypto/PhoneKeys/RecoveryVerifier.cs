@@ -35,6 +35,29 @@ public static class RecoveryVerifier
         return HKDF.DeriveKey(HashAlgorithmName.SHA256, code.ToArray(), 32, [], info);
     }
 
+    /// <summary>
+    /// A recovering phone's proof that it holds the code, bound to its change 4: <c>HMAC-SHA256(key = verifier,
+    /// canon("VS1", "recovery-proof", 2, user_id, recovery_id, SHA-256(manifest)))</c>. The phone derives the verifier from
+    /// the code; the server checks the proof with the verifier it keeps. The code itself never leaves the phone.
+    /// </summary>
+    public static byte[] Proof(ReadOnlySpan<byte> verifier, Guid userId, Guid recoveryId, ReadOnlySpan<byte> manifest)
+    {
+        var message = new CanonicalWriter()
+            .Add(Vs1Suite.Name)
+            .Add(Vs1Suite.RecoveryProofLabel)
+            .Add(PhoneManifest.Version)
+            .Add(userId)
+            .Add(recoveryId)
+            .Add(SHA256.HashData(manifest))
+            .ToArray();
+        return HMACSHA256.HashData(verifier, message);
+    }
+
+    /// <summary>Whether <paramref name="proof"/> is the proof for this manifest under <paramref name="verifier"/>, in constant time.</summary>
+    public static bool ProofMatches(ReadOnlySpan<byte> verifier, Guid userId, Guid recoveryId, ReadOnlySpan<byte> manifest, ReadOnlySpan<byte> proof) =>
+        verifier.Length == 32 && proof.Length == 32
+        && CryptographicOperations.FixedTimeEquals(Proof(verifier, userId, recoveryId, manifest), proof);
+
     /// <summary>Whether <paramref name="code"/> gives <paramref name="verifier"/>, compared in constant time.</summary>
     public static bool Matches(ReadOnlySpan<byte> code, Guid userId, Guid recoveryId, ReadOnlySpan<byte> verifier) =>
         code.Length == CodeSize && CryptographicOperations.FixedTimeEquals(Derive(code, userId, recoveryId), verifier);

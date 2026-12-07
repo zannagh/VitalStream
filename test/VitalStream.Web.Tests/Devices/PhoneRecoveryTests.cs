@@ -7,6 +7,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
@@ -71,6 +73,14 @@ public sealed class PhoneRecoveryTests
         using (var frozen = await moved.Browser.PostAsync("/account/phone-keys/freeze", new { }))
         {
             Assert.Equal(HttpStatusCode.OK, frozen.StatusCode);
+        }
+
+        // A change of identity key from any other device than the pinned phone is refused, frozen or not.
+        using (var scope = host.Factory.Services.CreateScope())
+        {
+            var intake = scope.ServiceProvider.GetRequiredService<PhoneManifestIntake>();
+            var stranger = await intake.AcceptAsync(moved.UserId, Guid.NewGuid(), [Rotation(host, moved, moved.Change2.Manifest.Counter + 1, moved.Change2.Signed)], CancellationToken.None);
+            Assert.Equal(PhoneManifestIntake.NotThePhoneReason, stranger.Reason);
         }
 
         host.Clock.Advance(PendingFreshness);

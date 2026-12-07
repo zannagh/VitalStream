@@ -62,6 +62,7 @@ public enum VS1 {
 
     /// Label of the recovery code's verifier, which the server keeps instead of the code.
     public static let recoveryVerifierLabel = "recovery-verify"
+    public static let recoveryProofLabel = "recovery-proof"
 
     /// Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.
     public static let keyHandoffLabel = "key-handoff"

@@ -156,7 +156,7 @@ public static class PhoneManifestEndpoints
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var result = await intake.AcceptAsync(caller.UserId, body.Manifests, cancellationToken);
+        var result = await intake.AcceptAsync(caller.UserId, caller.DeviceId, body.Manifests, cancellationToken);
         return result.Outcome switch
         {
             PhoneIntakeOutcome.Accepted => Results.Ok(new PhoneManifestReceipt(result.Counter, result.Hash!)),

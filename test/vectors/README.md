@@ -80,6 +80,10 @@ record with the group key.
 What the server keeps instead of the recovery code, written by `test/vectors/tools/recovery_verifier.py`. C# and Swift
 derive each verifier; codes of another length are refused.
 
+`proofs`: a recovering phone's proof that it holds the code, bound to its change 4: `HMAC-SHA256(key = verifier,
+canon("VS1", "recovery-proof", 2, user_id, recovery_id, SHA-256(manifest)))`. The phone (Swift) makes it from the code; the
+server (C#) checks it with the verifier. The code itself never leaves the phone.
+
 ## Phone manifest pins (`vs1/phone-pin.json`)
 
 The pin of the last accepted phone-signed manifest as bytes, written by `test/vectors/tools/phone_pin.py`: what the

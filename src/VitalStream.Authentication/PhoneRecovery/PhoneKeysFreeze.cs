@@ -12,8 +12,10 @@ namespace VitalStream.Authentication.PhoneRecovery;
 
 /// <summary>
 /// The owner's freeze (docs/phone-keys.md, failures and attacks): after a fresh passkey sign-in, no manifest that changes
-/// the phone, its identity key or the recovery is taken for 72 hours; a recovery that proves the code still goes through.
-/// Recorded in the anchor before the notice commits, so a database writer can neither lift nor hide it.
+/// the phone or its identity key is taken for 72 hours, from any device. A recovery is not stopped by it; what stops one
+/// is the pinned phone's cancel (with seven days without recoveries after it), its new recovery code, or the owner's
+/// cancel on the web (<see cref="PhoneRecoveryControls"/>). Recorded in the anchor before the notice commits, so a
+/// database writer can neither lift nor hide it.
 /// </summary>
 public sealed class PhoneKeysFreeze(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
 {
