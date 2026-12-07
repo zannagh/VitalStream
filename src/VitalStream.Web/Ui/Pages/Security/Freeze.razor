@@ -23,9 +23,10 @@
     another phone or replace the identity key, not even from your phone. Freezing again later makes it last longer.
 </p>
 <p>
-    A freeze does not stop a recovery with your recovery code. If a recovery waits that you did not start, cancel it here or
-    on your phone, and give your phone a new recovery code there: a cancel on the phone also stops new recoveries for
-    seven days.
+    A freeze does not stop a recovery with your recovery code. If a recovery waits that you did not start, cancel it on your
+    phone and give your phone a new recovery code there: a cancel on the phone also stops new recoveries for seven days.
+    The web can cancel one recovery; the next one only your phone can cancel, so that a stolen passkey cannot hold your
+    recovery back.
 </p>
 @if (frozenUntil is { } until)
 {
@@ -76,14 +77,18 @@
         }
     }
 
-    private Task FreezeAsync() => FreshAsync(userId => Freezer.FreezeAsync(userId, CancellationToken.None));
+    private const string PhoneOnly =
+        "The web already cancelled a recovery. Only your phone can cancel this one: cancel it there and give your phone a new recovery code.";
 
-    private Task CancelAsync() => FreshAsync(userId => Recovery.CancelAsync(userId, null, CancellationToken.None));
+    private Task FreezeAsync() => FreshAsync(async userId => await Freezer.FreezeAsync(userId, CancellationToken.None) is not null);
 
-    private Task RemoveAsync() => FreshAsync(userId => Recovery.RemoveRecoveryDevicesAsync(userId, CancellationToken.None));
+    private Task CancelAsync() =>
+        FreshAsync(async userId => await Recovery.CancelAsync(userId, null, CancellationToken.None) != RecoveryCancelOutcome.Forbidden);
 
-    // Each needs a passkey sign-in at most ten minutes old.
-    private async Task FreshAsync<T>(Func<Guid, Task<T>> act)
+    private Task RemoveAsync() => FreshAsync(async userId => await Recovery.RemoveRecoveryDevicesAsync(userId, CancellationToken.None) is not null);
+
+    // Each needs a passkey sign-in at most ten minutes old; false from the action means the web may not do it now.
+    private async Task FreshAsync(Func<Guid, Task<bool>> act)
     {
         if (Viewer.UserId is not { } userId || !RecoveryDevicePolicy.IsFresh(Viewer.SignedInAt, Time.GetUtcNow()))
         {
@@ -91,7 +96,7 @@
             return;
         }
 
-        await act(userId);
+        error = await act(userId) ? null : PhoneOnly;
         await LoadAsync();
     }
 }

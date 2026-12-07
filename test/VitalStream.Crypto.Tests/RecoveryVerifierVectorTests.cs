@@ -56,4 +56,17 @@ public sealed class RecoveryVerifierVectorTests
             Assert.False(RecoveryVerifier.ProofMatches(verifier, user, recovery, [.. entry.Hex("manifest"), 0], entry.Hex("proof")));
         }
     }
+
+    [Fact]
+    public void RefusedProofs_MadeForAnotherAccountRecoveryOrChange4_DoNotMatch()
+    {
+        var entries = Vectors.GetProperty("refused_proofs").EnumerateArray().ToList();
+        Assert.Equal(3, entries.Count);
+        foreach (var entry in entries)
+        {
+            var (user, recovery) = (Guid.Parse(entry.Text("user_id")), Guid.Parse(entry.Text("recovery_id")));
+            var verifier = RecoveryVerifier.Derive(entry.Hex("code"), user, recovery);
+            Assert.False(RecoveryVerifier.ProofMatches(verifier, user, recovery, entry.Hex("manifest"), entry.Hex("proof")), entry.Text("name"));
+        }
+    }
 }
