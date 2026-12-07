@@ -27,6 +27,12 @@ public enum PhoneMoveOutcome
     /// <summary>Another phone is paired; moving makes one phone the account's only one.</summary>
     OtherDevices,
 
+    /// <summary>
+    /// Rows are stored in a context group the server manifest does not list (context data is off), whose keys the phone
+    /// would not get: turn context data on, or delete those rows, then move.
+    /// </summary>
+    ContextRows,
+
     /// <summary>The web session that started the move is locked; start again.</summary>
     Locked,
 
