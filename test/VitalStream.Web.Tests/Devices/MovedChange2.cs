@@ -5,8 +5,11 @@ using VitalStream.Crypto.PhoneKeys;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>A change 2 a test phone signed: the body it sends, the signed bytes, its content and the new identity key's seed.</summary>
-internal sealed record MovedChange2(object Body, byte[] Signed, PhoneManifest Manifest, byte[] IdentitySeed)
+/// <summary>
+/// A change 2 a test phone signed: the body it sends, the signed bytes, its content, and the seeds of the new identity key
+/// and of the phone's upload key (which co-signs a routine rotation).
+/// </summary>
+internal sealed record MovedChange2(object Body, byte[] Signed, PhoneManifest Manifest, byte[] IdentitySeed, byte[] UploadSeed)
 {
     public override string ToString() => nameof(MovedChange2);
 }
