@@ -142,6 +142,7 @@ public sealed class PhoneMoveApiTests
         await AssertRefusedAsync(await phone.SendAsync(HttpMethod.Post, Complete, body: change2), "HasClients");
         await using (var context = host.Contexts.For(userId))
         {
+            await context.KeyWraps.Where(w => w.CredentialId == credentialId).ExecuteDeleteAsync();
             await context.ApiCredentials.Where(c => c.Id == credentialId).ExecuteDeleteAsync();
         }
 
