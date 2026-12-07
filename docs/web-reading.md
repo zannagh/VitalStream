@@ -301,13 +301,32 @@ Every other account keeps the passphrase pages unchanged.
     nutrition, reproductive: the groups with quantity types), in the group they summarize, so the same grant opens
     them. A record starts at that day's midnight UTC and ends at the next; its payload is
     `{"hourlySummary":{"hours":[[hourStartUs,count,min,max,mean],…],"type":"HKQuantityTypeIdentifier…","unit":"…"},"kind":"hourlySummary"}`,
-    one entry per UTC hour with samples of that type, in time order; one record per type and day.
+    one entry per UTC hour in which samples of that type start, in time order; one record per type and day. **A
+    sample counts in the hour it starts**, whatever it lasts, as raw samples are charted by their start.
+  - **Identity.** The phone makes a record's uuid from the account, the inner type and the day, so a retry, a crash
+    or a reinstall can never write a day twice: the server refuses a uuid it holds. The server could guess the inner
+    type from the uuid; it already sees every raw sample's type and time, so it learns nothing new. Should two records
+    of one type and day still reach a browser, it draws the one with the lowest uuid and counts the other's samples.
   - **Final once written.** The phone writes a day once it is 48 hours old and never again: samples cannot be
     replaced, and deleting to rewrite would spend the daily delete budget. Data that reaches the phone later is in the
     samples, not in the summary. Only quantity types are summed up; categories, workouts and series keep the 31 days.
-  - **Reading rules.** A record whose payload is not exactly that shape, has an hour off a whole hour, outside its day,
-    out of order or twice, a count below 1 or not whole, or numbers that are not finite with min ≤ mean ≤ max, is
-    unreadable as a whole and counted so. The shared fixture `test/vectors/vs1/hourly-summary.json`
+  - **Writing (W8b).** After the history pass, and only while history may go out (Wi-Fi or power, or the owner's
+    mobile-data setting), the phone writes the due days of each group whose key it holds: from a year back, at most
+    14 days per group and sync, each once it ended 48 hours ago (`SyncEngine+Summaries.swift`, `HourlySummaryDays`). It
+    reads each quantity type's samples that start in the day from Health (`HealthKitQuantityDays`), in the unit raw
+    samples of the type carry; values in another unit than the day's first are left out of that record. A group's next
+    day moves on only once its records were acknowledged; Health not answering ends the summaries of that sync. A type
+    the owner allows later gets no summaries for days already written. Only with a summary reader, which the app passes
+    for an account whose phone holds its keys; until the move to phone keys exists in the app it passes none, and no
+    summary is written. The server refuses summary types (422) for an account whose phone does not hold its keys, so
+    such accounts keep exactly the records they had.
+  - **Reading rules.** A record that does not start at midnight UTC or does not last exactly one day, whose inner type
+    is not a quantity type of the record's own group, whose payload is not exactly that shape, or that has an hour off a
+    whole hour, outside its day, out of order or twice, a count below 1 or not whole, or numbers that are not finite with
+    min ≤ mean ≤ max, is unreadable as a whole and counted so. The phone never writes an inner type outside the
+    record's group. One chart reads at most 20,000 summary records (a year of 50 types of a group); past that it asks
+    for a shorter range. Summary hours in another unit than the newest samples are counted and said apart: the unit
+    changed within the range. The shared fixture `test/vectors/vs1/hourly-summary.json`
     (`test/vectors/tools/hourly_summary.mjs`) holds the exact texts the phone writes and the texts a reader refuses;
     the browser's reader checks both, and the phone's writer (W8b) the written ones.
 - **Location (`/context`).** The server renders a day form, a `<template>` of the map's frame (`MapFrame`, shared with

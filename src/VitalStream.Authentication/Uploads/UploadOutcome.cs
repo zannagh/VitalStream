@@ -31,4 +31,10 @@ public enum UploadOutcome
 
     /// <summary>The batch is of the location or device group and the owner has not turned context data on (or turned it off).</summary>
     ContextOff,
+
+    /// <summary>
+    /// The batch holds hourly summaries (<c>VitalStreamSummary…</c>) for an account whose phone does not hold its keys: those
+    /// accounts keep exactly the records they had, and their server charts long ranges itself.
+    /// </summary>
+    SummariesRefused,
 }
