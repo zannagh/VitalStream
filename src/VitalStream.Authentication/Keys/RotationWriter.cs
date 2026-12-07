@@ -24,17 +24,25 @@ public sealed class RotationWriter(
     HeldUnpairings unpairings,
     TimeProvider time)
 {
-    /// <summary>True when saved; false when the keys changed since the rotation was made.</summary>
-    public async Task<bool> SaveAsync(Pending<PreparedRotation> pending, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saved, or not: the keys changed since the rotation was made, or the account moved to phone keys (checked under
+    /// the account's row lock, so a rotation or recovery prepared before the move never restores server keys after it).
+    /// </summary>
+    public async Task<RotationSaveOutcome> SaveAsync(Pending<PreparedRotation> pending, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(pending.Keys.UserId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () => await AttemptAsync(pending.Keys, cancellationToken));
     }
 
-    private async Task<bool> AttemptAsync(PreparedRotation rotation, CancellationToken cancellationToken)
+    private async Task<RotationSaveOutcome> AttemptAsync(PreparedRotation rotation, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(rotation.UserId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        if (await AccountLock.TakeForServerKeysAsync(context, rotation.UserId, cancellationToken) is null)
+        {
+            return RotationSaveOutcome.MovedToPhone;
+        }
+
         var now = time.GetUtcNow();
         var counter = await ManifestRows.NextCounterAsync(context, rotation.UserId, rotation.OldKeyEpoch, rotation.OldIdentityPublicKey, now, cancellationToken);
         if (counter is null)
@@ -47,13 +55,13 @@ public sealed class RotationWriter(
                 await unpairings.FinishMarkedAsync(context, rotation.UserId, cancellationToken);
             }
 
-            return saved;
+            return saved ? RotationSaveOutcome.Saved : RotationSaveOutcome.KeysChanged;
         }
 
         var rows = await context.GroupKeys.ToListAsync(cancellationToken);
         if (!Reseal(rows, rotation.Resealed))
         {
-            return false;
+            return RotationSaveOutcome.KeysChanged;
         }
 
         context.GroupKeys.AddRange(rotation.AddedRows());
@@ -87,7 +95,7 @@ public sealed class RotationWriter(
         await transaction.CommitAsync(cancellationToken);
         anchors.Confirm(rotation.UserId, user.Manifest);
         unpairings.Finish(rotation.UserId, held);
-        return true;
+        return RotationSaveOutcome.Saved;
     }
 
     // A new root key stops every API credential. The access key of a credential is one secret key under two wrappers,

@@ -198,15 +198,6 @@ public sealed class PhoneMoveApiTests
         await AssertRefusedAsync(await otherBrowser.PostAsync(Start, words), "ContextRows");
     }
 
-    private static async Task AssertRefusedAsync(HttpResponseMessage response, string reason)
-    {
-        using (response)
-        {
-            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal(reason, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
-        }
-    }
-
     private static async Task<Guid> AddCredentialAsync(IdentityHost host, Guid userId, TimeSpan expiresIn)
     {
         var now = host.Clock.GetUtcNow();
@@ -225,26 +216,6 @@ public sealed class PhoneMoveApiTests
         });
         await context.SaveChangesAsync();
         return credential.Id;
-    }
-
-    private static async Task AddLocationRowAsync(IdentityHost host, Guid userId, Guid deviceId)
-    {
-        var dataKey = new DataKey
-        {
-            Id = Guid.NewGuid(), UserId = userId, Group = TypeGroup.Location, GroupEpoch = 1,
-            HpkeEnc = RandomNumberGenerator.GetBytes(32), WrappedDek = RandomNumberGenerator.GetBytes(32),
-            CommitTag = RandomNumberGenerator.GetBytes(32),
-        };
-        await using var context = host.Contexts.For(userId);
-        context.DataKeys.Add(dataKey);
-        context.Samples.Add(new Sample
-        {
-            UserId = userId, Uuid = Guid.NewGuid(), Type = "SyntheticLocation", Group = TypeGroup.Location, StartUs = 1000,
-            EndUs = 2000, SourceId = Guid.NewGuid(), PayloadVersion = 1, DataKeyId = dataKey.Id,
-            Nonce = RandomNumberGenerator.GetBytes(24), Ciphertext = RandomNumberGenerator.GetBytes(32),
-            UploadedByDevice = deviceId, UploadedAt = host.Clock.GetUtcNow(),
-        });
-        await context.SaveChangesAsync();
     }
 
     private static byte[] SigningKeysSeed() => RandomNumberGenerator.GetBytes(32);

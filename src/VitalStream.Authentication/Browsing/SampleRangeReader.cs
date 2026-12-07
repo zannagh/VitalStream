@@ -148,11 +148,19 @@ public sealed class SampleRangeReader(BoundContextFactory contexts, KeyVault vau
         var dataKeys = await context.DataKeys.AsNoTracking()
             .Where(k => k.UserId == userId && keyIds.Contains(k.Id))
             .ToDictionaryAsync(k => k.Id, cancellationToken);
-        return vault.TryUse(
+
+        // Only keys that are the account's current server keys open anything: none after a move to phone keys.
+        var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
+        var opened = vault.TryUse(
             sessionId,
             userId,
             keys =>
             {
+                if (!keys.AreCurrentFor(user))
+                {
+                    return false;
+                }
+
                 using var decryption = new SampleDecryption(userId, keys, dataKeys);
                 foreach (var row in rows)
                 {
@@ -162,6 +170,7 @@ public sealed class SampleRangeReader(BoundContextFactory contexts, KeyVault vau
 
                 return true;
             },
-            out _);
+            out var current);
+        return opened && current;
     }
 }

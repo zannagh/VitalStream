@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
+using VitalStream.Core.Entities;
 using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Hpke;
 using VitalStream.Crypto.Keys;
@@ -88,6 +89,35 @@ internal static class PhoneMoveFlows
         await using var context = host.Contexts.For(userId);
         var user = await context.Users.AsNoTracking().SingleAsync();
         return (user.Manifest!, user.ManifestCounter);
+    }
+
+    public static async Task AssertRefusedAsync(HttpResponseMessage response, string reason)
+    {
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal(reason, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        }
+    }
+
+    public static async Task AddLocationRowAsync(IdentityHost host, Guid userId, Guid deviceId)
+    {
+        var dataKey = new DataKey
+        {
+            Id = Guid.NewGuid(), UserId = userId, Group = TypeGroup.Location, GroupEpoch = 1,
+            HpkeEnc = RandomNumberGenerator.GetBytes(32), WrappedDek = RandomNumberGenerator.GetBytes(32),
+            CommitTag = RandomNumberGenerator.GetBytes(32),
+        };
+        await using var context = host.Contexts.For(userId);
+        context.DataKeys.Add(dataKey);
+        context.Samples.Add(new Sample
+        {
+            UserId = userId, Uuid = Guid.NewGuid(), Type = "SyntheticLocation", Group = TypeGroup.Location, StartUs = 1000,
+            EndUs = 2000, SourceId = Guid.NewGuid(), PayloadVersion = 1, DataKeyId = dataKey.Id,
+            Nonce = RandomNumberGenerator.GetBytes(24), Ciphertext = RandomNumberGenerator.GetBytes(32),
+            UploadedByDevice = deviceId, UploadedAt = host.Clock.GetUtcNow(),
+        });
+        await context.SaveChangesAsync();
     }
 
     private static object Seal(string target, long groupEpoch, byte[] publicKey) =>
