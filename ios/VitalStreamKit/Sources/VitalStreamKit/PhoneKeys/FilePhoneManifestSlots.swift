@@ -13,15 +13,7 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
     private let syncFolder: @Sendable (URL) throws -> Void
 
     init(folder: URL, sealer: PhoneSlotSealer, syncFolder: @escaping @Sendable (URL) throws -> Void = SlotFiles.syncFolder) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        var marked = folder
-        do {
-            try marked.setResourceValues(values)
-        } catch {
-            throw PhoneManifestSigningError.slotStoreUnavailable
-        }
+        try Self.prepare(folder)
         try SlotFiles.sweep(folder)
         self.folder = folder
         self.sealer = sealer
@@ -30,14 +22,24 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
 
     /// The store on this phone: slots sealed to its Secure Enclave key, whose key file lives in `folder` too
     /// (`PhoneSlotSealer.secureEnclave(slotFolder:protectedDataAvailable:nowMs:)`).
-    static func onThisPhone(folder: URL, protectedDataAvailable: Bool, nowMs: Int64) throws -> FilePhoneManifestSlots {
+    /// The folder is made and left out of backups before anything, the key file too, is written into it.
+    static func onThisPhone(folder: URL, protectedDataAvailable: Bool, now: SlotKeyMoment = .now()) throws -> FilePhoneManifestSlots {
+        try prepare(folder)
+        let sealer = try PhoneSlotSealer.secureEnclave(slotFolder: folder, protectedDataAvailable: protectedDataAvailable, now: now)
+        return try FilePhoneManifestSlots(folder: folder, sealer: sealer)
+    }
+
+    /// Makes the folder and marks it excluded from backups.
+    static func prepare(_ folder: URL) throws {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var marked = folder
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try marked.setResourceValues(values)
         } catch {
             throw PhoneManifestSigningError.slotStoreUnavailable
         }
-        let sealer = try PhoneSlotSealer.secureEnclave(slotFolder: folder, protectedDataAvailable: protectedDataAvailable, nowMs: nowMs)
-        return try FilePhoneManifestSlots(folder: folder, sealer: sealer)
     }
 
     /// Starts the signing state of a new account, which the server says has no manifest.

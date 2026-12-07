@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -49,7 +50,7 @@ public sealed class PhoneResetTests
             Assert.Equal(0, await context.BrowserReaderRequests.CountAsync());
         }
 
-        var view = await (await phone.GetAsync("/sync/v1/phone-manifest")).Content.ReadFromJsonAsync<JsonElement>();
+        var view = await (await phone.GetAsync($"/sync/v1/phone-manifest?challenge={Base64Url.EncodeToString(new byte[32])}")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.Null, view.GetProperty("manifest").ValueKind);
         await AssertChainAsync(phone, 0, 0);
 

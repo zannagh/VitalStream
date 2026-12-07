@@ -46,10 +46,10 @@ final class SlotResetTests {
         try SlotFolder.startNewAccount(store, account.user)
         let before = try Data(contentsOf: store.file(account.user))
         let refused: [(OwnerResetConfirmation, Int64)] = [
-            (OwnerResetConfirmation(userId: UUID(), confirmedAtMs: nowMs), nowMs),
+            (OwnerResetConfirmation(testingOnly: UUID(), confirmedAtMs: nowMs), nowMs),
             (confirmation(), nowMs + OwnerResetConfirmation.windowMs + 1),
             (confirmation(), nowMs - 1),
-            (OwnerResetConfirmation(userId: account.user, confirmedAtMs: 0), 0),
+            (OwnerResetConfirmation(testingOnly: account.user, confirmedAtMs: 0), 0),
         ]
         for (confirmed, at) in refused {
             #expect(throws: PhoneManifestSigningError.resetUnconfirmed) {
@@ -60,12 +60,26 @@ final class SlotResetTests {
         #expect(try archives().isEmpty)
     }
 
+    /// A confirmation comes only from an owner authentication that succeeded, dated by the phone's clock.
+    @MainActor @Test func aConfirmationNeedsTheOwnersAuthentication() async throws {
+        let owner = StubOwner()
+        let at = Date(timeIntervalSince1970: Double(nowMs) / 1000)
+        owner.allows = false
+        #expect(await OwnerResetConfirmation.afterOwnerAuthentication(
+            userId: account.user, reason: "reset", authenticator: owner, now: { at }) == nil)
+        owner.allows = true
+        let confirmed = try #require(await OwnerResetConfirmation.afterOwnerAuthentication(
+            userId: account.user, reason: "reset", authenticator: owner, now: { at }))
+        #expect(confirmed.covers(account.user, nowMs: nowMs))
+        #expect(!confirmed.covers(UUID(), nowMs: nowMs))
+    }
+
     private var proof: NoServerManifest {
         NoServerManifest(testingOnly: account.user)
     }
 
     private func confirmation() -> OwnerResetConfirmation {
-        OwnerResetConfirmation(userId: account.user, confirmedAtMs: nowMs)
+        OwnerResetConfirmation(testingOnly: account.user, confirmedAtMs: nowMs)
     }
 
     private func archives() throws -> [String] {

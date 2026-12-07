@@ -55,7 +55,7 @@ public static class PhoneManifestVerifier
         }
 
         var verified = PhoneManifestSteps.Next(signed, pin, now);
-        return new PhoneManifestCheck(verified.Manifest, verified.Pin, OutcomeOf(manifest.Change));
+        return new PhoneManifestCheck(verified.Manifest, verified.Pin, OutcomeOf(manifest, pin));
     }
 
     /// <summary>
@@ -75,10 +75,12 @@ public static class PhoneManifestVerifier
         return new PhoneManifestCheck(verified.Manifest, verified.Pin, ManifestOutcome.NeedsConfirmation);
     }
 
-    private static ManifestOutcome OutcomeOf(KeyChange change) => change switch
+    // A routine rotation is only told to the owner, unless it names another phone: someone holding the identity key could
+    // move the account to their own phone that way, so the owner must confirm it, as for a change for cause.
+    private static ManifestOutcome OutcomeOf(PhoneManifest manifest, PhoneManifestPin pin) => manifest.Change switch
     {
         KeyChange.None => ManifestOutcome.Accepted,
-        KeyChange.Rotation => ManifestOutcome.IdentityRotated,
+        KeyChange.Rotation when manifest.Phones[0].PhoneId == pin.Phone.PhoneId => ManifestOutcome.IdentityRotated,
         _ => ManifestOutcome.NeedsConfirmation,
     };
 }
