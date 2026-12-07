@@ -61,7 +61,8 @@ public sealed class SyntheticAccount
     {
         await using var context = database.CreateContext(User.Id);
         context.AddRange(User, GroupKey, Credential, Device, DataKey, Sample);
-        context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession(), NewNotice(), NewAppleAccount(), NewPhoneManifest());
+        context.AddRange(NewKeyWrap(), NewPasskey(), NewToken(), NewBatch(), NewWrite(), NewPendingDelete(), NewSession());
+        context.AddRange(NewNotice(), NewAppleAccount(), NewPhoneManifest(), NewPhoneKeySeal());
         var webhook = NewWebhook();
         context.AddRange(webhook, NewDelivery(webhook.Id), NewUsage());
         var grant = NewBrowserGrant();
@@ -111,6 +112,11 @@ public sealed class SyntheticAccount
     private PhoneManifestRow NewPhoneManifest() => new()
     {
         UserId = User.Id, Counter = 1, Signed = Bytes(), Hash = Bytes(), ReceivedAt = Now,
+    };
+
+    private PhoneKeySealRow NewPhoneKeySeal() => new()
+    {
+        UserId = User.Id, Id = Guid.NewGuid(), KeyEpoch = 2, Target = "identity", PublicKey = Bytes(), Sealed = Bytes(),
     };
 
     private BrowserGrantRow NewBrowserGrant() => new()
