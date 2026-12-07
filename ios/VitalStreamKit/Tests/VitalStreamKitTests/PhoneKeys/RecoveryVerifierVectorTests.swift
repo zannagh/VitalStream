@@ -27,7 +27,8 @@ struct RecoveryVerifierVectorTests {
         for entry in try vector["refused"].array {
             let name = try entry["name"].string
             #expect(throws: VS1Error.invalidSecret, "\(name)") {
-                try RecoveryVerifier.derive(code: try entry["code"].hex, userId: try entry["user_id"].uuid, recoveryId: try entry["recovery_id"].uuid)
+                try RecoveryVerifier.derive(
+                    code: try entry["code"].hex, userId: try entry["user_id"].uuid, recoveryId: try entry["recovery_id"].uuid)
             }
         }
     }

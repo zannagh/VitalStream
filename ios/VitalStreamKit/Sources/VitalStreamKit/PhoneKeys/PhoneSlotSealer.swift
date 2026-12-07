@@ -31,7 +31,8 @@ struct PhoneSlotSealer: Sendable {
     /// used now throws `slotKeyUnavailable`. A key the Secure Enclave cannot open or decode while the phone is unlocked and
     /// its protected data is available counts towards `slotKeyLost` (`SlotKeyFailures`); a key that opens clears the count.
     static func secureEnclave(slotFolder: URL, protectedDataAvailable: Bool, now: SlotKeyMoment) throws -> PhoneSlotSealer {
-        try opening(slotFolder: slotFolder, protectedDataAvailable: protectedDataAvailable, now: now, open: secureEnclave(keyFile:))
+        try opening(
+            slotFolder: slotFolder, protectedDataAvailable: protectedDataAvailable, now: now, open: secureEnclave(keyFile:))
     }
 
     /// `open` with the never-opens rule around it; the Secure Enclave is passed in only so tests can stand in for it. Only

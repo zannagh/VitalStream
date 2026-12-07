@@ -22,7 +22,9 @@ final class SlotKeyFailuresTests {
                 try self.open(available: false, at: self.moment(hours: Int64(day) * 24), failing: SlotKeyUnopenable())
             }
             #expect(throws: PhoneManifestSigningError.slotKeyUnavailable) {
-                try self.open(available: true, at: self.moment(hours: Int64(day) * 24), failing: PhoneManifestSigningError.slotKeyUnavailable)
+                try self.open(
+                    available: true, at: self.moment(hours: Int64(day) * 24),
+                    failing: PhoneManifestSigningError.slotKeyUnavailable)
             }
         }
         #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent(SlotKeyFailures.fileName).path))
@@ -95,11 +97,14 @@ final class SlotKeyFailuresTests {
     }
 
     private func moment(hours: Int64, wallHours: Int64? = nil, boot: Data? = nil) -> SlotKeyMoment {
-        SlotKeyMoment(wallMs: 1_767_225_600_000 + (wallHours ?? hours) * hourMs, uptimeMs: 10_000 + hours * hourMs, boot: boot ?? self.boot)
+        SlotKeyMoment(
+            wallMs: 1_767_225_600_000 + (wallHours ?? hours) * hourMs, uptimeMs: 10_000 + hours * hourMs, boot: boot ?? self.boot)
     }
 
     @discardableResult
-    private func open(available: Bool = true, at now: SlotKeyMoment, failing: (any Error)? = SlotKeyUnopenable()) throws -> PhoneSlotSealer {
+    private func open(
+        available: Bool = true, at now: SlotKeyMoment, failing: (any Error)? = SlotKeyUnopenable()
+    ) throws -> PhoneSlotSealer {
         try PhoneSlotSealer.opening(slotFolder: folder.url, protectedDataAvailable: available, now: now) { _ in
             if let failing {
                 throw failing

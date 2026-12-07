@@ -12,7 +12,8 @@ namespace VitalStream.Crypto.Sync;
 /// The queue-signing key's statement that the server holds no manifest for an account at a given time, in answer to one
 /// phone request: <c>Ed25519(qsk, canon("VS1", "no-manifest", 2, user_id, issued_at_ms, challenge))</c>, with the 32 random
 /// bytes the phone sent. A phone starts a new account's manifest slot only with this statement, verified against its
-/// pinned QSK, its own challenge and its own clock, so a statement recorded earlier cannot be replayed to it. No HTTP status can stand in for it,
+/// pinned QSK, its own challenge and its own clock, so a statement recorded earlier cannot be replayed to it. No HTTP
+/// status can stand in for it,
 /// and someone who can write the database but does not hold the QSK cannot make one.
 /// </summary>
 public static class NoManifestStatement

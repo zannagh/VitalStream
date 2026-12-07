@@ -16,7 +16,8 @@ struct NoManifestVectorTests {
         #expect(entries.count == 3)
         for entry in entries {
             let message = try NoManifestStatement.message(
-                userId: try entry["user_id"].uuid, issuedAtMs: try entry["issued_at_ms"].int64, challenge: try entry["challenge"].hex)
+                userId: try entry["user_id"].uuid, issuedAtMs: try entry["issued_at_ms"].int64,
+                challenge: try entry["challenge"].hex)
             let name = try entry["name"].string
             let valid = try isValid(entry)
             #expect(message == (try entry["message"].hex))

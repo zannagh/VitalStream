@@ -51,6 +51,9 @@ public enum VS1 {
     /// Label of the old identity key's signature over a key change in a phone-signed manifest.
     public static let keyChangeLabel = "key-change"
 
+    /// Label of the pinned phone's upload key's co-signature over a routine rotation, followed by its version.
+    public static let keyCoSignLabel = "key-cosign"
+
     /// Label of a private key the phone sealed under its root key.
     public static let keySealLabel = "key-seal"
 
