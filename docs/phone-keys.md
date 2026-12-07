@@ -408,6 +408,10 @@ and a retry that finds the account already moved (a commit whose reply was lost)
 count as current for an account whose phone holds the keys (`AreCurrentFor`), and the credential and webhook issuers
 refuse such an account under its row lock, so a session opened before the move issues nothing after it.
 `GET /sync/v1/manifest` answers 410 as soon as the database holds phone keys, also before the anchor recorded the move.
+The same holds for everything a session prepared with the old keys before the move and saves after it: a passphrase
+change, and a rotation or recovery (409 `MovedToPhone`), are refused under the account's row lock. Reading old records
+in the browser also needs keys that are current for the account, so a session that kept the old keys (a lost commit
+reply, a confirmation that failed) opens nothing; the vault sweeper drops such a session within 30 seconds.
 
 **Known limits of the move.**
 - The one-time X25519 key is not bound to the phone's own device key: whoever holds the phone's device credential and

@@ -219,11 +219,19 @@ public sealed class SampleBrowser(BoundContextFactory contexts, KeyVault vault)
         var dataKeys = await context.DataKeys.AsNoTracking()
             .Where(k => k.UserId == userId && keyIds.Contains(k.Id))
             .ToDictionaryAsync(k => k.Id, cancellationToken);
+
+        // Only keys that are the account's current server keys open anything: none after a move to phone keys.
+        var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         var open = vault.TryUse(
             sessionId,
             userId,
             keys =>
             {
+                if (!keys.AreCurrentFor(user))
+                {
+                    return null;
+                }
+
                 using var decryption = new SampleDecryption(userId, keys, dataKeys, maxChars);
                 return shown.Select(decryption.Read).ToList();
             },

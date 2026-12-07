@@ -94,8 +94,7 @@ public sealed class PhoneMoveHandoff(
     // Under the vault's lock: the keys must be the ones of the account's current key epoch and identity key.
     private static HpkeSealed? Seal(UnlockedKeys keys, User user, PublicKey recipient, KeyHandoffContext context)
     {
-        if (keys.IdentityKey is null || keys.KeyEpoch != user.KeyEpoch
-            || !keys.IdentityPublicKey.AsSpan().SequenceEqual(user.IdentityPublicKey))
+        if (keys.IdentityKey is null || !keys.AreCurrentFor(user))
         {
             return null;
         }
