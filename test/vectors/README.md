@@ -100,6 +100,13 @@ The grant the identity key signs to re-approve an API reader or webhook key afte
 `"credential"` and the credential id in field 10. The C# tests verify, read back and sign each accepted entry, refuse each
 refused one for its reason, and check that the browser grant reader refuses every accepted one.
 
+## Receiver words (`vs1/receiver-words.json`)
+
+An API reader's or webhook's receiver key with its eight words (fingerprint role `api-receiver`), written by
+`test/vectors/tools/receiver_words.py`. The .NET and TypeScript clients print them for their own key (`ReceiverKey.Words`,
+`ReceiverKey.words()`), as do the snippets (`receiver.py words`, `receiver.mjs words`, `WebhookReceiver.Words`); the
+server and the phone compute the same, so the owner can compare them before the phone approves the key.
+
 ## Browser reader request signing (`vs1/reader-auth.json`)
 
 The key a browser reader signs each sealed read with, derived from its 32-byte secret, and the MAC of several requests,

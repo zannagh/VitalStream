@@ -32,7 +32,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "generate": "node scripts/generate-type-groups.mjs && node scripts/generate-openapi.mjs",
+    "generate": "node scripts/generate-type-groups.mjs && node scripts/generate-wordlist.mjs && node scripts/generate-openapi.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
     "test": "tsc -p tsconfig.test.json && node scripts/run-tests.mjs",

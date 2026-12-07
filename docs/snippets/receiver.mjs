@@ -118,6 +118,21 @@ export function keygen(path) {
   return raw(publicKey, "spki");
 }
 
+// The eight words of the public key whose private key is in `path`, as the phone shows them before approving this key
+// after the account's keys moved to it. `wordlist` is the EFF large wordlist (its dice numbers are skipped).
+export function words(path, wordlist) {
+  const listed = fs.readFileSync(wordlist, "utf8").split(/\s+/).filter((w) => w && !/^\d+$/.test(w));
+  const der = Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), Buffer.from(fs.readFileSync(path, "utf8").trim(), "base64")]);
+  const spki = crypto.createPublicKey(crypto.createPrivateKey({ key: der, format: "der", type: "pkcs8" }));
+  const fingerprint = crypto.createHash("sha256")
+    .update(canon("VS1", "fingerprint", "api-receiver", spki.export({ format: "der", type: "spki" }).subarray(-32)))
+    .digest();
+  return Array.from({ length: 8 }, (_, i) => listed[fingerprint.readUInt32BE(4 * i) % 7776]);
+}
+
 if (process.argv[2] === "keygen" && process.argv[3] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.log(keygen(process.argv[3]));
+}
+if (process.argv[2] === "words" && process.argv[4] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  console.log(words(process.argv[3], process.argv[4]).join(" "));
 }
