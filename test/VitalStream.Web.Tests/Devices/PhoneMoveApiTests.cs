@@ -219,7 +219,7 @@ public sealed class PhoneMoveApiTests
         context.KeyWraps.Add(new KeyWrap
         {
             Id = Guid.NewGuid(), UserId = userId, Kind = KeyWrapKind.Credential, Group = TypeGroup.Activity, GroupEpoch = 1,
-            CredentialId = credential.Id, KeyEpoch = 1, Kdf = "hkdf-sha256", Nonce = RandomNumberGenerator.GetBytes(24),
+            CredentialId = credential.Id, KeyEpoch = 1, Kdf = "{}", Nonce = RandomNumberGenerator.GetBytes(24),
             Ciphertext = RandomNumberGenerator.GetBytes(48),
         });
         await context.SaveChangesAsync();
