@@ -55,6 +55,7 @@ public static class UploadEndpoints
         {
             UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [])),
             UploadOutcome.ContextOff => Results.StatusCode(StatusCodes.Status423Locked),
+            UploadOutcome.SummariesRefused => Results.UnprocessableEntity(),
             UploadOutcome.NotAllowed => Results.StatusCode(StatusCodes.Status403Forbidden),
             UploadOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             UploadOutcome.Busy => RetryLater(http, StatusCodes.Status503ServiceUnavailable, BusyRetry),

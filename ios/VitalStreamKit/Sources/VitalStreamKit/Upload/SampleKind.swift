@@ -13,4 +13,6 @@ public enum SampleKind: String, Sendable, Codable {
     case location
     /// An opt-in device event: Wi-Fi connected or disconnected, charging started or stopped.
     case deviceEvent
+    /// One quantity type's hours of one UTC day, written by this app for long charts (`HourlySummaryPayload`).
+    case hourlySummary
 }

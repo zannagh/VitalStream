@@ -37,6 +37,9 @@ public struct SyncState: Equatable, Sendable, Codable {
     /// The server refused context data (the owner has it off on the web); none is sent before this time. Local only.
     public var contextPausedUntil: Date?
 
+    /// Per group, the first UTC day (its start in microseconds) whose hourly summary is not yet written. Local only.
+    public var summaryNext: [String: Int64]
+
     /// How long context data waits after the server refused it.
     public static let contextPause: TimeInterval = 6 * 3600
 
@@ -51,6 +54,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         rescanPending = false
         newTypes = []
         deferredSeries = []
+        summaryNext = [:]
     }
 
     /// A state written before scans were counted is scan 1; its `anchors` are not read.
@@ -70,6 +74,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         newTypes = try container.decodeIfPresent([String].self, forKey: .newTypes) ?? []
         deferredSeries = try container.decodeIfPresent([DeferredSeries].self, forKey: .deferredSeries) ?? []
         contextPausedUntil = try container.decodeIfPresent(Date.self, forKey: .contextPausedUntil)
+        summaryNext = try container.decodeIfPresent([String: Int64].self, forKey: .summaryNext) ?? [:]
     }
 
     /// Whether the anchors belong to an older scan and everything has to be read again.
@@ -134,6 +139,6 @@ public struct SyncState: Equatable, Sendable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil, nextGroup
-        case rescanPending, knownTypes, newTypes, deferredSeries, contextPausedUntil
+        case rescanPending, knownTypes, newTypes, deferredSeries, contextPausedUntil, summaryNext
     }
 }

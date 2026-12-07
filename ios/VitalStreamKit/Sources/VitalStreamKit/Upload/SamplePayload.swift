@@ -30,6 +30,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
     public var device: DeviceEventPayload?
     /// Filler that brings a series chunk to one fixed size, so its length says nothing about its points.
     public var pad: String?
+    /// A day's hours of one quantity type, for `kind == .hourlySummary`.
+    public var hourlySummary: HourlySummaryPayload?
 
     public init(
         kind: SampleKind,
@@ -47,7 +49,8 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         chunk: SeriesChunk? = nil,
         location: LocationPayload? = nil,
         device: DeviceEventPayload? = nil,
-        pad: String? = nil
+        pad: String? = nil,
+        hourlySummary: HourlySummaryPayload? = nil
     ) {
         self.kind = kind
         self.value = value
@@ -65,6 +68,7 @@ public struct SamplePayload: Equatable, Sendable, Codable {
         self.location = location
         self.device = device
         self.pad = pad
+        self.hourlySummary = hourlySummary
     }
 
     func encoded() throws -> Data {
