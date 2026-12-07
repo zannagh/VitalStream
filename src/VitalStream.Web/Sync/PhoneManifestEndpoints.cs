@@ -56,7 +56,7 @@ public static class PhoneManifestEndpoints
         if (vouched && head is not null)
         {
             var freshness = SyncFreshness.Sign(instance.QueueSigningKey, caller.UserId, head.Row.Signed, issuedAt);
-            return Results.Ok(new PhoneManifestView(head.Row.Signed, issuedAt, freshness));
+            return Results.Ok(new PhoneManifestView(head.Row.Signed, issuedAt, freshness, instance.QueueSigningPublicKey));
         }
 
         if (!vouched || !anchors.HoldsNoManifest(caller.UserId))
@@ -65,7 +65,7 @@ public static class PhoneManifestEndpoints
         }
 
         var signature = NoManifestStatement.Sign(instance.QueueSigningKey, caller.UserId, issuedAt);
-        return Results.Ok(new PhoneManifestView(null, issuedAt, signature));
+        return Results.Ok(new PhoneManifestView(null, issuedAt, signature, instance.QueueSigningPublicKey));
     }
 
     /// <summary>

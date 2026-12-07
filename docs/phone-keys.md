@@ -133,18 +133,28 @@ phone without a server time sign more future-dated manifests than one correction
 
 - **Sealed to this phone.** The file is sealed to a Secure Enclave key: `ephemeral P-256 public key (65) ‖ ChaCha20-Poly1305`,
   the key HKDF-SHA256 of the shared secret, salted with both public keys. The associated data names the account. The
-  Secure Enclave key is kept only in its wrapped form, in the same folder: no Keychain item, no prompt. That key file is
-  written once, only when it does not exist, under its own file lock, and never replaced.
+  Secure Enclave key is kept only in its wrapped form, in the slot folder itself (`slot.key`, the only place the app's
+  store takes it from), so the next slot write flushes it: no Keychain item, no prompt. That key file is written once,
+  only when it does not exist, under its own file lock, and never replaced.
 - **Lost, never new.** A copy on another phone, a backup restored to another phone, a file moved to another account or
   changed bytes do not open. The slot then counts as lost; only the recovery code helps. A missing file is lost too.
 - **A new account needs the server's word.** A slot for a new account starts only with proof that the server holds no
   manifest for the account (`NoServerManifest`). No HTTP status is that proof: 409 also answers a device-secret conflict.
-  The proof is the server's signed "no manifest" answer (below), verified against the pinned queue-signing key and the
-  phone's clock. The server check exists; the phone does not build the proof from it yet, so nothing starts a new
-  account's slot so far. The verifier also refuses a second genesis against a pin (shared vector "second genesis against
-  a pin"). The recovery path for a lost slot comes later.
+  The proof is the server's signed "no manifest" answer (below): the answer's queue-signing key must match the
+  fingerprint the phone pinned at pairing, and its statement must name the account the phone takes from its own pin or
+  pairing, within five minutes of the phone's clock. Its only constructor checks exactly that; nothing in the app calls it
+  yet. The verifier also refuses a second genesis against a pin (shared vector "second genesis against a pin"). The
+  recovery path for a lost slot comes later.
+- **After a reset: set aside, never dropped.** The phone never drops a slot on its own. With the signed "no manifest" and
+  the owner's "yes, this account was reset" (after Face ID, Touch ID or the passcode, at most 10 minutes old), the old
+  slot, readable or not, is renamed to `<slot>.<ms>-<id>.archived` and a new account's slot takes its place. Archived
+  files are kept and never read by the store.
+- **A key that never opens.** A key file or Secure Enclave key that fails while the phone is unlocked and its protected
+  data is available counts. After 3 such failures on 2 different days (UTC) the key, and every slot sealed to it, counts
+  as lost (`slotKeyLost`) and the app offers recovery. A key that opens clears the count (`slot.key.failures`, in the
+  slot folder).
 - **Retry, not lost.** A key file or Secure Enclave key that cannot be used now (before the first unlock after a
-  restart) throws `slotKeyUnavailable`, a folder that cannot be used now `slotStoreUnavailable`, and a key agreement that
+  restart) throws `slotKeyUnavailable`, until the rule above says it never will, a folder that cannot be used now `slotStoreUnavailable`, and a key agreement that
   fails its own error. None of them makes a new key or counts as lost. If only the folder's flush fails after a write,
   `writtenNotFlushed` says the new file is in place: signing again returns the stored bytes, after flushing the folder.
 - **Never back to new.** No change of a slot makes it a new account's again (`newAccountUnproven`).
@@ -219,15 +229,9 @@ instead of signing a correction no device would accept.
 
 ### Known limits
 
-- **A key file this Secure Enclave can never open** (a changed byte, another phone's file) gives `slotKeyUnavailable`
-  every time, so the app keeps retrying and never reaches "lost". It fails safe; the recovery work must end the loop.
-- **A key file kept outside the slot folder** relies on its own folder's flush. If that flush fails, the key is taken as
-  written, so after a power cut the key could be gone while slots sealed to it remain. Keep the key file in the slot
-  folder, whose next slot write flushes it; the recovery work must settle this.
-
-- **After an account reset, the old slot stays.** The server forgets the account's manifests and pin (see "Reset"
-  below), but the phone's slot for it remains (`slotExists`), and nothing removes it yet. The phone cannot sign for that
-  account until it archives the slot after its owner agrees, which comes with the recovery path.
+- **The app does not use the slot store yet.** Building the proof, setting a slot aside after a reset and the
+  never-opens rule exist in VitalStreamKit; the screens that ask the owner come with the move and recovery flows.
+- **A key that never opens leaves its file in place.** `slotKeyLost` says so; making a new key is part of recovery.
 - **A reset carried out before the anchor kept its counter** gets 503, never the signed "no manifest" answer: the anchor
   cannot tell it from a restored database. Such an account goes the recovery path.
 
@@ -319,11 +323,13 @@ An account the anchor has no entry for never gets the "no manifest" answer. The 
 first checks it, so a database writer could otherwise remove the manifest of an account not checked since the anchor
 file began.
 
-The "no manifest" answer is `{"manifest": null, "issuedAtMs": t, "signature": s}`, with `s` the queue-signing key's
+The "no manifest" answer is `{"manifest": null, "issuedAtMs": t, "signature": s, "queueSigningKey": k}`, with `s` the queue-signing key's
 Ed25519 signature over `canon("VS1", "no-manifest", 2, account, t)`. It is valid while `t` lies within five minutes of the
 verifier's clock, either way. A carried-out reset records, in the anchor, the counter of the manifest committed at that
 moment; any manifest proposed later, in either format, ends the answer. With a manifest, `signature` is the freshness
-statement `canon("VS1", "sync-fresh", account, SHA-256(manifest), t)`, as for server-made manifests.
+statement `canon("VS1", "sync-fresh", account, SHA-256(manifest), t)`, as for server-made manifests. Both answers carry
+`queueSigningKey`, the key's public key, for a phone that pinned only its fingerprint at pairing and checks it against
+that before the signature.
 
 ### `POST`: phone-signed manifests
 

@@ -77,12 +77,20 @@ public sealed partial class ManifestAnchors
         }
     }
 
-    /// <summary>Records that a proposed phone-signed manifest is committed.</summary>
+    /// <summary>
+    /// Records that a proposed phone-signed manifest is committed; only while it is still proposed. A confirmation that
+    /// arrives after a reset forgot the chain (or after the head moved past it) changes nothing, so it can never bring back
+    /// a head whose rows the reset deleted, which would hold the account at 503.
+    /// </summary>
     public void ConfirmPhone(Guid userId, PhoneAnchor confirmed)
     {
+        ArgumentNullException.ThrowIfNull(confirmed);
         lock (gate)
         {
-            Store(userId, PromotedPhone(Copy(Load().GetValueOrDefault(userId)), confirmed));
+            if (Load().GetValueOrDefault(userId) is { } entry && entry.PhonePending.Any(p => SamePhone(p, confirmed)))
+            {
+                Store(userId, PromotedPhone(Copy(entry), confirmed));
+            }
         }
     }
 
