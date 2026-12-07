@@ -81,13 +81,15 @@ internal static class PhoneMoveFlows
     {
         var old = ManifestSigner.Decode(oldManifest);
         var identitySeed = RandomNumberGenerator.GetBytes(32);
+        var uploadSeed = RandomNumberGenerator.GetBytes(32);
         using var identity = SigningKeys.FromSeed(identitySeed);
+        using var upload = SigningKeys.FromSeed(uploadSeed);
         using var previous = SigningKeys.FromSeed(oldSeed);
         var groups = old.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, NewX25519())).ToList();
         var manifest = new PhoneManifest(
             userId, old.KeyEpoch + 1, old.Counter + 1, atMs, SHA256.HashData(oldManifest), KeyChange.Handover,
             SigningKeys.PublicKeyBytes(identity), [], [], phoneId,
-            [new ManifestPhone(phoneId, NewX25519(), SigningKeys.PublicKeyBytes(SigningKeys.Create()))], groups, []);
+            [new ManifestPhone(phoneId, NewX25519(), SigningKeys.PublicKeyBytes(upload))], groups, []);
         var signed = PhoneManifestSigner.Sign(manifest, identity, previous);
         var seals = groups.Select(g => Seal(g.Group, g.GroupEpoch, g.PublicKey))
             .Prepend(Seal("identity", 0, SigningKeys.PublicKeyBytes(identity)))
@@ -98,7 +100,7 @@ internal static class PhoneMoveFlows
             @sealed = RandomNumberGenerator.GetBytes(80),
             verifier = RandomNumberGenerator.GetBytes(32),
         };
-        return new MovedChange2(new { moveId, manifest = signed, seals, recovery }, signed, manifest, identitySeed);
+        return new MovedChange2(new { moveId, manifest = signed, seals, recovery }, signed, manifest, identitySeed, uploadSeed);
     }
 
     public static async Task<(byte[] Manifest, long Counter)> ServerManifestAsync(IdentityHost host, Guid userId)

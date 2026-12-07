@@ -1498,7 +1498,9 @@ export interface components {
          *         that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.
          *         `locationEvents` (visit, move, track, workout) and `collectMinutes` say which location records it sends;
          *         null and 0 without the location group. `waitingFor` is `context-unconfirmed` while an active webhook with the
-         *         location or device group sends no records because the server cannot confirm context data; else null.
+         *         location or device group sends no records because the server cannot confirm context data; else null. `pausedFor`
+         *         (`move` or `key-change`) and `pausedAt` while it waits for the phone's re-approval: it keeps what comes
+         *         for 7 days from then, and stops after.
          */
         WebhookView: {
             /** Format: uuid */
@@ -1525,6 +1527,9 @@ export interface components {
              */
             collectMinutes: number;
             waitingFor?: string | null;
+            /** Format: date-time */
+            pausedAt?: string | null;
+            pausedFor?: string | null;
         };
         /**
          * @description The calling credential: its id, name, scopes and expiry, and the groups whose current key its secret actually opens

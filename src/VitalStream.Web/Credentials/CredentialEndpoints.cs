@@ -52,7 +52,9 @@ public static class CredentialEndpoints
             c.RevokedAt,
             c.RevokedForCause,
             c.RevokedAt == null && c.KeyEpoch != epoch,
-            c.RevokedAt == null && !integrity.Verify(c))).ToList();
+            c.RevokedAt == null && !integrity.Verify(c),
+            c.PausedAt,
+            CredentialView.NameOf(c.PauseReason))).ToList();
         return Results.Ok(rows);
     }
 
