@@ -20,6 +20,7 @@ using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.PhoneMoves;
+using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
@@ -164,6 +165,9 @@ public static class AuthenticationSetup
         services.AddScoped<CredentialGrantIntake>();
         services.AddScoped<CredentialGrantAccess>();
         services.AddScoped<CredentialGrantList>();
+        services.AddScoped<RecoveryDevices>();
+        services.AddScoped<RecoverySeals>();
+        services.AddScoped<PhoneKeysFreeze>();
         services.AddScoped<BrowserReaderGrants>();
         services.AddScoped<BrowserReaderAccess>();
         services.AddScoped<PhoneKeyedAccount>();

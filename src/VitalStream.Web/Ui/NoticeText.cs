@@ -43,6 +43,8 @@ public static class NoticeText
         [NoticeKind.WebhookDeletionUnclear] = "A webhook was removed, but its keys could not be told for certain, so one may still be live. Someone may have changed the database: replace all your keys.",
         [NoticeKind.BrowserReaderAdded] = "Your phone approved a browser to read your data. The Devices page lists it.",
         [NoticeKind.BrowserReaderStopped] = "A browser reader was stopped from the web. Confirm the removal on your phone.",
+        [NoticeKind.RecoveryDeviceAdded] = "A device signed in with your passkey to recover your keys with the recovery code. If that was not you, freeze the phone keys on the Security page and remove the passkey.",
+        [NoticeKind.PhoneKeysFrozen] = "Changes of your phone and its keys are frozen for 72 hours. Only a recovery with the recovery code can go through meanwhile.",
         [NoticeKind.AppleLinked] = "An Apple account was linked. It can now be used to sign in.",
         [NoticeKind.SignInMethodsTaggedAtUpgrade] = "An update marked your existing passkeys and Apple link as trusted. Check that you recognise every one of them.",
         [NoticeKind.WriteUnverified] = "A phone reported an API write as done, but the written sample has not come back from the phone for a day.",

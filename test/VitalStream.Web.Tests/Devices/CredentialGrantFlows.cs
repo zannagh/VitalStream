@@ -89,7 +89,7 @@ internal static class CredentialGrantFlows
     /// Sends a change 3 at <paramref name="counter"/> after <paramref name="previous"/>: a new identity key at the next key
     /// epoch, co-signed by the pinned phone's upload key, as a routine rotation is.
     /// </summary>
-    public static async Task RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
+    public static async Task<HttpStatusCode> RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
     {
         var manifest = moved.Change2.Manifest;
         using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
@@ -110,7 +110,7 @@ internal static class CredentialGrantFlows
         var coSignature = SigningKeys.Algorithm.Sign(upload, PhoneManifestVerifier.CoSignMessage(body));
         byte[][] manifests = [new CanonicalWriter().Add(body).Add(signature).Add(coSignature).ToArray()];
         using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
-        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+        return sent.StatusCode;
     }
 
     /// <summary>Sends the change 0 after the change 2, listing <paramref name="grants"/>.</summary>

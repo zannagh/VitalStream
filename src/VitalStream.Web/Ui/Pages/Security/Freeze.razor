@@ -1,0 +1,55 @@
+@page "/security/freeze"
+@using VitalStream.Authentication.BrowserReaders
+@using VitalStream.Authentication.PhoneRecovery
+@inject RequestUser Viewer
+@inject PhoneKeyedAccount PhoneKeyed
+@inject PhoneKeysFreeze Freezer
+@inject ManifestAnchors Anchors
+@inject TimeProvider Time
+
+<PageTitle>Freeze the phone keys · VitalStream</PageTitle>
+
+<h1>Freeze the phone keys</h1>
+@if (!phoneKeyed)
+{
+    <p>Your keys are on this server, not on a phone: there is nothing to freeze.</p>
+    return;
+}
+
+<Alert Text="@error" />
+<p>
+    If your phone was stolen, or someone may know its passcode, freeze the phone keys. For 72 hours nobody can move them to
+    another phone or replace the identity key, not even from your phone. Recovering with your recovery code is the one
+    change that will still go through, once recovery exists. Freezing again later makes it last longer.
+</p>
+@if (frozenUntil is { } until)
+{
+    <p><strong>Frozen until <Moment At="until" />.</strong></p>
+}
+<form method="post" @formname="freeze-phone-keys" @onsubmit="FreezeAsync">
+    <AntiforgeryToken />
+    <button type="submit" class="primary danger">Freeze for 72 hours</button>
+</form>
+
+@code {
+    private bool phoneKeyed;
+    private DateTimeOffset? frozenUntil;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        phoneKeyed = await PhoneKeyed.IsAsync();
+        frozenUntil = Viewer.UserId is { } userId ? Anchors.PhoneFrozenUntil(userId, Time.GetUtcNow()) : null;
+    }
+
+    private async Task FreezeAsync()
+    {
+        if (Viewer.UserId is not { } userId || !RecoveryDevicePolicy.IsFresh(Viewer.SignedInAt, Time.GetUtcNow()))
+        {
+            error = CommonMessages.FreshSignIn;
+            return;
+        }
+
+        frozenUntil = await Freezer.FreezeAsync(userId, CancellationToken.None);
+    }
+}

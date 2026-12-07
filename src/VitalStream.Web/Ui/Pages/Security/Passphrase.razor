@@ -5,6 +5,7 @@
 @inject KdfQueue Queue
 @inject PageActions Actions
 @inject NavigationManager Navigation
+@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject Microsoft.Extensions.Options.IOptions<VitalStream.Authentication.PhoneMoves.PhoneMoveOptions> PhoneMoves
 
 <PageTitle>Security · VitalStream</PageTitle>
@@ -22,6 +23,10 @@
     @if (Viewer.UserId is { } moving && PhoneMoves.Value.Allows(moving))
     {
         <li><a href="/security/move">Move the keys to your phone</a>, so only your phone holds them (test accounts)</li>
+    }
+    @if (phoneKeyed)
+    {
+        <li><a href="/security/freeze">Freeze the phone keys</a> if your phone was stolen</li>
     }
     <li><a href="/security/export">Export your data</a>, encrypted, to open with your recovery code</li>
     <li><a href="/security/delete">Delete the account</a> and everything stored for it</li>
@@ -52,8 +57,13 @@
     [SupplyParameterFromForm(Name = "Choice", FormName = "change-passphrase")]
     private NewPassphraseForm? Choice { get; set; }
 
-    protected override void OnInitialized() =>
+    private bool phoneKeyed;
+
+    protected override async Task OnInitializedAsync()
+    {
         offer = PageOutcome.From(KeyLifecycleEndpoints.Offer(Http, Viewer, Offers)).Value as PassphraseOfferView;
+        phoneKeyed = await PhoneKeyed.IsAsync();
+    }
 
     private async Task ChangeAsync()
     {

@@ -28,6 +28,9 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
     /// <summary>New manifests an account may add in any 24 hours.</summary>
     public const int MaxPerDay = 32;
 
+    /// <summary>The refusal while the owner froze the phone keys.</summary>
+    public const string FrozenReason = "Frozen";
+
     public async Task<PhoneIntakeResult> AcceptAsync(Guid userId, IReadOnlyList<byte[]>? manifests, CancellationToken cancellationToken)
     {
         if (manifests is null || manifests.Count is 0 or > MaxPerRequest || manifests.Any(m => m is null))
@@ -74,6 +77,14 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         try
         {
             var (added, pin) = PhoneManifestChain.Apply(userId, head?.Pin, manifests, stored, now);
+
+            // While the owner froze the phone keys, nothing that changes the identity key or the phone is taken here.
+            if (anchors.PhoneFrozenUntil(userId, now) is not null && head is not null && pin is not null
+                && (!pin.IdentityPublicKey.AsSpan().SequenceEqual(head.Pin.IdentityPublicKey) || pin.Phone.PhoneId != head.Pin.Phone.PhoneId))
+            {
+                return PhoneIntakeResult.Refused(FrozenReason);
+            }
+
             return added.Count == 0
                 ? Head(head!.Pin)
                 : await StoreAsync(context, transaction, user, head, added, pin!, now, cancellationToken);

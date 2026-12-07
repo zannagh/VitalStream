@@ -33,6 +33,25 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
+    /// <summary>Records a recovery device. Call before its row commits; a failure stops the commit.</summary>
+    public void GrantRecovery(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
+    {
+        var grant = new DeviceGrant { UserId = userId, KeyHash = SHA256.HashData(publicKey), GrantedAt = time.GetUtcNow(), Recovery = true };
+        lock (gate)
+        {
+            Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = grant });
+        }
+    }
+
+    /// <summary>Whether the device is recorded for this account as a recovery device.</summary>
+    public bool IsRecovery(Guid deviceId, Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && grant.Recovery;
+        }
+    }
+
     /// <summary>Removes the phone of <paramref name="userId"/>, if recorded. Call before its unpairing commits.</summary>
     public void Withdraw(Guid deviceId, Guid userId)
     {
@@ -189,12 +208,13 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
-    /// <summary>Whether the phone is recorded for this account with exactly this key and not suspended.</summary>
+    /// <summary>Whether the phone is recorded for this account with exactly this key, not suspended, and no recovery device.</summary>
     public bool Allows(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
     {
         lock (gate)
         {
-            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && !grant.Suspended && Matches(grant, publicKey);
+            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && !grant.Suspended && !grant.Recovery
+                && Matches(grant, publicKey);
         }
     }
 
@@ -217,6 +237,7 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         Suspended = suspended,
         GrantedAt = grant.GrantedAt,
         UnpairPending = grant.UnpairPending,
+        Recovery = grant.Recovery,
         PushTokenHash = replaceToken ? pushTokenHash : grant.PushTokenHash,
     };
 
