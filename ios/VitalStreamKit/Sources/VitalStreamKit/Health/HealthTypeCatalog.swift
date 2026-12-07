@@ -20,9 +20,10 @@ public enum HealthTypeCatalog {
         }
     }()
 
-    /// The names this system has no HealthKit type for; they are not read. Context types are not HealthKit types at all.
+    /// The names this system has no HealthKit type for; they are not read. Context and summary types are not HealthKit types
+    /// at all.
     public static func unsupported(in names: [String] = VS1TypeGroups.types) -> [String] {
-        names.filter { !ContextEvent.isContextType($0) && sampleType(named: $0) == nil }.sorted()
+        names.filter { !ContextEvent.isContextType($0) && !HourlySummaryType.isSummaryType($0) && sampleType(named: $0) == nil }.sorted()
     }
 
     /// Groups that stay off until the owner turns them on in Settings: workout routes show where the owner was.

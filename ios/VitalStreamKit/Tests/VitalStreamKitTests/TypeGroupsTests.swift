@@ -10,6 +10,17 @@ struct TypeGroupsTests {
         #expect(bundled == server)
     }
 
+    /// One summary type per group with quantity types, in that group; none is a HealthKit type the app would read.
+    @Test func eachGroupWithQuantitiesHasOneSummaryType() {
+        let quantityGroups = Set(VS1TypeGroups.types.filter { $0.hasPrefix("HKQuantityTypeIdentifier") }.compactMap(VS1TypeGroups.group(of:)))
+        #expect(Set(HourlySummaryType.types.compactMap(VS1TypeGroups.group(of:))) == quantityGroups)
+        #expect(HourlySummaryType.types.count == quantityGroups.count)
+        #expect(HourlySummaryType.of(group: "vitals") == "VitalStreamSummaryVitals")
+        #expect(HourlySummaryType.of(group: "routes") == nil)
+        #expect(HealthTypeCatalog.unsupported(in: HourlySummaryType.types).isEmpty)
+        #expect(HourlySummaryType.types.allSatisfy { HealthTypeCatalog.readable[$0] == nil })
+    }
+
     private static let symptoms = [
         "AbdominalCramps", "Acne", "AppetiteChanges", "BladderIncontinence", "Bloating", "BreastPain",
         "ChestTightnessOrPain", "Chills", "Constipation", "Coughing", "Diarrhea", "Dizziness", "DrySkin", "Fainting",
