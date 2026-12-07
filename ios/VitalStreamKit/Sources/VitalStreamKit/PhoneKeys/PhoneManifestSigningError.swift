@@ -31,9 +31,14 @@ enum PhoneManifestSigningError: Error, Equatable {
     case slotExists
     /// A new account needs the server's answer that it holds no manifest for it (`NoServerManifest`).
     case newAccountUnproven
+    /// Setting an old slot aside needs the owner's fresh "yes, this account was reset" (`OwnerResetConfirmation`).
+    case resetUnconfirmed
     /// The phone's slot key cannot be read now, for example before the first unlock after a restart. Try again later: the
     /// slot is not lost.
     case slotKeyUnavailable
+    /// The slot key failed to open again and again while the phone was unlocked, on more than one day (`SlotKeyFailures`):
+    /// it never will. Every slot sealed to it counts as lost; only the recovery code helps.
+    case slotKeyLost
     /// The slot folder cannot be used now, for example before the first unlock. Try again later: nothing changed.
     case slotStoreUnavailable
     /// The new slot or key file is in place, but the folder could not be flushed to the drive. Signing again returns the
