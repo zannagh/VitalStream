@@ -5,8 +5,8 @@ namespace VitalStream.Core.Entities;
 
 /// <summary>
 /// The phone's re-approval of an API reader or webhook key after the move to phone keys (docs/phone-keys.md): the signed
-/// credential grant, listed in a phone manifest, whose wraps are the credential's <see cref="KeyWrap"/> rows at
-/// <see cref="KeyEpoch"/>. One per credential; a new approval replaces it.
+/// credential grant, listed in a phone manifest, with its <see cref="CredentialGrantWrap"/> rows at <see cref="KeyEpoch"/>.
+/// One per credential; a new approval replaces it.
 /// </summary>
 public sealed class CredentialGrantRow
 {

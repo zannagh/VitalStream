@@ -11,6 +11,7 @@ using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
@@ -73,11 +74,15 @@ public sealed class CredentialGrantTests
             Assert.Equal(["vitals"], await scope.ServiceProvider.GetRequiredService<CredentialKeyring>().ReadableGroupsAsync(reader, CancellationToken.None));
         }
 
-        // The wrap is under the phone manifest's key epoch, which the client is given to open it.
-        var wrap = Assert.Single(await CredentialFlows.WrapsAsync(host, moved.UserId, moved.ReaderId));
-        Assert.Equal(moved.Change2.Manifest.KeyEpoch, wrap.KeyEpoch);
-        using (ReceiverKey.Shared.Open(wrap))
+        // The wrap opens under the phone manifest's key epoch, which sealed reads give the client.
+        await using (var context = host.Contexts.For(moved.UserId))
         {
+            var grant = await context.CredentialGrants.AsNoTracking().SingleAsync(g => g.CredentialId == moved.ReaderId);
+            var wrap = await context.CredentialGrantWraps.AsNoTracking().SingleAsync(w => w.GrantId == grant.Id);
+            Assert.Equal(moved.Change2.Manifest.KeyEpoch, grant.KeyEpoch);
+            var header = new WrapHeader(moved.UserId, wrap.Id, grant.KeyEpoch);
+            using var opened = ReceiverKey.Shared.Open(header, moved.ReaderId, "vitals", wrap.GroupEpoch, wrap.Enc, wrap.Ciphertext);
+            Assert.Empty(await context.KeyWraps.Where(w => w.CredentialId == moved.ReaderId).ToListAsync());
         }
 
         Assert.Equal(HttpStatusCode.OK, (await PostAsync(moved, Upload(moved, moved.HookCredentialId, hookGrant))).StatusCode);

@@ -12,7 +12,7 @@ using VitalStream.Core.Data;
 namespace VitalStream.Core.Migrations
 {
     [DbContext(typeof(VitalStreamDbContext))]
-    [Migration("20261207104646_CredentialGrants")]
+    [Migration("20261207111601_CredentialGrants")]
     partial class CredentialGrants
     {
         /// <inheritdoc />
@@ -358,6 +358,50 @@ namespace VitalStream.Core.Migrations
                         .IsUnique();
 
                     b.ToTable("credential_grants", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.CredentialGrantWrap", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("Ciphertext")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("ciphertext");
+
+                    b.Property<byte[]>("Enc")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("enc");
+
+                    b.Property<Guid>("GrantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("grant_id");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("group");
+
+                    b.Property<long>("GroupEpoch")
+                        .HasColumnType("bigint")
+                        .HasColumnName("group_epoch");
+
+                    b.Property<Guid>("UserId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "GrantId");
+
+                    b.ToTable("credential_grant_wraps", (string)null);
 
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
@@ -1576,6 +1620,22 @@ namespace VitalStream.Core.Migrations
                     b.HasOne("VitalStream.Core.Entities.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.CredentialGrantWrap", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VitalStream.Core.Entities.CredentialGrantRow", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "GrantId")
+                        .HasPrincipalKey("UserId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
