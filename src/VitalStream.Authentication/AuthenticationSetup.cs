@@ -168,6 +168,10 @@ public static class AuthenticationSetup
         services.AddScoped<RecoveryDevices>();
         services.AddScoped<RecoverySeals>();
         services.AddScoped<PhoneKeysFreeze>();
+        services.AddScoped<PhoneRecoveries>();
+        services.AddScoped<RecoveryCarryOut>();
+        services.AddSingleton<RecoveryWorker>();
+        services.AddHostedService(provider => provider.GetRequiredService<RecoveryWorker>());
         services.AddScoped<BrowserReaderGrants>();
         services.AddScoped<BrowserReaderAccess>();
         services.AddScoped<PhoneKeyedAccount>();

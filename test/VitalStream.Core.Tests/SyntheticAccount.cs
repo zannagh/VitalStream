@@ -69,6 +69,7 @@ public sealed class SyntheticAccount
         context.AddRange(grant, NewBrowserGrantWrap(grant.Id), NewBrowserReaderRequest());
         var credentialGrant = NewCredentialGrant();
         context.AddRange(credentialGrant, NewCredentialGrantWrap(credentialGrant.Id));
+        context.Add(new PhoneRecoveryRow { UserId = User.Id, DeviceId = Device.Id, ManifestHash = Bytes(), Request = Bytes(), RequestedAt = Now });
         await context.SaveChangesAsync();
     }
 

@@ -7,7 +7,6 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using NSec.Cryptography;
 using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
@@ -79,13 +78,5 @@ public sealed class PhoneRecoveryTests
         Assert.Equal(HttpStatusCode.Forbidden, (await moved.Browser.PostAsync("/account/phone-keys/freeze", new { })).StatusCode);
     }
 
-    private static object Body(byte[] secret)
-    {
-        using var key = Key.Create(KeyAgreementAlgorithm.X25519);
-        return new
-        {
-            publicKey = key.PublicKey.Export(KeyBlobFormat.RawPublicKey), secretHash = SHA256.HashData(secret),
-            model = "SyntheticPhone2,1", osVersion = "0.0",
-        };
-    }
+    private static object Body(byte[] secret) => RecoveryFlows.Body(secret);
 }

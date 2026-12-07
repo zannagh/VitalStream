@@ -21,7 +21,35 @@ public static class PhoneRecoveryEndpoints
         account.MapPost("/phone-keys/freeze", FreezeAsync);
     }
 
-    public static void MapPhoneRecoveryDevice(this RouteGroupBuilder device) => device.MapGet("/recovery", SealAsync);
+    public static void MapPhoneRecoveryDevice(this RouteGroupBuilder device)
+    {
+        device.MapGet("/recovery", SealAsync);
+        device.MapPost("/recovery", RequestAsync);
+        device.MapDelete("/recovery", CancelAsync);
+    }
+
+    /// <summary>
+    /// The recovery device's change 4 with the code's proof: 200 with <c>dueAt</c> (also for the same request again); 409
+    /// with the reason, nothing stored; 404 while the server holds the keys; 503 when the anchor vouches for nothing.
+    /// </summary>
+    private static async Task<IResult> RequestAsync(
+        RecoveryRequest? body, DeviceCaller caller, PhoneRecoveries recoveries, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var result = await recoveries.RequestAsync(caller.UserId, caller.DeviceId, body, cancellationToken);
+        return result.Outcome switch
+        {
+            RecoveryOutcome.Waiting => Results.Ok(new { dueAt = result.DueAt }),
+            RecoveryOutcome.Refused => Results.Json(new { reason = result.Reason }, statusCode: StatusCodes.Status409Conflict),
+            RecoveryOutcome.NotPhoneAccount => Results.NotFound(),
+            RecoveryOutcome.Unavailable => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+            _ => Results.BadRequest(),
+        };
+    }
+
+    /// <summary>Cancels the waiting recovery, from the old phone or the recovery device itself: 204, or 404 when none waits.</summary>
+    private static async Task<IResult> CancelAsync(DeviceCaller caller, PhoneRecoveries recoveries, CancellationToken cancellationToken) =>
+        await recoveries.CancelAsync(caller.UserId, cancellationToken) ? Results.NoContent() : Results.NotFound();
 
     private static async Task<IResult> AddDeviceAsync(
         RecoveryDeviceRequest? body, RequestUser user, RecoveryDevices devices, TimeProvider time, HttpContext http, CancellationToken cancellationToken)
