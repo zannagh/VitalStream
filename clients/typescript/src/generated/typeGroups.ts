@@ -202,6 +202,12 @@ export const TYPE_GROUPS: Readonly<Record<string, string>> = Object.freeze({
   "VitalStreamContextVisit": "location",
   "VitalStreamContextWifi": "device",
   "VitalStreamContextWorkout": "location",
+  "VitalStreamSummaryActivity": "activity",
+  "VitalStreamSummaryBody": "body",
+  "VitalStreamSummaryNutrition": "nutrition",
+  "VitalStreamSummaryReproductive": "reproductive",
+  "VitalStreamSummarySleep": "sleep",
+  "VitalStreamSummaryVitals": "vitals",
 });
 
 /** Every key group, also those that no type belongs to yet. */

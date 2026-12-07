@@ -52,6 +52,11 @@ export function notes(series, outside = 0) {
     result.push(runningNote(series));
   }
 
+  if (series.summaryBeforeUs !== null && series.summaryBeforeUs !== undefined && series.summaryBeforeUs > (series.fromUs ?? -Infinity)) {
+    result.push(`Before ${timeText(series.summaryBeforeUs)} UTC the chart is drawn from your phone's hourly summaries. `
+      + "A day is summed up once it is two days old; data that reached your phone after that is not in it. Zoom in to 31 days or less to see the samples.");
+  }
+
   if (outside > 0) {
     result.push("Some values lie outside the value scale. Double click the value axis, or reset, to fit them.");
   }

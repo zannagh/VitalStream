@@ -32,6 +32,8 @@ export interface SeriesAnswer {
   limit: null;
   coveredFromUs: null;
   startedBefore: number;
+  /** Where the phone's hourly summaries end and raw samples begin, for a range longer than 31 days (summary.ts). */
+  summaryBeforeUs?: number;
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });

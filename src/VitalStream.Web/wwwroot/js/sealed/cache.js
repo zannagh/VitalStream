@@ -26,6 +26,8 @@ export function cacheSetting(ui, reader) {
     }
     ui.cacheOn.disabled = false;
     if (status !== 204) ui.cacheOn.checked = !on;
-    ui.cacheStatus.textContent = status === 204 ? (on ? CACHE_MESSAGES.on : CACHE_MESSAGES.off) : status === 403 ? CACHE_MESSAGES.stale : CACHE_MESSAGES.failed;
+    // 401: the session ended; 403: the sign-in is older than 12 hours. Either way a new sign-in lets the owner change it.
+    const signIn = status === 401 || status === 403;
+    ui.cacheStatus.textContent = status === 204 ? (on ? CACHE_MESSAGES.on : CACHE_MESSAGES.off) : signIn ? CACHE_MESSAGES.stale : CACHE_MESSAGES.failed;
   });
 }

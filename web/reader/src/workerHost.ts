@@ -4,8 +4,9 @@
 import type { FromWorker, ToWorker } from "./protocol.js";
 import { IDLE_MS } from "./protocol.js";
 import { ReaderSession } from "./readerSession.js";
-import { buildSeries, entryOf, type SeriesEntry } from "./series.js";
 import type { ReaderStore } from "./readerStore.js";
+import { buildSeries, entryOf, type SeriesEntry } from "./series.js";
+import { buildSummarySeries, type SummaryEntry, summaryEntryOf } from "./summary.js";
 
 export interface WorkerEnv {
   subtle: SubtleCrypto;
@@ -22,7 +23,7 @@ export class WorkerHost {
   #timer: unknown = null;
   // What each chart read's pages gave so far, by the read's id: numbers and reasons only, not the records. A read the page
   // gave up (another type or range) is dropped and never mixes into another.
-  readonly #series = new Map<number, SeriesEntry[]>();
+  readonly #series = new Map<number, (SeriesEntry | SummaryEntry)[]>();
 
   constructor(private readonly env: WorkerEnv) {}
 
@@ -40,8 +41,10 @@ export class WorkerHost {
       if (message.op === "seriesPage") {
         const entries = this.#series.get(message.read) ?? [];
         this.#series.set(message.read, entries);
+        // A page of the phone's summaries keeps only the charted type's hours; any other page its numbers.
+        const of = message.summaryOf;
         for (const record of await this.#page(message.page)) {
-          const entry = entryOf(record);
+          const entry = of === undefined ? entryOf(record) : summaryEntryOf(record, of);
           if (entry) entries.push(entry);
         }
         this.#touch();
@@ -49,7 +52,10 @@ export class WorkerHost {
         return;
       }
       if (message.op === "seriesEnd") {
-        const series = buildSeries(this.#series.get(message.read) ?? [], message.query);
+        const entries = this.#series.get(message.read) ?? [];
+        const series = message.summaryBeforeUs === undefined
+          ? buildSeries(entries.filter((e): e is SeriesEntry => e.kind !== "summary"), message.query)
+          : buildSummarySeries(entries, message.query, message.summaryBeforeUs);
         this.#series.delete(message.read);
         this.#touch();
         this.env.post({ id: message.id, ok: true, records: [], series });

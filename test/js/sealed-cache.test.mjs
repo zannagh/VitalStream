@@ -8,7 +8,7 @@ const parts = () => ({ cache: Object.assign(new FakeElement("details"), { hidden
 
 test("the setting shows the reader's state and saves a change; a refused change is put back and said why", async () => {
   const ui = parts();
-  const answers = [204, 403, 500];
+  const answers = [204, 403, 500, 401];
   const asked = [];
   const reader = { cacheOn: false, async setCache(on) { asked.push(on); return answers.shift(); } };
   cacheSetting(ui, reader);
@@ -24,7 +24,9 @@ test("the setting shows the reader's state and saves a change; a refused change 
   assert.deepEqual([ui.cacheOn.checked, ui.cacheStatus.textContent], [true, CACHE_MESSAGES.stale]);
   await change(false);
   assert.deepEqual([ui.cacheOn.checked, ui.cacheStatus.textContent], [true, CACHE_MESSAGES.failed]);
-  assert.deepEqual(asked, [true, false, false]);
+  await change(false);
+  assert.deepEqual([ui.cacheOn.checked, ui.cacheStatus.textContent], [true, CACHE_MESSAGES.stale]);
+  assert.deepEqual(asked, [true, false, false, false]);
 });
 
 test("a page without the setting's parts is left alone", () => {
