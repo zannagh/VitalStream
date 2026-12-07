@@ -46,17 +46,17 @@ public struct BrowserReaderOffer: Equatable, Sendable {
     }
 
     // An https origin: scheme, host and perhaps a port; nothing else.
-    private static func isOrigin(_ text: String) -> Bool {
+    static func isOrigin(_ text: String) -> Bool {
         guard let parts = URLComponents(string: text), parts.scheme == "https", let host = parts.host, !host.isEmpty else { return false }
         return parts.path.isEmpty && parts.query == nil && parts.fragment == nil && parts.user == nil && parts.password == nil
     }
 
-    private static func uuid(_ text: String) -> UUID? {
+    static func uuid(_ text: String) -> UUID? {
         UUID(uuidString: text).flatMap { $0.uuidString.lowercased() == text ? $0 : nil }
     }
 
     // Base64url without padding, in its one encoding.
-    private static func base64URL(_ text: String) -> Data? {
+    static func base64URL(_ text: String) -> Data? {
         guard text.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
         var standard = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         standard += String(repeating: "=", count: (4 - standard.count % 4) % 4)

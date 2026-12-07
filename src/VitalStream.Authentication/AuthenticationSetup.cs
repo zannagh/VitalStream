@@ -156,6 +156,7 @@ public static class AuthenticationSetup
         services.AddScoped<PhoneMoveStart>();
         services.AddScoped<PhoneMoveHandoff>();
         services.AddScoped<PhoneMoveSwitch>();
+        services.AddScoped<PhoneMoveTestRead>();
         services.AddScoped<BrowserReaderRequests>();
         services.AddScoped<BrowserGrantIntake>();
         services.AddScoped<BrowserReaderGrants>();

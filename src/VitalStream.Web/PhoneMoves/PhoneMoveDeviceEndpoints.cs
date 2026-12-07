@@ -19,6 +19,23 @@ public static class PhoneMoveDeviceEndpoints
     {
         device.MapPost("/phone-move/handoff", HandOffAsync);
         device.MapPost("/phone-move/complete", CompleteAsync);
+        device.MapGet("/phone-move/samples", SamplesAsync);
+    }
+
+    /// <summary>
+    /// The test read: one stored record per listed group and epoch, sealed, for the phone the keys were handed to. 404
+    /// when no such move waits.
+    /// </summary>
+    private static async Task<IResult> SamplesAsync(
+        Guid moveId,
+        DeviceCaller caller,
+        PhoneMoveTestRead testRead,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var records = await testRead.ReadAsync(caller.UserId, caller.DeviceId, moveId, cancellationToken);
+        return records is null ? Results.NotFound() : Results.Ok(new { records });
     }
 
     private static async Task<IResult> HandOffAsync(
