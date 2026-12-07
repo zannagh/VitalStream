@@ -50,8 +50,13 @@ struct PhoneRootKeyStore: Sendable {
 
     /// Stores RK, the move's seals and the phone's own keys for the account; written whole, the old file replaced.
     func store(_ plan: PhoneMovePlan) throws {
-        let rootKey = plan.keys.rootKey.withUnsafeBytes { Data($0) }
-        let own = plan.keys.sealing.rawRepresentation + plan.keys.upload.rawRepresentation
+        // The plain copies made here are wiped when done; CryptoKit's own keys wipe themselves.
+        var rootKey = plan.keys.rootKey.withUnsafeBytes { Data($0) }
+        var own = plan.keys.sealing.rawRepresentation + plan.keys.upload.rawRepresentation
+        defer {
+            rootKey.resetBytes(in: 0..<rootKey.count)
+            own.resetBytes(in: 0..<own.count)
+        }
         let file = PhoneKeyFile(
             keyEpoch: plan.manifest.keyEpoch,
             sealedRootKey: try sealer.seal(rootKey, context: try Self.context(plan.userId, plan.manifest.keyEpoch)),
@@ -68,7 +73,11 @@ struct PhoneRootKeyStore: Sendable {
             throw PhoneManifestSigningError.noSlot
         }
         let file = try JSONDecoder().decode(PhoneKeyFile.self, from: data)
-        return SymmetricKey(data: try opener.open(file.sealedRootKey, context: try Self.context(userId, file.keyEpoch)))
+        var plain = try opener.open(file.sealedRootKey, context: try Self.context(userId, file.keyEpoch))
+        defer {
+            plain.resetBytes(in: 0..<plain.count)
+        }
+        return SymmetricKey(data: plain)
     }
 
     private func name(_ userId: UUID) -> String {

@@ -11,12 +11,19 @@ namespace VitalStream.Web.Tests.Ui;
 public sealed class MovePageTests
 {
     [PostgresFact]
-    public async Task MovePage_ShowsTheQrOnlyForTheTypedWords_AndCancels()
+    public async Task MovePage_OnlyForAllowedAccounts_ShowsTheQrOnlyForTheTypedWords_AndCancels()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
         var (passphrase, _) = await browser.SetUpThroughPagesAsync();
         await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=security/move");
+        var closed = await browser.OpenAsync("/security/move");
+        var security = await browser.OpenAsync("/security");
+        Assert.Contains("not available for this account", closed.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("/security/move", security.Text, StringComparison.Ordinal);
+        Devices.PhoneMoveFlows.AllowMove(host, userId);
+        Assert.Contains("/security/move", (await browser.OpenAsync("/security")).Text, StringComparison.Ordinal);
 
         var wrong = await browser.SubmitAsync("/security/move", "start-move", ("Confirm", "move my keys"));
         var started = await browser.SubmitAsync("/security/move", "start-move", ("Confirm", "move my keys to my phone"));

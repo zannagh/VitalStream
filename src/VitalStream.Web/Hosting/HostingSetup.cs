@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Options;
+using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Web.Configuration;
 
 namespace VitalStream.Web.Hosting;
@@ -26,6 +27,8 @@ public static class HostingSetup
         builder.Services.AddOptions<HostingOptions>()
             .BindConfiguration(HostingOptions.SectionName)
             .ValidateOnStart();
+        builder.Services.AddOptions<PhoneMoveOptions>()
+            .BindConfiguration(PhoneMoveOptions.SectionName);
         builder.Services.AddOptions<SignUpOptions>()
             .BindConfiguration(SignUpOptions.SectionName)
             .ValidateOnStart();

@@ -19,7 +19,7 @@ public struct ManifestGate: Sendable {
 
     /// Fetches and verifies the manifest and stores its pin.
     public func verified(for record: PairingRecord) async throws -> ManifestCheck {
-        let (check, pinned, _, _) = try await fetch(for: record)
+        let (check, pinned, _) = try await fetch(for: record)
         guard let pin = check.pin else {
             guard let pinned, let pending = check.pendingPin else {
                 throw SyncStop.manifestRefused(.brokenChain)
@@ -36,7 +36,7 @@ public struct ManifestGate: Sendable {
     /// Stores the new pin of a for-cause rotation. Call only after device-owner authentication and "this was me". The
     /// manifest is fetched and verified again, and must still name the key the owner was shown.
     public func confirm(_ change: KeyChange, for record: PairingRecord) async throws {
-        let (check, _, _, _) = try await fetch(for: record)
+        let (check, _, _) = try await fetch(for: record)
         guard let pending = check.pendingPin,
               try pending.identityFingerprint() == change.newFingerprint
         else {
@@ -47,16 +47,23 @@ public struct ManifestGate: Sendable {
 
     /// The server's current manifest as signed, checked as `verified` checks it, with its pin: what a move to phone keys
     /// starts from. A manifest that needs the owner's confirmation first is refused (`manifestNotCurrent`).
-    public func current(for record: PairingRecord) async throws -> (signed: Data, pin: ManifestPin, serverTime: Date) {
-        let (check, _, signed, issuedAtMs) = try await fetch(for: record)
+    public func current(for record: PairingRecord) async throws -> ServerKeysNow {
+        let (check, _, envelope) = try await fetch(for: record)
         guard let pin = check.pin else {
             throw SyncStop.manifestNotCurrent
         }
         try save(pin, for: record)
-        return (signed, pin, Date(timeIntervalSince1970: Double(issuedAtMs) / 1000))
+        return ServerKeysNow(
+            signed: envelope.manifest, pin: pin, serverTime: Date(timeIntervalSince1970: Double(envelope.issuedAtMs) / 1000),
+            moveAllowed: envelope.phoneMoveAllowed ?? false)
     }
 
-    private func fetch(for record: PairingRecord) async throws -> (ManifestCheck, ManifestPin?, Data, Int64) {
+    /// The account the stored pin names, without asking the server: after a move the server serves no manifest.
+    func pinnedUserId(for record: PairingRecord) throws -> UUID? {
+        try storedPin(for: record)?.userId
+    }
+
+    private func fetch(for record: PairingRecord) async throws -> (ManifestCheck, ManifestPin?, ManifestEnvelope) {
         let data = try await SyncErrors.mapping {
             try await device.send("sync/v1/manifest", method: "GET", body: nil)
         }
@@ -67,7 +74,7 @@ public struct ManifestGate: Sendable {
         do {
             let check = try check(envelope.manifest, against: pinned, record: record)
             try requireCurrent(envelope, check.manifest, record: record)
-            return (check, pinned, envelope.manifest, envelope.issuedAtMs)
+            return (check, pinned, envelope)
         } catch let refusal as ManifestRefusal {
             throw SyncStop.manifestRefused(refusal)
         }

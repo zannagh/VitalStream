@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using NSec.Cryptography;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
@@ -23,6 +24,7 @@ public sealed class PhoneMoveHandoff(
     BoundContextFactory contexts,
     KeyVault vault,
     PendingPhoneMoves moves,
+    IOptions<PhoneMoveOptions> options,
     TimeProvider time)
 {
     public async Task<PhoneMoveResult> HandOffAsync(
@@ -38,7 +40,7 @@ public sealed class PhoneMoveHandoff(
             return PhoneMoveResult.Of(PhoneMoveOutcome.BadRequest);
         }
 
-        if (moves.Find(userId, moveId) is not { } move)
+        if (!options.Value.Allows(userId) || moves.Find(userId, moveId) is not { } move)
         {
             return PhoneMoveResult.Of(PhoneMoveOutcome.NotFound);
         }

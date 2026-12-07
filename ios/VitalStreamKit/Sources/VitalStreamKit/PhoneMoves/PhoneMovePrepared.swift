@@ -7,7 +7,8 @@ public struct PhoneMovePrepared: Sendable {
     let moveId: UUID
     let oldSigned: Data
     let oldPin: ManifestPin
-    let previousIdentity: Curve25519.Signing.PrivateKey
+    /// The old identity key's signature over the change, made in `prepare`: the old key itself is not kept.
+    let keyChange: KeyChangeSigner
     let plan: PhoneMovePlan
     /// The server's time when it gave its manifest, for the signing time.
     let serverTime: Date?

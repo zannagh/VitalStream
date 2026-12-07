@@ -8,6 +8,7 @@ struct PhoneMoveView: View {
     let flow: PhoneMoveFlow
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isSceneCaptured) private var isCaptured
     @State private var typed: [Int: String] = [:]
     @State private var question: TimeQuestion?
     @State private var failure: String?
@@ -27,6 +28,7 @@ struct PhoneMoveView: View {
                     confirmation
                 }
             }
+            .privacyCover()
             .navigationTitle("Move the keys")
             .alert(
                 question.map { "Is it \(Self.date($0))?" } ?? "",
@@ -43,8 +45,18 @@ struct PhoneMoveView: View {
     @ViewBuilder
     private var kit: some View {
         Section {
-            Text(prepared.recoveryCode).font(.title3.monospaced()).textSelection(.enabled)
-            Text("Write it down and keep it away from this iPhone. Without this iPhone it is the only way back to your data.")
+            Text("Test accounts only. If this iPhone's Secure Enclave key is lost (the iPhone is reset or replaced), the account's data is lost: the way to recover it is not built yet. After the move this app stops syncing until sync works with keys on the phone.")
+                .foregroundStyle(.orange)
+        }
+        Section {
+            // Never selectable, and hidden while the screen is recorded or mirrored; `privacyCover` hides it in the
+            // app switcher.
+            if isCaptured {
+                Text("Hidden while the screen is recorded or shared.")
+            } else {
+                Text(prepared.recoveryCode).font(.title3.monospaced())
+            }
+            Text("Write it down and keep it away from this iPhone.")
         } header: {
             Text("Your new recovery code")
         }
@@ -90,11 +102,13 @@ struct PhoneMoveView: View {
         defer { isWorking = false }
         do {
             try await flow.finish(
-                prepared, typed: typed, slotFolder: Self.folder,
+                prepared, typed: typed, slotFolder: try Self.folder(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             isDone = true
         } catch PhoneManifestSigningError.askOwner(let asked) {
             question = asked
+        } catch PhoneMoveFolderError.unavailable {
+            failure = "This iPhone has no place for the keys. Nothing was moved."
         } catch PhoneMoveRefusal.recoveryNotConfirmed {
             failure = "These groups do not match the code. Check what you wrote down."
         } catch {
@@ -106,11 +120,14 @@ struct PhoneMoveView: View {
         Date(timeIntervalSince1970: Double(question.datedAtMs) / 1000).formatted(date: .complete, time: .shortened)
     }
 
-    /// The account's slot, RK and its Secure Enclave key, outside backups.
-    static var folder: URL {
-        let base = (try? FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
-            ?? FileManager.default.temporaryDirectory
+    /// The account's slot, RK and its Secure Enclave key, outside backups. No fallback: a folder the system may empty
+    /// would lose the keys.
+    static func folder() throws -> URL {
+        guard let base = try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        else {
+            throw PhoneMoveFolderError.unavailable
+        }
         return base.appendingPathComponent("PhoneKeys", isDirectory: true)
     }
 }

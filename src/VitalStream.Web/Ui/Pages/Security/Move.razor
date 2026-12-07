@@ -11,11 +11,23 @@
 @inject IOptions<HostingOptions> Hosting
 @inject TimeProvider Time
 @inject PageActions Actions
+@inject IOptions<PhoneMoveOptions> Options
 
 <PageTitle>Move the keys to your phone · VitalStream</PageTitle>
 
 <h1>Move the keys to your phone</h1>
+@if (!allowed)
+{
+    <p>Moving the keys to a phone is not available for this account.</p>
+    return;
+}
+
 <Alert Text="@error" />
+<p class="warning">
+    <strong>For synthetic test accounts only.</strong> If this phone's Secure Enclave key is ever lost (a reset phone, a
+    restore to another phone), the account's data is lost: the way to recover it is not built yet. After the move the app
+    also stops syncing until sync works with keys on the phone.
+</p>
 <StepUpPrompt Needed="stepUpNeeded" Next="security/move" />
 <p>
     Today this server holds your keys while you are unlocked. After the move only your phone holds them, and the server
@@ -71,9 +83,12 @@ else if (pending is not null)
     [SupplyParameterFromForm(Name = "Confirm", FormName = "start-move")]
     private string? Confirm { get; set; }
 
+    private bool allowed;
+
     protected override void OnInitialized()
     {
-        pending = Viewer.UserId is { } userId ? Moves.Find(userId) : null;
+        allowed = Viewer.UserId is { } userId && Options.Value.Allows(userId);
+        pending = allowed && Viewer.UserId is { } id ? Moves.Find(id) : null;
     }
 
     private async Task StartAsync()

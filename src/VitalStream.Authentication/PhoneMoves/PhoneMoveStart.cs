@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -19,10 +20,16 @@ public sealed class PhoneMoveStart(
     BoundContextFactory contexts,
     ManifestAnchors anchors,
     PendingPhoneMoves moves,
+    IOptions<PhoneMoveOptions> options,
     TimeProvider time)
 {
     public async Task<PhoneMoveResult> StartAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken)
     {
+        if (!options.Value.Allows(userId))
+        {
+            return PhoneMoveResult.Of(PhoneMoveOutcome.NotFound);
+        }
+
         await using var context = contexts.For(userId);
         var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
         if (user.KeyAuthority != KeyAuthority.Server || user.Manifest is null || !anchors.VouchesFor(user))

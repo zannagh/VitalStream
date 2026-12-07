@@ -2,12 +2,26 @@ import CryptoKit
 import Foundation
 @testable import VitalStreamKit
 
-/// A server for the move: its manifest from `FakeSyncServer`, the handoff of its keys sealed as the server seals them, one
-/// sealed record per group for the test read, and the completion recorded.
+/// A server for the move: its manifest from `FakeSyncServer` (with whether the account may move), the handoff of its keys
+/// sealed as the server seals them, one sealed record per group for the test read, the completion recorded, and the head
+/// it names after a completion. `reply` decides what the completion answers.
 final class FakeMoveServer: DeviceRequesting {
+    enum Reply {
+        /// Stored and answered.
+        case stored
+        /// Stored, but the answer is lost.
+        case lost
+        /// Not stored, and the request fails.
+        case failed
+    }
+
     let base: FakeSyncServer
     let damaged = Locked(false)
+    let allowed = Locked(true)
+    let reply = Locked(Reply.stored)
     let completions = Locked([Data]())
+    /// The hash of the change 2 the server stored, if any.
+    let head = Locked<Data?>(nil)
 
     init(_ base: FakeSyncServer) {
         self.base = base
@@ -21,10 +35,37 @@ final class FakeMoveServer: DeviceRequesting {
             return try samples()
         }
         if path == "sync/v1/phone-move/complete" {
-            completions.withLock { $0.append(body ?? Data()) }
-            return Data(#"{"counter":2,"hash":"AA=="}"#.utf8)
+            return try complete(body ?? Data())
         }
-        return try await base.send(path, method: method, body: body)
+        if path == "sync/v1/phone-move/head" {
+            guard let hash = head.withLock({ $0 }) else {
+                throw APIError.status(404)
+            }
+            return try JSONSerialization.data(withJSONObject: ["counter": 2, "hash": hash.base64EncodedString()])
+        }
+        let answer = try await base.send(path, method: method, body: body)
+        guard path == "sync/v1/manifest" else {
+            return answer
+        }
+        var envelope = try JSONDecoder().decode(ManifestEnvelope.self, from: answer)
+        envelope.phoneMoveAllowed = allowed.withLock { $0 }
+        return try JSONEncoder().encode(envelope)
+    }
+
+    private func complete(_ body: Data) throws -> Data {
+        completions.withLock { $0.append(body) }
+        let reply = reply.withLock { $0 }
+        guard reply != .failed else {
+            throw URLError(.networkConnectionLost)
+        }
+        let fields = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let manifest = Data(base64Encoded: fields?["manifest"] as? String ?? "") ?? Data()
+        let hash = Data(SHA256.hash(data: manifest))
+        head.withLock { $0 = hash }
+        guard reply == .stored else {
+            throw URLError(.networkConnectionLost)
+        }
+        return try JSONSerialization.data(withJSONObject: ["counter": 2, "hash": hash.base64EncodedString()])
     }
 
     private struct Request: Decodable {

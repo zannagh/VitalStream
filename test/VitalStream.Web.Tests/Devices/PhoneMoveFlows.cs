@@ -6,7 +6,10 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSec.Cryptography;
+using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Hpke;
@@ -25,6 +28,15 @@ internal static class PhoneMoveFlows
     public const string Handoff = "/sync/v1/phone-move/handoff";
 
     public const string Complete = "/sync/v1/phone-move/complete";
+    public const string Head = "/sync/v1/phone-move/head";
+
+    /// <summary>Puts the account on the allowlist of accounts that may move (empty by default: moves are off).</summary>
+    public static void AllowMove(IdentityHost host, Guid userId) =>
+        host.Factory.Services.GetRequiredService<IOptions<PhoneMoveOptions>>().Value.AllowedAccounts.Add(userId);
+
+    /// <summary>Takes the account off the allowlist again.</summary>
+    public static void DisallowMove(IdentityHost host, Guid userId) =>
+        host.Factory.Services.GetRequiredService<IOptions<PhoneMoveOptions>>().Value.AllowedAccounts.Remove(userId);
 
     public static async Task<(Guid MoveId, byte[] Code)> StartAsync(Browser browser)
     {
