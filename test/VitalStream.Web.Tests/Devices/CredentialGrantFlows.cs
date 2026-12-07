@@ -8,6 +8,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NSec.Cryptography;
 using VitalStream.Authentication.Keys;
+using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Crypto.ReaderGrants;
@@ -83,7 +84,10 @@ internal static class CredentialGrantFlows
     public static Task<HttpResponseMessage> PostAsync(MovedWithClients moved, object upload) =>
         moved.Phone.SendAsync(HttpMethod.Post, GrantsPath, body: upload);
 
-    /// <summary>Sends a change 3 at <paramref name="counter"/> after <paramref name="previous"/>: a new identity key at the next key epoch.</summary>
+    /// <summary>
+    /// Sends a change 3 at <paramref name="counter"/> after <paramref name="previous"/>: a new identity key at the next key
+    /// epoch, co-signed by the pinned phone's upload key, as a routine rotation is.
+    /// </summary>
     public static async Task RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
     {
         var manifest = moved.Change2.Manifest;
@@ -95,7 +99,10 @@ internal static class CredentialGrantFlows
             PreviousHash = SHA256.HashData(previous), Change = KeyChange.Rotation, IdentityPublicKey = SigningKeys.PublicKeyBytes(newIdentity),
             PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = [],
         };
-        byte[][] manifests = [PhoneManifestSigner.Sign(next, newIdentity, oldIdentity)];
+        var (_, body, signature, _) = PhoneManifestCodec.Parse(PhoneManifestSigner.Sign(next, newIdentity, oldIdentity));
+        using var upload = SigningKeys.FromSeed(moved.Change2.UploadSeed);
+        var coSignature = SigningKeys.Algorithm.Sign(upload, PhoneManifestVerifier.CoSignMessage(body));
+        byte[][] manifests = [new CanonicalWriter().Add(body).Add(signature).Add(coSignature).ToArray()];
         using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests });
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
     }

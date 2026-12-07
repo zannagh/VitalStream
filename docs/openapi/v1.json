@@ -1658,9 +1658,18 @@
           "waitingFor": {
             "type": "string",
             "nullable": true
+          },
+          "pausedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "pausedFor": {
+            "type": "string",
+            "nullable": true
           }
         },
-        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.\n    `locationEvents` (visit, move, track, workout) and `collectMinutes` say which location records it sends;\n    null and 0 without the location group. `waitingFor` is `context-unconfirmed` while an active webhook with the\n    location or device group sends no records because the server cannot confirm context data; else null."
+        "description": "One webhook of the list; never its secret or key material. string? WebhookView.CreatedByKey names the management key\n    that made it, or is null for the owner. State: active, paused, failing, stopped, expired or tampered.\n    `locationEvents` (visit, move, track, workout) and `collectMinutes` say which location records it sends;\n    null and 0 without the location group. `waitingFor` is `context-unconfirmed` while an active webhook with the\n    location or device group sends no records because the server cannot confirm context data; else null. `pausedFor`\n    (`move` or `key-change`) and `pausedAt` while it waits for the phone's re-approval: it keeps what comes\n    for 7 days from then, and stops after."
       },
       "WhoAmIView": {
         "required": [
