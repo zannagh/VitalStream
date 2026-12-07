@@ -134,7 +134,9 @@ public static class PhoneManifestEndpoints
             return Results.Ok(new PhoneManifestChainView([], 0));
         }
 
-        var chain = head is null ? null : await PhoneManifestHistory.ReadAfterAsync(context, head, after.Value, cancellationToken);
+        // A moved account's phone chain starts at its change 2, after the last server manifest: from there on.
+        var from = Math.Max(after.Value, anchors.MovedAtCounterOf(caller.UserId) ?? 0);
+        var chain = head is null ? null : await PhoneManifestHistory.ReadAfterAsync(context, head, from, cancellationToken);
         return chain is null
             ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
             : Results.Ok(new PhoneManifestChainView(chain, head!.Row.Counter));
