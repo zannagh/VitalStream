@@ -27,7 +27,7 @@ struct PhoneMoveOfferVectorTests {
 
     @Test func refusedQRsAreRefused() throws {
         let entries = try vector["refused"].array
-        #expect(entries.count == 15)
+        #expect(entries.count == 16)
         for entry in entries {
             let name = try entry["name"].string
             let text = try entry["payload"].string

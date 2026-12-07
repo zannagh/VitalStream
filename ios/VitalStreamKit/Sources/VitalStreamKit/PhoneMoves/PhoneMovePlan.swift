@@ -12,6 +12,8 @@ struct PhoneMovePlan: Sendable {
     let manifest: PhoneManifest
     let seals: [PhoneMoveSeal]
     let recovery: PhoneMoveRecovery
+    /// The two groups of the recovery code (0 to 7, ascending) the owner must type back, drawn at random: 40 bits.
+    let recoveryChallenge: [Int]
 
     static func make(userId: UUID, phoneId: UUID, oldSigned: Data, handoff: KeyHandoffKeys) throws -> PhoneMovePlan {
         let old = try SignedManifest(parsing: oldSigned).manifest
@@ -33,13 +35,19 @@ struct PhoneMovePlan: Sendable {
             grants: [])
         let seals = try sealed(userId, keyEpoch, keys, history: handoff.groups)
         let recovery = try recovery(userId, keyEpoch, keys)
-        return PhoneMovePlan(userId: userId, keys: keys, manifest: manifest, seals: seals, recovery: recovery)
+        let challenge = Array((0..<recoveryGroups).shuffled().prefix(2)).sorted()
+        return PhoneMovePlan(
+            userId: userId, keys: keys, manifest: manifest, seals: seals, recovery: recovery, recoveryChallenge: challenge)
     }
 
-    /// Whether the owner typed the recovery code's last group (ignoring case), and the recovery seal opens to the root key.
-    func confirmsRecovery(lastGroup typed: String) -> Bool {
-        let shown = keys.recoveryCode.formatted().split(separator: "-").last.map(String.init) ?? ""
-        guard !shown.isEmpty, typed.trimmingCharacters(in: .whitespaces).uppercased() == shown,
+    /// Whether the owner typed back exactly the groups of `recoveryChallenge` (index to text, case and spaces ignored), and
+    /// the recovery seal opens to the root key.
+    func confirmsRecovery(_ answers: [Int: String]) -> Bool {
+        let groups = keys.recoveryCode.formatted().split(separator: "-").map(String.init)
+        let typedAll = Set(answers.keys) == Set(recoveryChallenge) && answers.allSatisfy { index, typed in
+            groups.indices.contains(index) && typed.trimmingCharacters(in: .whitespaces).uppercased() == groups[index]
+        }
+        guard typedAll,
               let context = try? KeySealContext.recovery(
                   userId: userId, recoveryId: keys.recoveryId, keyEpoch: manifest.keyEpoch, identityKey: manifest.identityKey),
               let opened = try? PhoneKeySeal.open(recovery.sealed, under: keys.recoveryCode.key, context: context)
@@ -53,6 +61,8 @@ struct PhoneMovePlan: Sendable {
     func completion(moveId: UUID, signed: Data) -> PhoneMoveCompletion {
         PhoneMoveCompletion(moveId: moveId, manifest: signed, seals: seals, recovery: recovery)
     }
+
+    private static let recoveryGroups = 8
 
     private static func sealed(
         _ userId: UUID, _ keyEpoch: Int64, _ keys: PhoneMoveKeys, history: [HandoffGroupKey]

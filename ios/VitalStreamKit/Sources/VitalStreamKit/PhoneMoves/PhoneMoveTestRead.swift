@@ -1,13 +1,26 @@
 import CryptoKit
 import Foundation
 
-/// The test read before a move (docs/phone-keys.md): every record the server gave must open with the keys it handed
-/// over, its data key with the group key of its epoch and its payload with that data key. Any failure stops the move.
+/// The test read before a move (docs/phone-keys.md): for every group and epoch the server lists as holding data, one of its
+/// records must open with the keys handed over, its data key with the group key of that epoch and its payload with that data
+/// key. A record of an epoch not listed, an epoch listed twice, or an epoch none of whose records opens stops the move, so
+/// no history seal goes unchecked.
 enum PhoneMoveTestRead {
-    static func check(_ records: [PhoneMoveTestRecord], keys: KeyHandoffKeys, userId: UUID) throws {
-        for record in records {
-            guard (try? open(record, keys: keys, userId: userId)) != nil else {
-                throw PhoneMoveRefusal.testReadFailed(group: record.group, groupEpoch: record.groupEpoch)
+    static func check(_ answer: PhoneMoveTestAnswer, keys: KeyHandoffKeys, userId: UUID) throws {
+        let listed = Set(answer.epochs)
+        let stray = answer.records.first { !listed.contains(PhoneMoveTestEpoch(group: $0.group, groupEpoch: $0.groupEpoch)) }
+        if let stray {
+            throw PhoneMoveRefusal.testReadFailed(group: stray.group, groupEpoch: stray.groupEpoch)
+        }
+        if let twice = Dictionary(grouping: answer.epochs, by: { $0 }).first(where: { $0.value.count > 1 })?.key {
+            throw PhoneMoveRefusal.testReadFailed(group: twice.group, groupEpoch: twice.groupEpoch)
+        }
+        for epoch in answer.epochs {
+            let opened = answer.records
+                .filter { $0.group == epoch.group && $0.groupEpoch == epoch.groupEpoch }
+                .contains { (try? open($0, keys: keys, userId: userId)) != nil }
+            guard opened else {
+                throw PhoneMoveRefusal.testReadFailed(group: epoch.group, groupEpoch: epoch.groupEpoch)
             }
         }
     }
