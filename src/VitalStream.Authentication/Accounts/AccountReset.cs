@@ -37,7 +37,7 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
             Update = (context, _) => context.Database.SqlQuery<DateTimeOffset>(
                 $"""
                 UPDATE users SET reset_due_at = {due}
-                WHERE id = {userId} AND reset_due_at IS NULL AND identity_public_key IS NOT NULL
+                WHERE id = {userId} AND reset_due_at IS NULL AND (identity_public_key IS NOT NULL OR phone_pin IS NOT NULL)
                 RETURNING reset_due_at AS "Value"
                 """),
             Notice = NoticeKind.ResetRequested,
@@ -61,7 +61,7 @@ public sealed class AccountReset(BoundContextFactory contexts, ManifestAnchors a
             Update = (context, _) => context.Database.SqlQuery<DateTimeOffset>(
                 $"""
                 UPDATE users SET reset_due_at = NULL
-                WHERE id = {userId} AND reset_due_at IS NOT NULL AND identity_public_key IS NOT NULL
+                WHERE id = {userId} AND reset_due_at IS NOT NULL AND (identity_public_key IS NOT NULL OR phone_pin IS NOT NULL)
                 RETURNING now() AS "Value"
                 """),
             Notice = NoticeKind.ResetCancelled,

@@ -18,7 +18,9 @@ namespace VitalStream.Authentication.Accounts;
 /// Carries out due resets, every <see cref="Interval"/>: one account per transaction, each bulk statement bound to that
 /// account. The account keeps its sign-in, sessions, passkeys, devices and notices; everything encrypted and everything
 /// derived from it goes: samples (tombstones included), data keys, upload results, queued writes, pending deletes, API
-/// credentials, key wraps, group keys, the identity key, the manifest and pairing codes. Its sessions are locked and its
+/// credentials, key wraps, group keys, the identity key, the manifest and pairing codes; for an account whose phone holds
+/// the keys also its phone-signed manifests, its pin and its browser readers (the anchor forgets the phone chain once the
+/// transaction committed, see <see cref="ManifestAnchors.FinishReset"/>). Its sessions are locked and its
 /// devices are marked to need their owner's confirmation before they upload again (<see cref="DeviceUploads"/>). Setup
 /// then makes new keys in the next key epoch, whose manifest carries no cross-signature, so phones stop and ask their
 /// owner before uploading again. Because nothing of the old samples or upload results is kept, the phone may upload the
@@ -97,6 +99,7 @@ public sealed partial class ResetWorker(
                         .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
                         .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
                         .SetProperty(x => x.Manifest, (byte[]?)null)
+                        .SetProperty(x => x.PhonePin, (byte[]?)null)
                         .SetProperty(x => x.ContextDataEnabled, false),
                     cancellationToken);
             if (claimed == 0)
@@ -142,7 +145,7 @@ public sealed partial class ResetWorker(
 
         var rows = await context.Users.IgnoreQueryFilters().AsNoTracking()
             .Where(u => pending.Contains(u.Id))
-            .Select(u => new { u.Id, u.ResetDueAt, KeysGone = u.IdentityPublicKey == null && u.Manifest == null })
+            .Select(u => new { u.Id, u.ResetDueAt, KeysGone = u.IdentityPublicKey == null && u.Manifest == null && u.PhonePin == null })
             .ToDictionaryAsync(u => u.Id, cancellationToken);
         foreach (var userId in pending)
         {
@@ -168,6 +171,10 @@ public sealed partial class ResetWorker(
         await context.Webhooks.ExecuteDeleteAsync(cancellationToken);
         await context.ApiCredentials.ExecuteDeleteAsync(cancellationToken);
         await context.OneTimeTokens.Where(t => t.Purpose == TokenPurpose.Pairing).ExecuteDeleteAsync(cancellationToken);
+        await context.BrowserGrantWraps.ExecuteDeleteAsync(cancellationToken);
+        await context.BrowserGrants.ExecuteDeleteAsync(cancellationToken);
+        await context.BrowserReaderRequests.ExecuteDeleteAsync(cancellationToken);
+        await context.PhoneManifests.ExecuteDeleteAsync(cancellationToken);
         await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true), cancellationToken);
     }
 

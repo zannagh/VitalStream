@@ -83,8 +83,7 @@ public sealed partial class ManifestAnchors
         lock (gate)
         {
             var entry = Load().GetValueOrDefault(userId);
-            return entry is null || (entry.Committed is null && entry.Pending.Count == 0)
-                || (entry.ResetRequestedAt is { } requested && requested + delay <= now);
+            return entry is null || !HoldsKeys(entry) || (entry.ResetRequestedAt is { } requested && requested + delay <= now);
         }
     }
 
@@ -117,14 +116,14 @@ public sealed partial class ManifestAnchors
     /// <summary>
     /// After the reset's transaction committed: the request is done, the account may anchor one new identity key without a
     /// cross-signature, bound to this reset, until <see cref="AllowanceLifetime"/> has passed, and the anchor records that
-    /// the keys are gone at the committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>).
+    /// the keys are gone at the committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone
+    /// chain goes with them (<see cref="KeysGone"/>).
     /// </summary>
     public void FinishReset(Guid userId, DateTimeOffset now) =>
         Change(userId, entry => entry.ResetCarryingOut is not null, entry =>
         {
             entry.Allowance = new NewIdentityAllowance(entry.ResetCarryingOut!.Value, now + AllowanceLifetime);
-            entry.KeysGoneAtCounter = entry.Committed?.Counter ?? 0;
-            entry.PhoneOptInAt = null;
+            KeysGone(entry);
             (entry.ResetRequestedAt, entry.ResetCarryingOut) = (null, null);
         });
 
@@ -155,12 +154,31 @@ public sealed partial class ManifestAnchors
 
             if (entry.ResetCarryingOut is { } carried)
             {
-                entry.Allowance = keysGone ? new NewIdentityAllowance(carried, now + AllowanceLifetime) : entry.Allowance;
-                entry.KeysGoneAtCounter = keysGone ? entry.Committed?.Counter ?? 0 : entry.KeysGoneAtCounter;
-                entry.PhoneOptInAt = keysGone ? null : entry.PhoneOptInAt;
-                (entry.ResetRequestedAt, entry.ResetCarryingOut) = (keysGone ? null : entry.ResetRequestedAt, null);
+                if (keysGone)
+                {
+                    entry.Allowance = new NewIdentityAllowance(carried, now + AllowanceLifetime);
+                    KeysGone(entry);
+                    entry.ResetRequestedAt = null;
+                }
+
+                entry.ResetCarryingOut = null;
             }
         });
+    }
+
+    // Whether anything of the account's keys is anchored, in either format; without, a reset needs no anchored request.
+    private static bool HoldsKeys(AnchorEntry entry) =>
+        entry.Committed is not null || entry.Pending.Count > 0 || entry.PhoneCommitted is not null || entry.PhonePending.Count > 0;
+
+    // A carried-out reset: the keys are gone at the committed server manifest's counter (0 when none), and the phone chain,
+    // whose rows and pin the same transaction deleted, is forgotten with its proposals, so a chain put back into the database
+    // is never vouched for again. The opt-in goes too: a genesis after the reset needs one recorded after it.
+    private static void KeysGone(AnchorEntry entry)
+    {
+        entry.KeysGoneAtCounter = entry.Committed?.Counter ?? 0;
+        entry.PhoneCommitted = null;
+        entry.PhonePending.Clear();
+        entry.PhoneOptInAt = null;
     }
 
     private static long Micros(DateTimeOffset time) => (time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) / 10;
