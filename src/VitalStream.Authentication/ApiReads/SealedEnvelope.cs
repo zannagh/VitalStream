@@ -36,16 +36,17 @@ internal sealed record SealedEnvelope(SealedKeys Keys, IReadOnlyList<SealedRecor
             .Where(k => ids.Contains(k.Id) && k.HpkeEnc.Length == Vs1Hpke.EncapsulatedKeySize
                 && k.WrappedDek.Length == DataKeySealer.DataKeySize + Vs1Hpke.TagSize && k.CommitTag.Length == DataKeySealer.CommitTagSize)
             .ToListAsync(cancellationToken);
-        var wraps = ids.Count == 0 ? []
-            : reader.Kind == SealedReaderKind.BrowserGrant ? await GrantWrapsAsync(context, reader.Id, cancellationToken)
-            : await CredentialWrapsAsync(context, reader.Id, cancellationToken);
+        var (wraps, keyEpoch) = ids.Count == 0 ? ([], reader.KeyEpoch)
+            : reader.Kind == SealedReaderKind.BrowserGrant ? (await GrantWrapsAsync(context, reader.Id, cancellationToken), reader.KeyEpoch)
+            : reader.Kind == SealedReaderKind.CredentialGrant ? (await CredentialGrantWrapsAsync(context, reader, cancellationToken), reader.KeyEpoch)
+            : await CredentialWrapsAsync(context, reader, cancellationToken);
         var epochs = wraps.Select(w => (w.Group, w.Key.GroupEpoch)).ToHashSet();
         var usable = dataKeys.Where(k => epochs.Contains((k.Group, k.GroupEpoch))).ToDictionary(k => k.Id);
         var used = usable.Values.Select(k => (k.Group, k.GroupEpoch)).ToHashSet();
         var keys = new SealedKeys(
             reader.UserId,
             reader.Id,
-            reader.KeyEpoch,
+            keyEpoch,
             [.. wraps.Where(w => used.Contains((w.Group, w.Key.GroupEpoch))).Select(w => w.Key)],
             [.. usable.Values.Select(Key)]);
         return new SealedEnvelope(keys, [.. rows.Select(r => Record(r, usable))]);
@@ -53,16 +54,34 @@ internal sealed record SealedEnvelope(SealedKeys Keys, IReadOnlyList<SealedRecor
 
     public override string ToString() => nameof(SealedEnvelope);
 
-    private static async Task<List<(TypeGroup Group, SealedGroupKey Key)>> CredentialWrapsAsync(
-        VitalStreamDbContext context, Guid credentialId, CancellationToken cancellationToken)
+    // A credential's wraps share one key epoch: the credential's, or after the move to phone keys that of the phone's
+    // grant, which the client needs to open them. Wraps of mixed epochs give none.
+    private static async Task<(List<(TypeGroup Group, SealedGroupKey Key)> Wraps, int KeyEpoch)> CredentialWrapsAsync(
+        VitalStreamDbContext context, SealedReader reader, CancellationToken cancellationToken)
     {
+        var credentialId = reader.Id;
         var wraps = await context.KeyWraps
             .FromSql($"SELECT * FROM key_wraps WHERE octet_length(kdf::text) <= {ApiReadLimits.MaxKeyWrapBytes}")
             .AsNoTracking()
             .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == credentialId
                 && w.Nonce.Length + w.Ciphertext.Length <= ApiReadLimits.MaxKeyWrapBytes && (w.Salt == null || w.Salt.Length <= ApiReadLimits.MaxKeyWrapBytes))
             .ToListAsync(cancellationToken);
-        return [.. wraps.Select(w => (w.Group!.Value, new SealedGroupKey(w.Id, TypeGroupNames.NameOf(w.Group!.Value), w.GroupEpoch!.Value, w.Nonce, w.Ciphertext)))];
+        var epochs = wraps.Select(w => w.KeyEpoch).Distinct().ToList();
+        return epochs.Count > 1 ? ([], reader.KeyEpoch)
+            : ([.. wraps.Select(w => (w.Group!.Value, new SealedGroupKey(w.Id, TypeGroupNames.NameOf(w.Group!.Value), w.GroupEpoch!.Value, w.Nonce, w.Ciphertext)))],
+                epochs.Count == 1 ? epochs[0] : reader.KeyEpoch);
+    }
+
+    // After the move to phone keys: the wraps of the grant the reader was made for, which CredentialGrantAccess checked;
+    // the reader's id is the credential's, which stands in the wraps' HPKE info.
+    private static async Task<List<(TypeGroup Group, SealedGroupKey Key)>> CredentialGrantWrapsAsync(
+        VitalStreamDbContext context, SealedReader reader, CancellationToken cancellationToken)
+    {
+        var wraps = await context.CredentialGrantWraps.AsNoTracking()
+            .Where(w => w.GrantId == reader.GrantId && w.GroupEpoch <= int.MaxValue
+                && w.Enc.Length == ReceiverWraps.EncapsulatedKeySize && w.Ciphertext.Length == ReceiverWraps.CiphertextSize)
+            .ToListAsync(cancellationToken);
+        return [.. wraps.Select(w => (w.Group, new SealedGroupKey(w.Id, TypeGroupNames.NameOf(w.Group), (int)w.GroupEpoch, w.Enc, w.Ciphertext)))];
     }
 
     // The phone's wraps of a browser grant, at the sizes of VS1's receiver wraps only; data keys have int group epochs.

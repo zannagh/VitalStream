@@ -84,7 +84,7 @@ the grant as `(grant id, SHA-256 of signed)` in field 16. `body` is `canon` of:
 | 2 | version | 8 | 2; anything else is an unknown version |
 | 3 | account id | 16 | Not all zero |
 | 4 | grant id | 16 | Not all zero |
-| 5 | `"browser"` | 7 | The kind; no other kind exists yet |
+| 5 | `"browser"` | 7 | The kind; a browser reader takes no other. `"credential"` is the phone's re-approval of an API key ([phone-keys.md](phone-keys.md)) |
 | 6 | `"read"` | 4 | The access; no other access exists |
 | 7 | key epoch | 8 | 1 to 2^53 − 1, the manifest's key epoch the wraps were made under |
 | 8 | receiver public key | 32 | X25519, canonical and not of small order |

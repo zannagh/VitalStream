@@ -6,16 +6,16 @@ using VitalStream.Crypto.TypeGroups;
 
 namespace VitalStream.Crypto.ReaderGrants;
 
-/// <summary>The field rules of a browser grant; anything else about it is checked by <see cref="BrowserGrantVerifier"/>.</summary>
+/// <summary>The field rules of a grant of any kind; anything else about it is checked by its verifier.</summary>
 internal static class BrowserGrantRules
 {
     /// <exception cref="BrowserGrantException"><see cref="BrowserGrantRefusal.Malformed"/> when a rule is broken.</exception>
-    public static void Validate(BrowserGrant grant)
+    public static void Validate(GrantFields grant)
     {
         ArgumentNullException.ThrowIfNull(grant);
         var ok = grant.UserId != Guid.Empty
             && grant.GrantId != Guid.Empty
-            && grant.RequestId != Guid.Empty
+            && grant.SubjectId != Guid.Empty
             && grant.KeyEpoch is >= 1 and <= BrowserGrant.MaxEpoch
             && grant.IssuedAtMs >= 1
             && !grant.ReceiverPublicKey.IsDefault

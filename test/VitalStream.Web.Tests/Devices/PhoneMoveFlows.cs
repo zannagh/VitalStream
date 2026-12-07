@@ -73,10 +73,15 @@ internal static class PhoneMoveFlows
     }
 
     /// <summary>The change 2 after <paramref name="oldManifest"/>, cross-signed by the old identity key, and its seals.</summary>
-    public static object Change2(Guid moveId, Guid userId, byte[] oldManifest, byte[] oldSeed, Guid phoneId, long atMs)
+    public static object Change2(Guid moveId, Guid userId, byte[] oldManifest, byte[] oldSeed, Guid phoneId, long atMs) =>
+        SignedChange2(moveId, userId, oldManifest, oldSeed, phoneId, atMs).Body;
+
+    /// <summary>As <see cref="Change2"/>, with what the phone keeps: the signed manifest, its content and the new identity key's seed.</summary>
+    public static MovedChange2 SignedChange2(Guid moveId, Guid userId, byte[] oldManifest, byte[] oldSeed, Guid phoneId, long atMs)
     {
         var old = ManifestSigner.Decode(oldManifest);
-        using var identity = SigningKeys.Create();
+        var identitySeed = RandomNumberGenerator.GetBytes(32);
+        using var identity = SigningKeys.FromSeed(identitySeed);
         using var previous = SigningKeys.FromSeed(oldSeed);
         var groups = old.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, NewX25519())).ToList();
         var manifest = new PhoneManifest(
@@ -93,7 +98,7 @@ internal static class PhoneMoveFlows
             @sealed = RandomNumberGenerator.GetBytes(80),
             verifier = RandomNumberGenerator.GetBytes(32),
         };
-        return new { moveId, manifest = signed, seals, recovery };
+        return new MovedChange2(new { moveId, manifest = signed, seals, recovery }, signed, manifest, identitySeed);
     }
 
     public static async Task<(byte[] Manifest, long Counter)> ServerManifestAsync(IdentityHost host, Guid userId)

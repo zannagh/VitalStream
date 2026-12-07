@@ -60,7 +60,8 @@ public struct PhoneMoveFlow: Sendable {
     }
 
     /// After the app stopped while its change 2 waited (a lost reply, a restart): asks the server whether that change 2 is
-    /// now the account's manifest for this phone, and confirms it if so. True when a waiting move is now done.
+    /// now the account's manifest for this phone, and confirms it if so. True when this phone holds the account's keys,
+    /// moved now or before.
     public func settleUnfinished(slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
         guard let userId = try gate.pinnedUserId(for: record) else {
             return false
@@ -94,10 +95,22 @@ public struct PhoneMoveFlow: Sendable {
         try PhoneManifestSigner.confirm(signed, userId: plan.userId, slots: slots, now: clock.now)
     }
 
-    /// Confirms the waiting change 2 of `userId` if the server names it as this phone's manifest.
+    /// Confirms the waiting change 2 of `userId` if the server names it as this phone's manifest. True when this phone's
+    /// slot holds the account's keys: so confirmed now, or before.
     func settle(_ userId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> Bool {
-        guard FileManager.default.fileExists(atPath: store.file(userId).path),
-              let waiting = try store.update(userId, { $0.unconfirmed.last }),
+        guard FileManager.default.fileExists(atPath: store.file(userId).path) else {
+            return false
+        }
+        let (moved, waiting) = try store.update(userId) { slot -> (Bool, Data?) in
+            if case .confirmed = slot.base {
+                return (true, nil)
+            }
+            return (false, slot.unconfirmed.last)
+        }
+        guard !moved else {
+            return true
+        }
+        guard let waiting,
               try SignedPhoneManifest(parsing: waiting).manifest.change == .handover,
               try await isServerHead(waiting)
         else {

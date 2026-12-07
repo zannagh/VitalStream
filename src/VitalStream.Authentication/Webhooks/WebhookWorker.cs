@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -155,8 +156,10 @@ public sealed partial class WebhookWorker(IServiceScopeFactory scopes, IOptions<
         await using var scope = scopes.CreateAsyncScope();
         var contexts = scope.ServiceProvider.GetRequiredService<BoundContextFactory>();
         await WebhookIdleNotices.AddAsync(contexts, now, cancellationToken);
+        await PhoneMovePause.StopOverdueAsync(contexts, now, cancellationToken);
         await using var context = contexts.For(null);
         await WebhookFreshness.SweepAsync(context, now, cancellationToken);
+
         var windows = now.AddDays(-2);
         await context.WebhookUsages.IgnoreQueryFilters().Where(u => u.WindowStart < windows).ExecuteDeleteAsync(cancellationToken);
         await context.WebhookDeliveries.IgnoreQueryFilters()
