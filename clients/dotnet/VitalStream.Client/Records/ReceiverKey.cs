@@ -24,6 +24,12 @@ public sealed class ReceiverKey
     /// <summary>Gets the public key in base64, as VitalStream asks for it.</summary>
     public string PublicKey { get; }
 
+    /// <summary>
+    /// Gets the public key's eight words. After the account's keys move to the owner's phone, the phone shows the words of the
+    /// key it is asked to approve; approve only when they are these.
+    /// </summary>
+    public IReadOnlyList<string> Words => ReceiverWords.Of(Convert.FromBase64String(PublicKey));
+
     internal byte[] PrivateKeyBytes => privateKey;
 
     /// <summary>Makes a new key pair. Save <see cref="ExportPrivateKey"/> where only you can read it.</summary>
