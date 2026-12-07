@@ -7,13 +7,15 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
 /// Every <see cref="Interval"/>, ends vault entries that are idle, too old, or whose session no longer exists (signed
-/// out elsewhere, revoked, expired, or ended by a newer sign-in), and drops expired account setups. So keys outlive
-/// their session by at most one interval, however the session ended.
+/// out elsewhere, revoked, expired, or ended by a newer sign-in) or whose account's phone holds the keys now, and drops
+/// expired account setups. So keys outlive their session, or a move to phone keys, by at most one interval, however the
+/// session ended.
 /// </summary>
 public sealed partial class KeyVaultSweeper(
     IServiceScopeFactory scopes,
@@ -43,6 +45,7 @@ public sealed partial class KeyVaultSweeper(
         var now = time.GetUtcNow();
         var live = await context.Sessions.IgnoreQueryFilters()
             .Where(s => held.Contains(s.Id) && s.ExpiresAt > now)
+            .Where(s => context.Users.IgnoreQueryFilters().Any(u => u.Id == s.UserId && u.KeyAuthority == KeyAuthority.Server))
             .Select(s => s.Id)
             .ToListAsync(cancellationToken);
         foreach (var gone in held.Except(live))

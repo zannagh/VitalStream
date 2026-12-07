@@ -108,6 +108,7 @@ public static class KeyRotationEndpoints
             KeyConfirmOutcome.Saved or KeyConfirmOutcome.SavedSessionLocked => Results.NoContent(),
             KeyConfirmOutcome.TryAgain => Results.BadRequest(),
             KeyConfirmOutcome.StartAgain => Results.StatusCode(StatusCodes.Status410Gone),
+            KeyConfirmOutcome.MovedToPhone => Results.Conflict(new { reason = "MovedToPhone" }),
             _ => Results.Conflict(),
         };
     }

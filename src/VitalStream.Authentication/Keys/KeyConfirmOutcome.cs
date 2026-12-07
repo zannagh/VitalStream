@@ -23,4 +23,7 @@ public enum KeyConfirmOutcome
 
     /// <summary>The account's keys changed since the rotation was made; it was not saved.</summary>
     KeysChanged,
+
+    /// <summary>The account's phone holds the keys now; the rotation or recovery was not saved, and never will be.</summary>
+    MovedToPhone,
 }

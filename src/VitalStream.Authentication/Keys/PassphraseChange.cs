@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Notices;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Core.Data;
@@ -88,8 +89,9 @@ public sealed class PassphraseChange(
         return used && wrapped is not null ? (PassphraseChangeOutcome.Changed, wrapped) : (PassphraseChangeOutcome.NotUnlocked, null);
     }
 
-    // The epoch check locks the account's row, so a rotation running at the same time waits or makes this one refuse.
-    // A repeat after a lost commit reply finds the new wrap and stops.
+    // The account's row is locked first, so a rotation or a move to phone keys running at the same time waits or makes
+    // this one refuse: only an account whose server keys are still those of the session gets a new passphrase wrap. A
+    // repeat after a lost commit reply finds the new wrap and stops.
     private async Task<bool> ReplaceAsync(User user, KeyWrap row, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(user.Id);
@@ -97,15 +99,14 @@ public sealed class PassphraseChange(
         {
             await using var context = contexts.For(user.Id);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            var epoch = await AccountLock.TakeForServerKeysAsync(context, user.Id, cancellationToken);
             if (await context.KeyWraps.AnyAsync(w => w.Id == row.Id, cancellationToken))
             {
                 return true;
             }
 
-            var sameEpoch = await context.Users
-                .Where(u => u.KeyEpoch == user.KeyEpoch && u.IdentityPublicKey == user.IdentityPublicKey)
-                .ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyEpoch, user.KeyEpoch), cancellationToken);
-            if (sameEpoch == 0)
+            var identity = await context.Users.Select(u => u.IdentityPublicKey).SingleAsync(cancellationToken);
+            if (epoch != user.KeyEpoch || identity is null || !identity.AsSpan().SequenceEqual(user.IdentityPublicKey))
             {
                 return false;
             }

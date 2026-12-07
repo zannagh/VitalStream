@@ -117,9 +117,10 @@ public sealed class KeyRotations(
         }
 
         using var rotation = confirmed.Keys;
-        if (!await writer.SaveAsync(confirmed, cancellationToken))
+        var saved = await writer.SaveAsync(confirmed, cancellationToken);
+        if (saved != RotationSaveOutcome.Saved)
         {
-            return KeyConfirmOutcome.KeysChanged;
+            return saved == RotationSaveOutcome.MovedToPhone ? KeyConfirmOutcome.MovedToPhone : KeyConfirmOutcome.KeysChanged;
         }
 
         // Locked first: every unlock of the account still running read the old keys and must not store them. The
