@@ -28,7 +28,7 @@
   <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>If you allow it, iOS can start VitalStream in the background when this iPhone moves significantly or you arrive somewhere or leave, so those points are recorded while the app is closed. With a preset that records walks, runs and rides (and drives, if you turn that on), it also records them point by point in the background while they last, and you see the location indicator. Everything is uploaded, end-to-end encrypted, to your own VitalStream server only.</string>
   <key>NSMotionUsageDescription</key><string>VitalStream uses motion only to decide when to record a walk or ride, if you choose that in Settings. Motion data never leaves this iPhone.</string>
   <key>NSCameraUsageDescription</key><string>VitalStream uses the camera to scan the pairing code your own server shows.</string>
-  <key>NSFaceIDUsageDescription</key><string>VitalStream asks for Face ID before it unpairs this iPhone from your server or accepts replaced server keys.</string>
+  <key>NSFaceIDUsageDescription</key><string>VitalStream asks for Face ID before it unpairs this iPhone from your server, accepts replaced server keys or approves a browser to read your data.</string>
   <key>BGTaskSchedulerPermittedIdentifiers</key>
   <array>
     <string>me.zannagh.vitalstream.refresh</string>

@@ -29,6 +29,12 @@ public sealed class BrowserReaderRequest
     /// </summary>
     public byte[]? SealedAuthKey { get; set; }
 
+    /// <summary>
+    /// Gets or sets which browser asked, in a few fixed words made from its user agent ("Firefox on macOS"), for the phone's
+    /// approval screen; never the header itself. Null on requests made before it was kept.
+    /// </summary>
+    public string? Browser { get; set; }
+
     /// <summary>Gets or sets the grant that answered the request; null while it waits.</summary>
     public Guid? GrantId { get; set; }
 }
