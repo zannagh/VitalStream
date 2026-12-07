@@ -46,8 +46,16 @@ public sealed class PhoneRecoveries(
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(() => AttemptAsync(userId, deviceId, request, cancellationToken));
     }
 
+    public override string ToString() => nameof(PhoneRecoveries);
+
     /// <summary>Cancels the waiting recovery, from any device of the account; false when none waits.</summary>
     public async Task<bool> CancelAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(() => CancelOnceAsync(userId, cancellationToken));
+    }
+
+    private async Task<bool> CancelOnceAsync(Guid userId, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -65,8 +73,6 @@ public sealed class PhoneRecoveries(
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
-
-    public override string ToString() => nameof(PhoneRecoveries);
 
     private async Task<RecoveryResult> AttemptAsync(Guid userId, Guid deviceId, RecoveryRequest request, CancellationToken cancellationToken)
     {
