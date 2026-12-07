@@ -1,0 +1,149 @@
+import CryptoKit
+import Foundation
+
+/// The recovering phone's side of a recovery (docs/phone-keys.md, recovery), for the screens to drive. The app is the
+/// account's recovery device (`AccountLogin.addRecoveryDevice`). `prepare` fetches the recovery seal, opens it with the
+/// code from the kit, checks the manifest as at first use and opens that epoch's keys, then makes the change 4 with new
+/// keys and a new recovery code, and has the old identity key sign its part. `request` takes the owner's typed groups of
+/// the new code, signs the change 4 on the account's slot (based on the opened manifest), stores RK and sends the change 4
+/// with a proof that this phone holds the old code: the code itself never leaves the phone. The server carries it out
+/// after 24 hours unless it is cancelled; `settle` then confirms it here.
+public struct PhoneRecoveryFlow: Sendable {
+    static let path = "sync/v1/recovery"
+    private let device: any DeviceRequesting
+
+    public init(device: any DeviceRequesting) {
+        self.device = device
+    }
+
+    /// `minKeyEpoch` and `minCounter` come from the kit, never from the server.
+    public func prepare(
+        code: RecoveryCode, userId: UUID, phoneId: UUID, minKeyEpoch: Int64 = 0, minCounter: Int64 = 0, now: Date = Date()
+    ) async throws -> PhoneRecoveryPrepared {
+        let answer = try JSONDecoder().decode(RecoverySealAnswer.self, from: try await send("GET", nil))
+        let opened = try RecoveryOpening.open(
+            answer, code: code, userId: userId, minKeyEpoch: minKeyEpoch, minCounter: minCounter, now: now)
+        let plan = try PhoneMovePlan.recovering(
+            userId: userId, phoneId: phoneId, oldSigned: opened.signed, handoff: opened.keys)
+        return PhoneRecoveryPrepared(
+            opened: opened, plan: plan, keyChange: try KeyChangeSigner.signedAhead(plan.manifest, by: opened.keys.identity),
+            code: code)
+    }
+
+    /// Signs and sends the change 4 once the owner typed back the asked groups of the new code (numbered 1 to 8): the
+    /// account's slot in `slotFolder`, and RK sealed to the Secure Enclave key there. Returns when the server carries it
+    /// out. Signing again after a failed send gives the same bytes, and the server answers the same request the same.
+    public func request(
+        _ prepared: PhoneRecoveryPrepared, typed: [Int: String], slotFolder: URL, protectedDataAvailable: Bool,
+        timeConfirmation: OwnerTimeConfirmation? = nil
+    ) async throws -> Date? {
+        let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        try Self.startSlot(prepared, in: store)
+        return try await request(
+            prepared, typed: typed, slots: store, keyStore: try .secureEnclave(folder: slotFolder),
+            clock: SigningClock(now: Date(), server: nil, confirmation: timeConfirmation))
+    }
+
+    /// Withdraws this phone's waiting request. False when none waits.
+    public func cancel() async throws -> Bool {
+        do {
+            _ = try await send("DELETE", nil)
+            return true
+        } catch APIError.status(404) {
+            return false
+        }
+    }
+
+    /// After the 24 hours: true once the server names this phone's change 4 as the account's manifest for it, and the
+    /// slot confirmed it. False while it waits, or when it was cancelled or overtaken.
+    public func settle(userId: UUID, phoneId: UUID, slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
+        let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        return try await settle(userId, phoneId: phoneId, in: store, now: Date())
+    }
+
+    func request(
+        _ prepared: PhoneRecoveryPrepared, typed: [Int: String], slots: any PhoneManifestSlots, keyStore: PhoneRootKeyStore,
+        clock: SigningClock
+    ) async throws -> Date? {
+        guard prepared.confirms(typed) else {
+            throw PhoneRecoveryRefusal.newCodeNotConfirmed
+        }
+        let plan = prepared.plan
+        let signed = try PhoneManifestSigner.sign(
+            plan.manifest, identityKey: plan.keys.identity, keyChange: prepared.keyChange, slots: slots, clock: clock)
+        try keyStore.store(plan)
+        let code = prepared.code.key.withUnsafeBytes { Data($0) }
+        let body = PhoneRecoveryRequest(
+            manifest: signed,
+            proof: try RecoveryVerifier.proof(
+                code: code, userId: plan.userId, recoveryId: prepared.opened.recoveryId, manifest: signed),
+            seals: plan.seals, recovery: plan.recovery)
+        let answer = try await send("POST", try JSONEncoder().encode(body))
+        return try JSONDecoder().decode(PhoneRecoveryWaiting.self, from: answer).due
+    }
+
+    func settle(_ userId: UUID, phoneId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> Bool {
+        guard FileManager.default.fileExists(atPath: store.file(userId).path) else {
+            return false
+        }
+        // Done once the slot's confirmed manifest names this phone: the opened one named the lost phone.
+        let (done, waiting) = try store.update(userId) { slot -> (Bool, Data?) in
+            guard case .confirmed(let pin) = slot.base else {
+                return (false, nil)
+            }
+            return (slot.unconfirmed.isEmpty && pin.phone.phoneId == phoneId, slot.unconfirmed.last)
+        }
+        guard !done else {
+            return true
+        }
+        guard let waiting, try SignedPhoneManifest(parsing: waiting).manifest.change == .rotationForCause,
+              try await isHead(waiting)
+        else {
+            return false
+        }
+        try PhoneManifestSigner.confirm(waiting, userId: userId, slots: store, now: now)
+        return true
+    }
+
+    /// The account's slot for this recovery, based on the opened manifest. A slot an earlier attempt left on another base
+    /// starts again: the server never carried that one out.
+    static func startSlot(_ prepared: PhoneRecoveryPrepared, in store: FilePhoneManifestSlots) throws {
+        let base = PhoneManifestBase.confirmed(prepared.opened.pin)
+        let userId = prepared.plan.userId
+        do {
+            try store.create(userId, base: base)
+            return
+        } catch PhoneManifestSigningError.slotExists {
+            // Handled below.
+        }
+        try store.update(userId) { slot in
+            let identity = prepared.plan.manifest.identityKey
+            let ours = try slot.unconfirmed.allSatisfy { try SignedPhoneManifest(parsing: $0).manifest.identityKey == identity }
+            if slot.base != base || !ours {
+                slot = PhoneManifestSlot(base: base)
+            }
+        }
+    }
+
+    /// Whether the server names `signed` as the account's newest manifest for this phone; 403 or 404 while it is not.
+    private func isHead(_ signed: Data) async throws -> Bool {
+        let data: Data
+        do {
+            data = try await device.send("sync/v1/phone-move/head", method: "GET", body: nil)
+        } catch APIError.status(404), APIError.status(403) {
+            return false
+        }
+        let head = try JSONDecoder().decode(PhoneManifestReceiptAnswer.self, from: data)
+        return head.hash.map { ConstantTime.equals($0, Data(SHA256.hash(data: signed))) } ?? false
+    }
+
+    private func send(_ method: String, _ body: Data?) async throws -> Data {
+        do {
+            return try await device.send(Self.path, method: method, body: body)
+        } catch DeviceSessionError.conflict, APIError.status(409) {
+            throw PhoneRecoveryRefusal.refused
+        } catch APIError.status(403) {
+            throw PhoneRecoveryRefusal.notRecoveryDevice
+        }
+    }
+}

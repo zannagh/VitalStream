@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
+using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication.PhoneRecovery;
@@ -32,8 +33,16 @@ public sealed class RecoverySeals(BoundContextFactory contexts, ManifestAnchors 
 
         var seal = await context.PhoneKeySeals.AsNoTracking()
             .SingleOrDefaultAsync(s => s.IsRecovery && s.KeyEpoch == head.Pin.KeyEpoch && s.RecoveryId != null, cancellationToken);
-        return seal is null || !seal.PublicKey.AsSpan().SequenceEqual(head.Pin.IdentityPublicKey)
-            ? null
-            : new RecoverySealView(seal.RecoveryId!.Value, seal.KeyEpoch, seal.PublicKey, seal.Sealed);
+        if (seal is null || !seal.PublicKey.AsSpan().SequenceEqual(head.Pin.IdentityPublicKey))
+        {
+            return null;
+        }
+
+        var keys = await context.PhoneKeySeals.AsNoTracking()
+            .Where(s => !s.IsRecovery && s.KeyEpoch == head.Pin.KeyEpoch)
+            .OrderBy(s => s.Target).ThenBy(s => s.GroupEpoch)
+            .Select(s => new MoveSeal(s.Target, s.GroupEpoch, s.PublicKey, s.Sealed))
+            .ToListAsync(cancellationToken);
+        return new RecoverySealView(seal.RecoveryId!.Value, seal.KeyEpoch, seal.PublicKey, seal.Sealed, head.Row.Signed, keys);
     }
 }
