@@ -64,6 +64,11 @@ The old identity key and every group key sealed to the phone's one-time key at t
 `test/vectors/tools/key_handoff.py` (HPKE from `hpke.py`). C# seals it byte for byte with the vector's ephemeral key;
 Swift opens it and refuses each refused entry for its reason.
 
+## Move QR (`vs1/move-qr.json`)
+
+The QR the web page shows to move an account to phone keys, written by `test/vectors/tools/move_qr.py`. The C# builder
+writes the first accepted payload byte for byte; Swift reads every accepted one and refuses every refused one.
+
 ## Recovery verifier (`vs1/recovery-verifier.json`)
 
 What the server keeps instead of the recovery code, written by `test/vectors/tools/recovery_verifier.py`. C# and Swift
