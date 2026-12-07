@@ -6,6 +6,7 @@ public enum CrashPhase: String, Codable, Sendable {
     case recent = "Syncing recent data"
     case history = "Syncing history"
     case writes = "Checking for writes"
+    case summaries = "Writing hourly summaries"
     case permissions = "Asking Health for access"
     case settings = "Reading Health status for Settings"
     case diagnostics = "Reading Health for Sync diagnostics"

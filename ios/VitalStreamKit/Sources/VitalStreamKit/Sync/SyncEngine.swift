@@ -155,10 +155,7 @@ public struct SyncEngine: SyncRunning {
         do {
             try await step(.deferredSeries, token) { try await retryDeferred(&run) }
             try await step(.recent, token) { try await pass(recent: true, run: &run) }
-            try await step(.history, token) {
-                try await pass(recent: false, run: &run)
-                try await summarize(run: &run)
-            }
+            try await step(.history, token) { try await pass(recent: false, run: &run) }
         } catch let stop as SyncStop {
             try pause(after: stop, run: &run)
             throw stop
@@ -174,6 +171,10 @@ public struct SyncEngine: SyncRunning {
             let context = WriteContext(
                 userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey)
             await Deadline.atMost(Self.writesLimit) { [writes] in await writes?.poll(context) }
+        }
+        // Last, and on its own: whatever goes wrong here neither fails the sync nor holds back anything before it.
+        if run.timedOut.isEmpty {
+            try await step(.summaries, token) { await summarizeQuietly(run: &run) }
         }
         guard run.timedOut.isEmpty else {
             throw SyncStop.healthTimedOut
@@ -232,7 +233,7 @@ public struct SyncEngine: SyncRunning {
     }
 
     /// A refusal that asks to wait is remembered, so later triggers do not ask the server again before then.
-    private func pause(after stop: SyncStop, run: inout SyncRun) throws {
+    func pause(after stop: SyncStop, run: inout SyncRun) throws {
         switch stop {
         case .limitReached(let until):
             run.state.pausedUntil = until

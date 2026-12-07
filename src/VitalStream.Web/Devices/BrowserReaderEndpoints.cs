@@ -32,7 +32,13 @@ public static class BrowserReaderEndpoints
         }
 
         var userId = user.UserId!.Value;
-        var result = await requests.CreateAsync(userId, body?.PublicKey, body?.SecretHash, body?.AuthSecret, cancellationToken);
+        var result = await requests.CreateAsync(
+            userId,
+            body?.PublicKey,
+            body?.SecretHash,
+            body?.AuthSecret,
+            http.Request.Headers.UserAgent.ToString(),
+            cancellationToken);
         return result.Outcome switch
         {
             BrowserRequestOutcome.Created => Results.Ok(new BrowserRequestView(result.RequestId, userId, "pending", null, result.ExpiresAt.ToUnixTimeMilliseconds())),
