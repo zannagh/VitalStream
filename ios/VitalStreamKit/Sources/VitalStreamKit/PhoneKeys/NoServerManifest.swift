@@ -5,8 +5,9 @@ import Foundation
 /// manifests.
 ///
 /// No HTTP status is proof: 409 also answers a device-secret conflict on any sync request. Only the server's signed
-/// "no manifest" answer of `GET /sync/v1/phone-manifest` is: `manifest` null, the queue-signing key whose fingerprint the
-/// phone pinned at pairing, and that key's `NoManifestStatement` for this account, within five minutes of the phone's clock.
+/// "no manifest" answer of `GET /sync/v1/phone-manifest?challenge=…` is: `manifest` null, the queue-signing key whose
+/// fingerprint the phone pinned at pairing, and that key's `NoManifestStatement` for this account and the phone's own
+/// challenge, within five minutes of the phone's clock.
 struct NoServerManifest: Equatable, Sendable {
     private struct Answer: Decodable {
         let issuedAtMs: Int64
@@ -35,15 +36,23 @@ struct NoServerManifest: Equatable, Sendable {
         self.userId = userId
     }
 
-    /// Checks the body of `GET /sync/v1/phone-manifest` for `userId`, which the caller takes from its own pin or pairing,
-    /// never from the server. Throws `newAccountUnproven` for anything else: a manifest, another account, another
-    /// queue-signing key than the pinned one, a bad signature, or a time more than five minutes from `now`.
-    init(answer: Data, userId: UUID, queueSigningFingerprint: Data, now: Date) throws {
+    /// A fresh challenge to send as `?challenge=` (base64url, no padding), kept until the answer is checked.
+    static func challenge() -> Data {
+        Data((0..<NoManifestStatement.challengeSize).map { _ in UInt8.random(in: .min ... .max) })
+    }
+
+    /// Checks the body of `GET /sync/v1/phone-manifest` for `userId` and the `challenge` this phone sent. The caller takes
+    /// `userId` from the pin it holds, and the queue-signing key's fingerprint comes from `pairing`, the record of this
+    /// phone's pairing: never from the server. Throws `newAccountUnproven` for anything else: a manifest, another account,
+    /// another challenge, another queue-signing key than the pinned one, a bad signature, or a time more than five minutes
+    /// from `now`.
+    init(answer: Data, challenge: Data, userId: UUID, pairing: PairingRecord, now: Date) throws {
         guard let wire = try? JSONDecoder().decode(Answer.self, from: answer),
               let fingerprint = try? Fingerprint.of(wire.queueSigningKey, role: .queueSigning),
-              ConstantTime.equals(fingerprint, queueSigningFingerprint),
+              ConstantTime.equals(fingerprint, pairing.queueSigningKeyFingerprint),
               NoManifestStatement.isValid(
-                  wire.signature, queueSigningKey: wire.queueSigningKey, userId: userId, issuedAtMs: wire.issuedAtMs, now: now)
+                  wire.signature, queueSigningKey: wire.queueSigningKey, userId: userId, issuedAtMs: wire.issuedAtMs,
+                  challenge: challenge, now: now)
         else {
             throw PhoneManifestSigningError.newAccountUnproven
         }

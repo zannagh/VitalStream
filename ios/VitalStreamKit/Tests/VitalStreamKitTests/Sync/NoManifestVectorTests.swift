@@ -15,7 +15,8 @@ struct NoManifestVectorTests {
         let entries = try vector["accepted"].array
         #expect(entries.count == 3)
         for entry in entries {
-            let message = try NoManifestStatement.message(userId: try entry["user_id"].uuid, issuedAtMs: try entry["issued_at_ms"].int64)
+            let message = try NoManifestStatement.message(
+                userId: try entry["user_id"].uuid, issuedAtMs: try entry["issued_at_ms"].int64, challenge: try entry["challenge"].hex)
             let name = try entry["name"].string
             let valid = try isValid(entry)
             #expect(message == (try entry["message"].hex))
@@ -25,7 +26,7 @@ struct NoManifestVectorTests {
 
     @Test func refusedDoNotVerify() throws {
         let entries = try vector["refused"].array
-        #expect(entries.count == 9)
+        #expect(entries.count == 14)
         for entry in entries {
             let name = try entry["name"].string
             let valid = try isValid(entry)
@@ -39,6 +40,7 @@ struct NoManifestVectorTests {
             queueSigningKey: try vector["queue_signing_public_key"].hex,
             userId: try entry["user_id"].uuid,
             issuedAtMs: try entry["issued_at_ms"].int64,
+            challenge: try entry["challenge"].hex,
             now: Date(timeIntervalSince1970: Double(try entry["now_ms"].int64) / 1000)
         )
     }

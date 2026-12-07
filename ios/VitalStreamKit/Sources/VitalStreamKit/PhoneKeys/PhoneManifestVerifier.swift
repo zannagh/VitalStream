@@ -18,7 +18,7 @@ public enum PhoneManifestVerifier {
             return PhoneManifestCheck(manifest: manifest, outcome: .accepted, pin: pin)
         }
         let verified = try PhoneManifestSteps.next(signed, after: pin, now: now)
-        return PhoneManifestCheck(manifest: manifest, outcome: outcome(of: manifest.change), pin: verified.pin)
+        return PhoneManifestCheck(manifest: manifest, outcome: outcome(of: manifest, after: pin), pin: verified.pin)
     }
 
     /// Checks the one step from server keys to phone keys. The server held the old identity key, so its signature alone
@@ -28,10 +28,12 @@ public enum PhoneManifestVerifier {
         return PhoneManifestCheck(manifest: verified.manifest, outcome: .needsConfirmation, pin: verified.pin)
     }
 
-    private static func outcome(of change: KeyChangeKind) -> ManifestOutcome {
-        switch change {
+    /// A routine rotation is only told to the owner, unless it names another phone: someone holding the identity key could
+    /// move the account to their own phone that way, so the owner must confirm it, as for a change for cause.
+    private static func outcome(of manifest: PhoneManifest, after pin: PhoneManifestPin) -> ManifestOutcome {
+        switch manifest.change {
         case .none: .accepted
-        case .rotation: .identityRotated
+        case .rotation: manifest.phones.first?.phoneId == pin.phone.phoneId ? .identityRotated : .needsConfirmation
         case .genesis, .handover, .rotationForCause, .timeCorrection: .needsConfirmation
         }
     }

@@ -70,6 +70,12 @@ public static class Vs1Suite
     /// <summary>Label of the root key the phone sealed under the recovery code.</summary>
     public const string RecoverySealLabel = "recovery-seal";
 
+    /// <summary>Label of the recovery code's verifier, which the server keeps instead of the code.</summary>
+    public const string RecoveryVerifierLabel = "recovery-verify";
+
+    /// <summary>Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.</summary>
+    public const string KeyHandoffLabel = "key-handoff";
+
     /// <summary>Label of a public-key fingerprint, followed by the key's role.</summary>
     public const string FingerprintLabel = "fingerprint";
 

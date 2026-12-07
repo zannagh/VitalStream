@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Buffers.Text;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
@@ -27,9 +28,12 @@ public static class PhoneManifestEndpoints
     /// The newest phone-signed manifest with the queue-signing key's freshness statement, once the account has one and the
     /// anchor vouches for it; before that, the signed "no manifest" answer, only when the database holds no manifest and the
     /// anchor agrees (<see cref="ManifestAnchors.HoldsNoManifest"/>). 503 whenever the anchor does not vouch for what the
-    /// database holds. An account that still has server-made keys gets 409: moving it comes with the recovery path.
+    /// database holds. An account that still has server-made keys gets 409: moving it comes with the recovery path. The
+    /// "no manifest" answer signs the phone's <paramref name="challenge"/> (32 bytes, base64url), so it cannot be replayed:
+    /// without one, or with a malformed one, 400.
     /// </summary>
     private static async Task<IResult> GetAsync(
+        string? challenge,
         DeviceCaller caller,
         BoundContextFactory contexts,
         InstanceKeys instance,
@@ -39,16 +43,17 @@ public static class PhoneManifestEndpoints
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        await using var context = contexts.For(caller.UserId);
-        var account = await context.Users.Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin }).SingleAsync(cancellationToken);
-        if (account.KeyAuthority != KeyAuthority.Phone)
+        var nonce = Challenge(challenge);
+        if (challenge is not null && nonce is null)
         {
-            return Results.NotFound();
+            return Results.BadRequest();
         }
 
-        if (account.Manifest is not null)
+        await using var context = contexts.For(caller.UserId);
+        var account = await context.Users.Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin }).SingleAsync(cancellationToken);
+        if (account.KeyAuthority != KeyAuthority.Phone || account.Manifest is not null)
         {
-            return Results.Conflict();
+            return account.KeyAuthority != KeyAuthority.Phone ? Results.NotFound() : Results.Conflict();
         }
 
         var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, caller.UserId, account.PhonePin, cancellationToken);
@@ -64,8 +69,32 @@ public static class PhoneManifestEndpoints
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        var signature = NoManifestStatement.Sign(instance.QueueSigningKey, caller.UserId, issuedAt);
-        return Results.Ok(new PhoneManifestView(null, issuedAt, signature, instance.QueueSigningPublicKey));
+        return nonce is null
+            ? Results.BadRequest()
+            : Results.Ok(new PhoneManifestView(
+                null,
+                issuedAt,
+                NoManifestStatement.Sign(instance.QueueSigningKey, caller.UserId, issuedAt, nonce),
+                instance.QueueSigningPublicKey));
+    }
+
+    // The phone's challenge: exactly 32 bytes in base64url without padding; null when absent or anything else.
+    private static byte[]? Challenge(string? text)
+    {
+        if (text is null || text.Length != 43)
+        {
+            return null;
+        }
+
+        try
+        {
+            var bytes = Base64Url.DecodeFromChars(text);
+            return bytes.Length == NoManifestStatement.ChallengeSize && Base64Url.EncodeToString(bytes) == text ? bytes : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

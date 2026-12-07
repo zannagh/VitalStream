@@ -40,6 +40,9 @@ check("next manifest", "ok", m2, mem(m1), pin=PIN1)
 check("the identical manifest again", "ok", m2, "same", pin=PIN2)
 check("identity rotated", "rotated", m3, mem(m1, m2), pin=PIN2)
 check("identity rotated for cause", "confirm", m3c, mem(m1, m2), pin=PIN2)
+NEW_PHONE = uuid.UUID("00000000-0000-4000-8000-0000000000ab")
+check("rotation that names another phone", "confirm",
+      make(**{**P3, "phones": [(NEW_PHONE, xpub(0x9B), pub(ed(0x7B)))], "signer": NEW_PHONE}), mem(m1, m2), pin=PIN2)
 check("next manifest of the new key epoch", "ok", m4, mem(m1, m2, m3), pin=PIN3)
 check("handover from server keys", "confirm", h, OLD_MEMORY, v1_pin=V1PIN)
 check("a group left out, then listed again unchanged", "ok",

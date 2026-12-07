@@ -28,22 +28,23 @@ struct PhoneSlotSealer: Sendable {
     static let keyFileName = "slot.key"
 
     /// The phone's Secure Enclave key, kept as its wrapped form in the slot folder (`keyFileName`). A key that cannot be
-    /// used now throws `slotKeyUnavailable`; with the phone unlocked and its protected data available, that failure counts
-    /// towards `slotKeyLost` (`SlotKeyFailures`), and a key that opens clears the count.
-    static func secureEnclave(slotFolder: URL, protectedDataAvailable: Bool, nowMs: Int64) throws -> PhoneSlotSealer {
-        try opening(slotFolder: slotFolder, protectedDataAvailable: protectedDataAvailable, nowMs: nowMs, open: secureEnclave(keyFile:))
+    /// used now throws `slotKeyUnavailable`. A key the Secure Enclave cannot open or decode while the phone is unlocked and
+    /// its protected data is available counts towards `slotKeyLost` (`SlotKeyFailures`); a key that opens clears the count.
+    static func secureEnclave(slotFolder: URL, protectedDataAvailable: Bool, now: SlotKeyMoment) throws -> PhoneSlotSealer {
+        try opening(slotFolder: slotFolder, protectedDataAvailable: protectedDataAvailable, now: now, open: secureEnclave(keyFile:))
     }
 
-    /// `open` with the never-opens rule around it; the Secure Enclave is passed in only so tests can stand in for it.
+    /// `open` with the never-opens rule around it; the Secure Enclave is passed in only so tests can stand in for it. Only
+    /// `SlotKeyUnopenable` counts; every other error, such as a key file that cannot be read now, passes through.
     static func opening(
-        slotFolder: URL, protectedDataAvailable: Bool, nowMs: Int64, open: (URL) throws -> PhoneSlotSealer
+        slotFolder: URL, protectedDataAvailable: Bool, now: SlotKeyMoment, open: (URL) throws -> PhoneSlotSealer
     ) throws -> PhoneSlotSealer {
         do {
             let sealer = try open(slotFolder.appendingPathComponent(keyFileName))
             try? SlotKeyFailures.clear(slotFolder)
             return sealer
-        } catch PhoneManifestSigningError.slotKeyUnavailable where protectedDataAvailable {
-            guard try SlotKeyFailures.record(slotFolder, nowMs: nowMs) else {
+        } catch is SlotKeyUnopenable {
+            guard protectedDataAvailable, try SlotKeyFailures.record(slotFolder, now: now) else {
                 throw PhoneManifestSigningError.slotKeyUnavailable
             }
             throw PhoneManifestSigningError.slotKeyLost
@@ -60,7 +61,7 @@ struct PhoneSlotSealer: Sendable {
         // A blob this Secure Enclave cannot open may be another phone's, or the Secure Enclave is not ready: the slots
         // say which when they do not open, so this is only "try again later".
         guard let key = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: wrapped) else {
-            throw PhoneManifestSigningError.slotKeyUnavailable
+            throw SlotKeyUnopenable()
         }
         return PhoneSlotSealer(publicKey: key.publicKey) { try key.sharedSecretFromKeyAgreement(with: $0) }
     }

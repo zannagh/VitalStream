@@ -1,8 +1,10 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -74,7 +76,11 @@ public sealed class PhoneManifestApiTests
         anchors.BeginReset(userId);
         anchors.FinishReset(userId, now);
 
-        var response = await phone.GetAsync(Path);
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync(Path)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync($"{Path}?challenge={Base64Url.EncodeToString(challenge[..31])}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync($"{Path}?challenge={Convert.ToBase64String(challenge)}")).StatusCode);
+        var response = await phone.GetAsync($"{Path}?challenge={Base64Url.EncodeToString(challenge)}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
@@ -85,8 +91,9 @@ public sealed class PhoneManifestApiTests
         using var instance = InstanceKeys.Load(TestKeyFile.Path);
         Assert.Equal(now.ToUnixTimeMilliseconds(), issuedAt);
         Assert.Equal(instance.QueueSigningPublicKey, view.GetProperty("queueSigningKey").GetBytesFromBase64());
-        Assert.True(NoManifestStatement.Verify(instance.QueueSigningPublicKey, userId, issuedAt, signature, now));
-        Assert.False(NoManifestStatement.Verify(instance.QueueSigningPublicKey, Guid.NewGuid(), issuedAt, signature, now));
+        Assert.True(NoManifestStatement.Verify(instance.QueueSigningPublicKey, userId, issuedAt, challenge, signature, now));
+        Assert.False(NoManifestStatement.Verify(instance.QueueSigningPublicKey, Guid.NewGuid(), issuedAt, challenge, signature, now));
+        Assert.False(NoManifestStatement.Verify(instance.QueueSigningPublicKey, userId, issuedAt, new byte[32], signature, now));
     }
 
     private static async Task SetAuthorityAsync(IdentityHost host, Guid userId, KeyAuthority authority)
