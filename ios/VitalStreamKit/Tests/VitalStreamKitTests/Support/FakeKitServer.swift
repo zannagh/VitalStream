@@ -2,12 +2,13 @@ import CryptoKit
 import Foundation
 @testable import VitalStreamKit
 
-/// A server for a new kit. `reply` decides what the upload does: taken and answered, refused (409), busy (503), lost
-/// before the server (no head), or taken with the answer lost (the head names it). `headReachable` false makes the head
+/// A server for a new kit. `reply` decides what the upload does: taken and answered, refused (409), busy (503, nothing
+/// taken), lost before the server (no head), taken with the answer lost, or taken and then answered 500 (the head names
+/// it in both). `headReachable` false makes the head
 /// question fail too, as when the phone is offline.
 final class FakeKitServer: DeviceRequesting {
     enum Reply {
-        case taken, refused, busy, lostBefore, lostAfter
+        case taken, refused, busy, lostBefore, lostAfter, takenThenFails
     }
 
     let reply = Locked(Reply.taken)
@@ -47,6 +48,10 @@ final class FakeKitServer: DeviceRequesting {
             throw APIError.status(409)
         case .busy:
             throw APIError.status(503)
+        case .takenThenFails:
+            renewals.withLock { $0.append(manifest) }
+            head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
+            throw APIError.status(500)
         case .lostBefore:
             throw URLError(.networkConnectionLost)
         case .lostAfter:

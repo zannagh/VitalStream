@@ -559,8 +559,9 @@ recovery and the new-kit endpoint, each with its seals.
 
 On the phone, the new keys are stored as **pending**, beside the current ones, before the change is sent
 (`PhoneRootKeyStore.storePending`). Once the server took it they become the phone's keys and the change is confirmed.
-An answer that stored nothing (a refusal, busy, too many) sets the change and its pending keys aside. Without an answer
-only the server's head decides (`PhoneKeyChangeSettlement`): the head names the change, so the pending keys are
+Only a definite refusal (400, 403, 409, 422, which come before the intake stores anything) sets the change and its
+pending keys aside. Anything else (a 5xx, which may come after the commit, 429, a timeout, no answer) leaves it to the
+server's head (`PhoneKeyChangeSettlement`): the head names the change, so the pending keys are
 promoted; it names another manifest, so the change is set aside; no answer, so the change waits with its pending keys
 while the current keys keep working. A waiting change of keys is never sent through the plain upload; the next new kit,
 the next credential approval and the app's settings check settle it first, after a restart too. Data read with the old keys before
