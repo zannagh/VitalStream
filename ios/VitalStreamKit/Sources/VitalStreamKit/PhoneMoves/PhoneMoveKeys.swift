@@ -12,12 +12,13 @@ struct PhoneMoveKeys: Sendable {
     let recoveryCode: RecoveryCode
     let recoveryId: UUID
 
-    static func make(groups old: [ManifestGroupKey]) throws -> PhoneMoveKeys {
+    /// `upload` is given at a move between phones: the one the new phone's QR code showed.
+    static func make(groups old: [ManifestGroupKey], upload: Curve25519.Signing.PrivateKey = .init()) throws -> PhoneMoveKeys {
         PhoneMoveKeys(
             rootKey: SymmetricKey(size: .bits256),
             identity: Curve25519.Signing.PrivateKey(),
             sealing: Curve25519.KeyAgreement.PrivateKey(),
-            upload: Curve25519.Signing.PrivateKey(),
+            upload: upload,
             groups: old.map { HandoffGroupKey(group: $0.group, groupEpoch: $0.groupEpoch + 1, privateKey: .init()) },
             recoveryCode: RecoveryCode.generate(),
             recoveryId: UUID())

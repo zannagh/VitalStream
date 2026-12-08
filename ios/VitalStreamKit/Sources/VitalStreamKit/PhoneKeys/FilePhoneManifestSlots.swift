@@ -50,6 +50,22 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
         try start(proof.userId, base: .newAccount)
     }
 
+    /// After the keys moved to a new phone: the account's slot is set aside as `<slot>.<ms>-<id>.archived` (kept, never read
+    /// again by the store). A missing slot is fine.
+    func archive(_ userId: UUID, nowMs: Int64) throws {
+        try locked(userId) {
+            let current = file(userId)
+            guard FileManager.default.fileExists(atPath: current.path) else {
+                return
+            }
+            let archived = folder.appendingPathComponent("\(name(userId)).\(nowMs)-\(UUID().uuidString.lowercased()).archived")
+            guard rename(current.path, archived.path) == 0 else {
+                throw PhoneManifestSigningError.slotStoreUnavailable
+            }
+            try syncFolder(folder)
+        }
+    }
+
     /// After a reset: the account's slot, readable or not, is set aside as `<slot>.<ms>-<id>.archived` (kept, never read
     /// again by the store) and a new account's slot takes its place. Only with the server's signed "no manifest" and the
     /// owner's fresh "yes, this account was reset"; a missing slot is simply started. A crash between the two steps leaves
