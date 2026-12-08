@@ -5,6 +5,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
@@ -98,5 +100,72 @@ public sealed class PhoneKitRenewalTests
         await AssertRefusedAsync(await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: renewal), "recovery_waiting");
         Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: renewal)).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task ANewKitWithoutTheCode_Waits24Hours_KeepingTheOldKit_ThenIsCarriedOut()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var oldEpoch = moved.Change2.Manifest.KeyEpoch;
+        using (var waiting = await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: WithoutProof(host, moved)))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, waiting.StatusCode);
+            Assert.True((await waiting.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("dueAt", out _));
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync(KitPath)).StatusCode);
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            Assert.True(await context.PhoneKeySeals.AnyAsync(s => s.IsRecovery && s.KeyEpoch == oldEpoch));
+            Assert.False(await context.PhoneKeySeals.AnyAsync(s => s.KeyEpoch == oldEpoch + 1));
+            Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.KitRenewalRequested));
+        }
+
+        var worker = host.Factory.Services.GetRequiredService<RecoveryWorker>();
+        host.Clock.Advance(PendingKitRenewals.Wait - TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await worker.RunOnceAsync(CancellationToken.None));
+        host.Clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(1, await worker.RunOnceAsync(CancellationToken.None));
+        await using var after = host.Contexts.For(moved.UserId);
+        Assert.False(await after.PhoneKeySeals.AnyAsync(s => s.IsRecovery && s.KeyEpoch == oldEpoch));
+        Assert.True(await after.PhoneKeySeals.AnyAsync(s => s.IsRecovery && s.KeyEpoch == oldEpoch + 1));
+        Assert.Empty(await after.PhoneKitRenewals.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task AWaitingNewKit_IsCancelledByThePhone_OrByARecoveryWithTheOldCode()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        Assert.Equal(HttpStatusCode.Accepted, (await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: WithoutProof(host, moved))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, KitPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await moved.Phone.GetAsync(KitPath)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Accepted, (await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: WithoutProof(host, moved))).StatusCode);
+        var recovery = await AddRecoveryDeviceAsync(host, moved);
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: Change4(host, moved, recovery.DeviceId, moved.Change2.RecoveryCode))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await moved.Phone.GetAsync(KitPath)).StatusCode);
+        await using var context = host.Contexts.For(moved.UserId);
+        Assert.Equal(2, await context.Notices.CountAsync(n => n.Kind == NoticeKind.KitRenewalCancelled));
+        Assert.Empty(await context.PhoneKitRenewals.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task ANewKitWithTheCode_TakesEffectAtOnce()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var withProof = Change4(host, moved, moved.Phone.DeviceId, moved.Change2.RecoveryCode);
+        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: withProof)).StatusCode);
+        await using var context = host.Contexts.For(moved.UserId);
+        Assert.True(await context.PhoneKeySeals.AnyAsync(s => s.IsRecovery && s.KeyEpoch == moved.Change2.Manifest.KeyEpoch + 1));
+    }
+
+    // The phone's change 4 for a new kit, without the proof of the current code.
+    private static object WithoutProof(IdentityHost host, MovedWithClients moved)
+    {
+        var kit = JsonSerializer.SerializeToElement(Change4(host, moved, moved.Phone.DeviceId, moved.Change2.RecoveryCode), JsonSerializerOptions.Web);
+        return new { manifest = kit.GetProperty("manifest"), seals = kit.GetProperty("seals"), recovery = kit.GetProperty("recovery") };
     }
 }

@@ -24,6 +24,8 @@ public static class PhoneManifestEndpoints
         device.MapPost("/phone-manifest", PostAsync);
         device.MapGet("/phone-manifest/chain", GetChainAsync);
         device.MapPost("/phone-manifest/kit", RenewKitAsync);
+        device.MapGet("/phone-manifest/kit", PendingKitAsync);
+        device.MapDelete("/phone-manifest/kit", CancelKitAsync);
     }
 
     /// <summary>
@@ -162,8 +164,9 @@ public static class PhoneManifestEndpoints
     }
 
     /// <summary>
-    /// A lost recovery kit: the pinned phone's change 4 with the new epoch's seals and recovery seal, taken as by
-    /// <see cref="PostAsync"/> (409 <c>seals</c> when they do not fit; nothing is stored then).
+    /// A new recovery kit: the pinned phone's change 4 with the new epoch's seals and recovery seal. With the owner's proof of
+    /// the current code, taken as by <see cref="PostAsync"/> (200; 409 <c>code</c> or <c>seals</c>, nothing stored); without
+    /// it, held 24 hours (202 with <c>dueAt</c>; 409 <c>kit_pending</c> when another one waits).
     /// </summary>
     private static async Task<IResult> RenewKitAsync(
         KitRenewalRequest? body,
@@ -173,8 +176,23 @@ public static class PhoneManifestEndpoints
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        return Answer(await renewals.RenewAsync(caller.UserId, caller.DeviceId, body, cancellationToken));
+        var renewal = await renewals.RenewAsync(caller.UserId, caller.DeviceId, body, cancellationToken);
+        return renewal.DueAt is { } due ? Results.Json(new { dueAt = due }, statusCode: StatusCodes.Status202Accepted) : Answer(renewal.Result);
     }
+
+    /// <summary>The waiting new kit, for the phone that asked: its change's hash and when it is due; 404 when none waits.</summary>
+    private static async Task<IResult> PendingKitAsync(
+        DeviceCaller caller, PendingKitRenewals pending, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        return await pending.StatusAsync(caller.UserId, caller.DeviceId, cancellationToken) is { } waiting
+            ? Results.Ok(new { manifestHash = waiting.ManifestHash, dueAt = waiting.DueAt })
+            : Results.NotFound();
+    }
+
+    /// <summary>The phone cancels its waiting new kit: 204, or 404 when none waits for it.</summary>
+    private static async Task<IResult> CancelKitAsync(DeviceCaller caller, PendingKitRenewals pending, CancellationToken cancellationToken) =>
+        await pending.CancelAsync(caller.UserId, caller.DeviceId, cancellationToken) ? Results.NoContent() : Results.NotFound();
 
     private static IResult Answer(PhoneIntakeResult result) =>
         result.Outcome switch

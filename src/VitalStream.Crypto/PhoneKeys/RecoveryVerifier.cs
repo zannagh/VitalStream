@@ -58,6 +58,31 @@ public static class RecoveryVerifier
         verifier.Length == 32 && proof.Length == 32
         && CryptographicOperations.FixedTimeEquals(Proof(verifier, userId, recoveryId, manifest), proof);
 
+    /// <summary>
+    /// The owner's proof of the code for a move to a new phone, bound to the handoff and its change 3:
+    /// <c>HMAC-SHA256(key = verifier, canon("VS1", "phone-change-proof", 2, user, recovery id, handoff id, SHA-256(change 3)))</c>.
+    /// Its own label, so a recovery's proof never passes for it, nor this for a recovery's.
+    /// </summary>
+    public static byte[] PhoneChangeProof(ReadOnlySpan<byte> verifier, Guid userId, Guid recoveryId, Guid handoffId, ReadOnlySpan<byte> manifest)
+    {
+        var message = new CanonicalWriter()
+            .Add(Vs1Suite.Name)
+            .Add(Vs1Suite.PhoneChangeProofLabel)
+            .Add(PhoneManifest.Version)
+            .Add(userId)
+            .Add(recoveryId)
+            .Add(handoffId)
+            .Add(SHA256.HashData(manifest))
+            .ToArray();
+        return HMACSHA256.HashData(verifier, message);
+    }
+
+    /// <summary>Whether <paramref name="proof"/> is the phone-change proof for this handoff and change 3, in constant time.</summary>
+    public static bool PhoneChangeProofMatches(
+        ReadOnlySpan<byte> verifier, Guid userId, Guid recoveryId, Guid handoffId, ReadOnlySpan<byte> manifest, ReadOnlySpan<byte> proof) =>
+        verifier.Length == 32 && proof.Length == 32
+        && CryptographicOperations.FixedTimeEquals(PhoneChangeProof(verifier, userId, recoveryId, handoffId, manifest), proof);
+
     /// <summary>Whether <paramref name="code"/> gives <paramref name="verifier"/>, compared in constant time.</summary>
     public static bool Matches(ReadOnlySpan<byte> code, Guid userId, Guid recoveryId, ReadOnlySpan<byte> verifier) =>
         code.Length == CodeSize && CryptographicOperations.FixedTimeEquals(Derive(code, userId, recoveryId), verifier);

@@ -69,4 +69,20 @@ public sealed class RecoveryVerifierVectorTests
             Assert.False(RecoveryVerifier.ProofMatches(verifier, user, recovery, entry.Hex("manifest"), entry.Hex("proof")), entry.Text("name"));
         }
     }
+
+    [Fact]
+    public void PhoneChangeProofs_AreThePublishedOnes_MatchOnlyTheirHandoff_AndDifferFromARecoveryProof()
+    {
+        var entries = Vectors.GetProperty("phone_change_proofs").EnumerateArray().ToList();
+        Assert.Equal(2, entries.Count);
+        foreach (var entry in entries)
+        {
+            var (user, recovery, handoff) = (Guid.Parse(entry.Text("user_id")), Guid.Parse(entry.Text("recovery_id")), Guid.Parse(entry.Text("handoff_id")));
+            var verifier = entry.Hex("verifier");
+            Assert.Equal(entry.Hex("proof"), RecoveryVerifier.PhoneChangeProof(verifier, user, recovery, handoff, entry.Hex("manifest")));
+            Assert.True(RecoveryVerifier.PhoneChangeProofMatches(verifier, user, recovery, handoff, entry.Hex("manifest"), entry.Hex("proof")));
+            Assert.False(RecoveryVerifier.PhoneChangeProofMatches(verifier, user, recovery, Guid.NewGuid(), entry.Hex("manifest"), entry.Hex("proof")));
+            Assert.False(RecoveryVerifier.ProofMatches(verifier, user, recovery, entry.Hex("manifest"), entry.Hex("proof")));
+        }
+    }
 }

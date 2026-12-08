@@ -171,7 +171,10 @@ public static class AuthenticationSetup
         services.AddScoped<PhoneRecoveries>();
         services.AddScoped<PhoneRecoveryControls>();
         services.AddScoped<PhoneKitRenewals>();
+        services.AddScoped<PendingKitRenewals>();
         services.AddScoped<PasskeyManagement>();
+        services.AddSingleton<PhoneHandoffs>();
+        services.AddScoped<PhoneSuccessors>();
         services.AddScoped<RecoveryCarryOut>();
         services.AddSingleton<RecoveryWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<RecoveryWorker>());

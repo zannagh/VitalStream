@@ -61,6 +61,8 @@ public partial class VitalStreamDbContext : DbContext
 
     public DbSet<PhoneRecoveryRow> PhoneRecoveries => Set<PhoneRecoveryRow>();
 
+    public DbSet<PhoneKitRenewalRow> PhoneKitRenewals => Set<PhoneKitRenewalRow>();
+
     public DbSet<GroupKey> GroupKeys => Set<GroupKey>();
 
     public DbSet<KeyWrap> KeyWraps => Set<KeyWrap>();

@@ -168,3 +168,15 @@ signature; `refused` holds signatures made for another passkey, another account,
 presented for the base values. The phone (Swift) builds the message and signs (CryptoKit's signatures differ each time,
 so Swift checks the message and that both signatures verify); the server (C#) checks the signature against the pinned
 upload key and a five-minute window around its clock.
+
+## Phone handoff (`vs1/phone-handoff.json`)
+
+The pinned phone's handoff of its keys to a new phone (`POST /sync/v1/handoff`): an Ed25519 signature with its upload key
+over `canon("VS1", "phone-handoff", 2, user_id, handoff_id, to_device_id, to_upload_key, SHA-256(canon(enc, ciphertext)),
+at_ms)`. `accepted` holds the message and a signature; `refused` holds signatures made for another handoff, device, upload
+key, sealed keys, or by another key, each presented for the base values. Swift builds the message and checks that both
+signatures verify; C# checks the signature against the pinned upload key and a five-minute window.
+
+`phone_change_proofs` (in `vs1/recovery-verifier.json`): the owner's proof of the code for a move to a new phone,
+`HMAC-SHA256(key = verifier, canon("VS1", "phone-change-proof", 2, user_id, recovery_id, handoff_id, SHA-256(manifest)))`.
+Its own label: it never equals the recovery proof of the same manifest, and it names the handoff.

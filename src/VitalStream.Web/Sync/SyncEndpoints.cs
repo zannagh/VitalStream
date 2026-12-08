@@ -41,6 +41,7 @@ public static class SyncEndpoints
         device.MapCredentialGrants();
         device.MapGet("/notices", NoticesAsync);
         device.MapPasskeysForPhone();
+        device.MapPhoneHandoff();
         device.MapPost("/device/confirm", ConfirmAsync);
         device.MapUploads();
         device.MapSyncWrites();
