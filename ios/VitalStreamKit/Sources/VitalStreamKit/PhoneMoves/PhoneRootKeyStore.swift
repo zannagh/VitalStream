@@ -91,6 +91,32 @@ struct PhoneRootKeyStore: Sendable {
         return PhoneHeldKeys(pin: pin, identity: identity, groups: groups)
     }
 
+    /// Every key of the stored epoch (the identity key, the group keys `pin` lists and the history keys), opened under RK
+    /// with `opener` (which asked the owner), for a new kit that seals them all under a new RK. Each key must belong to the
+    /// public key its seal names, and every key `pin` lists must be there.
+    func allKeys(pin: PhoneManifestPin, opener: PhoneSlotSealer) throws -> KeyHandoffKeys {
+        let file = try file(pin.userId)
+        guard file.keyEpoch == pin.keyEpoch else {
+            throw VS1Error.unacceptableKey
+        }
+        let rootKey = try rootKey(of: file, userId: pin.userId, opener: opener)
+        let identity = try Curve25519.Signing.PrivateKey(
+            rawRepresentation: try open(file, KeySealContext.identityTarget, 0, pin.identityKey, pin.userId, rootKey))
+        var groups: [HandoffGroupKey] = []
+        for seal in file.seals where seal.target != KeySealContext.identityTarget {
+            let raw = try open(file, seal.target, seal.groupEpoch, seal.publicKey, pin.userId, rootKey)
+            groups.append(HandoffGroupKey(
+                group: seal.target, groupEpoch: seal.groupEpoch, privateKey: try .init(rawRepresentation: raw)))
+        }
+        let complete = pin.listed.allSatisfy { listed in
+            groups.contains { $0.group == listed.group && $0.groupEpoch == listed.groupEpoch }
+        }
+        guard complete else {
+            throw VS1Error.unacceptableKey
+        }
+        return KeyHandoffKeys(identity: identity, groups: groups)
+    }
+
     private func file(_ userId: UUID) throws -> PhoneKeyFile {
         guard let data = try SlotFiles.read(folder.appendingPathComponent(name(userId))) else {
             throw PhoneManifestSigningError.noSlot

@@ -71,7 +71,7 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
         var request = row is null || anchors.RecoveryOf(userId) != due ? null : Read(row, due);
         if (request?.Manifest is null || !request.Manifest.AsSpan().SequenceEqual(manifest)
             || !await PhoneRecoveries.ProvesCodeAsync(context, request, pin.KeyEpoch - 1, userId, cancellationToken)
-            || PhoneMoveSeals.Rows(userId, KeysOf(pin), request.Seals, request.Recovery) is not { } rows)
+            || PhoneMoveSeals.Rows(userId, PhoneMoveSeals.KeysOf(pin), request.Seals, request.Recovery) is not { } rows)
         {
             return false;
         }
@@ -98,10 +98,6 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
     }
 
     // What the seals are checked against: the identity key, key epoch, phone and groups the intake just took.
-    private static PhoneManifest KeysOf(PhoneManifestPin pin) => new(
-        pin.UserId, pin.KeyEpoch, pin.Counter, pin.SignedAtMs, [], KeyChange.RotationForCause, pin.IdentityPublicKey, [], [],
-        pin.Phone.PhoneId, [pin.Phone], pin.Listed, []);
-
     private async Task EndAsync(Guid userId, NoticeKind? notice, DateTimeOffset now, CancellationToken cancellationToken)
     {
         anchors.EndRecovery(userId);

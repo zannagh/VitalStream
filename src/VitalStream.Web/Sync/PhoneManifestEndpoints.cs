@@ -5,6 +5,7 @@ using System.Buffers.Text;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
+using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Sync;
@@ -22,6 +23,7 @@ public static class PhoneManifestEndpoints
         device.MapGet("/phone-manifest", GetAsync);
         device.MapPost("/phone-manifest", PostAsync);
         device.MapGet("/phone-manifest/chain", GetChainAsync);
+        device.MapPost("/phone-manifest/kit", RenewKitAsync);
     }
 
     /// <summary>
@@ -156,8 +158,26 @@ public static class PhoneManifestEndpoints
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var result = await intake.AcceptAsync(caller.UserId, caller.DeviceId, body.Manifests, cancellationToken);
-        return result.Outcome switch
+        return Answer(await intake.AcceptAsync(caller.UserId, caller.DeviceId, body.Manifests, cancellationToken));
+    }
+
+    /// <summary>
+    /// A lost recovery kit: the pinned phone's change 4 with the new epoch's seals and recovery seal, taken as by
+    /// <see cref="PostAsync"/> (409 <c>seals</c> when they do not fit; nothing is stored then).
+    /// </summary>
+    private static async Task<IResult> RenewKitAsync(
+        KitRenewalRequest? body,
+        DeviceCaller caller,
+        PhoneKitRenewals renewals,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        return Answer(await renewals.RenewAsync(caller.UserId, caller.DeviceId, body, cancellationToken));
+    }
+
+    private static IResult Answer(PhoneIntakeResult result) =>
+        result.Outcome switch
         {
             PhoneIntakeOutcome.Accepted => Results.Ok(new PhoneManifestReceipt(result.Counter, result.Hash!)),
             PhoneIntakeOutcome.Refused => Results.Json(new PhoneManifestRefused(result.Reason!), statusCode: StatusCodes.Status409Conflict),
@@ -166,5 +186,4 @@ public static class PhoneManifestEndpoints
             PhoneIntakeOutcome.NotPhoneAccount => Results.NotFound(),
             _ => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
         };
-    }
 }
