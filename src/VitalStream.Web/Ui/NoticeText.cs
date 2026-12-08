@@ -47,6 +47,8 @@ public static class NoticeText
         [NoticeKind.RecoveryRequested] = "A device asked to recover your keys with your recovery code. It takes over in 24 hours. If that was not you, cancel it on your phone (then no recovery can start for seven days) or under Freeze the phone keys on the Security page, and give your phone a new recovery code.",
         [NoticeKind.RecoveryCancelled] = "A waiting recovery of your keys was cancelled.",
         [NoticeKind.RecoveryDone] = "Your keys were recovered on a new device. Your other phones were unpaired.",
+        [NoticeKind.PhoneKeysHandedOver] = "Your phone handed its keys to a new phone. If that was not you, freeze the phone keys on the Security page now.",
+        [NoticeKind.PhoneReplaced] = "Your keys moved to a new phone. The old phone was unpaired.",
         [NoticeKind.PasskeyAdded] = "A passkey was added to your account. If that was not you, remove it on the Security page (Passkeys) and freeze the phone keys.",
         [NoticeKind.PasskeyRemoved] = "A passkey was removed from your account. If that was not you, someone signed in with another of your passkeys: remove the ones you do not know.",
         [NoticeKind.RecoveryKitRenewed] = "Your phone made new keys and a new recovery kit. The old kit no longer opens anything. If that was not you, freeze the phone keys on the Security page.",

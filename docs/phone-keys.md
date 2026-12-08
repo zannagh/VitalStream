@@ -509,6 +509,22 @@ so the database alone can neither shorten the wait nor change what is carried ou
     removes the stranger's recovery device on the "Freeze the phone keys" page. A web session ends at most 12 hours after
     its sign-in (60 minutes idle), so the attacker is out once the stolen passkey no longer signs in.
 
+**A new phone** (the old one still works). The new phone signs in with a passkey and becomes the account's recovery device
+(as above: restricted rights, one at a time, a week). It shows a QR code with a one-time X25519 key and a secret; the old
+phone scans it, asks for Face ID and seals RK, the identity key and the history keys to that key, bound to the secret.
+`POST /sync/v1/handoff` `{toDeviceId, enc, ciphertext}` from the pinned phone keeps the sealed keys for that recovery
+device for 15 minutes, in memory (403 from any other device, or for a device that is not the account's recovery device;
+the notice `PhoneKeysHandedOver`, so the web sees it). `GET /sync/v1/handoff` gives them to that device only; the server
+opens nothing. The new phone makes new keys and signs a change 3 naming itself as the only phone, cross-signed by the
+old identity key and co-signed by the old phone's upload key, which is the old phone's agreement.
+`POST /sync/v1/handoff/change` `{manifest, seals, recovery}` from the new phone takes it through the manifest intake
+(not while frozen) only when a handoff waits for it (`no_handoff`), the change is co-signed and names only that device
+(`not_cosigned`; the shared verifier checks the co-signature against the pinned upload key), no recovery waits
+(`recovery_waiting`), and the seals fit a new key epoch (`seals`). In the same transaction the seals are stored, the
+recovery seals of earlier epochs deleted, the new device made the phone and every other device unpaired, with the notice
+`PhoneReplaced`. Every device asks the owner to confirm such a change 3, co-signed or not. The phone's screens for this
+come next.
+
 **Passkeys.** The Security page's "Passkeys" lists the account's working passkeys (`GET /account/passkeys`: when each was
 added and the start of its credential id). Adding one (`POST /account/passkeys/start`, then `POST /account/passkeys`; its
 ceremony is of its own kind, so it never creates an account and a sign-up ceremony never adds a passkey) and removing one
