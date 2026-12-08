@@ -33,6 +33,25 @@ enum NoticeText {
         "DeletionRequestedByApple": "Apple reported that the linked Apple account was deleted, so deleting this account was requested.",
         "AppleRelinkNeeded": "Sign in with Apple was revoked. Link your Apple account again to use it.",
         "AppleConsentRevoked": "Sign in with Apple was stopped for this app. All sessions were signed out.",
+        "PasskeyAdded": "A passkey was added to your account. If that was not you, remove it on the web page (Security, Passkeys).",
+        "PasskeyRemoved": "A passkey was removed from your account. If that was not you, remove the passkeys you do not know.",
+        "RecoveryDeviceAdded": "A device signed in with your passkey to recover your keys with the recovery code.",
+        "RecoveryRequested": "A device asked to recover your keys with your recovery code. It takes over in 24 hours unless it is cancelled.",
+        "RecoveryCancelled": "A waiting recovery of your keys was cancelled.",
+        "RecoveryCancelledOnWeb": "A waiting recovery of your keys was cancelled on the web.",
+        "RecoveryDone": "Your keys were recovered on a new device. Your other phones were unpaired.",
+        "RecoveryStale": "A waiting recovery was dropped because your keys changed meanwhile.",
+        "RecoveryCodeChanged": "Your phone made a new recovery code. The old code no longer works.",
+        "RecoveryKitRenewed": "Your phone made new keys and a new recovery kit. The old kit no longer opens anything.",
+        "PhoneKeysFrozen": "Changes of your phone and its keys are frozen for 72 hours.",
+    ]
+
+    /// Security notices the phone shows as new until it dismissed them itself, whatever the web marked read: someone with
+    /// the web could otherwise hide them from the phone.
+    static let security: Set<String> = [
+        "PasskeyAdded", "PasskeyRemoved", "RecoveryDeviceAdded", "RecoveryRequested", "RecoveryCancelled",
+        "RecoveryCancelledOnWeb", "RecoveryDone", "RecoveryStale", "RecoveryCodeChanged", "RecoveryKitRenewed",
+        "PhoneKeysFrozen",
     ]
 
     static func sentence(for kind: String) -> String {

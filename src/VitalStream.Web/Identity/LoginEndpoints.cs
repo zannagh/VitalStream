@@ -4,6 +4,7 @@
 using Fido2NetLib;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Entities;
 
 namespace VitalStream.Web.Identity;
 
@@ -39,14 +40,14 @@ public static class LoginEndpoints
             return Results.BadRequest();
         }
 
-        var userId = await passkeys.VerifyLoginAsync(ceremony, body.Credential, cancellationToken);
-        if (userId is null)
+        var signIn = await passkeys.VerifyLoginAsync(ceremony, body.Credential, cancellationToken);
+        if (signIn is null)
         {
             return Results.BadRequest();
         }
 
         http.Request.Cookies.TryGetValue(SessionPolicy.CookieName, out var previous);
-        var issued = await sessions.RotateAsync(userId.Value, previous, cancellationToken);
+        var issued = await sessions.RotateAsync(signIn.UserId, previous, SignInMethod.Passkey, signIn.PasskeyId, cancellationToken);
         SessionCookie.Write(http.Response, issued);
         return Results.NoContent();
     }

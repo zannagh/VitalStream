@@ -37,9 +37,26 @@ public sealed class CeremonySealer(IDataProtector protector, SpentCeremonies spe
         return Seal(CeremonyKind.Login, ceremony.Options.ToJson(), Guid.Empty, name: null, registration: null);
     }
 
-    public RegistrationCeremony? OpenRegistration(string? handle, string? binding)
+    /// <summary>Seals the creation of a further passkey for <see cref="RegistrationCeremony.UserId"/>, an existing account.</summary>
+    public SealedCeremony SealAddition(RegistrationCeremony ceremony)
     {
-        var state = Open(CeremonyKind.Registration, handle, binding);
+        return Seal(CeremonyKind.AddPasskey, ceremony.Options.ToJson(), ceremony.UserId, ceremony.Name, ceremony);
+    }
+
+    /// <summary>Opens a further passkey's ceremony; a new account's never opens here, nor this one as a new account's.</summary>
+    public RegistrationCeremony? OpenAddition(string? handle, string? binding) => OpenCreation(CeremonyKind.AddPasskey, handle, binding);
+
+    public RegistrationCeremony? OpenRegistration(string? handle, string? binding) => OpenCreation(CeremonyKind.Registration, handle, binding);
+
+    public LoginCeremony? OpenLogin(string? handle, string? binding)
+    {
+        var state = Open(CeremonyKind.Login, handle, binding);
+        return state is null ? null : new LoginCeremony(AssertionOptions.FromJson(state.OptionsJson));
+    }
+
+    private RegistrationCeremony? OpenCreation(CeremonyKind kind, string? handle, string? binding)
+    {
+        var state = Open(kind, handle, binding);
         return state?.Name is null
             ? null
             : new RegistrationCeremony(
@@ -48,12 +65,6 @@ public sealed class CeremonySealer(IDataProtector protector, SpentCeremonies spe
                 state.Name,
                 state.Grant,
                 state.GrantHash);
-    }
-
-    public LoginCeremony? OpenLogin(string? handle, string? binding)
-    {
-        var state = Open(CeremonyKind.Login, handle, binding);
-        return state is null ? null : new LoginCeremony(AssertionOptions.FromJson(state.OptionsJson));
     }
 
     private SealedCeremony Seal(

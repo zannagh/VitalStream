@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Apple;
 
@@ -59,7 +60,7 @@ public sealed class AppleSignIn(
 
         // As at a passkey sign-in: a fresh session, and the one the browser came with is ended.
         await sessions.EndHashAsync(previousSessionHash, cancellationToken);
-        var issued = await sessions.RotateAsync(userId, presentedToken: null, cancellationToken);
+        var issued = await sessions.RotateAsync(userId, presentedToken: null, SignInMethod.Apple, null, cancellationToken);
         return new AppleResult(AppleOutcome.SignedIn, issued);
     }
 

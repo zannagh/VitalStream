@@ -8,4 +8,7 @@ public enum CeremonyKind
 {
     Registration,
     Login,
+
+    /// <summary>A further passkey for an existing account; never a new account.</summary>
+    AddPasskey,
 }

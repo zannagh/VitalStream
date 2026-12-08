@@ -503,11 +503,31 @@ so the database alone can neither shorten the wait nor change what is carried ou
 
   - **The phone still works:** it cancels any recovery the attacker starts (then none may start for seven days) and gives
     the account a new recovery code, which makes a leaked code useless.
-  - **The phone is lost:** the owner must replace the passkey first; a web session ends at most 12 hours after its
-    sign-in (60 minutes idle), so the attacker is out once the passkey no longer signs in. **VitalStream has no way to
-    remove a passkey yet** (no page, no endpoint): until it has, the owner can only race the attacker, removing the
-    stranger's recovery device on the "Freeze the phone keys" page as it appears (`RecoveryDeviceAdded`) and adding
-    their own in its place.
+  - **The phone is lost:** the owner replaces the passkey (below): adds a new one, removes the stolen one, and then
+    removes the stranger's recovery device on the "Freeze the phone keys" page. A web session ends at most 12 hours after
+    its sign-in (60 minutes idle), so the attacker is out once the stolen passkey no longer signs in.
+
+**Passkeys.** The Security page's "Passkeys" lists the account's working passkeys (`GET /account/passkeys`: when each was
+added and the start of its credential id). Adding one (`POST /account/passkeys/start`, then `POST /account/passkeys`; its
+ceremony is of its own kind, so it never creates an account and a sign-up ceremony never adds a passkey) and removing one
+need a **passkey** sign-in at most ten minutes old: sessions record how they signed in and with which passkey, and an
+Apple sign-in, or a session from before that was recorded, does not count (403). The last working passkey is never
+removed (409).
+
+- **While the keys are on the phone, the phone decides.** The web cannot remove passkeys (`403 {"reason":"phone"}`), so a
+  stolen passkey cannot remove the owner's. The pinned phone lists them (`GET /sync/v1/passkeys`) and removes any but the
+  last one (`DELETE /sync/v1/passkeys/{id}`), after Face ID in the app (Settings, Passkeys); any other device gets 403.
+  A thief who adds a passkey is shown on the phone, which removes it.
+- **While the server holds the keys, whoever acts first wins.** A stolen passkey can add its own and remove the owner's,
+  and the owner hears of it only from the notice. This stays so for server-keyed accounts; moving the keys to the phone
+  is the protection.
+
+A removal is recorded in the anchor file before the row is deleted, so the removed passkey signs nobody in even if its
+row comes back from a backup or a database writer; every session it signed in ends at once, with its unlocked keys. The
+anchor forgets a removal 400 days after it once the row is gone from the database: a restore of a backup older than that
+could bring the passkey back. Should the removal fail after the anchor recorded it, the notice is written on its own.
+Every change writes the notice `PasskeyAdded` or `PasskeyRemoved`. The phone shows these, and the recovery and kit
+notices, as new until it dismissed them itself, whatever the web marked read.
 
 Any other device gets 403. Cancelling writes `RecoveryCancelled`.
 
