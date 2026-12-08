@@ -48,11 +48,24 @@ struct PhoneMovePlan: Sendable {
             old: (pin.keyEpoch, pin.counter, pin.listed), handoff: handoff, change: .rotationForCause)
     }
 
+    /// A move between phones: a change 3 after the phone-signed `oldSigned` (its `pin`), naming the new phone with the
+    /// upload key its QR code showed, with the old keys the recovery code opened (`handoff`) sealed as history.
+    static func movingTo(
+        phoneId: UUID, upload: Curve25519.Signing.PrivateKey, pin: PhoneManifestPin, oldSigned: Data, handoff: KeyHandoffKeys
+    ) throws -> PhoneMovePlan {
+        guard handoff.identity.publicKey.rawRepresentation == pin.identityKey else {
+            throw VS1Error.unacceptableKey
+        }
+        return try make(
+            userId: pin.userId, phoneId: phoneId, previousHash: Data(SHA256.hash(data: oldSigned)),
+            old: (pin.keyEpoch, pin.counter, pin.listed), handoff: handoff, change: .rotation, upload: upload)
+    }
+
     private static func make(
         userId: UUID, phoneId: UUID, previousHash: Data, old: (keyEpoch: Int64, counter: Int64, groups: [ManifestGroupKey]),
-        handoff: KeyHandoffKeys, change: KeyChangeKind
+        handoff: KeyHandoffKeys, change: KeyChangeKind, upload: Curve25519.Signing.PrivateKey = .init()
     ) throws -> PhoneMovePlan {
-        let keys = try PhoneMoveKeys.make(groups: old.groups)
+        let keys = try PhoneMoveKeys.make(groups: old.groups, upload: upload)
         let keyEpoch = old.keyEpoch + 1
         let manifest = PhoneManifest(
             userId: userId, keyEpoch: keyEpoch, counter: old.counter + 1, signedAtMs: 1,

@@ -58,6 +58,11 @@ public struct PhoneRecoveryFlow: Sendable {
         return try await stage(userId, phoneId: phoneId, in: store, now: Date())
     }
 
+    /// The account the recovery seal's manifest names; the code checks it later, when it opens that seal.
+    public func accountId() async throws -> UUID {
+        try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
+    }
+
     /// Withdraws this phone's waiting request and sets its change 4 aside, so the next attempt starts again. False when no
     /// request waited on the server.
     public func cancel(slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
@@ -138,7 +143,8 @@ public struct PhoneRecoveryFlow: Sendable {
         guard !done else {
             return true
         }
-        guard let waiting, try SignedPhoneManifest(parsing: waiting).manifest.change == .rotationForCause,
+        // A recovery's change 4, or a move between phones' change 3.
+        guard let waiting, try [.rotationForCause, .rotation].contains(SignedPhoneManifest(parsing: waiting).manifest.change),
               try await isHead(waiting)
         else {
             return false

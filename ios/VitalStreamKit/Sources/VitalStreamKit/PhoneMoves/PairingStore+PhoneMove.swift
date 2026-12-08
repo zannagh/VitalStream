@@ -13,6 +13,17 @@ public extension PairingStore {
         return try gate.pinnedUserId(for: record).map { PhoneKitRenewal(device: deviceSession, userId: $0) }
     }
 
+    /// Handing this phone's key to a new phone; nil while this phone holds no keys.
+    func phoneHandoffSender(record: PairingRecord) throws -> PhoneHandoffSender? {
+        let gate = ManifestGate(store: credentials, device: deviceSession)
+        return try gate.pinnedUserId(for: record).map { PhoneHandoffSender(device: deviceSession, userId: $0) }
+    }
+
+    /// Taking the keys over from the old phone, on the new phone (the account's recovery device).
+    func phoneHandoffTakeover(session: PhoneHandoffSession) -> PhoneHandoffTakeover {
+        PhoneHandoffTakeover(device: deviceSession, session: session)
+    }
+
     /// The account's passkeys, as the pinned phone sees and removes them, and the account they belong to; nil while this
     /// phone holds no keys.
     func passkeyControl(record: PairingRecord) throws -> (control: PasskeyControl, userId: UUID)? {

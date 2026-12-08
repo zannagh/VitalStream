@@ -15,6 +15,8 @@ struct PhoneMoveSection: View {
     @State private var isAllowed = false
     @State private var isSettled = false
     @State private var renewing = false
+    @State private var scanningHandoff = false
+    @State private var handoffOffer: PhoneHandoffOffer?
 
     var body: some View {
         Group {
@@ -31,6 +33,7 @@ struct PhoneMoveSection: View {
             if isSettled {
                 Text("This iPhone holds the account's keys now.")
                 Button("Lost the recovery kit? Make a new one", systemImage: "key.viewfinder") { renewing = true }
+                Button("Move the keys to a new iPhone", systemImage: "iphone.and.arrow.forward") { scanningHandoff = true }
             } else {
                 Button("Move the keys to this phone", systemImage: "key") { scanning = true }
                     .disabled(isWorking)
@@ -47,6 +50,12 @@ struct PhoneMoveSection: View {
             Text("Moves this account's keys from the server to this iPhone. Afterwards the server cannot open your data, and this app stops syncing until it works with keys on the phone. If this iPhone is lost, another iPhone recovers the keys with the recovery kit you write down; without the kit the data is lost. Only for synthetic test accounts.")
         }
         .sheet(isPresented: $scanning) { ScannerSheet(onCode: scanned) }
+        .sheet(isPresented: $scanningHandoff) { ScannerSheet(onCode: scannedHandoff) }
+        .sheet(item: Binding(get: { handoffOffer.map(HandoffSheet.init) }, set: { handoffOffer = $0?.offer })) { sheet in
+            if let sender = try? AppServices.shared.pairing.phoneHandoffSender(record: record) {
+                OldPhoneHandoffView(offer: sheet.offer, sender: sender)
+            }
+        }
         .sheet(isPresented: $renewing) {
             if let renewal = try? AppServices.shared.pairing.kitRenewal(record: record) {
                 NewKitView(renewal: renewal)
@@ -76,6 +85,20 @@ struct PhoneMoveSection: View {
             return
         }
         isAllowed = (try? await flow.isAllowed()) ?? false
+    }
+
+    private func scannedHandoff(_ text: String) {
+        scanningHandoff = false
+        failure = nil
+        do {
+            let offer = try PhoneHandoffOffer(parsing: text)
+            try offer.requireFor(server: record.server.origin, account: offer.accountId)
+            handoffOffer = offer
+        } catch BrowserReaderOfferError.otherServer {
+            failure = "This code is for another server."
+        } catch {
+            failure = "This is not a code from a new iPhone setting up this account."
+        }
     }
 
     private func scanned(_ text: String) {
