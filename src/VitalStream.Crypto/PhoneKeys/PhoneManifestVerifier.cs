@@ -87,9 +87,10 @@ public static class PhoneManifestVerifier
         .Add(SHA256.HashData(body))
         .ToArray();
 
-    // A routine rotation is only told to the owner when the pinned phone's upload key co-signed it: the current phone
-    // agrees. Without that, someone holding the identity key could move the account to keys of their own, also under the
-    // pinned phone's id, so the owner must confirm it, as for a change for cause. A co-signature that does not verify is
+    // A routine rotation is only told to the owner when the pinned phone's upload key co-signed it (the current phone
+    // agrees) and it keeps that phone. Without the co-signature, someone holding the identity key could move the account
+    // to keys of their own, also under the pinned phone's id; a move to another phone could rest on a stolen phone's
+    // agreement. Both need the owner's confirmation, as a change for cause does. A co-signature that does not verify is
     // refused.
     private static ManifestOutcome OutcomeOf(byte[] signed, PhoneManifestPin pin)
     {
@@ -107,6 +108,6 @@ public static class PhoneManifestVerifier
         PhoneManifestSteps.Require(
             SigningKeys.Verify(pin.Phone.UploadPublicKey, CoSignMessage(body), coSignature),
             PhoneManifestRefusal.BadCoSignature);
-        return ManifestOutcome.IdentityRotated;
+        return manifest.Phones.All(p => p.PhoneId == pin.Phone.PhoneId) ? ManifestOutcome.IdentityRotated : ManifestOutcome.NeedsConfirmation;
     }
 }

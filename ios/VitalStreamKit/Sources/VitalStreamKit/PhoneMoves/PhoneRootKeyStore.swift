@@ -147,6 +147,28 @@ struct PhoneRootKeyStore: Sendable {
         return KeyHandoffKeys(identity: identity, groups: groups)
     }
 
+    /// The phone's own upload key of the stored epoch, opened under RK with `opener` (which asked the owner); it must be
+    /// the one `pin` names. It signs what only the pinned phone may ask for, such as removing a passkey.
+    func uploadKey(pin: PhoneManifestPin, opener: PhoneSlotSealer) throws -> Curve25519.Signing.PrivateKey {
+        let file = try file(pin.userId)
+        guard file.keyEpoch == pin.keyEpoch else {
+            throw VS1Error.unacceptableKey
+        }
+        let rootKey = try rootKey(of: file, userId: pin.userId, opener: opener)
+        var own = try ChaChaPoly.open(ChaChaPoly.SealedBox(combined: file.ownKeys), using: Self.ownKey(rootKey, pin.userId))
+        defer {
+            own.resetBytes(in: 0..<own.count)
+        }
+        guard own.count == 64 else {
+            throw VS1Error.unacceptableKey
+        }
+        let upload = try Curve25519.Signing.PrivateKey(rawRepresentation: own.subdata(in: 32..<64))
+        guard upload.publicKey.rawRepresentation == pin.phone.uploadKey else {
+            throw VS1Error.unacceptableKey
+        }
+        return upload
+    }
+
     private func file(_ userId: UUID) throws -> PhoneKeyFile {
         guard let data = try SlotFiles.read(folder.appendingPathComponent(name(userId))) else {
             throw PhoneManifestSigningError.noSlot

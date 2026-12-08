@@ -70,8 +70,9 @@ public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashe
         var session = await sessions.AsNoTracking().SingleOrDefaultAsync(s => s.IdHash == hash, cancellationToken);
 
         // Whose session and how old come from the row; a row moved to another account or made younger fails its tag.
-        // A session of a deleted account (its rows put back from a backup) is no session.
-        if (session is null || !integrity.Verify(session) || anchors.IsDeleted(session.UserId))
+        // A session of a deleted account, or one a removed passkey signed in (its rows put back from a backup), is no session.
+        if (session is null || !integrity.Verify(session) || anchors.IsDeleted(session.UserId)
+            || (session.PasskeyId is { } passkeyId && anchors.IsPasskeyRemoved(session.UserId, passkeyId)))
         {
             return null;
         }

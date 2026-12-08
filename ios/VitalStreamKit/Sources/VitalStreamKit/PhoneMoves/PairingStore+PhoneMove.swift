@@ -13,9 +13,11 @@ public extension PairingStore {
         return try gate.pinnedUserId(for: record).map { PhoneKitRenewal(device: deviceSession, userId: $0) }
     }
 
-    /// The account's passkeys, as the pinned phone sees and removes them.
-    func passkeyControl() -> PasskeyControl {
-        PasskeyControl(device: deviceSession)
+    /// The account's passkeys, as the pinned phone sees and removes them, and the account they belong to; nil while this
+    /// phone holds no keys.
+    func passkeyControl(record: PairingRecord) throws -> (control: PasskeyControl, userId: UUID)? {
+        let gate = ManifestGate(store: credentials, device: deviceSession)
+        return try gate.pinnedUserId(for: record).map { (PasskeyControl(device: deviceSession), $0) }
     }
 
     func credentialReapproval(record: PairingRecord) throws -> CredentialReapproval? {
