@@ -79,6 +79,9 @@ public static class Vs1Suite
     /// <summary>The label of a recovering phone's proof that it holds the recovery code (docs/phone-keys.md, recovery).</summary>
     public const string RecoveryProofLabel = "recovery-proof";
 
+    /// <summary>The label of the pinned phone's signed removal of a passkey.</summary>
+    public const string PasskeyRemovalLabel = "passkey-removal";
+
     /// <summary>Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.</summary>
     public const string KeyHandoffLabel = "key-handoff";
 

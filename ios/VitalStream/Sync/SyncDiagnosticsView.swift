@@ -15,7 +15,7 @@ struct SyncDiagnosticsView: View {
             if case .paired(let record) = AppServices.shared.pairing.state {
                 PhoneMoveSection(record: record)
                 CredentialApprovalSection(record: record)
-                PasskeysSection()
+                PasskeysSection(record: record)
             }
             lastRun
             Section {

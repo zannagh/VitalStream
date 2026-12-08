@@ -39,9 +39,10 @@ public enum PhoneManifestVerifier {
         }
     }
 
-    /// A routine rotation is only told to the owner when the pinned phone's upload key co-signed it: the current phone
-    /// agrees. Without that, someone holding the identity key could move the account to keys of their own, also under the
-    /// pinned phone's id, so the owner must confirm it, as for a change for cause. A co-signature that does not verify is
+    /// A routine rotation is only told to the owner when the pinned phone's upload key co-signed it (the current phone
+    /// agrees) and it keeps that phone. Without the co-signature, someone holding the identity key could move the account
+    /// to keys of their own, also under the pinned phone's id; a move to another phone could rest on a stolen phone's
+    /// agreement. Both need the owner's confirmation, as a change for cause does. A co-signature that does not verify is
     /// refused.
     private static func outcome(of signed: Data, after pin: PhoneManifestPin) throws -> ManifestOutcome {
         let parsed = try SignedPhoneManifest(parsing: signed)
@@ -55,7 +56,8 @@ public enum PhoneManifestVerifier {
             guard Ed25519Signature.isValid(parsed.coSignature, of: message, publicKey: pin.phone.uploadKey) else {
                 throw PhoneManifestRefusal.badCoSignature
             }
-            return .identityRotated
+            // A move to another phone needs the owner even when the old phone agrees.
+            return parsed.manifest.phones.allSatisfy { $0.phoneId == pin.phone.phoneId } ? .identityRotated : .needsConfirmation
         case .genesis, .handover, .rotationForCause, .timeCorrection:
             return .needsConfirmation
         }

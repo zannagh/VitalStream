@@ -6,6 +6,8 @@ import VitalStreamKit
 /// remove the owner's. Removing one asks for Face ID and ends its sessions on the server. Shown only when the server lists
 /// passkeys to this phone.
 struct PasskeysSection: View {
+    let record: PairingRecord
+
     @State private var passkeys: [PhonePasskey] = []
     @State private var failure: String?
     @State private var isWorking = false
@@ -39,7 +41,7 @@ struct PasskeysSection: View {
     }
 
     private func load() async {
-        passkeys = (try? await AppServices.shared.pairing.passkeyControl().list()) ?? []
+        passkeys = (try? await AppServices.shared.pairing.passkeyControl(record: record)?.control.list()) ?? []
     }
 
     private func remove(_ passkey: PhonePasskey) async {
@@ -51,7 +53,12 @@ struct PasskeysSection: View {
         guard (try? await owner.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Remove this passkey")) == true
         else { return }
         do {
-            try await AppServices.shared.pairing.passkeyControl().remove(passkey.id)
+            guard let found = try AppServices.shared.pairing.passkeyControl(record: record) else {
+                return
+            }
+            try await found.control.remove(
+                passkey.id, userId: found.userId, slotFolder: try PhoneMoveView.folder(),
+                protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, owner: owner)
         } catch PasskeyControlError.lastOne {
             failure = "This is the last passkey. Add another one on the web page first."
         } catch PasskeyControlError.notFound {
