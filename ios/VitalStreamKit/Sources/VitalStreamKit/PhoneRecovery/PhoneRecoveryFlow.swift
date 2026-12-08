@@ -18,13 +18,15 @@ public struct PhoneRecoveryFlow: Sendable {
 
     /// `minKeyEpoch` and `minCounter` are the two numbers of the kit, never the server's: the manifest must be at least that
     /// new. Without them (below 1) the recovery is refused, as a server could otherwise serve an older manifest to sign on.
+    /// Without `userId` the account is the one the seal's manifest names; the code opens the seal only under that account.
     public func prepare(
-        code: RecoveryCode, userId: UUID, phoneId: UUID, minKeyEpoch: Int64, minCounter: Int64, now: Date = Date()
+        code: RecoveryCode, userId: UUID? = nil, phoneId: UUID, minKeyEpoch: Int64, minCounter: Int64, now: Date = Date()
     ) async throws -> PhoneRecoveryPrepared {
         guard minKeyEpoch >= 1, minCounter >= 1 else {
             throw PhoneRecoveryRefusal.kitNumbersMissing
         }
-        let answer = try JSONDecoder().decode(RecoverySealAnswer.self, from: try await send("GET", nil))
+        let answer = try await sealAnswer()
+        let userId = try userId ?? SignedPhoneManifest(parsing: answer.manifest).manifest.userId
         let opened = try RecoveryOpening.open(
             answer, code: code, userId: userId, minKeyEpoch: minKeyEpoch, minCounter: minCounter, now: now)
         let plan = try PhoneMovePlan.recovering(
@@ -48,14 +50,46 @@ public struct PhoneRecoveryFlow: Sendable {
             clock: SigningClock(now: Date(), server: nil, confirmation: timeConfirmation))
     }
 
-    /// Withdraws this phone's waiting request. False when none waits.
-    public func cancel() async throws -> Bool {
+    /// Where this phone's recovery stands, after a restart too: `done` once the server carried it out (and the slot confirmed
+    /// it), `waiting` while a signed change 4 waits for that, `enterKit` otherwise.
+    public func stage(phoneId: UUID, slotFolder: URL, protectedDataAvailable: Bool) async throws -> PhoneRecoveryStage {
+        let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        let userId = try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
+        return try await stage(userId, phoneId: phoneId, in: store, now: Date())
+    }
+
+    /// Withdraws this phone's waiting request and sets its change 4 aside, so the next attempt starts again. False when no
+    /// request waited on the server.
+    public func cancel(slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
+        let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        let userId = try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
+        return try await cancel(userId, in: store)
+    }
+
+    func stage(_ userId: UUID, phoneId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> PhoneRecoveryStage {
+        if try await settle(userId, phoneId: phoneId, in: store, now: now) {
+            return .done
+        }
+        guard FileManager.default.fileExists(atPath: store.file(userId).path) else {
+            return .enterKit
+        }
+        return try store.update(userId) { $0.unconfirmed.isEmpty } ? .enterKit : .waiting
+    }
+
+    func cancel(_ userId: UUID, in store: FilePhoneManifestSlots) async throws -> Bool {
+        let withdrawn: Bool
         do {
             _ = try await send("DELETE", nil)
-            return true
+            withdrawn = true
         } catch APIError.status(404) {
-            return false
+            withdrawn = false
         }
+        if FileManager.default.fileExists(atPath: store.file(userId).path) {
+            try store.update(userId) { slot in
+                slot = PhoneManifestSlot(base: slot.base)
+            }
+        }
+        return withdrawn
     }
 
     /// After the 24 hours: true once the server names this phone's change 4 as the account's manifest for it, and the
@@ -143,6 +177,10 @@ public struct PhoneRecoveryFlow: Sendable {
         }
         let head = try JSONDecoder().decode(PhoneManifestReceiptAnswer.self, from: data)
         return head.hash.map { ConstantTime.equals($0, Data(SHA256.hash(data: signed))) } ?? false
+    }
+
+    private func sealAnswer() async throws -> RecoverySealAnswer {
+        try JSONDecoder().decode(RecoverySealAnswer.self, from: try await send("GET", nil))
     }
 
     private func send(_ method: String, _ body: Data?) async throws -> Data {

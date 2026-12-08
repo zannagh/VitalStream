@@ -42,7 +42,7 @@ struct PhoneMoveSection: View {
         } header: {
             Text("Test accounts only")
         } footer: {
-            Text("Moves this account's keys from the server to this iPhone. Afterwards the server cannot open your data, and this app stops syncing until it works with keys on the phone. If this iPhone's Secure Enclave key is lost, the data is lost: there is no recovery yet. Only for synthetic test accounts.")
+            Text("Moves this account's keys from the server to this iPhone. Afterwards the server cannot open your data, and this app stops syncing until it works with keys on the phone. If this iPhone is lost, another iPhone recovers the keys with the recovery kit you write down; without the kit the data is lost. Only for synthetic test accounts.")
         }
         .sheet(isPresented: $scanning) { ScannerSheet(onCode: scanned) }
         .sheet(

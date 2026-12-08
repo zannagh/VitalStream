@@ -43,7 +43,7 @@ extension AccountLogin {
     static func recoveryDeviceRefusal(_ status: Int) -> LoginError {
         switch status {
         case 401, 403: .sessionEnded
-        case 404: .noKeys
+        case 404: .keysNotOnAPhone
         case 409: .recoveryDeviceInUse
         default: refusal(status, conflict: .recoveryDeviceInUse)
         }
