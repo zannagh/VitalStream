@@ -57,9 +57,13 @@ public sealed class PasskeyManagementTests
         }
 
         using var other = host.NewBrowser();
-        Assert.NotEqual(HttpStatusCode.OK, (await PasskeyFlows.LoginAsync(other, first)).StatusCode);
+        using (var refused = await PasskeyFlows.LoginAsync(other, first))
+        {
+            Assert.False(refused.IsSuccessStatusCode);
+        }
+
         second.UserHandle = userId.ToByteArray();
-        Assert.Equal(HttpStatusCode.OK, (await PasskeyFlows.LoginAsync(other, second)).StatusCode);
+        (await PasskeyFlows.LoginAsync(other, second)).EnsureSuccessStatusCode();
         Assert.Single(await ListAsync(other));
     }
 
