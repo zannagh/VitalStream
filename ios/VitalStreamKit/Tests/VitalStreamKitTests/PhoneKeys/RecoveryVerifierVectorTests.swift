@@ -54,4 +54,19 @@ struct RecoveryVerifierVectorTests {
             #expect(proof != (try entry["proof"].hex), "\(name)")
         }
     }
+
+    @Test func phoneChangeProofsAreThePublishedOnes_AndDifferFromARecoveryProof() throws {
+        for entry in try vector["phone_change_proofs"].array {
+            let code = try entry["code"].hex
+            let user = try entry["user_id"].uuid
+            let recovery = try entry["recovery_id"].uuid
+            let manifest = try entry["manifest"].hex
+            let proof = try RecoveryVerifier.phoneChangeProof(
+                code: code, userId: user, recoveryId: recovery, handoffId: try entry["handoff_id"].uuid, manifest: manifest)
+            let expected = try entry["proof"].hex
+            #expect(proof == expected)
+            let recoveryProof = try RecoveryVerifier.proof(code: code, userId: user, recoveryId: recovery, manifest: manifest)
+            #expect(proof != recoveryProof)
+        }
+    }
 }

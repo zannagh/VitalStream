@@ -111,6 +111,9 @@ public sealed class AnchorEntry
     /// </summary>
     public bool RecoveryWebCancelUsed { get; set; }
 
+    /// <summary>Gets or sets the new kit waiting its 24 hours (sent without proof of the current code): its request's hash and time.</summary>
+    public PhoneRecoveryAnchor? KitRenewal { get; set; }
+
     /// <summary>
     /// Gets or sets the counter of the last server manifest when the account moved to phone keys; null while it has not.
     /// Kept for good (only a reset clears it): no server-format manifest is anchored or vouched for again, and

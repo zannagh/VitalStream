@@ -94,6 +94,38 @@ final class PhoneKitRenewalTests {
         #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == oldRoot)
     }
 
+    @Test func aNewKitWithoutTheCodeWaits_KeepingTheOldKeys_UntilCancelled() async throws {
+        let (slots, store, pin, oldRoot) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .held }
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        let groups = prepared.recoveryCode.split(separator: "-").map(String.init)
+        let typed = Dictionary(uniqueKeysWithValues: prepared.groupsToTypeBack.map { ($0, groups[$0 - 1]) })
+        let clock = SigningClock(now: FakeSyncServer.now, server: FakeSyncServer.now)
+        var outcome: PhoneKitRenewalOutcome
+        do {
+            outcome = try await renewal.finish(prepared, typed: typed, slots: slots, keyStore: store, clock: clock)
+        } catch PhoneManifestSigningError.askOwner(let asked) {
+            let yes = SigningClock(
+                now: FakeSyncServer.now, server: FakeSyncServer.now,
+                confirmation: asked.answered(atMs: Int64(FakeSyncServer.now.timeIntervalSince1970 * 1000)))
+            outcome = try await renewal.finish(prepared, typed: typed, slots: slots, keyStore: store, clock: yes)
+        }
+        guard case .waiting = outcome else {
+            Issue.record("not waiting: \(outcome)")
+            return
+        }
+        #expect(try PhoneKeyChangeSettlement.waitingChange(FakeSyncServer.userId, slots) != nil)
+        #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == oldRoot)
+        let settled = try await PhoneKeyChangeSettlement.settle(
+            userId: FakeSyncServer.userId, slots: slots, keyStore: store, device: server, now: FakeSyncServer.now)
+        #expect(settled == .waiting)
+
+        #expect(try await renewal.cancelPending(slots: slots, keyStore: store))
+        try expectOldKeys(slots, store, oldRoot)
+    }
+
     @Test func thePinnedPhoneCancelsAWaitingRecovery() async throws {
         let server = FakeKitServer()
         #expect(try await PhoneKitRenewal(device: server, userId: FakeSyncServer.userId).cancelWaitingRecovery())
@@ -142,12 +174,12 @@ final class PhoneKitRenewalTests {
         let typed = Dictionary(uniqueKeysWithValues: prepared.groupsToTypeBack.map { ($0, groups[$0 - 1]) })
         let clock = SigningClock(now: FakeSyncServer.now, server: FakeSyncServer.now)
         do {
-            try await renewal.finish(prepared, typed: typed, slots: slots, keyStore: store, clock: clock)
+            _ = try await renewal.finish(prepared, typed: typed, slots: slots, keyStore: store, clock: clock)
         } catch PhoneManifestSigningError.askOwner(let asked) {
             let yes = SigningClock(
                 now: FakeSyncServer.now, server: FakeSyncServer.now,
                 confirmation: asked.answered(atMs: Int64(FakeSyncServer.now.timeIntervalSince1970 * 1000)))
-            try await renewal.finish(prepared, typed: typed, slots: slots, keyStore: store, clock: yes)
+            _ = try await renewal.finish(prepared, typed: typed, slots: slots, keyStore: store, clock: yes)
         }
     }
 }

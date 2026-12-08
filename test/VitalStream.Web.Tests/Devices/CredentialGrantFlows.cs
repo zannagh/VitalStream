@@ -92,7 +92,14 @@ internal static class CredentialGrantFlows
     public static async Task<HttpStatusCode> RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
     {
         // A change of keys goes with its seals, through the new-kit endpoint; the plain intake refuses it.
-        var body = WithSeals(moved, Rotation(host, moved, counter, previous));
+        var rotation = Rotation(host, moved, counter, previous);
+        var withSeals = JsonSerializer.SerializeToElement(WithSeals(moved, rotation), JsonSerializerOptions.Web);
+        var verifier = RecoveryVerifier.Derive(moved.Change2.RecoveryCode, moved.UserId, moved.Change2.RecoveryId);
+        var body = new
+        {
+            manifest = rotation, seals = withSeals.GetProperty("seals"), recovery = withSeals.GetProperty("recovery"),
+            proof = RecoveryVerifier.Proof(verifier, moved.UserId, moved.Change2.RecoveryId, rotation),
+        };
         using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest/kit", body: body);
         return sent.StatusCode;
     }

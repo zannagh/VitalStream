@@ -89,6 +89,34 @@ public sealed class PhoneHandoffTests
         Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync(GrantsPath)).StatusCode);
     }
 
+    [PostgresFact]
+    public async Task ARecoveryProofDoesNotPassForAPhoneChange_AndAWaitingNewKitStopsTheMove()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var newPhone = await AddRecoveryDeviceAsync(host, moved);
+        var change = Rotation(host, moved, moved.Change2.Manifest.Counter + 1, moved.Change2.Signed, to: newPhone.DeviceId);
+        var uploadKey = PhoneManifestVerifier.ReadUnchecked(change).Manifest.Phones[0].UploadPublicKey;
+        var handoffId = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Post, HandoffPath, body: Handoff(host, moved, handoffId, newPhone.DeviceId, uploadKey))).StatusCode);
+
+        // The proof of a recovery over the same change is not the proof of a phone change.
+        var verifier = RecoveryVerifier.Derive(moved.Change2.RecoveryCode, moved.UserId, moved.Change2.RecoveryId);
+        var withSeals = JsonSerializer.SerializeToElement(WithSeals(moved, change), JsonSerializerOptions.Web);
+        var recoveryProof = new
+        {
+            handoffId, manifest = change, proof = RecoveryVerifier.Proof(verifier, moved.UserId, moved.Change2.RecoveryId, change),
+            seals = withSeals.GetProperty("seals"), recovery = withSeals.GetProperty("recovery"),
+        };
+        await AssertRefusedAsync(await newPhone.SendAsync(HttpMethod.Post, ChangePath, body: recoveryProof), "code");
+
+        // A new kit without the code waits, and while it waits the phone does not move.
+        var kit = JsonSerializer.SerializeToElement(Change4(host, moved, moved.Phone.DeviceId, moved.Change2.RecoveryCode), JsonSerializerOptions.Web);
+        var withoutProof = new { manifest = kit.GetProperty("manifest"), seals = kit.GetProperty("seals"), recovery = kit.GetProperty("recovery") };
+        Assert.Equal(HttpStatusCode.Accepted, (await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest/kit", body: withoutProof)).StatusCode);
+        await AssertRefusedAsync(await newPhone.SendAsync(HttpMethod.Post, ChangePath, body: Body(moved, change, handoffId)), "kit_pending");
+    }
+
     // The handoff the pinned phone sends, signed with its upload key (sign false: a signature of nobody's).
     private static object Handoff(IdentityHost host, MovedWithClients moved, Guid handoffId, Guid to, byte[] toUploadKey, bool sign = true)
     {
@@ -103,7 +131,7 @@ public sealed class PhoneHandoffTests
     private static object Body(MovedWithClients moved, byte[] change, Guid handoffId, byte[]? code = null)
     {
         var verifier = RecoveryVerifier.Derive(code ?? moved.Change2.RecoveryCode, moved.UserId, moved.Change2.RecoveryId);
-        var proof = RecoveryVerifier.Proof(verifier, moved.UserId, moved.Change2.RecoveryId, change);
+        var proof = RecoveryVerifier.PhoneChangeProof(verifier, moved.UserId, moved.Change2.RecoveryId, handoffId, change);
         var withSeals = JsonSerializer.SerializeToElement(WithSeals(moved, change), JsonSerializerOptions.Web);
         return new { handoffId, manifest = change, proof, seals = withSeals.GetProperty("seals"), recovery = withSeals.GetProperty("recovery") };
     }

@@ -24,6 +24,12 @@ public sealed partial class RecoveryWorker(IServiceScopeFactory scopes, Manifest
             done += await scope.ServiceProvider.GetRequiredService<RecoveryCarryOut>().RunAsync(userId, cancellationToken) ? 1 : 0;
         }
 
+        foreach (var userId in anchors.DueKitRenewals(time.GetUtcNow(), PendingKitRenewals.Wait))
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            done += await scope.ServiceProvider.GetRequiredService<PendingKitRenewals>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;
+        }
+
         return done;
     }
 
