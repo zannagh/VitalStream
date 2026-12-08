@@ -71,6 +71,9 @@ public sealed class AnchorEntry
     /// </summary>
     public Dictionary<Guid, DateTimeOffset> RevokedCredentials { get; set; } = [];
 
+    /// <summary>Gets or sets the passkeys the owner removed: they sign nobody in, even if their rows come back.</summary>
+    public List<Guid> RemovedPasskeys { get; set; } = [];
+
     /// <summary>
     /// Gets or sets the webhooks the owner paused. Kept outside Postgres, so a pause holds whatever the webhook's row says
     /// (see <see cref="ManifestAnchors.IsWebhookPaused"/>).

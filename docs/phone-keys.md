@@ -503,11 +503,17 @@ so the database alone can neither shorten the wait nor change what is carried ou
 
   - **The phone still works:** it cancels any recovery the attacker starts (then none may start for seven days) and gives
     the account a new recovery code, which makes a leaked code useless.
-  - **The phone is lost:** the owner must replace the passkey first; a web session ends at most 12 hours after its
-    sign-in (60 minutes idle), so the attacker is out once the passkey no longer signs in. **VitalStream has no way to
-    remove a passkey yet** (no page, no endpoint): until it has, the owner can only race the attacker, removing the
-    stranger's recovery device on the "Freeze the phone keys" page as it appears (`RecoveryDeviceAdded`) and adding
-    their own in its place.
+  - **The phone is lost:** the owner replaces the passkey (below): adds a new one, removes the stolen one, and then
+    removes the stranger's recovery device on the "Freeze the phone keys" page. A web session ends at most 12 hours after
+    its sign-in (60 minutes idle), so the attacker is out once the stolen passkey no longer signs in.
+
+**Passkeys.** The Security page's "Passkeys" lists the account's working passkeys (`GET /account/passkeys`: when each was
+added and the start of its credential id). After a passkey sign-in at most ten minutes old (403 otherwise) the owner adds
+one (`POST /account/passkeys/start`, then `POST /account/passkeys` with the new credential; its ceremony is of its own
+kind, so it never creates an account and a sign-up ceremony never adds a passkey) or removes one
+(`DELETE /account/passkeys/{id}`). The last working passkey cannot be removed (409). A removal is recorded in the anchor
+file before the row is deleted, so the removed passkey signs nobody in even if its row comes back from a backup or a
+database writer. Every change writes the notice `PasskeyAdded` or `PasskeyRemoved`, which the web and the phone show.
 
 Any other device gets 403. Cancelling writes `RecoveryCancelled`.
 
