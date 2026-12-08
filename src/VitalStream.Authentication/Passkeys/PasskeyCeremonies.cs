@@ -96,8 +96,8 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
         });
     }
 
-    /// <summary>The account the passkey belongs to, or null. A successful sign-in advances the stored counter.</summary>
-    public async Task<Guid?> VerifyLoginAsync(
+    /// <summary>The account and the passkey that signed in, or null. A successful sign-in advances the stored counter.</summary>
+    public async Task<PasskeySignIn?> VerifyLoginAsync(
         LoginCeremony ceremony,
         AuthenticatorAssertionRawResponse response,
         CancellationToken cancellationToken)
@@ -127,7 +127,7 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
         var updated = await context.Passkeys
             .Where(p => p.Id == passkey.Id && p.SignCount == passkey.SignCount)
             .ExecuteUpdateAsync(u => u.SetProperty(p => p.SignCount, (long)verified.SignCount), cancellationToken);
-        return updated == 1 ? passkey.UserId : null;
+        return updated == 1 ? new PasskeySignIn(passkey.UserId, passkey.Id) : null;
     }
 
     // What malformed or hostile input makes the library throw, including key maps with missing or mistyped entries. No

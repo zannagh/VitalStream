@@ -196,7 +196,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         DeleteCarryingOut = entry?.DeleteCarryingOut,
         GrantsWithdrawnAt = entry?.GrantsWithdrawnAt,
         RevokedCredentials = new Dictionary<Guid, DateTimeOffset>(entry?.RevokedCredentials ?? []),
-        RemovedPasskeys = [.. entry?.RemovedPasskeys ?? []],
+        RemovedPasskeys = new Dictionary<Guid, DateTimeOffset>(entry?.RemovedPasskeys ?? []),
         PausedWebhooks = [.. entry?.PausedWebhooks ?? []],
         LeakedManagementKeys = [.. entry?.LeakedManagementKeys ?? []],
         DeletedWebhooks = [.. entry?.DeletedWebhooks ?? []],
