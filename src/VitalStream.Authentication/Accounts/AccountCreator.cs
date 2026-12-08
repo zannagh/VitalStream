@@ -40,7 +40,7 @@ public sealed class AccountCreator(BoundContextFactory contexts, SessionStore se
         Passkey passkey,
         CancellationToken cancellationToken)
     {
-        var issued = sessions.Create(ceremony.UserId);
+        var issued = sessions.Create(ceremony.UserId, SignInMethod.Passkey, passkey.Id);
         var now = time.GetUtcNow();
         await using var outer = contexts.For(ceremony.UserId);
         try

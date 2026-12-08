@@ -184,4 +184,10 @@ public enum NoticeKind
 
     /// <summary>The phone made new keys and a new recovery kit; the old kit opens nothing any more.</summary>
     RecoveryKitRenewed,
+
+    /// <summary>A passkey was added to the account.</summary>
+    PasskeyAdded,
+
+    /// <summary>A passkey was removed from the account.</summary>
+    PasskeyRemoved,
 }

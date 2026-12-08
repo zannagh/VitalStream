@@ -34,7 +34,7 @@ public final class NoticeCenter {
     }
 
     public func isUnread(_ notice: NoticeItem) -> Bool {
-        !notice.read && !seen.contains(notice.id.uuidString)
+        (!notice.read || NoticeText.security.contains(notice.kind)) && !seen.contains(notice.id.uuidString)
     }
 
     public func load() async {

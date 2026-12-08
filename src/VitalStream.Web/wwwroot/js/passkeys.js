@@ -1,7 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-// Passkey ceremonies for the sign-in page. Loaded as a file because the CSP allows no inline script. All text from
+// Passkey ceremonies for the sign-in page and the passkeys page (adding one to the signed-in account). Loaded as a file because the CSP allows no inline script. All text from
 // the server is set with textContent, never as HTML.
 "use strict";
 
@@ -55,10 +55,10 @@
     return { id: credential.id, rawId: toText(credential.rawId), type: credential.type, response, clientExtensionResults: {} };
   };
 
-  const register = async (path, body) => {
+  const register = async (path, body, finish = "/auth/register") => {
     const started = await post(path, body);
     const credential = await navigator.credentials.create({ publicKey: creationOptions(started.options) });
-    await post("/auth/register", {
+    await post(finish, {
       ceremony: started.ceremony,
       credential: credentialJson(credential, ["attestationObject", "clientDataJSON"]),
     });
@@ -73,25 +73,27 @@
     });
   };
 
-  const run = (action) => async () => {
+  const run = (action, then = "/") => async () => {
     $("status").textContent = "";
     try {
       await action();
-      window.location.assign("/");
+      window.location.assign(then);
     } catch (error) {
       $("status").textContent = error instanceof Error ? error.message : "Something went wrong.";
     }
   };
 
   document.addEventListener("DOMContentLoaded", () => {
-    $("login").addEventListener("click", run(login));
-    $("claim").addEventListener("click", run(() => register("/auth/claim", {
+    $("login")?.addEventListener("click", run(login));
+    $("claim")?.addEventListener("click", run(() => register("/auth/claim", {
       setupToken: $("setup-token").value.trim(),
       name: $("claim-name").value,
     })));
-    $("signup").addEventListener("click", run(() => register("/auth/signup", {
+    $("signup")?.addEventListener("click", run(() => register("/auth/signup", {
       inviteCode: $("invite-code").value.trim() || null,
       name: $("signup-name").value,
     })));
+    $("add-passkey")?.addEventListener("click", run(
+      () => register("/account/passkeys/start", {}, "/account/passkeys"), "/security/passkeys"));
   });
 })();

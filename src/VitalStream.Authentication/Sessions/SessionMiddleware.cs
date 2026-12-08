@@ -23,7 +23,7 @@ public sealed class SessionMiddleware(RequestDelegate next)
             }
             else
             {
-                user.SignIn(session.UserId, session.Id, session.CreatedAt);
+                user.SignIn(session.UserId, session.Id, session.CreatedAt, session.Method);
 
                 // Antiforgery binds a form token to this identity, so a token served to one session is refused for
                 // any other, also after sign-out and a new sign-in in the same browser. Nothing else reads it.

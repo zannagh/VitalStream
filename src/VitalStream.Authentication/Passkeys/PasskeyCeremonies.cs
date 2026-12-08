@@ -25,12 +25,16 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
         UserVerification = UserVerificationRequirement.Required,
     };
 
-    /// <summary>Options for creating a discoverable passkey for a new account.</summary>
-    public CredentialCreateOptions CreationOptions(Guid userId, string name)
+    /// <summary>
+    /// Options for creating a discoverable passkey for a new account, or another one for an existing account, which
+    /// <paramref name="exclude"/> (its passkeys' credential ids) keeps from registering the same authenticator twice.
+    /// </summary>
+    public CredentialCreateOptions CreationOptions(Guid userId, string name, IReadOnlyList<byte[]>? exclude = null)
     {
         return fido2.RequestNewCredential(new RequestNewCredentialParams
         {
             User = new Fido2User { Id = userId.ToByteArray(), Name = name, DisplayName = name },
+            ExcludeCredentials = [.. (exclude ?? []).Select(id => new PublicKeyCredentialDescriptor(id))],
             AuthenticatorSelection = Selection,
             AttestationPreference = AttestationConveyancePreference.None,
         });
@@ -92,8 +96,8 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
         });
     }
 
-    /// <summary>The account the passkey belongs to, or null. A successful sign-in advances the stored counter.</summary>
-    public async Task<Guid?> VerifyLoginAsync(
+    /// <summary>The account and the passkey that signed in, or null. A successful sign-in advances the stored counter.</summary>
+    public async Task<PasskeySignIn?> VerifyLoginAsync(
         LoginCeremony ceremony,
         AuthenticatorAssertionRawResponse response,
         CancellationToken cancellationToken)
@@ -104,9 +108,10 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
             return null;
         }
 
-        // A row added or changed in the database without the instance key fails its tag and signs nobody in.
+        // A row added or changed in the database without the instance key fails its tag and signs nobody in, and a removed
+        // passkey stays removed even if its row comes back (a restore, a database writer): the anchor keeps it.
         var passkey = await FindAsync(response.RawId, cancellationToken);
-        if (passkey is null || !integrity.Verify(passkey) || anchors.IsDeleted(passkey.UserId))
+        if (passkey is null || !integrity.Verify(passkey) || anchors.IsDeleted(passkey.UserId) || anchors.IsPasskeyRemoved(passkey.UserId, passkey.Id))
         {
             return null;
         }
@@ -122,7 +127,7 @@ public sealed class PasskeyCeremonies(IFido2 fido2, BoundContextFactory contexts
         var updated = await context.Passkeys
             .Where(p => p.Id == passkey.Id && p.SignCount == passkey.SignCount)
             .ExecuteUpdateAsync(u => u.SetProperty(p => p.SignCount, (long)verified.SignCount), cancellationToken);
-        return updated == 1 ? passkey.UserId : null;
+        return updated == 1 ? new PasskeySignIn(passkey.UserId, passkey.Id) : null;
     }
 
     // What malformed or hostile input makes the library throw, including key maps with missing or mistyped entries. No

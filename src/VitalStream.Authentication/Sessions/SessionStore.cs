@@ -12,7 +12,7 @@ namespace VitalStream.Authentication.Sessions;
 public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashes, SessionIntegrity integrity, ManifestAnchors anchors, TimeProvider time)
 {
     /// <summary>A new session for <paramref name="userId"/>, not yet saved: the caller adds it to its own transaction.</summary>
-    public IssuedSession Create(Guid userId)
+    public IssuedSession Create(Guid userId, SignInMethod method = SignInMethod.Unknown, Guid? passkeyId = null)
     {
         var token = SecretTokens.New(SessionPolicy.TokenBytes);
         var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
@@ -24,6 +24,8 @@ public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashe
             CreatedAt = now,
             LastSeenAt = now,
             ExpiresAt = now + SessionPolicy.Lifetime,
+            Method = method,
+            PasskeyId = passkeyId,
         };
         session.RowMac = integrity.Tag(session);
         return new IssuedSession(session, token);
@@ -34,10 +36,11 @@ public sealed class SessionStore(BoundContextFactory contexts, TokenHashes hashe
     /// planted cookie cannot become a signed-in session). Beyond <see cref="SessionPolicy.MaxPerUser"/> sessions, the
     /// oldest are ended.
     /// </summary>
-    public async Task<IssuedSession> RotateAsync(Guid userId, string? presentedToken, CancellationToken cancellationToken)
+    public async Task<IssuedSession> RotateAsync(
+        Guid userId, string? presentedToken, SignInMethod method, Guid? passkeyId, CancellationToken cancellationToken)
     {
         await EndAsync(presentedToken, cancellationToken);
-        var issued = Create(userId);
+        var issued = Create(userId, method, passkeyId);
         await using var context = contexts.For(userId);
         context.Sessions.Add(issued.Session);
         await context.SaveChangesAsync(cancellationToken);
