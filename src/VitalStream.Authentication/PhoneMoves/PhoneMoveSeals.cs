@@ -54,6 +54,15 @@ public static class PhoneMoveSeals
         return rows;
     }
 
+    /// <summary>The keys <paramref name="pin"/> names, as a manifest for <see cref="Rows"/>.</summary>
+    public static PhoneManifest KeysOf(PhoneManifestPin pin)
+    {
+        ArgumentNullException.ThrowIfNull(pin);
+        return new(
+            pin.UserId, pin.KeyEpoch, pin.Counter, pin.SignedAtMs, [], KeyChange.RotationForCause, pin.IdentityPublicKey, [], [],
+            pin.Phone.PhoneId, [pin.Phone], pin.Listed, []);
+    }
+
     private static bool IsWellFormed(MoveSeal seal) =>
         seal is { Target: not null, PublicKey.Length: 32, Sealed.Length: SealedSize }
         && (seal.Target == Identity ? seal.GroupEpoch == 0 : TypeGroupNames.TryParse(seal.Target, out _) && seal.GroupEpoch >= 1);

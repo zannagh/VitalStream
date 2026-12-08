@@ -14,6 +14,7 @@ struct PhoneMoveSection: View {
     @State private var isWorking = false
     @State private var isAllowed = false
     @State private var isSettled = false
+    @State private var renewing = false
 
     var body: some View {
         Group {
@@ -29,6 +30,7 @@ struct PhoneMoveSection: View {
         Section {
             if isSettled {
                 Text("This iPhone holds the account's keys now.")
+                Button("Lost the recovery kit? Make a new one", systemImage: "key.viewfinder") { renewing = true }
             } else {
                 Button("Move the keys to this phone", systemImage: "key") { scanning = true }
                     .disabled(isWorking)
@@ -45,6 +47,11 @@ struct PhoneMoveSection: View {
             Text("Moves this account's keys from the server to this iPhone. Afterwards the server cannot open your data, and this app stops syncing until it works with keys on the phone. If this iPhone is lost, another iPhone recovers the keys with the recovery kit you write down; without the kit the data is lost. Only for synthetic test accounts.")
         }
         .sheet(isPresented: $scanning) { ScannerSheet(onCode: scanned) }
+        .sheet(isPresented: $renewing) {
+            if let renewal = try? AppServices.shared.pairing.kitRenewal(record: record) {
+                NewKitView(renewal: renewal)
+            }
+        }
         .sheet(
             isPresented: Binding(get: { prepared != nil }, set: { if !$0 { prepared = nil } }),
             onDismiss: { Task { await look() } }
@@ -63,6 +70,9 @@ struct PhoneMoveSection: View {
            (try? await flow.settleUnfinished(
                slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)) == true {
             isSettled = true
+            // A new kit whose answer was lost: the server's head decides it.
+            try? await AppServices.shared.pairing.kitRenewal(record: record)?.settleUnfinished(
+                slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             return
         }
         isAllowed = (try? await flow.isAllowed()) ?? false

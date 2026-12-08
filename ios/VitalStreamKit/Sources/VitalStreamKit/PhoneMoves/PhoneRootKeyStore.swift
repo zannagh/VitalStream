@@ -50,6 +50,36 @@ struct PhoneRootKeyStore: Sendable {
 
     /// Stores RK, the move's seals and the phone's own keys for the account; written whole, the old file replaced.
     func store(_ plan: PhoneMovePlan) throws {
+        try write(plan, name(plan.userId))
+    }
+
+    /// Stores a new kit's keys beside the current ones, until the server took the change (`promotePending`) or did not
+    /// (`discardPending`). The current keys stay in use meanwhile, so a restart leaves a working phone either way.
+    func storePending(_ plan: PhoneMovePlan) throws {
+        try write(plan, pendingName(plan.userId))
+    }
+
+    /// Makes the pending keys the account's keys. False when none are pending.
+    @discardableResult
+    func promotePending(userId: UUID) throws -> Bool {
+        try SlotFiles.locked(folder, name(userId)) {
+            guard let pending = try SlotFiles.read(folder.appendingPathComponent(pendingName(userId))) else {
+                return false
+            }
+            try SlotFiles.write(pending, folder, name(userId), exclusive: false)
+            unlink(folder.appendingPathComponent(pendingName(userId)).path)
+            return true
+        }
+    }
+
+    /// Forgets the pending keys: the server never took the change they belong to.
+    func discardPending(userId: UUID) throws {
+        try SlotFiles.locked(folder, name(userId)) {
+            unlink(folder.appendingPathComponent(pendingName(userId)).path)
+        }
+    }
+
+    private func write(_ plan: PhoneMovePlan, _ fileName: String) throws {
         // The plain copies made here are wiped when done; CryptoKit's own keys wipe themselves.
         var rootKey = plan.keys.rootKey.withUnsafeBytes { Data($0) }
         var own = plan.keys.sealing.rawRepresentation + plan.keys.upload.rawRepresentation
@@ -63,7 +93,7 @@ struct PhoneRootKeyStore: Sendable {
             seals: plan.seals,
             ownKeys: try ChaChaPoly.seal(own, using: Self.ownKey(plan.keys.rootKey, plan.userId)).combined)
         try SlotFiles.locked(folder, name(plan.userId)) {
-            try SlotFiles.write(try JSONEncoder().encode(file), folder, name(plan.userId), exclusive: false)
+            try SlotFiles.write(try JSONEncoder().encode(file), folder, fileName, exclusive: false)
         }
     }
 
@@ -89,6 +119,32 @@ struct PhoneRootKeyStore: Sendable {
             groups["\(listed.group)/\(listed.groupEpoch)"] = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: raw)
         }
         return PhoneHeldKeys(pin: pin, identity: identity, groups: groups)
+    }
+
+    /// Every key of the stored epoch (the identity key, the group keys `pin` lists and the history keys), opened under RK
+    /// with `opener` (which asked the owner), for a new kit that seals them all under a new RK. Each key must belong to the
+    /// public key its seal names, and every key `pin` lists must be there.
+    func allKeys(pin: PhoneManifestPin, opener: PhoneSlotSealer) throws -> KeyHandoffKeys {
+        let file = try file(pin.userId)
+        guard file.keyEpoch == pin.keyEpoch else {
+            throw VS1Error.unacceptableKey
+        }
+        let rootKey = try rootKey(of: file, userId: pin.userId, opener: opener)
+        let identity = try Curve25519.Signing.PrivateKey(
+            rawRepresentation: try open(file, KeySealContext.identityTarget, 0, pin.identityKey, pin.userId, rootKey))
+        var groups: [HandoffGroupKey] = []
+        for seal in file.seals where seal.target != KeySealContext.identityTarget {
+            let raw = try open(file, seal.target, seal.groupEpoch, seal.publicKey, pin.userId, rootKey)
+            groups.append(HandoffGroupKey(
+                group: seal.target, groupEpoch: seal.groupEpoch, privateKey: try .init(rawRepresentation: raw)))
+        }
+        let complete = pin.listed.allSatisfy { listed in
+            groups.contains { $0.group == listed.group && $0.groupEpoch == listed.groupEpoch }
+        }
+        guard complete else {
+            throw VS1Error.unacceptableKey
+        }
+        return KeyHandoffKeys(identity: identity, groups: groups)
     }
 
     private func file(_ userId: UUID) throws -> PhoneKeyFile {
@@ -118,6 +174,10 @@ struct PhoneRootKeyStore: Sendable {
             plain.resetBytes(in: 0..<plain.count)
         }
         return SymmetricKey(data: plain)
+    }
+
+    private func pendingName(_ userId: UUID) -> String {
+        "\(userId.uuidString.lowercased()).pending-keys"
     }
 
     private func name(_ userId: UUID) -> String {

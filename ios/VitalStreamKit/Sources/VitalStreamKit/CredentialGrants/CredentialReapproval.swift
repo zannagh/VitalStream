@@ -32,7 +32,7 @@ public struct CredentialReapproval: Sendable {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
         let record = try PhoneCredentialGrants(folder: slotFolder, userId: userId).load(entry.id)
         return try CredentialGrantBuilder.proposal(
-            entry, pin: try await currentPin(slots, now: Date()), record: record, nowMs: CredentialGrantBuilder.ms(Date()))
+            entry, pin: try await currentPin(slots, slotFolder: slotFolder, now: Date()), record: record, nowMs: CredentialGrantBuilder.ms(Date()))
     }
 
     /// Approves `entry` for `choice`, after the owner confirmed its words; `owner` is an evaluated Face ID context. The
@@ -42,7 +42,7 @@ public struct CredentialReapproval: Sendable {
         protectedDataAvailable: Bool, owner: LAContext, timeConfirmation: OwnerTimeConfirmation? = nil
     ) async throws {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        let pin = try await currentPin(slots, now: Date())
+        let pin = try await currentPin(slots, slotFolder: slotFolder, now: Date())
         let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
         let keys = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).heldKeys(pin: pin, opener: opener, groups: Set(choice.groups))
         try await approve(
@@ -57,7 +57,7 @@ public struct CredentialReapproval: Sendable {
         timeConfirmation: OwnerTimeConfirmation? = nil
     ) async throws {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        let pin = try await currentPin(slots, now: Date())
+        let pin = try await currentPin(slots, slotFolder: slotFolder, now: Date())
         let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
         let keys = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).heldKeys(pin: pin, opener: opener, groups: [])
         try await stop(
@@ -128,7 +128,10 @@ public struct CredentialReapproval: Sendable {
     }
 
     // What waits in the slot goes first; then the newest confirmed manifest is what the next one builds on.
-    private func currentPin(_ slots: any PhoneManifestSlots, now: Date) async throws -> PhoneManifestPin {
+    private func currentPin(_ slots: any PhoneManifestSlots, slotFolder: URL, now: Date) async throws -> PhoneManifestPin {
+        // A new kit's change of keys is never flushed here: only the server's head decides it.
+        _ = try await PhoneKeyChangeSettlement.settle(
+            userId: userId, slots: slots, keyStore: try .secureEnclave(folder: slotFolder), device: device, now: now)
         let waiting = try PhoneManifestOutbox.waiting(userId: userId, slots: slots, now: now)
         if let last = waiting.last {
             try await sendManifests(waiting)

@@ -542,6 +542,31 @@ the signed change 4 aside), until the server carries it out. A recovery device t
 the web, or its week over) is forgotten here. The account is taken from the seal's manifest, which the code opens only
 under that account.
 
+**A new kit** (the recovery kit is lost or seen by someone). On the phone that holds the keys, "Lost the recovery kit?
+Make a new one" asks for Face ID, opens every key of the current epoch (`PhoneRootKeyStore.allKeys`) and makes a change 4
+with a new identity key, new group keys, a new RK and a new recovery code; the phone stays the same
+(`PhoneKitRenewal`). The owner writes down the new kit (code, words, and the new key epoch and counter) and types two
+groups back; then the phone signs the change 4 and sends it with the new epoch's seals and recovery seal to
+`POST /sync/v1/phone-manifest/kit`. The server takes it in one transaction of the manifest intake, with its rules (only
+from the pinned phone, refused while frozen), checks that the seals fit the new manifest and start a new key epoch
+(`409 {"reason":"seals"}` otherwise; nothing is stored), deletes the recovery seals of earlier epochs, so the lost
+kit's code opens nothing the server keeps (backups aside), and writes the notice `RecoveryKitRenewed`. **A waiting recovery goes first:** while one waits, a new kit is refused (`409 {"reason":"recovery_waiting"}`); the
+owner cancels it on the phone (the new-kit screen offers this; it also blocks new recoveries for a week), then makes the
+new kit. The check runs under the account's lock, so a new kit never ends a recovery. A change of keys never goes
+through the plain manifest upload: `POST /sync/v1/phone-manifest` refuses any new key epoch (`409 {"reason":"KeyEpoch"}`),
+so the server never trusts an identity key whose seals it does not hold; keys change only through the move, the
+recovery and the new-kit endpoint, each with its seals.
+
+On the phone, the new keys are stored as **pending**, beside the current ones, before the change is sent
+(`PhoneRootKeyStore.storePending`). Once the server took it they become the phone's keys and the change is confirmed.
+Only a definite refusal (400, 403, 409, 422, which come before the intake stores anything) sets the change and its
+pending keys aside. Anything else (a 5xx, which may come after the commit, 429, a timeout, no answer) leaves it to the
+server's head (`PhoneKeyChangeSettlement`): the head names the change, so the pending keys are
+promoted; it names another manifest, so the change is set aside; no answer, so the change waits with its pending keys
+while the current keys keep working. A waiting change of keys is never sent through the plain upload; the next new kit,
+the next credential approval and the app's settings check settle it first, after a restart too. Data read with the old keys before
+stays readable to whoever had them; new data is sealed to the new group keys.
+
 ## RK on the phone
 
 RK is sealed to a P-256 key in the Secure Enclave whose use needs Face ID, Touch ID or the passcode
