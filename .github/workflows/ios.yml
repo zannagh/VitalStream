@@ -37,7 +37,7 @@ jobs:
     name: Kit tests & app build
     # The CI dispatcher's macOS host when the RUNS_ON variable routes this job there (key "ios"), else the hosted
     # Xcode 27 image (arm64). Xcode 27.2 is required on both; it is the version the project was last checked with.
-    runs-on: ${{ fromJSON(vars.RUNS_ON || '{}').ios || 'xcode-27' }}
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').ios) || 'xcode-27' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
