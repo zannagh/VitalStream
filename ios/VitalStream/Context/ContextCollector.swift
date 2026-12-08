@@ -19,6 +19,9 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     private var wifiUp: Bool?
     private var wifiFixPending = false
     private var running = false
+    /// Significant changes and visits were started in this process. Each start may hand over the last fix or visit
+    /// again, so they start once, and again only after a stop.
+    private var locationStarted = false
     private lazy var rules = LocationRulesRunner(log: log, lastLocation: { [weak self] in self?.manager.location })
 
     init(log: any ContextEventLog) {
@@ -100,6 +103,7 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
         // just before the app died must still end it.
         manager.stopMonitoringSignificantLocationChanges()
         manager.stopMonitoringVisits()
+        locationStarted = false
         // Regions, the live session and the rules' state end here too, also those of an earlier run.
         rules.stop()
         guard running else {
@@ -113,9 +117,10 @@ final class ContextCollector: NSObject, CLLocationManagerDelegate {
     }
 
     private func startLocation() {
-        guard [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus) else {
+        guard !locationStarted, [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus) else {
             return
         }
+        locationStarted = true
         manager.pausesLocationUpdatesAutomatically = true
         // A hundred metres is enough for a place; a Wi-Fi fix asks for no more.
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters

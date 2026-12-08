@@ -19,11 +19,10 @@ final class ActivitySessionUpdates: LiveLocationUpdating {
         fallback.onFix = { [weak self] fix in self?.onFix?(fix) }
     }
 
-    func start(accuracy: TrackingAccuracy) {
+    func start(accuracy: TrackingAccuracy) -> Bool {
         stop()
         guard UIApplication.shared.applicationState != .background else {
-            _ = fallback.start(accuracy: accuracy)
-            return
+            return fallback.start(accuracy: accuracy)
         }
         background = CLBackgroundActivitySession()
         let configuration: CLLocationUpdate.LiveConfiguration = accuracy == .tenMeters ? .fitness : .default
@@ -40,6 +39,7 @@ final class ActivitySessionUpdates: LiveLocationUpdating {
                 // Updates ended; the next decision starts them again.
             }
         }
+        return true
     }
 
     // iOS 17 is left without it (its name there is deprecated): the no-motion and slow-speed stops cover it.

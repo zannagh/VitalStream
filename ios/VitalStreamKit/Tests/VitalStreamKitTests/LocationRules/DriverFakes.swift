@@ -10,6 +10,8 @@ final class DriverFakes: DepartureRegionMonitoring, MotionActivityReading, LiveL
     var motionReads = 0
     var started: [TrackingAccuracy] = []
     var stops = 0
+    /// While set, live updates are refused, as iOS does in the background without Always authorization.
+    var refusesLive = false
     var ticks: [Date?] = []
     var mayHaveRegion = false
     /// While set, a motion read waits until the test resumes `pending`.
@@ -37,11 +39,13 @@ final class DriverFakes: DepartureRegionMonitoring, MotionActivityReading, LiveL
         if suspends {
             await withCheckedContinuation { pending = $0 }
         }
-        return history.filter { $0.start <= end }
+        // As Core Motion may: only the activities that began within the time asked for.
+        return history.filter { $0.start >= start && $0.start <= end }
     }
 
-    func start(accuracy: TrackingAccuracy) {
+    func start(accuracy: TrackingAccuracy) -> Bool {
         started.append(accuracy)
+        return !refusesLive
     }
 
     func stop() {
