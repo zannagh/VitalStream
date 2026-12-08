@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Web.Sync;
@@ -29,7 +28,6 @@ public static class PhoneRecoveryEndpoints
         device.MapGet("/recovery", SealAsync);
         device.MapPost("/recovery", RequestAsync);
         device.MapDelete("/recovery", CancelAsync);
-        device.MapPost("/recovery/code", RotateCodeAsync);
     }
 
     /// <summary>
@@ -57,13 +55,6 @@ public static class PhoneRecoveryEndpoints
     /// </summary>
     private static async Task<IResult> CancelAsync(DeviceCaller caller, PhoneRecoveryControls controls, CancellationToken cancellationToken) =>
         Answer(await controls.CancelAsync(caller.UserId, caller.DeviceId, cancellationToken));
-
-    /// <summary>The pinned phone's new recovery seal and verifier for the current key epoch, a freeze included: 204, else 403.</summary>
-    private static async Task<IResult> RotateCodeAsync(
-        MoveRecovery? body, DeviceCaller caller, PhoneRecoveryControls controls, CancellationToken cancellationToken) =>
-        await controls.RotateCodeAsync(caller.UserId, caller.DeviceId, body, cancellationToken)
-            ? Results.NoContent()
-            : Results.StatusCode(StatusCodes.Status403Forbidden);
 
     /// <summary>
     /// The owner cancels the waiting recovery on the web, after a passkey sign-in at most ten minutes old: once, until the
