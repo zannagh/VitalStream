@@ -1,10 +1,11 @@
 import Foundation
 
-/// Turns new workout routes into their start and end marks (`WorkoutMarks`), and deleted ones into deletions of both.
+/// Turns new workout routes into their start and end marks (`WorkoutMarks`) and their points (`WorkoutRoutePoints`), and
+/// deleted ones into deletions of all of them.
 /// It has an anchor of its own, apart from the routes' sync, so the marks come also while routes are not synced.
 /// Routes that started before recording was seen on are never marked; the first call only notes that moment. The anchor
 /// always moves on: a route whose ends Health gives short or not in time is tried again on the next calls, at most
-/// `attempts` times in all, and then left out.
+/// `attempts` times in all, and then left out. Routes come a page of ten at a time, so one call reads a few at most.
 public struct WorkoutMarkReader: WorkoutMarkReading {
     static let attempts = 3
     static let retriesPerCall = 5
@@ -28,8 +29,9 @@ public struct WorkoutMarkReader: WorkoutMarkReading {
         }
         var marks: [ContextEvent] = []
         var pending: [PendingRoute] = []
+        var recorded = state.recorded
         for entry in state.pending.prefix(Self.retriesPerCall) {
-            switch try await read(entry.route) {
+            switch try await read(entry.route, into: &recorded) {
             case .some(let found): marks += found
             case .none where entry.attempts + 1 < Self.attempts: pending.append(PendingRoute(route: entry.route, attempts: entry.attempts + 1))
             case .none: break
@@ -38,25 +40,35 @@ public struct WorkoutMarkReader: WorkoutMarkReading {
         pending += state.pending.dropFirst(Self.retriesPerCall)
         let page = try await routes.page(since: since, after: state.anchor)
         for route in page.added {
-            if let found = try await read(route) {
+            if let found = try await read(route, into: &recorded) {
                 marks += found
             } else {
                 pending.append(PendingRoute(route: route, attempts: 1))
             }
         }
-        marks += page.deleted.flatMap { deleted in
-            [false, true].map { ContextEvent(deleting: SeriesIDs.workoutMark(of: deleted, end: $0), of: ContextEvent.workoutType, time: now()) }
+        for deleted in page.deleted {
+            marks += [false, true].map {
+                ContextEvent(deleting: SeriesIDs.workoutMark(of: deleted, end: $0), of: ContextEvent.workoutType, time: now())
+            }
+            let points = recorded.last { $0.route == deleted }?.points ?? 0
+            marks += WorkoutRoutePoints.deletions(of: deleted, count: points, at: now())
+            recorded.removeAll { $0.route == deleted }
         }
+        state.recorded = recorded
         state.pending = Array(pending.filter { !page.deleted.contains($0.route) }.suffix(Self.maxPending))
         state.anchor = page.anchor
         return marks
     }
 
-    // The route's marks; none for a route that is gone; nil when it should be tried again.
-    private func read(_ route: UUID) async throws -> [ContextEvent]? {
+    // The route's marks and points, noted in `recorded`; none for a route that is gone; nil when it should be tried again.
+    private func read(_ route: UUID, into recorded: inout [RecordedRoute]) async throws -> [ContextEvent]? {
         do {
             switch try await routes.ends(of: route) {
-            case .found(let start, let first, let last): return WorkoutMarks.events(of: route, start: start, fixes: [first, last])
+            case .found(let start, let fixes):
+                let points = WorkoutRoutePoints.events(of: route, start: start, fixes: fixes)
+                recorded.removeAll { $0.route == route }
+                recorded.append(RecordedRoute(route: route, points: fixes.count))
+                return WorkoutMarks.events(of: route, start: start, fixes: fixes) + points
             case .gone: return []
             case .short: return nil
             }

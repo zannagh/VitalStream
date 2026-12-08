@@ -61,6 +61,28 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
         }
     }
 
+    /// A few events go to the journal as `record` puts them; more (a workout route's points) are written with the log
+    /// in one go, instead of a journal line and a counter write for each.
+    public func record(contentsOf events: [ContextEvent]) {
+        guard events.count >= Self.compactEvery else {
+            events.forEach(record)
+            return
+        }
+        lock.withLock {
+            guard var stored = load() else {
+                return
+            }
+            for event in events where stored.recent.admit(event) {
+                var next = event
+                stored.last += 1
+                next.sequence = stored.last
+                stored.events.append(next)
+            }
+            writeHighWater(stored.last)
+            save(stored)
+        }
+    }
+
     public func events(of type: String, after anchor: Int64, limit: Int) -> [ContextEvent] {
         // Nothing older than the retention is sent, whatever is still in the file: the server forgets a tombstone, and an older event sent again would come back as new.
         let oldest = now().addingTimeInterval(-Self.retention)

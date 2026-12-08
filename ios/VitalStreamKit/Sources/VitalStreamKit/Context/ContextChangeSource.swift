@@ -36,8 +36,9 @@ public struct ContextChangeSource: HealthChangeSource {
         }
         if type == ContextEvent.workoutType, let marks {
             // A failed read (Health locked, slow) leaves the marks for the next sync; it never holds up this one.
-            for mark in (try? await marks.newMarks()) ?? [] where isEnabled() {
-                log.record(mark)
+            let found = (try? await marks.newMarks()) ?? []
+            if !found.isEmpty, isEnabled() {
+                log.record(contentsOf: found)
             }
         }
         // The anchor is what the server acknowledged: those events are done with.
