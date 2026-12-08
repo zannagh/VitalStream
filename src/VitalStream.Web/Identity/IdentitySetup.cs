@@ -104,6 +104,7 @@ public static class IdentitySetup
         account.MapDeletion();
         account.MapExport();
         account.MapNotices();
+        account.MapPasskeys();
         account.MapDevices();
         account.MapBrowserReaders();
         account.MapSealedReads();
