@@ -63,6 +63,8 @@ struct RootView: View {
             ConfirmPairingView(proposal: proposal)
         case .paired(let record):
             PairedView(record: record)
+        case .recovering(let record):
+            RecoveryView(record: record)
         }
     }
 }

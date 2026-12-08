@@ -18,6 +18,8 @@ public enum LoginError: Error, Equatable, Sendable {
     case serverMismatch
     /// The account already has a recovery device: it is removed on the web, or ends after a week.
     case recoveryDeviceInUse
+    /// The account's keys are on the server, not on an iPhone: there is nothing to recover.
+    case keysNotOnAPhone
     case unreachable
     case unexpected(Int)
 
@@ -37,6 +39,7 @@ public enum LoginError: Error, Equatable, Sendable {
         case .noKeys: "The server cannot pair a phone right now. Check the account on its web page."
         case .sessionEnded: "The sign-in ended. Sign in again."
         case .serverMismatch: "The server answered with another address. Pairing was stopped."
+        case .keysNotOnAPhone: "This account's keys are on the server, not on an iPhone. Pair with your passphrase instead."
         case .recoveryDeviceInUse:
             "Another phone is already set up to recover this account. Remove it on the server's web page (Security, "
                 + "Freeze the phone keys), or wait a week."

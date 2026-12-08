@@ -62,7 +62,8 @@ public final class PairingStore {
                 state = .enterServer
                 return
             }
-            state = .paired(try JSONDecoder().decode(PairingRecord.self, from: stored))
+            let record = try JSONDecoder().decode(PairingRecord.self, from: stored)
+            state = record.isRecoveryDevice ? .recovering(record) : .paired(record)
         } catch {
             state = .unavailable
             notice = "The pairing could not be read. Unlock the iPhone and try again."

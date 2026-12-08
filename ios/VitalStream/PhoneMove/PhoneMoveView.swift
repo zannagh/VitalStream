@@ -8,7 +8,6 @@ struct PhoneMoveView: View {
     let flow: PhoneMoveFlow
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.isSceneCaptured) private var isCaptured
     @State private var typed: [Int: String] = [:]
     @State private var question: TimeQuestion?
     @State private var failure: String?
@@ -45,30 +44,12 @@ struct PhoneMoveView: View {
     @ViewBuilder
     private var kit: some View {
         Section {
-            Text("Test accounts only. If this iPhone's Secure Enclave key is lost (the iPhone is reset or replaced), the account's data is lost: the way to recover it is not built yet. After the move this app stops syncing until sync works with keys on the phone.")
+            Text("Test accounts only. If this iPhone is lost, reset or replaced, another iPhone can recover the keys with the recovery kit below (the code, the words and both numbers); without the kit the account's data is lost. After the move this app stops syncing until sync works with keys on the phone.")
                 .foregroundStyle(.orange)
         }
-        Section {
-            // Never selectable, and hidden while the screen is recorded or mirrored; `privacyCover` hides it in the
-            // app switcher.
-            if isCaptured {
-                Text("Hidden while the screen is recorded or shared.")
-            } else {
-                Text(prepared.recoveryCode).font(.title3.monospaced())
-            }
-            Text("Write it down and keep it away from this iPhone.")
-        } header: {
-            Text("Your new recovery code")
-        }
-        Section("This account's new identity words") {
-            Text(prepared.identityWords.joined(separator: " ")).font(.body.monospaced())
-        }
-        Section {
-            Text("Key epoch \(prepared.kitKeyEpoch) · counter \(prepared.kitCounter)").font(.body.monospaced())
-            Text("Write both numbers down with the code: a recovery needs them, so the server cannot serve older keys.")
-        } header: {
-            Text("For the recovery kit")
-        }
+        RecoveryKitSection(
+            code: prepared.recoveryCode, words: prepared.identityWords, keyEpoch: prepared.kitKeyEpoch,
+            counter: prepared.kitCounter)
     }
 
     @ViewBuilder
