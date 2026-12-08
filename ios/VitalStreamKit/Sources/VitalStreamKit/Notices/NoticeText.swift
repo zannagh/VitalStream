@@ -46,6 +46,14 @@ enum NoticeText {
         "PhoneKeysFrozen": "Changes of your phone and its keys are frozen for 72 hours.",
     ]
 
+    /// Security notices the phone shows as new until it dismissed them itself, whatever the web marked read: someone with
+    /// the web could otherwise hide them from the phone.
+    static let security: Set<String> = [
+        "PasskeyAdded", "PasskeyRemoved", "RecoveryDeviceAdded", "RecoveryRequested", "RecoveryCancelled",
+        "RecoveryCancelledOnWeb", "RecoveryDone", "RecoveryStale", "RecoveryCodeChanged", "RecoveryKitRenewed",
+        "PhoneKeysFrozen",
+    ]
+
     static func sentence(for kind: String) -> String {
         sentences[kind] ?? "A security event happened."
     }

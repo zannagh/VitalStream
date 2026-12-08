@@ -26,14 +26,22 @@ public sealed class SessionIntegrity(InstanceKeys instance)
     private static byte[] Fields(Session session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return new CanonicalWriter()
+
+        // A session that records how it signed in covers that too, so a database writer cannot turn an Apple sign-in into
+        // a passkey one; sessions from before keep their tag (and count as no passkey sign-in).
+        var writer = new CanonicalWriter()
             .Add(Vs1Suite.Name)
-            .Add("session-row")
+            .Add(session.Method == SignInMethod.Unknown ? "session-row" : "session-row-2")
             .Add(session.Id)
             .Add(session.UserId)
             .Add(session.IdHash)
             .Add(session.CreatedAt.ToUnixTimeMilliseconds())
-            .Add(session.ExpiresAt.ToUnixTimeMilliseconds())
-            .ToArray();
+            .Add(session.ExpiresAt.ToUnixTimeMilliseconds());
+        if (session.Method != SignInMethod.Unknown)
+        {
+            writer.Add((long)session.Method).Add(session.PasskeyId ?? Guid.Empty);
+        }
+
+        return writer.ToArray();
     }
 }

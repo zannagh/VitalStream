@@ -3,6 +3,8 @@
 
 using VitalStream.Core.Data;
 
+using VitalStream.Core.Entities;
+
 namespace VitalStream.Authentication.Sessions;
 
 /// <summary>
@@ -19,8 +21,11 @@ public sealed class RequestUser : ICurrentUser
     /// <summary>Gets when the session was created, which is when its passkey sign-in happened.</summary>
     public DateTimeOffset? SignedInAt { get; private set; }
 
+    /// <summary>Gets how the session signed in.</summary>
+    public SignInMethod SignedInWith { get; private set; }
+
     /// <summary>Binds the request to a verified session. Allowed once per request.</summary>
-    public void SignIn(Guid userId, Guid sessionId, DateTimeOffset signedInAt)
+    public void SignIn(Guid userId, Guid sessionId, DateTimeOffset signedInAt, SignInMethod method = SignInMethod.Unknown)
     {
         if (UserId is not null)
         {
@@ -30,5 +35,6 @@ public sealed class RequestUser : ICurrentUser
         UserId = userId;
         SessionId = sessionId;
         SignedInAt = signedInAt;
+        SignedInWith = method;
     }
 }

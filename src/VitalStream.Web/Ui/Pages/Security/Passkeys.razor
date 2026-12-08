@@ -1,6 +1,5 @@
 @page "/security/passkeys"
 @using VitalStream.Authentication.Passkeys
-@using VitalStream.Authentication.PhoneRecovery
 @inject RequestUser Viewer
 @inject PasskeyManagement Management
 @inject TimeProvider Time
@@ -10,8 +9,13 @@
 
 <h1>Passkeys</h1>
 <Alert Text="@error" />
+@if (phoneDecides)
+{
+    <p><strong>Your keys are on your phone, so passkeys are removed there</strong> (in the app: Settings, Passkeys, with Face
+    ID). A stolen passkey can then not remove yours.</p>
+}
 <p>
-    Each passkey signs you in. Adding or removing one needs a sign-in at most ten minutes old, and every change is shown on
+    Each passkey signs you in. Adding or removing one needs a passkey sign-in at most ten minutes old, and every change is shown on
     the web and on your phone. The last passkey cannot be removed. If a passkey was stolen, add a new one here, then remove
     the stolen one: it then signs nobody in, even if it is restored from a backup.
 </p>
@@ -21,7 +25,7 @@
     {
         <li>
             Added <Moment At="passkey.CreatedAt" /> <code>@passkey.Hint</code>
-            @if (listed.Count > 1)
+            @if (listed.Count > 1 && !phoneDecides)
             {
                 <form method="post" @formname="@($"remove-passkey-{passkey.Id:N}")" @onsubmit="() => RemoveAsync(passkey.Id)">
                     <AntiforgeryToken />
@@ -37,6 +41,7 @@
 
 @code {
     private IReadOnlyList<PasskeyListing> listed = [];
+    private bool phoneDecides;
     private string? error;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -46,22 +51,24 @@
         if (Viewer.UserId is { } userId)
         {
             listed = await Management.ListAsync(userId, CancellationToken.None);
+            phoneDecides = await Management.PhoneDecidesAsync(userId, CancellationToken.None);
         }
     }
 
     // Needs a passkey sign-in at most ten minutes old.
     private async Task RemoveAsync(Guid id)
     {
-        if (Viewer.UserId is not { } userId || !RecoveryDevicePolicy.IsFresh(Viewer.SignedInAt, Time.GetUtcNow()))
+        if (Viewer.UserId is not { } userId || !PasskeyStepUp.IsFresh(Viewer, Time.GetUtcNow()))
         {
-            error = CommonMessages.FreshSignIn;
+            error = "This needs a passkey sign-in from the last 10 minutes. Sign out under Sessions, then sign in with a passkey again.";
             return;
         }
 
-        error = await Management.RemoveAsync(userId, id, CancellationToken.None) switch
+        error = await Management.RemoveAsync(userId, id, null, CancellationToken.None) switch
         {
             PasskeyRemoval.LastOne => "This is your last passkey: add another one before you remove it.",
             PasskeyRemoval.NotFound => "This passkey is gone already.",
+            PasskeyRemoval.PhoneDecides => "Remove passkeys on your phone.",
             _ => null,
         };
         await LoadAsync();

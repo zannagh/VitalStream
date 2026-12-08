@@ -19,6 +19,12 @@ public sealed class Session
 
     public DateTimeOffset LastSeenAt { get; set; }
 
+    /// <summary>Gets or sets how the session signed in; adding or removing a passkey needs a passkey sign-in.</summary>
+    public SignInMethod Method { get; set; }
+
+    /// <summary>Gets or sets the passkey the session signed in with: removing it ends the session.</summary>
+    public Guid? PasskeyId { get; set; }
+
     /// <summary>The absolute end, however active the session is.</summary>
     public DateTimeOffset ExpiresAt { get; set; }
 

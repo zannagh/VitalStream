@@ -13,4 +13,7 @@ public enum PasskeyRemoval
 
     /// <summary>The account's last working passkey: removing it would lock the owner out.</summary>
     LastOne,
+
+    /// <summary>The account's keys are on its phone: only the pinned phone removes passkeys (from the web: refused).</summary>
+    PhoneDecides,
 }
