@@ -102,6 +102,9 @@ public sealed class PhoneRecoveries(
             UserId = userId, DeviceId = deviceId, ManifestHash = hash, Request = stored, RequestedAt = now,
         });
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.RecoveryRequested, now, deviceId: deviceId));
+
+        // A recovery with the current code cancels a new kit made without it.
+        await PendingKitRenewals.CancelInAsync(context, anchors, userId, now, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new RecoveryResult(RecoveryOutcome.Waiting, now + Wait);

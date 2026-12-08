@@ -85,6 +85,9 @@ public static class Vs1Suite
     /// <summary>The label of the pinned phone's signed handoff of its keys to a new phone.</summary>
     public const string PhoneHandoffLabel = "phone-handoff";
 
+    /// <summary>The label of the owner's proof of the recovery code for a move to a new phone, bound to the handoff.</summary>
+    public const string PhoneChangeProofLabel = "phone-change-proof";
+
     /// <summary>Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.</summary>
     public const string KeyHandoffLabel = "key-handoff";
 

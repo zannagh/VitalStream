@@ -863,6 +863,37 @@ namespace VitalStream.Core.Migrations
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
 
+            modelBuilder.Entity("VitalStream.Core.Entities.PhoneKitRenewalRow", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<byte[]>("ManifestHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("manifest_hash");
+
+                    b.Property<byte[]>("Request")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("request");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("phone_kit_renewals", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
             modelBuilder.Entity("VitalStream.Core.Entities.PhoneManifestRow", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1794,6 +1825,15 @@ namespace VitalStream.Core.Migrations
                 });
 
             modelBuilder.Entity("VitalStream.Core.Entities.PhoneKeySealRow", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.PhoneKitRenewalRow", b =>
                 {
                     b.HasOne("VitalStream.Core.Entities.User", null)
                         .WithMany()

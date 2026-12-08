@@ -34,6 +34,7 @@ public sealed class PhoneSuccessors(
     public const string CodeReason = "code";
     public const string SealsReason = "seals";
     public const string RecoveryWaitingReason = "recovery_waiting";
+    public const string KitPendingReason = "kit_pending";
 
     /// <summary>The most a sealed handoff may hold: the identity key, RK, the upload key and every history key, with HPKE's tag.</summary>
     private const int MaxSealed = 64 * 1024;
@@ -78,6 +79,12 @@ public sealed class PhoneSuccessors(
                 return refusal is null && await StoreAsync(context, userId, deviceId, pin, request, cancellationToken);
             },
             cancellationToken);
+        if (result.Outcome == PhoneIntakeOutcome.Accepted)
+        {
+            // Only after the commit: a failed one leaves the handoff for another try.
+            handoffs.End(userId, request.HandoffId);
+        }
+
         return result.Reason == PhoneManifestIntake.RecoveryChangedReason ? PhoneIntakeResult.Refused(refusal ?? SealsReason) : result;
     }
 
@@ -145,8 +152,18 @@ public sealed class PhoneSuccessors(
             return RecoveryWaitingReason;
         }
 
-        var proof = new RecoveryRequest(request.Manifest, request.Proof, request.Seals, request.Recovery);
-        return await PhoneRecoveries.ProvesCodeAsync(context, proof, pin.KeyEpoch - 1, userId, cancellationToken) ? null : CodeReason;
+        // A new kit without proof waits: until it is carried out or cancelled, the phone does not move.
+        if (anchors.KitRenewalOf(userId) is not null || await context.PhoneKitRenewals.AnyAsync(cancellationToken))
+        {
+            return KitPendingReason;
+        }
+
+        var seal = await context.PhoneKeySeals.AsNoTracking()
+            .SingleOrDefaultAsync(s => s.IsRecovery && s.KeyEpoch == pin.KeyEpoch - 1, cancellationToken);
+        return seal is { RecoveryId: { } recoveryId, Verifier: { } verifier }
+            && RecoveryVerifier.PhoneChangeProofMatches(verifier, userId, recoveryId, request.HandoffId, request.Manifest!, request.Proof!)
+            ? null
+            : CodeReason;
     }
 
     private async Task<bool> StoreAsync(
@@ -159,13 +176,12 @@ public sealed class PhoneSuccessors(
             return false;
         }
 
-        // Only now, with the owner's proof checked: the earlier recovery seals go, and the handoff ends.
+        // Only now, with the owner's proof checked: the earlier recovery seals go.
         var now = time.GetUtcNow();
         await context.PhoneKeySeals.Where(s => s.IsRecovery && s.KeyEpoch < pin.KeyEpoch).ExecuteDeleteAsync(cancellationToken);
         context.PhoneKeySeals.AddRange(rows);
         await OnlyPhone.MakeAsync(context, grants, userId, deviceId, now, cancellationToken);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.PhoneReplaced, now, deviceId: deviceId));
-        handoffs.End(userId, request.HandoffId);
         return true;
     }
 }

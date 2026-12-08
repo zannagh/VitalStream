@@ -185,6 +185,15 @@ public enum NoticeKind
     /// <summary>The phone made new keys and a new recovery kit; the old kit opens nothing any more.</summary>
     RecoveryKitRenewed,
 
+    /// <summary>The phone asked for a new kit without the current code: it takes effect in 24 hours unless cancelled.</summary>
+    KitRenewalRequested,
+
+    /// <summary>A waiting new kit was cancelled, by the phone or by a recovery with the current code.</summary>
+    KitRenewalCancelled,
+
+    /// <summary>A waiting new kit was dropped because the keys changed meanwhile.</summary>
+    KitRenewalStale,
+
     /// <summary>The phone handed its keys to a new phone, which may now make itself the phone.</summary>
     PhoneKeysHandedOver,
 

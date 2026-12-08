@@ -130,8 +130,11 @@ public struct CredentialReapproval: Sendable {
     // What waits in the slot goes first; then the newest confirmed manifest is what the next one builds on.
     private func currentPin(_ slots: any PhoneManifestSlots, slotFolder: URL, now: Date) async throws -> PhoneManifestPin {
         // A new kit's change of keys is never flushed here: only the server's head decides it.
-        _ = try await PhoneKeyChangeSettlement.settle(
+        let settled = try await PhoneKeyChangeSettlement.settle(
             userId: userId, slots: slots, keyStore: try .secureEnclave(folder: slotFolder), device: device, now: now)
+        guard settled != .waiting else {
+            throw CredentialReapprovalError.newKitWaiting
+        }
         let waiting = try PhoneManifestOutbox.waiting(userId: userId, slots: slots, now: now)
         if let last = waiting.last {
             try await sendManifests(waiting)
