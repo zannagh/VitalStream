@@ -20,11 +20,32 @@ struct PhoneMovePlan: Sendable {
         guard old.userId == userId, handoff.identity.publicKey.rawRepresentation == old.identityKey else {
             throw VS1Error.unacceptableKey
         }
+        return try make(
+            userId: userId, phoneId: phoneId, oldSigned: oldSigned, old: (old.keyEpoch, old.counter, old.groups),
+            handoff: handoff, change: .handover)
+    }
+
+    /// A recovery's change 4 after the phone-signed `oldSigned`, whose keys the recovery code opened (`handoff`: the old
+    /// identity key, and every group key of that epoch, history ones included).
+    static func recovering(userId: UUID, phoneId: UUID, oldSigned: Data, handoff: KeyHandoffKeys) throws -> PhoneMovePlan {
+        let old = try SignedPhoneManifest(parsing: oldSigned).manifest
+        guard old.userId == userId, handoff.identity.publicKey.rawRepresentation == old.identityKey else {
+            throw VS1Error.unacceptableKey
+        }
+        return try make(
+            userId: userId, phoneId: phoneId, oldSigned: oldSigned, old: (old.keyEpoch, old.counter, old.groups),
+            handoff: handoff, change: .rotationForCause)
+    }
+
+    private static func make(
+        userId: UUID, phoneId: UUID, oldSigned: Data, old: (keyEpoch: Int64, counter: Int64, groups: [ManifestGroupKey]),
+        handoff: KeyHandoffKeys, change: KeyChangeKind
+    ) throws -> PhoneMovePlan {
         let keys = try PhoneMoveKeys.make(groups: old.groups)
         let keyEpoch = old.keyEpoch + 1
         let manifest = PhoneManifest(
             userId: userId, keyEpoch: keyEpoch, counter: old.counter + 1, signedAtMs: 1,
-            previousHash: Data(SHA256.hash(data: oldSigned)), change: .handover,
+            previousHash: Data(SHA256.hash(data: oldSigned)), change: change,
             identityKey: keys.identity.publicKey.rawRepresentation, signingPhoneId: phoneId,
             phones: [ManifestPhone(
                 phoneId: phoneId, sealingKey: keys.sealing.publicKey.rawRepresentation,
