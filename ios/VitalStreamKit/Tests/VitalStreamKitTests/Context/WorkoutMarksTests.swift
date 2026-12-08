@@ -74,19 +74,21 @@ import Testing
 
     @Test func aTimedOutAndAShortRoute_DoNotHoldUpAGoodOne_AndTheAnchorMovesOn() async throws {
         let (slow, short, good) = (UUID(), UUID(), UUID())
-        let routes = FakeRoutes(pages: [[slow, short, good]], ends: [slow: [nil], short: [.short], good: [.found(start: start, first: fixes[0], last: fixes[2])]])
+        let routes = FakeRoutes(pages: [[slow, short, good]], ends: [slow: [nil], short: [.short], good: [.found(start: start, fixes: fixes)]])
         let (reader, store) = try makeReader(routes)
 
         let marks = try await reader.newMarks()
 
-        #expect(Set(marks.map(\.id)) == [SeriesIDs.workoutMark(of: good, end: false), SeriesIDs.workoutMark(of: good, end: true)])
+        #expect(Set(marks.filter { $0.type == ContextEvent.workoutType }.map(\.id))
+            == [SeriesIDs.workoutMark(of: good, end: false), SeriesIDs.workoutMark(of: good, end: true)])
+        #expect(marks.filter { $0.type == ContextEvent.trackType }.count == fixes.count)
         #expect(store.anchor == Data([1]))
         #expect(store.pending.map(\.route) == [slow, short])
     }
 
     @Test func aRouteIsTriedAtMostThreeTimes_AndOneThatComesRightIsMarkedLate() async throws {
         let (never, later) = (UUID(), UUID())
-        let found = RouteEnds.found(start: start, first: fixes[0], last: fixes[2])
+        let found = RouteEnds.found(start: start, fixes: fixes)
         let routes = FakeRoutes(pages: [[never, later], [], [], []], ends: [never: [.short, .short, .short, found], later: [.short, found]])
         let (reader, store) = try makeReader(routes)
 
@@ -127,51 +129,5 @@ import Testing
         store.reset()
 
         #expect(store.since == nil && store.anchor == nil)
-    }
-}
-
-/// Gives its marks once, or fails when it has none.
-private final class FakeMarks: WorkoutMarkReading, @unchecked Sendable {
-    let calls = Locked(0)
-    private let marks: [ContextEvent]?
-
-    init(_ marks: [ContextEvent]?) {
-        self.marks = marks
-    }
-
-    func newMarks() async throws -> [ContextEvent] {
-        calls.withLock { $0 += 1 }
-        guard let marks else {
-            throw SyncStop.healthTimedOut
-        }
-        return marks
-    }
-}
-
-/// Pages of new routes in turn, and for each route its ends in turn (nil: Health does not answer in time).
-private final class FakeRoutes: WorkoutRouteEnds, @unchecked Sendable {
-    let asked = Locked<[UUID]>([])
-    private let pages: Locked<[[UUID]]>
-    private let ends: Locked<[UUID: [RouteEnds?]]>
-    private let deleted: [UUID]
-
-    init(pages: [[UUID]], ends: [UUID: [RouteEnds?]], deleted: [UUID] = []) {
-        self.pages = Locked(pages)
-        self.ends = Locked(ends)
-        self.deleted = deleted
-    }
-
-    func page(since: Date, after anchor: Data?) async throws -> WorkoutRoutePage {
-        let added = pages.withLock { $0.isEmpty ? [] : $0.removeFirst() }
-        return WorkoutRoutePage(added: added, deleted: deleted, anchor: Data([1]))
-    }
-
-    func ends(of route: UUID) async throws -> RouteEnds {
-        asked.withLock { $0.append(route) }
-        let next = ends.withLock { $0[route]?.isEmpty == false ? $0[route]!.removeFirst() : RouteEnds?.some(.gone) }
-        guard let next else {
-            throw SyncStop.healthTimedOut
-        }
-        return next
     }
 }

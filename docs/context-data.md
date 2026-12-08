@@ -8,7 +8,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
 | --- | --- | --- |
 | `location` | `VitalStreamContextLocation` | latitude, longitude (rounded to about a metre), accuracy, source (significant change, region exit, Wi-Fi change) |
 | `location` | `VitalStreamContextVisit` | the same fields, source visit arrival or departure |
-| `location` | `VitalStreamContextTrack` | the same fields, source activity, and when known the activity (walking, running, cycling, driving) and the speed (0.1 m/s) |
+| `location` | `VitalStreamContextTrack` | the same fields, source activity, and when known the activity (walking, running, cycling, driving) and the speed (0.1 m/s); also every fix of a workout route |
 | `device` | `VitalStreamContextWifi` | Wi-Fi connected or disconnected, with the network's name (only if the per-phone toggle is on) or a stable id |
 | `device` | `VitalStreamContextCharging` | charging started or stopped |
 
@@ -20,9 +20,22 @@ tick box (with a confirmation, like workout routes) to read each of them.
   not synced, sealed and padded like every other location event (448 bytes, see
   `test/vectors/vs1/context-location.json`), and erased with the rest when context data goes off. Only workouts that
   start after recording was seen on count; their ids come from the route's own HealthKit id by a keyed hash, so a
-  resend is refused. A route is never read whole: only its fixes within 10 minutes of its start and of its end are
-  asked for. A route Health gives short or not in time is tried again on the next syncs, three times in all, and then
-  left out; the others go on. A route deleted in Health (with its workout) sends deletions of both events.
+  resend is refused.
+- **Whole workout routes** (the owner's choice): the route is read whole and thinned to the Detailed preset's track
+  spacing by the rule live track points follow (a fix is left out while it is both under 10 s and under 15 m from the
+  last kept one; the first and last fix are always kept), so a Watch route of about a fix a second keeps roughly one in
+  ten. Each kept fix becomes a track point (`VitalStreamContextTrack`, source `activity`, with the speed when Health
+  knows it), so a Watch workout's route is in the location history like an activity session's points. They are location data like the rest: only while
+  context data is on, also when workout routes are not synced, sealed and padded to the same 448 bytes, ids from the
+  route's HealthKit id and the kept fix's index among all the route's fixes by the same keyed hash (a resend is refused), erased with the rest
+  when context data goes off. They are written to the phone's log in one go and sent like every context type, at most
+  500 a batch (the server's batch limit). A route Health gives empty or not in time is tried again on the next syncs,
+  three times in all, and then left out; the others go on. A route deleted in Health (with its workout) sends
+  deletions of both events and of each of its points; the phone keeps which fixes of the last 200 routes were kept for
+  that (an older route's deletion reaches its start and end only, long after its points left the phone's 21 days).
+  The log's limits hold for them too: 21 days, 20,000 events, track points dropped first; thinned, an hour's walk is
+  about 360 points, so it neither crowds out live tracks nor fills a day's map (2,000 location records). While the routes group is on, the route itself shows on the map, and these points, being phone location
+  points within the workout's window, are left off the map and out of the timeline as the page does for all of them.
 - Turning context data on asks Health for workout route read access alone (nothing else, and no sync starts before the
   owner agreed to syncing). Someone who had context data on before sees a row in its settings to allow it while Health
   was never asked.

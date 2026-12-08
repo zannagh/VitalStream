@@ -2,11 +2,10 @@ import CoreLocation
 import HealthKit
 import os
 
-/// New workout routes from Health, and of each only its first and last fix: each is asked for within `reach` of the
-/// route's start or end, so a long route is never read whole.
+/// New workout routes from Health, each read whole: the owner chose to have a workout's whole route in the location
+/// history, not only its ends.
 public struct HealthKitRouteEnds: WorkoutRouteEnds {
     static let pageSize = 10
-    static let reach: TimeInterval = 10 * 60
 
     private let store: HKHealthStore
 
@@ -32,12 +31,11 @@ public struct HealthKitRouteEnds: WorkoutRouteEnds {
             return .gone
         }
         let (start, end) = (route.startDate, route.endDate)
-        let head = DateInterval(start: start, end: max(start, min(end, start.addingTimeInterval(Self.reach))))
-        let tail = DateInterval(start: max(start, end.addingTimeInterval(-Self.reach)), end: end)
-        guard let first = try await fixes(of: route, in: head).first, let last = try await fixes(of: route, in: tail).last else {
+        let all = try await fixes(of: route, in: DateInterval(start: start, end: max(start, end)))
+        guard !all.isEmpty else {
             return .short
         }
-        return .found(start: start, first: Self.row(first, start: start), last: Self.row(last, start: start))
+        return .found(start: start, fixes: all.map { Self.row($0, start: start) })
     }
 
     // The route's fixes with a position within `interval`, in time order.
@@ -60,6 +58,7 @@ public struct HealthKitRouteEnds: WorkoutRouteEnds {
     }
 
     private static func row(_ fix: CLLocation, start: Date) -> [Double] {
-        [fix.timestamp.timeIntervalSince(start), fix.coordinate.latitude, fix.coordinate.longitude, fix.altitude, fix.horizontalAccuracy]
+        [fix.timestamp.timeIntervalSince(start), fix.coordinate.latitude, fix.coordinate.longitude, fix.altitude, fix.horizontalAccuracy,
+         fix.speed]
     }
 }
