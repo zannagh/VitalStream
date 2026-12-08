@@ -50,8 +50,8 @@ public struct WorkoutMarkReader: WorkoutMarkReading {
             marks += [false, true].map {
                 ContextEvent(deleting: SeriesIDs.workoutMark(of: deleted, end: $0), of: ContextEvent.workoutType, time: now())
             }
-            let points = recorded.last { $0.route == deleted }?.points ?? 0
-            marks += WorkoutRoutePoints.deletions(of: deleted, count: points, at: now())
+            let indices = recorded.last { $0.route == deleted }?.indices ?? []
+            marks += WorkoutRoutePoints.deletions(of: deleted, indices: indices, at: now())
             recorded.removeAll { $0.route == deleted }
         }
         state.recorded = recorded
@@ -65,9 +65,10 @@ public struct WorkoutMarkReader: WorkoutMarkReading {
         do {
             switch try await routes.ends(of: route) {
             case .found(let start, let fixes):
-                let points = WorkoutRoutePoints.events(of: route, start: start, fixes: fixes)
+                let kept = RouteThinning.kept(fixes)
+                let points = WorkoutRoutePoints.events(of: route, start: start, fixes: fixes, kept: kept)
                 recorded.removeAll { $0.route == route }
-                recorded.append(RecordedRoute(route: route, points: fixes.count))
+                recorded.append(RecordedRoute(route: route, indices: kept))
                 return WorkoutMarks.events(of: route, start: start, fixes: fixes) + points
             case .gone: return []
             case .short: return nil
