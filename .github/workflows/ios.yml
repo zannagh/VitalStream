@@ -35,15 +35,26 @@ permissions:
 jobs:
   ios:
     name: Kit tests & app build
-    # The Xcode 27 image (arm64). Xcode 27.2 is pinned below; it is the version the project was last checked with.
-    runs-on: xcode-27
+    # The CI dispatcher's macOS host when the RUNS_ON variable routes this job there (key "ios"), else the hosted
+    # Xcode 27 image (arm64). Xcode 27.2 is required on both; it is the version the project was last checked with.
+    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').ios) || 'xcode-27' }}
     timeout-minutes: 20
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The hosted image keeps Xcode 27.2 as Xcode_27.2.app, the dispatcher's host as Xcode.app; either must be 27.2.
+      - name: Select Xcode 27.2
+        run: |
+          for app in /Applications/Xcode_27.2.app /Applications/Xcode.app; do
+            if [ -d "$app" ] && DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | grep -q '^Xcode 27\.2'; then
+              echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "Xcode 27.2 not found" >&2
+          exit 1
 
       - name: Show toolchain
         run: xcodebuild -version && swift --version
