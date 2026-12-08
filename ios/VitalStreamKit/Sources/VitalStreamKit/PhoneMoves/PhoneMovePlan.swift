@@ -21,8 +21,8 @@ struct PhoneMovePlan: Sendable {
             throw VS1Error.unacceptableKey
         }
         return try make(
-            userId: userId, phoneId: phoneId, oldSigned: oldSigned, old: (old.keyEpoch, old.counter, old.groups),
-            handoff: handoff, change: .handover)
+            userId: userId, phoneId: phoneId, previousHash: Data(SHA256.hash(data: oldSigned)),
+            old: (old.keyEpoch, old.counter, old.groups), handoff: handoff, change: .handover)
     }
 
     /// A recovery's change 4 after the phone-signed `oldSigned`, whose keys the recovery code opened (`handoff`: the old
@@ -33,19 +33,30 @@ struct PhoneMovePlan: Sendable {
             throw VS1Error.unacceptableKey
         }
         return try make(
-            userId: userId, phoneId: phoneId, oldSigned: oldSigned, old: (old.keyEpoch, old.counter, old.groups),
-            handoff: handoff, change: .rotationForCause)
+            userId: userId, phoneId: phoneId, previousHash: Data(SHA256.hash(data: oldSigned)),
+            old: (old.keyEpoch, old.counter, old.groups), handoff: handoff, change: .rotationForCause)
+    }
+
+    /// A new kit on the phone itself: a change 4 after its confirmed `pin` (same phone), with the keys it holds (`handoff`:
+    /// the identity key and every group key of that epoch, history ones included) sealed as history under the new RK.
+    static func renewing(pin: PhoneManifestPin, handoff: KeyHandoffKeys) throws -> PhoneMovePlan {
+        guard handoff.identity.publicKey.rawRepresentation == pin.identityKey else {
+            throw VS1Error.unacceptableKey
+        }
+        return try make(
+            userId: pin.userId, phoneId: pin.phone.phoneId, previousHash: pin.manifestHash,
+            old: (pin.keyEpoch, pin.counter, pin.listed), handoff: handoff, change: .rotationForCause)
     }
 
     private static func make(
-        userId: UUID, phoneId: UUID, oldSigned: Data, old: (keyEpoch: Int64, counter: Int64, groups: [ManifestGroupKey]),
+        userId: UUID, phoneId: UUID, previousHash: Data, old: (keyEpoch: Int64, counter: Int64, groups: [ManifestGroupKey]),
         handoff: KeyHandoffKeys, change: KeyChangeKind
     ) throws -> PhoneMovePlan {
         let keys = try PhoneMoveKeys.make(groups: old.groups)
         let keyEpoch = old.keyEpoch + 1
         let manifest = PhoneManifest(
             userId: userId, keyEpoch: keyEpoch, counter: old.counter + 1, signedAtMs: 1,
-            previousHash: Data(SHA256.hash(data: oldSigned)), change: change,
+            previousHash: previousHash, change: change,
             identityKey: keys.identity.publicKey.rawRepresentation, signingPhoneId: phoneId,
             phones: [ManifestPhone(
                 phoneId: phoneId, sealingKey: keys.sealing.publicKey.rawRepresentation,

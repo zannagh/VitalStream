@@ -51,7 +51,20 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
 
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy()
-            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, manifests, null, cancellationToken));
+            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, manifests, null, false, cancellationToken));
+    }
+
+    /// <summary>
+    /// Takes one manifest from the pinned phone with <paramref name="alsoStore"/> run in the same transaction before the
+    /// anchor proposal (a new kit's seals): the phone and freeze rules of <see cref="AcceptAsync"/> apply, and false from
+    /// <paramref name="alsoStore"/> leaves nothing behind (<see cref="RecoveryChangedReason"/>).
+    /// </summary>
+    public async Task<PhoneIntakeResult> AcceptWithAsync(
+        Guid userId, Guid deviceId, byte[] manifest, Func<VitalStreamDbContext, PhoneManifestPin, Task<bool>> alsoStore, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, [manifest], alsoStore, false, cancellationToken));
     }
 
     /// <summary>
@@ -63,14 +76,15 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
     {
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy()
-            .ExecuteAsync(async () => await AttemptAsync(userId, null, [manifest], alsoStore, cancellationToken));
+            .ExecuteAsync(async () => await AttemptAsync(userId, null, [manifest], alsoStore, true, cancellationToken));
     }
 
     private async Task<PhoneIntakeResult> AttemptAsync(
         Guid userId,
         Guid? deviceId,
         IReadOnlyList<byte[]> manifests,
-        Func<VitalStreamDbContext, PhoneManifestPin, Task<bool>>? recovery,
+        Func<VitalStreamDbContext, PhoneManifestPin, Task<bool>>? alsoStore,
+        bool recovery,
         CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
@@ -109,19 +123,19 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             // A change of identity key or phone comes only from the pinned phone, and not while the owner froze the keys.
             var changes = head is not null && pin is not null
                 && (!pin.IdentityPublicKey.AsSpan().SequenceEqual(head.Pin.IdentityPublicKey) || pin.Phone.PhoneId != head.Pin.Phone.PhoneId);
-            if (recovery is null && changes && deviceId != head!.Pin.Phone.PhoneId)
+            if (!recovery && changes && deviceId != head!.Pin.Phone.PhoneId)
             {
                 return PhoneIntakeResult.Refused(NotThePhoneReason);
             }
 
-            if (recovery is null && changes && anchors.PhoneFrozenUntil(userId, now) is not null)
+            if (!recovery && changes && anchors.PhoneFrozenUntil(userId, now) is not null)
             {
                 return PhoneIntakeResult.Refused(FrozenReason);
             }
 
             return added.Count == 0
                 ? Head(head!.Pin)
-                : await StoreAsync(context, transaction, user, head, added, pin!, recovery, now, cancellationToken);
+                : await StoreAsync(context, transaction, user, head, added, pin!, alsoStore, now, cancellationToken);
         }
         catch (PhoneManifestException exception)
         {
@@ -136,7 +150,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         PhoneManifestHead? head,
         IReadOnlyList<byte[]> added,
         PhoneManifestPin pin,
-        Func<VitalStreamDbContext, PhoneManifestPin, Task<bool>>? recovery,
+        Func<VitalStreamDbContext, PhoneManifestPin, Task<bool>>? alsoStore,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -158,10 +172,11 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         user.PhonePin = PhoneManifestPinCodec.Encode(pin);
         await context.SaveChangesAsync(cancellationToken);
         await PhoneMovePause.PauseEndedGrantsAsync(context, pin, now, cancellationToken);
-        if (recovery is not null)
+        if (alsoStore is not null)
         {
-            // The recovery is checked again under the lock; false leaves nothing of this run behind.
-            if (!await recovery(context, pin))
+            // A recovery is checked again under the lock, a new kit's seals against the new pin; false leaves nothing of
+            // this run behind.
+            if (!await alsoStore(context, pin))
             {
                 return PhoneIntakeResult.Refused(RecoveryChangedReason);
             }

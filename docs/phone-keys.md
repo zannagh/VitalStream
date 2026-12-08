@@ -542,6 +542,20 @@ the signed change 4 aside), until the server carries it out. A recovery device t
 the web, or its week over) is forgotten here. The account is taken from the seal's manifest, which the code opens only
 under that account.
 
+**A new kit** (the recovery kit is lost or seen by someone). On the phone that holds the keys, "Lost the recovery kit?
+Make a new one" asks for Face ID, opens every key of the current epoch (`PhoneRootKeyStore.allKeys`) and makes a change 4
+with a new identity key, new group keys, a new RK and a new recovery code; the phone stays the same
+(`PhoneKitRenewal`). The owner writes down the new kit (code, words, and the new key epoch and counter) and types two
+groups back; then the phone signs the change 4 and sends it with the new epoch's seals and recovery seal to
+`POST /sync/v1/phone-manifest/kit`. The server takes it in one transaction of the manifest intake, with its rules (only
+from the pinned phone, refused while frozen), checks that the seals fit the new manifest and start a new key epoch
+(`409 {"reason":"seals"}` otherwise; nothing is stored), deletes the recovery seals of earlier epochs, so the lost
+kit's code opens nothing the server keeps (backups aside), and writes the notice `RecoveryKitRenewed`. A waiting
+recovery made with the old kit goes stale. The phone stores the new RK only once the server took the change: a refusal
+sets the change 4 aside and the old keys stay; after a lost reply, the server's head decides. Should the app stop
+between the server taking it and storing the new RK, the new kit recovers the keys. Data read with the old keys before
+stays readable to whoever had them; new data is sealed to the new group keys.
+
 ## RK on the phone
 
 RK is sealed to a P-256 key in the Secure Enclave whose use needs Face ID, Touch ID or the passcode

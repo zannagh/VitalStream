@@ -7,6 +7,12 @@ public extension PairingStore {
     }
 
     /// The re-approval of API keys and webhooks for the account this pairing's pin names; nil before a pin exists.
+    /// A new recovery kit for the account whose keys this phone holds; nil while it holds none.
+    func kitRenewal(record: PairingRecord) throws -> PhoneKitRenewal? {
+        let gate = ManifestGate(store: credentials, device: deviceSession)
+        return try gate.pinnedUserId(for: record).map { PhoneKitRenewal(device: deviceSession, userId: $0) }
+    }
+
     func credentialReapproval(record: PairingRecord) throws -> CredentialReapproval? {
         let gate = ManifestGate(store: credentials, device: deviceSession)
         return try gate.pinnedUserId(for: record).map { CredentialReapproval(device: deviceSession, userId: $0) }

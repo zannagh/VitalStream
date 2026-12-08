@@ -181,4 +181,7 @@ public enum NoticeKind
 
     /// <summary>A waiting recovery was cancelled on the web; the next one only the phone can cancel.</summary>
     RecoveryCancelledOnWeb,
+
+    /// <summary>The phone made new keys and a new recovery kit; the old kit opens nothing any more.</summary>
+    RecoveryKitRenewed,
 }

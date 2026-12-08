@@ -34,6 +34,7 @@ public static class SyncPaths
         // A change 2 and up to 1,024 key seals of about 240 bytes each as base64 inside JSON.
         [Version + "/phone-move/complete"] = 384 * 1024,
         [Version + "/recovery"] = 384 * 1024,
+        [Version + "/phone-manifest/kit"] = 384 * 1024,
     };
 
     private static readonly string[] RecoveryReads =
