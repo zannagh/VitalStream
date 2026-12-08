@@ -71,7 +71,7 @@ public static class PasskeyEndpoints
             return refusal;
         }
 
-        return await passkeys.RemoveAsync(user.UserId!.Value, id, null, cancellationToken) switch
+        return await passkeys.RemoveAsync(user.UserId!.Value, id, phone: null, cancellationToken) switch
         {
             PasskeyRemoval.Removed => Results.NoContent(),
             PasskeyRemoval.LastOne => Results.Conflict(),

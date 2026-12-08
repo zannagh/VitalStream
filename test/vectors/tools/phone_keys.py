@@ -44,7 +44,8 @@ check("identity rotated for cause", "confirm", m3c, mem(m1, m2), pin=PIN2)
 NEW_PHONE = uuid.UUID("00000000-0000-4000-8000-0000000000ab")
 OTHER_PHONE = {**P3, "phones": [(NEW_PHONE, xpub(0x9B), pub(ed(0x7B)))], "signer": NEW_PHONE}
 check("rotation that names another phone, not co-signed", "confirm", make(**OTHER_PHONE), mem(m1, m2), pin=PIN2)
-check("rotation that names another phone, co-signed by the pinned phone", "rotated", make(**OTHER_PHONE, cosign_key=UPLOAD),
+# A move to another phone always needs the owner, co-signed or not: the old phone's agreement alone could be a stolen one.
+check("rotation that names another phone, co-signed by the pinned phone", "confirm", make(**OTHER_PHONE, cosign_key=UPLOAD),
       mem(m1, m2), pin=PIN2)
 check("next manifest of the new key epoch", "ok", m4, mem(m1, m2, m3), pin=PIN3)
 check("handover from server keys", "confirm", h, OLD_MEMORY, v1_pin=V1PIN)

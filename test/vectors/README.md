@@ -159,3 +159,12 @@ rows (a row set back to `Pending` is handed out again with its original, valid s
    `auto` is only a hint: the app's own first-use record decides.
 7. **Deletes.** Before deleting, check the target sample's metadata: `VitalStreamCredential` must equal the item's
    credential id and `HKMetadataKeySyncIdentifier` must be a write id this app applied; otherwise `target-mismatch`.
+
+## Passkey removal (`vs1/passkey-removal.json`)
+
+The pinned phone's removal of a passkey (`POST /sync/v1/passkeys/{id}/removal`): an Ed25519 signature with the phone's
+upload key over `canon("VS1", "passkey-removal", 2, user_id, passkey_id, at_ms)`. `accepted` holds the message and a
+signature; `refused` holds signatures made for another passkey, another account, another time or by another key, each
+presented for the base values. The phone (Swift) builds the message and signs (CryptoKit's signatures differ each time,
+so Swift checks the message and that both signatures verify); the server (C#) checks the signature against the pinned
+upload key and a five-minute window around its clock.

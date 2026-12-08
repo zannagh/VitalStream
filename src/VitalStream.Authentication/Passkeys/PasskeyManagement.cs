@@ -41,7 +41,7 @@ public sealed partial class PasskeyManagement(
     public async Task<IReadOnlyList<PasskeyListing>?> ListForPhoneAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
-        return await PinnedPhoneAsync(context, cancellationToken) == deviceId
+        return (await PinnedPhoneAsync(context, cancellationToken))?.PhoneId == deviceId
             ? Listings(await WorkingAsync(context, userId, cancellationToken))
             : null;
     }
@@ -90,13 +90,14 @@ public sealed partial class PasskeyManagement(
 
     /// <summary>
     /// Removes one of the account's working passkeys, never the last one, under the account's lock: from the web
-    /// (<paramref name="phoneDeviceId"/> null) only while the server holds the keys, else only from the pinned phone.
+    /// (<paramref name="phone"/> null) only while the server holds the keys, else only from the pinned phone with its
+    /// upload key's signature over the removal, signed within five minutes of now.
     /// </summary>
-    public async Task<PasskeyRemoval> RemoveAsync(Guid userId, Guid passkeyId, Guid? phoneDeviceId, CancellationToken cancellationToken)
+    public async Task<PasskeyRemoval> RemoveAsync(Guid userId, Guid passkeyId, PhoneRemoval? phone, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
         var (outcome, ended) = await outer.Database.CreateExecutionStrategy()
-            .ExecuteAsync(() => RemoveOnceAsync(userId, passkeyId, phoneDeviceId, cancellationToken));
+            .ExecuteAsync(() => RemoveOnceAsync(userId, passkeyId, phone, cancellationToken));
         foreach (var session in ended)
         {
             vault.Lock(session);
@@ -111,28 +112,32 @@ public sealed partial class PasskeyManagement(
         [.. working.OrderBy(p => p.CreatedAt)
             .Select(p => new PasskeyListing(p.Id, p.CreatedAt, Convert.ToHexStringLower(p.CredentialId.AsSpan(0, Math.Min(4, p.CredentialId.Length)))))];
 
-    private static async Task<Guid?> PinnedPhoneAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
+    private static async Task<ManifestPhone?> PinnedPhoneAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
         await context.Users.Where(PhoneKeyedAccount.Rule).Select(u => u.PhonePin).SingleOrDefaultAsync(cancellationToken) is { } pin
-            ? PhoneManifestPinCodec.Decode(pin)?.Phone.PhoneId
+            ? PhoneManifestPinCodec.Decode(pin)?.Phone
             : null;
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A passkey removal failed after the anchor recorded it; the notice was written on its own.")]
     private static partial void LogFailedAfterAnchor(ILogger logger, Exception exception);
 
     private async Task<(PasskeyRemoval Outcome, List<Guid> Ended)> RemoveOnceAsync(
-        Guid userId, Guid passkeyId, Guid? phoneDeviceId, CancellationToken cancellationToken)
+        Guid userId, Guid passkeyId, PhoneRemoval? asked, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         await AccountLock.TakeAsync(context, userId, cancellationToken);
         var phone = await PinnedPhoneAsync(context, cancellationToken);
-        var refusal = (phone, phoneDeviceId) switch
+        var now = time.GetUtcNow();
+        var refusal = (phone, asked) switch
         {
             (not null, null) => PasskeyRemoval.PhoneDecides,
             (null, not null) => PasskeyRemoval.NotFound,
-            (not null, { } device) when device != phone => PasskeyRemoval.PhoneDecides,
+            ({ } pinned, { } request) when request.DeviceId != pinned.PhoneId
+                || !PasskeyRemovalSignature.IsValid(pinned.UploadPublicKey, userId, passkeyId, request.AtMs, request.Signature, now)
+                => PasskeyRemoval.PhoneDecides,
             _ => (PasskeyRemoval?)null,
         };
+        var phoneDeviceId = asked?.DeviceId;
         var working = await WorkingAsync(context, userId, cancellationToken);
         refusal ??= !working.Any(p => p.Id == passkeyId) ? PasskeyRemoval.NotFound
             : working.Count == 1 ? PasskeyRemoval.LastOne
@@ -142,7 +147,6 @@ public sealed partial class PasskeyManagement(
             return (refused, []);
         }
 
-        var now = time.GetUtcNow();
         var rows = await context.Passkeys.Select(p => p.Id).ToListAsync(cancellationToken);
         anchors.RemovePasskey(userId, passkeyId, now, rows);
         try
