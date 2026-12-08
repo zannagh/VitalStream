@@ -92,17 +92,25 @@ internal static class CredentialGrantFlows
     public static async Task<HttpStatusCode> RotateAsync(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
     {
         // A change of keys goes with its seals, through the new-kit endpoint; the plain intake refuses it.
-        var rotation = Rotation(host, moved, counter, previous);
-        var (next, _, _, _) = PhoneManifestCodec.Parse(rotation);
-        var seals = next.Groups.Select(g => PhoneMoveFlows.Seal(g.Group, g.GroupEpoch, g.PublicKey))
-            .Prepend(PhoneMoveFlows.Seal("identity", 0, next.IdentityPublicKey)).ToList();
-        var body = new { manifest = rotation, seals, recovery = RecoveryFlows.NewRecovery(moved.UserId) };
+        var body = WithSeals(moved, Rotation(host, moved, counter, previous));
         using var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest/kit", body: body);
         return sent.StatusCode;
     }
 
-    /// <summary>The change 3 that <see cref="RotateAsync"/> sends, as signed and co-signed bytes.</summary>
-    public static byte[] Rotation(IdentityHost host, MovedWithClients moved, long counter, byte[] previous)
+    /// <summary>A change of keys with seals that fit it and a new recovery seal, as the kit and handoff endpoints take it.</summary>
+    public static object WithSeals(MovedWithClients moved, byte[] change)
+    {
+        var (next, _, _, _) = PhoneManifestCodec.Parse(change);
+        var seals = next.Groups.Select(g => PhoneMoveFlows.Seal(g.Group, g.GroupEpoch, g.PublicKey))
+            .Prepend(PhoneMoveFlows.Seal("identity", 0, next.IdentityPublicKey)).ToList();
+        return new { manifest = change, seals, recovery = RecoveryFlows.NewRecovery(moved.UserId) };
+    }
+
+    /// <summary>
+    /// The change 3 that <see cref="RotateAsync"/> sends, as signed and co-signed bytes; with <paramref name="to"/>, the change
+    /// that moves the keys to that phone.
+    /// </summary>
+    public static byte[] Rotation(IdentityHost host, MovedWithClients moved, long counter, byte[] previous, Guid? to = null)
     {
         var manifest = moved.Change2.Manifest;
         using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
@@ -110,10 +118,11 @@ internal static class CredentialGrantFlows
 
         // A new identity key comes with new phone keys and new group keys, each group one epoch up: none may be used before.
         using var newUpload = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
-        var phone = new ManifestPhone(manifest.SigningPhoneId, X25519(), SigningKeys.PublicKeyBytes(newUpload));
+        var phoneId = to ?? manifest.SigningPhoneId;
+        var phone = new ManifestPhone(phoneId, X25519(), SigningKeys.PublicKeyBytes(newUpload));
         var next = manifest with
         {
-            KeyEpoch = manifest.KeyEpoch + 1, Counter = counter, SignedAtMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds(),
+            KeyEpoch = manifest.KeyEpoch + 1, Counter = counter, SignedAtMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds(), SigningPhoneId = phoneId,
             PreviousHash = SHA256.HashData(previous), Change = KeyChange.Rotation, IdentityPublicKey = SigningKeys.PublicKeyBytes(newIdentity),
             PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = [], Phones = [phone],
             Groups = [.. manifest.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, X25519()))],

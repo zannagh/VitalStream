@@ -185,6 +185,12 @@ public enum NoticeKind
     /// <summary>The phone made new keys and a new recovery kit; the old kit opens nothing any more.</summary>
     RecoveryKitRenewed,
 
+    /// <summary>The phone handed its keys to a new phone, which may now make itself the phone.</summary>
+    PhoneKeysHandedOver,
+
+    /// <summary>The keys moved to a new phone; the old one was unpaired.</summary>
+    PhoneReplaced,
+
     /// <summary>A passkey was added to the account.</summary>
     PasskeyAdded,
 

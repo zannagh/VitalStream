@@ -87,6 +87,17 @@ public static class PhoneManifestVerifier
         .Add(SHA256.HashData(body))
         .ToArray();
 
+    /// <summary>
+    /// The manifest in <paramref name="signed"/> and whether it carries a co-signature, read without checking anything:
+    /// only to route a request before the shared checks run on it. Throws <see cref="PhoneManifestException"/> when it
+    /// does not parse.
+    /// </summary>
+    public static (PhoneManifest Manifest, bool CoSigned) ReadUnchecked(byte[] signed)
+    {
+        var (manifest, _, _, coSignature) = PhoneManifestCodec.Parse(signed);
+        return (manifest, coSignature.Length > 0);
+    }
+
     // A routine rotation is only told to the owner when the pinned phone's upload key co-signed it (the current phone
     // agrees) and it keeps that phone. Without the co-signature, someone holding the identity key could move the account
     // to keys of their own, also under the pinned phone's id; a move to another phone could rest on a stolen phone's

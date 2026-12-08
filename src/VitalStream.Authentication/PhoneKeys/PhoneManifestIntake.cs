@@ -57,7 +57,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
 
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy()
-            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, manifests, null, false, cancellationToken));
+            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, manifests, null, IntakeRole.Phone, cancellationToken));
     }
 
     /// <summary>
@@ -70,7 +70,20 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
     {
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy()
-            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, [manifest], alsoStore, false, cancellationToken));
+            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, [manifest], alsoStore, IntakeRole.Phone, cancellationToken));
+    }
+
+    /// <summary>
+    /// Takes the change 3 that moves the keys to a new phone, from that new phone (<paramref name="deviceId"/>), not the
+    /// pinned one: the pinned phone's co-signature, which the shared verifier checks, is its agreement, and
+    /// <paramref name="alsoStore"/> checks the rest in the same transaction. A freeze still refuses it.
+    /// </summary>
+    public async Task<PhoneIntakeResult> AcceptSuccessorAsync(
+        Guid userId, Guid deviceId, byte[] manifest, Func<VitalStreamDbContext, PhoneManifestPin, Task<bool>> alsoStore, CancellationToken cancellationToken)
+    {
+        await using var outer = contexts.For(userId);
+        return await outer.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () => await AttemptAsync(userId, deviceId, [manifest], alsoStore, IntakeRole.Successor, cancellationToken));
     }
 
     /// <summary>
@@ -82,7 +95,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
     {
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy()
-            .ExecuteAsync(async () => await AttemptAsync(userId, null, [manifest], alsoStore, true, cancellationToken));
+            .ExecuteAsync(async () => await AttemptAsync(userId, null, [manifest], alsoStore, IntakeRole.Recovery, cancellationToken));
     }
 
     private async Task<PhoneIntakeResult> AttemptAsync(
@@ -90,7 +103,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         Guid? deviceId,
         IReadOnlyList<byte[]> manifests,
         Func<VitalStreamDbContext, PhoneManifestPin, Task<bool>>? alsoStore,
-        bool recovery,
+        IntakeRole role,
         CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
@@ -129,12 +142,12 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             // A change of identity key or phone comes only from the pinned phone, and not while the owner froze the keys.
             var changes = head is not null && pin is not null
                 && (!pin.IdentityPublicKey.AsSpan().SequenceEqual(head.Pin.IdentityPublicKey) || pin.Phone.PhoneId != head.Pin.Phone.PhoneId);
-            if (!recovery && changes && deviceId != head!.Pin.Phone.PhoneId)
+            if (role == IntakeRole.Phone && changes && deviceId != head!.Pin.Phone.PhoneId)
             {
                 return PhoneIntakeResult.Refused(NotThePhoneReason);
             }
 
-            if (!recovery && changes && anchors.PhoneFrozenUntil(userId, now) is not null)
+            if (role != IntakeRole.Recovery && changes && anchors.PhoneFrozenUntil(userId, now) is not null)
             {
                 return PhoneIntakeResult.Refused(FrozenReason);
             }

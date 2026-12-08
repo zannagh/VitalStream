@@ -33,6 +33,8 @@ enum NoticeText {
         "DeletionRequestedByApple": "Apple reported that the linked Apple account was deleted, so deleting this account was requested.",
         "AppleRelinkNeeded": "Sign in with Apple was revoked. Link your Apple account again to use it.",
         "AppleConsentRevoked": "Sign in with Apple was stopped for this app. All sessions were signed out.",
+        "PhoneKeysHandedOver": "This phone handed its keys to a new phone.",
+        "PhoneReplaced": "Your keys moved to a new phone. The old phone was unpaired.",
         "PasskeyAdded": "A passkey was added to your account. If that was not you, remove it on the web page (Security, Passkeys).",
         "PasskeyRemoved": "A passkey was removed from your account. If that was not you, remove the passkeys you do not know.",
         "RecoveryDeviceAdded": "A device signed in with your passkey to recover your keys with the recovery code.",
@@ -51,7 +53,7 @@ enum NoticeText {
     static let security: Set<String> = [
         "PasskeyAdded", "PasskeyRemoved", "RecoveryDeviceAdded", "RecoveryRequested", "RecoveryCancelled",
         "RecoveryCancelledOnWeb", "RecoveryDone", "RecoveryStale", "RecoveryCodeChanged", "RecoveryKitRenewed",
-        "PhoneKeysFrozen",
+        "PhoneKeysFrozen", "PhoneKeysHandedOver", "PhoneReplaced",
     ]
 
     static func sentence(for kind: String) -> String {
