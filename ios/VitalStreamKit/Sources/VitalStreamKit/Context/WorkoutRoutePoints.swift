@@ -1,16 +1,18 @@
 import Foundation
 
 /// A workout route's fixes as track points of the location history: the owner chose whole routes, not only a workout's
-/// start and end. Each is a `VitalStreamContextTrack` event (source `activity`, so the server and its pages take it as
+/// start and end, thinned to the Detailed preset's track spacing (`RouteThinning`). Each is a `VitalStreamContextTrack` event (source `activity`, so the server and its pages take it as
 /// any track point), sealed and padded like every context event; its id comes from the route and the fix's place in
-/// it, so a resend is refused and a deleted route's points can be deleted.
+/// it (its index among all the route's fixes), so a resend is refused and a deleted route's points can be deleted.
 public enum WorkoutRoutePoints {
-    /// The points of a route that started at `start`, from its fixes (`RouteEnds.found`); a row too short is left out.
+    /// The points of a route that started at `start`, from its fixes (`RouteEnds.found`): the kept ones, by their index.
     public static func events(of series: UUID, start: Date, fixes: [[Double]]) -> [ContextEvent] {
-        fixes.enumerated().compactMap { index, fix in
-            guard fix.count >= 5 else {
-                return nil
-            }
+        events(of: series, start: start, fixes: fixes, kept: RouteThinning.kept(fixes))
+    }
+
+    static func events(of series: UUID, start: Date, fixes: [[Double]], kept: [Int]) -> [ContextEvent] {
+        kept.map { index in
+            let fix = fixes[index]
             return ContextEvent(
                 id: SeriesIDs.workoutRoutePoint(of: series, index: index),
                 time: start.addingTimeInterval(fix[0]),
@@ -20,9 +22,9 @@ public enum WorkoutRoutePoints {
         }
     }
 
-    /// Deletions of a deleted route's `count` points.
-    public static func deletions(of series: UUID, count: Int, at time: Date) -> [ContextEvent] {
-        (0..<count).map {
+    /// Deletions of a deleted route's points, by the indices that were kept.
+    public static func deletions(of series: UUID, indices: [Int], at time: Date) -> [ContextEvent] {
+        indices.map {
             ContextEvent(deleting: SeriesIDs.workoutRoutePoint(of: series, index: $0), of: ContextEvent.trackType, time: time)
         }
     }

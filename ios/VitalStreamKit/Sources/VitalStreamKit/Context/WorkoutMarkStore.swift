@@ -1,8 +1,8 @@
 import Foundation
 
 /// Where `WorkoutMarkReader` keeps its place: since when routes count (the moment recording was seen on, so that
-/// workouts from before are never marked), the HealthKit anchor, the routes to try again and how many points each
-/// recorded route gave. All go when context data is turned off.
+/// workouts from before are never marked), the HealthKit anchor, the routes to try again and which fixes of each
+/// recorded route were kept. All go when context data is turned off.
 public final class WorkoutMarkStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private static let sinceKey = "workoutMarksSince"

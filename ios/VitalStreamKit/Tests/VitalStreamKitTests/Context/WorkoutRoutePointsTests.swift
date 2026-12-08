@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import VitalStreamKit
 
-/// A workout's whole route in the location history: every fix a sealed track point, ids from the route, deleted with
-/// it, recorded in one write and sent in pages. Positions are made up, near 0,0.
+/// A workout's whole route in the location history: its fixes at the Detailed track spacing as sealed track points,
+/// ids from the route, deleted with it, recorded in one write and sent in pages. Positions are made up, near 0,0.
 @Suite struct WorkoutRoutePointsTests {
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("route-\(UUID().uuidString)")
     private let series = UUID()
@@ -15,9 +15,12 @@ import Testing
         return FileContextEventLog(url: directory.appendingPathComponent("events.json"))
     }
 
-    /// A route of `count` fixes, one a second.
-    private func fixes(_ count: Int) -> [[Double]] {
-        (0..<count).map { [Double($0), 0.001 + Double($0) * 0.00001, 0.002, 12, 5, 1.44] }
+    /// A route of `count` fixes, one every `seconds`, moving north at `speed` m/s.
+    private func fixes(_ count: Int, every seconds: Double = 1, speed: Double = 1.4) -> [[Double]] {
+        (0..<count).map { index in
+            let time = Double(index) * seconds
+            return [time, 0.001 + time * speed / 111_320, 0.002, 12, 5, speed]
+        }
     }
 
     private func makeReader(_ routes: FakeRoutes) throws -> (WorkoutMarkReader, WorkoutMarkStore) {
@@ -26,7 +29,7 @@ import Testing
         return (WorkoutMarkReader(routes: routes, state: store, now: { Date() }), store)
     }
 
-    @Test func everyFixIsATrackPoint_SealedAtTheSameSize() throws {
+    @Test func spacedFixesAreAllTrackPoints_SealedAtTheSameSize() throws {
         let rows = [[0.5, 0.00131, 0.00462, 12, 6.2, 1.44], [60, 0.0014, 0.0047, 12, 5], [61, 0.0014, 0.0047, 12, 5, -1], [1, 2]]
 
         let points = WorkoutRoutePoints.events(of: series, start: start, fixes: rows)
@@ -39,10 +42,10 @@ import Testing
     }
 
     @Test func theIdsComeFromTheRouteAndThePlace_TheSameOnEverySync() {
-        let first = WorkoutRoutePoints.events(of: series, start: start, fixes: fixes(3)).map(\.id)
-        let again = WorkoutRoutePoints.events(of: series, start: start, fixes: fixes(3)).map(\.id)
-        let other = WorkoutRoutePoints.events(of: UUID(), start: start, fixes: fixes(3)).map(\.id)
-        let marks = WorkoutMarks.events(of: series, start: start, fixes: fixes(3)).map(\.id)
+        let first = WorkoutRoutePoints.events(of: series, start: start, fixes: fixes(3, every: 10)).map(\.id)
+        let again = WorkoutRoutePoints.events(of: series, start: start, fixes: fixes(3, every: 10)).map(\.id)
+        let other = WorkoutRoutePoints.events(of: UUID(), start: start, fixes: fixes(3, every: 10)).map(\.id)
+        let marks = WorkoutMarks.events(of: series, start: start, fixes: fixes(3, every: 10)).map(\.id)
 
         #expect(first == again && Set(first).count == 3)
         #expect(Set(first).isDisjoint(with: other) && Set(first).isDisjoint(with: marks))
@@ -56,20 +59,20 @@ import Testing
         let events = try await found.0.newMarks()
 
         #expect(events.filter { $0.type == ContextEvent.workoutType }.count == 2)
-        #expect(events.filter { $0.type == ContextEvent.trackType }.count == 40)
-        #expect(found.1.recorded == [RecordedRoute(route: route, points: 40)])
+        #expect(events.filter { $0.type == ContextEvent.trackType }.count == 5)
+        #expect(found.1.recorded == [RecordedRoute(route: route, indices: [0, 10, 20, 30, 39])])
 
         let deleting = WorkoutMarkReader(routes: FakeRoutes(pages: [[]], ends: [:], deleted: [route]), state: found.1, now: { Date() })
         let deletions = try await deleting.newMarks()
 
         #expect(Set(deletions.compactMap(\.deletes)) == Set(events.map(\.id)))
-        #expect(deletions.filter { $0.type == ContextEvent.trackType }.count == 40)
+        #expect(deletions.filter { $0.type == ContextEvent.trackType }.count == 5)
         #expect(found.1.recorded.isEmpty)
     }
 
     @Test func aLongRouteIsRecordedInOneWrite_AndSentInPagesOfTheBatchLimit() async throws {
         let route = UUID()
-        let (reader, _) = try makeReader(FakeRoutes(pages: [[route]], ends: [route: [.found(start: start, fixes: fixes(1_200))]]))
+        let (reader, _) = try makeReader(FakeRoutes(pages: [[route]], ends: [route: [.found(start: start, fixes: fixes(1_200, every: 10))]]))
         let log = log()
         let source = ContextChangeSource(base: FakeHealthSource([:]), log: log, isEnabled: { true }, marks: reader)
 
@@ -96,11 +99,40 @@ import Testing
 
     @Test func theStoreKeepsTheLatestRoutes_AndForgetsThemOnReset() throws {
         let store = WorkoutMarkStore(defaults: try #require(UserDefaults(suiteName: "route-\(UUID().uuidString)")))
-        store.recorded = (0...WorkoutMarkStore.maxRecorded).map { RecordedRoute(route: UUID(), points: $0) }
+        store.recorded = (0...WorkoutMarkStore.maxRecorded).map { RecordedRoute(route: UUID(), indices: [$0]) }
 
-        #expect(store.recorded.count == WorkoutMarkStore.maxRecorded && store.recorded.first?.points == 1)
+        #expect(store.recorded.count == WorkoutMarkStore.maxRecorded && store.recorded.first?.indices == [1])
 
         store.reset()
         #expect(store.recorded.isEmpty)
+    }
+
+    // MARK: thinning
+
+    @Test func anHourAtOneFixASecond_IsThinnedToTheDetailedSpacing_KeepingBothEnds() {
+        let route = fixes(3_600)
+
+        let points = WorkoutRoutePoints.events(of: series, start: start, fixes: route)
+        let kept = RouteThinning.kept(route)
+
+        // A walk does 14 m in 10 s, under 15 m: one point every 10 s, and the last fix.
+        #expect(points.count == 361)
+        #expect(kept.first == 0 && kept.last == 3_599 && kept.dropLast().allSatisfy { $0 % 10 == 0 })
+        #expect(points.map(\.time).first == start && points.map(\.time).last == start.addingTimeInterval(3_599))
+        #expect(points.map(\.id) == kept.map { SeriesIDs.workoutRoutePoint(of: series, index: $0) })
+    }
+
+    @Test func aFastRideIsKeptByDistance_AsLiveTracksAre() {
+        // 6 m/s: 15 m comes after 3 s, before 10 s.
+        let kept = RouteThinning.kept(fixes(61, speed: 6))
+
+        #expect(kept == Array(stride(from: 0, through: 60, by: 3)))
+    }
+
+    @Test func thinningMatchesTheLiveTracksRule_AndKeepsAShortRoute() {
+        #expect(RouteThinning.spacing == TrackingSpacing(seconds: 10, meters: 15))
+        #expect(RouteThinning.kept(fixes(2)) == [0, 1])
+        #expect(RouteThinning.kept(fixes(1)) == [0])
+        #expect(RouteThinning.kept([[1, 2]]).isEmpty)
     }
 }
