@@ -27,7 +27,7 @@ final class PhoneKitRenewalTests {
         let prepared = try PhoneKitRenewal.prepared(pin, keys)
         #expect(prepared.kitKeyEpoch == pin.keyEpoch + 1 && prepared.kitCounter == pin.counter + 1)
 
-        // Refused (409) or busy (503): the server stored nothing; the change and its pending keys are set aside.
+        // Refused (409): set aside at once. Busy (503): the head decides, and it names the old manifest: set aside too.
         server.reply.withLock { $0 = .refused }
         await #expect(throws: PhoneRecoveryRefusal.refused) { try await self.finishSayingYes(renewal, prepared, slots, store) }
         try expectOldKeys(slots, store, oldRoot)
@@ -70,6 +70,28 @@ final class PhoneKitRenewalTests {
             userId: FakeSyncServer.userId, slots: slots, keyStore: restarted, device: server, now: FakeSyncServer.now)
         #expect(outcome == .taken)
         try expectNewKeys(slots, restarted, prepared, pin)
+    }
+
+    @Test func aServerErrorAfterTheCommit_KeepsThePendingKeys_AndTheHeadPromotesThem() async throws {
+        let (slots, store, pin, _) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .takenThenFails }
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        try await finishSayingYes(renewal, prepared, slots, store)
+        try expectNewKeys(slots, store, prepared, pin)
+    }
+
+    @Test func aServerErrorWithoutAHead_LeavesTheChangeWaitingBesideWorkingKeys() async throws {
+        let (slots, store, pin, oldRoot) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .takenThenFails }
+        server.headReachable.withLock { $0 = false }
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        await #expect(throws: URLError.self) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        #expect(try PhoneKeyChangeSettlement.waitingChange(FakeSyncServer.userId, slots) != nil)
+        #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == oldRoot)
     }
 
     @Test func thePinnedPhoneCancelsAWaitingRecovery() async throws {

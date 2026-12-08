@@ -6,9 +6,9 @@ import LocalAuthentication
 /// every key of the current epoch and makes a change 4 with a new identity key, new group keys, a new RK and a new code
 /// (the phone stays the same). `finish` takes the owner's typed groups of the new code, signs the change 4 on the
 /// account's slot, stores the new keys as pending beside the current ones and sends the change with the new seals; once
-/// the server took it the pending keys become the phone's. An answer that stored nothing (a refusal, busy, too many) sets
-/// the change aside with its pending keys; without an answer the server's head decides (`PhoneKeyChangeSettlement`),
-/// now or after a restart. The change is never sent through the plain manifest upload.
+/// the server took it the pending keys become the phone's. Only a definite refusal (400, 403, 409, 422) sets the change
+/// aside with its pending keys; anything else (a 5xx that may follow the commit, 429, no answer) leaves it to the
+/// server's head (`PhoneKeyChangeSettlement`), now or after a restart. The change is never sent through the plain manifest upload.
 public struct PhoneKitRenewal: Sendable {
     static let path = "sync/v1/phone-manifest/kit"
     private let device: any DeviceRequesting
@@ -63,12 +63,13 @@ public struct PhoneKitRenewal: Sendable {
         } catch DeviceSessionError.conflict, APIError.status(409) {
             try PhoneKeyChangeSettlement.setAside(userId: plan.userId, slots: slots, keyStore: keyStore)
             throw PhoneRecoveryRefusal.refused
-        } catch let error as APIError where Self.answeredWithoutStoring(error) {
-            // The server answered (busy, too many, malformed): it stored nothing.
+        } catch let error as APIError where Self.refusedForSure(error) {
+            // A definite refusal: the intake stored nothing.
             try PhoneKeyChangeSettlement.setAside(userId: plan.userId, slots: slots, keyStore: keyStore)
             throw error
         } catch {
-            // No answer: the server's head decides; without one the change waits with its pending keys.
+            // Anything else (5xx, 429, a timeout, no answer) may come after the commit: the server's head decides, and
+            // without an answer the change waits with its pending keys.
             let outcome = try await PhoneKeyChangeSettlement.settle(
                 userId: plan.userId, slots: slots, keyStore: keyStore, device: device, now: clock.now)
             guard outcome == .taken else {
@@ -98,12 +99,12 @@ public struct PhoneKitRenewal: Sendable {
         }
     }
 
-    private static func answeredWithoutStoring(_ error: APIError) -> Bool {
-        switch error {
-        case .retryLater: true
-        case .status(let code): code != 401
-        default: false
+    /// The 4xx answers that come before the intake stores anything. 401 arrives as `unauthorized` and goes to the head.
+    private static func refusedForSure(_ error: APIError) -> Bool {
+        if case .status(let code) = error {
+            return [400, 403, 409, 422].contains(code)
         }
+        return false
     }
 
     private func settledPin(
