@@ -50,6 +50,36 @@ struct PhoneRootKeyStore: Sendable {
 
     /// Stores RK, the move's seals and the phone's own keys for the account; written whole, the old file replaced.
     func store(_ plan: PhoneMovePlan) throws {
+        try write(plan, name(plan.userId))
+    }
+
+    /// Stores a new kit's keys beside the current ones, until the server took the change (`promotePending`) or did not
+    /// (`discardPending`). The current keys stay in use meanwhile, so a restart leaves a working phone either way.
+    func storePending(_ plan: PhoneMovePlan) throws {
+        try write(plan, pendingName(plan.userId))
+    }
+
+    /// Makes the pending keys the account's keys. False when none are pending.
+    @discardableResult
+    func promotePending(userId: UUID) throws -> Bool {
+        try SlotFiles.locked(folder, name(userId)) {
+            guard let pending = try SlotFiles.read(folder.appendingPathComponent(pendingName(userId))) else {
+                return false
+            }
+            try SlotFiles.write(pending, folder, name(userId), exclusive: false)
+            unlink(folder.appendingPathComponent(pendingName(userId)).path)
+            return true
+        }
+    }
+
+    /// Forgets the pending keys: the server never took the change they belong to.
+    func discardPending(userId: UUID) throws {
+        try SlotFiles.locked(folder, name(userId)) {
+            unlink(folder.appendingPathComponent(pendingName(userId)).path)
+        }
+    }
+
+    private func write(_ plan: PhoneMovePlan, _ fileName: String) throws {
         // The plain copies made here are wiped when done; CryptoKit's own keys wipe themselves.
         var rootKey = plan.keys.rootKey.withUnsafeBytes { Data($0) }
         var own = plan.keys.sealing.rawRepresentation + plan.keys.upload.rawRepresentation
@@ -63,7 +93,7 @@ struct PhoneRootKeyStore: Sendable {
             seals: plan.seals,
             ownKeys: try ChaChaPoly.seal(own, using: Self.ownKey(plan.keys.rootKey, plan.userId)).combined)
         try SlotFiles.locked(folder, name(plan.userId)) {
-            try SlotFiles.write(try JSONEncoder().encode(file), folder, name(plan.userId), exclusive: false)
+            try SlotFiles.write(try JSONEncoder().encode(file), folder, fileName, exclusive: false)
         }
     }
 
@@ -144,6 +174,10 @@ struct PhoneRootKeyStore: Sendable {
             plain.resetBytes(in: 0..<plain.count)
         }
         return SymmetricKey(data: plain)
+    }
+
+    private func pendingName(_ userId: UUID) -> String {
+        "\(userId.uuidString.lowercased()).pending-keys"
     }
 
     private func name(_ userId: UUID) -> String {

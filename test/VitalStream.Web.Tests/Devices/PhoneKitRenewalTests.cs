@@ -57,4 +57,46 @@ public sealed class PhoneKitRenewalTests
         Assert.True(await after.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryKitRenewed));
         Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync(GrantsPath)).StatusCode);
     }
+
+    [PostgresFact]
+    public async Task AChangeOfKeys_NeverGoesThroughThePlainIntake_NorFromAnotherDevice_NorIntoASealedEpoch()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var renewal = JsonSerializer.SerializeToElement(Change4(host, moved, moved.Phone.DeviceId, moved.Change2.RecoveryCode), JsonSerializerOptions.Web);
+        byte[][] manifests = [renewal.GetProperty("manifest").GetBytesFromBase64()];
+        await AssertRefusedAsync(await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests }), "KeyEpoch");
+
+        var recovery = await AddRecoveryDeviceAsync(host, moved);
+        Assert.Equal(HttpStatusCode.Forbidden, (await recovery.SendAsync(HttpMethod.Post, KitPath, body: renewal)).StatusCode);
+
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            context.PhoneKeySeals.Add(new PhoneKeySealRow
+            {
+                UserId = moved.UserId, Id = Guid.NewGuid(), KeyEpoch = moved.Change2.Manifest.KeyEpoch + 1, Target = "identity",
+                PublicKey = new byte[32], Sealed = new byte[80],
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await AssertRefusedAsync(await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: renewal), "seals");
+        await using var after = host.Contexts.For(moved.UserId);
+        Assert.Equal(moved.Change2.Manifest.Counter, await after.PhoneManifests.MaxAsync(r => r.Counter));
+    }
+
+    [PostgresFact]
+    public async Task AWaitingRecoveryGoesFirst_TheNewKitIsRefusedUntilThePhoneCancelsIt()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var recovery = await AddRecoveryDeviceAsync(host, moved);
+        var change4 = Change4(host, moved, recovery.DeviceId, moved.Change2.RecoveryCode);
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+
+        var renewal = Change4(host, moved, moved.Phone.DeviceId, moved.Change2.RecoveryCode);
+        await AssertRefusedAsync(await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: renewal), "recovery_waiting");
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.SendAsync(HttpMethod.Post, KitPath, body: renewal)).StatusCode);
+    }
 }

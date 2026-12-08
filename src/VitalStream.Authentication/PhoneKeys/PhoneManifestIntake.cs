@@ -34,6 +34,12 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
     /// <summary>The refusal of a change of identity key or phone sent by another device than the pinned phone.</summary>
     public const string NotThePhoneReason = "NotThePhone";
 
+    /// <summary>
+    /// The refusal of a new key epoch through the plain intake: a change of keys comes only with its seals, through the move,
+    /// the recovery or the new-kit endpoint, or the server would trust an identity key nobody holds.
+    /// </summary>
+    public const string KeyEpochReason = "KeyEpoch";
+
     /// <summary>The refusal of a recovery that no longer fits once checked under the lock.</summary>
     public const string RecoveryChangedReason = "RecoveryChanged";
 
@@ -131,6 +137,11 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             if (!recovery && changes && anchors.PhoneFrozenUntil(userId, now) is not null)
             {
                 return PhoneIntakeResult.Refused(FrozenReason);
+            }
+
+            if (alsoStore is null && head is not null && pin is not null && pin.KeyEpoch != head.Pin.KeyEpoch)
+            {
+                return PhoneIntakeResult.Refused(KeyEpochReason);
             }
 
             return added.Count == 0
