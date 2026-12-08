@@ -31,14 +31,18 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - Other presets (Balanced, Detailed during activity, custom; Settings → Location detail) add activity sessions. A
   custom rule comes from fixed choices within the engine's limits (never more than Detailed). Motion & Fitness is asked
   for only when such a preset is chosen, after the app explains why.
-- A diagnostics row shows today's minutes of activity recording, the battery when the last session started and stopped,
-  and the minutes iOS counted at high accuracy (MetricKit). Numbers only, on the phone, never uploaded, erased when
-  recording is turned off. Turning recording off and on again also starts today's minutes (and the daily cap) at zero,
-  since turning off erases the rules' state. A significant
-  change, a visit departure or leaving a 150 m departure region (`CLMonitor`) wakes the app; it reads the last 5 minutes
-  of motion (`CMMotionActivityManager`, which asks for Motion & Fitness once). A confirmed walk, run or ride starts live
+- **Location recording diagnostics** (Settings, the row right under Location detail, with today's minutes on it) shows
+  today's minutes of activity recording, when the last session started and stopped with the battery at each, what the
+  last wake decided and why (a reason code: started, already running, live updates refused, no motion data, not moving,
+  moving too short, Low Power Mode, heat, low battery, daily cap), and the minutes iOS counted at high accuracy
+  (MetricKit). Numbers only, on the phone, never uploaded, erased when recording is turned off. Turning recording off
+  and on again also starts today's minutes (and the daily cap) at zero, since turning off erases the rules' state. A
+  significant change, a visit departure or leaving a 150 m departure region (`CLMonitor`) wakes the app; it reads the
+  last 30 minutes of motion (`CMMotionActivityManager`, which asks for Motion & Fitness once), since Core Motion may
+  report a steady walk only once, when it began; the rules look at the last 5 minutes and the activity under way. A confirmed walk, run or ride starts live
   updates (`CLLocationUpdate.liveUpdates` with a `CLBackgroundActivitySession` and the blue indicator; a session that
-  starts while the app is in the background uses standard location updates, with Always authorization), recorded as track points at the preset's spacing. Sessions stop by the rules engine (no motion, slow,
+  starts while the app is in the background uses standard location updates, with Always authorization; when iOS refuses
+  them, the diagnostics say so and the next decision asks again), recorded as track points at the preset's spacing. Sessions stop by the rules engine (no motion, slow,
   3 hours, daily cap, Low Power Mode, low battery, heat). Motion values decide only and never leave the phone; a track
   point carries only the kind of movement.
 - Turning recording off, on the phone or by the account, stops live updates and the background session, removes the
@@ -58,6 +62,11 @@ tick box (with a confirmation, like workout routes) to read each of them.
   file once acknowledged, and follow "Upload over mobile data": they are small, so they go on cellular unless that
   setting is Off.
 - A Wi-Fi join takes one location fix at reduced accuracy (about 100 m), at most once in ten minutes.
+- iOS may hand over the same fix or visit more than once (when monitoring starts in a relaunched app, or a Wi-Fi fix
+  that the significant-change monitor reports too). Monitoring starts once per run, and the log records an event only
+  once for its type, exact time and place (or device event), whatever its source; the last 128 such keys are kept with
+  the log, so a repeat after the first was sent is caught too. Track points and deletions take no key (iOS does not
+  repeat them, and track points would push out the others).
 
 ## Server
 

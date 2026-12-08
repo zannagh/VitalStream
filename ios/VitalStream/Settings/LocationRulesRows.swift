@@ -4,7 +4,7 @@ import UIKit
 import VitalStreamKit
 
 /// How much location the phone records: the preset picker with a battery note, the custom rule, the Motion & Fitness
-/// explanation before its prompt, and the diagnostics row. Battery saver is the default and needs no extra permission.
+/// explanation before its prompt, and the entry to the location diagnostics. Battery saver is the default and needs no extra permission.
 struct LocationRulesRows: View {
     @State private var preset = ContextSettings.locationRules.preset
     @State private var asksMotion: LocationPreset?
@@ -16,7 +16,26 @@ struct LocationRulesRows: View {
                 Text(Self.name(choice)).tag(choice)
             }
         }
+        // The owner may change the permission in iOS Settings and come back.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            motionOff = MotionPermission.status == .denied || MotionPermission.status == .restricted
+        }
+        .alert("Motion & Fitness", isPresented: Binding(get: { asksMotion != nil }, set: { if !$0 { asksMotion = nil } }), presenting: asksMotion) { chosen in
+            Button("Continue") {
+                Task {
+                    _ = await MotionPermission.request()
+                    apply(chosen)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("""
+                To notice a walk, run or ride, VitalStream reads the motion your iPhone already records. It uses it \
+                only to decide when to record, on this iPhone, and never uploads it. iOS asks you next.
+                """)
+        }
         Text(Self.note(preset)).font(.footnote).foregroundStyle(.secondary)
+        LocationDiagnosticsRow()
         if preset == .custom {
             NavigationLink("Custom rule") {
                 CustomRuleEditor()
@@ -30,25 +49,6 @@ struct LocationRulesRows: View {
                 """, systemImage: "exclamationmark.triangle")
                 .font(.footnote)
         }
-        LocationDiagnosticsRow()
-            // The owner may change the permission in iOS Settings and come back.
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                motionOff = MotionPermission.status == .denied || MotionPermission.status == .restricted
-            }
-            .alert("Motion & Fitness", isPresented: Binding(get: { asksMotion != nil }, set: { if !$0 { asksMotion = nil } }), presenting: asksMotion) { chosen in
-                Button("Continue") {
-                    Task {
-                        _ = await MotionPermission.request()
-                        apply(chosen)
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("""
-                    To notice a walk, run or ride, VitalStream reads the motion your iPhone already records. It uses it \
-                    only to decide when to record, on this iPhone, and never uploads it. iOS asks you next.
-                    """)
-            }
     }
 
     static func name(_ preset: LocationPreset) -> String {
