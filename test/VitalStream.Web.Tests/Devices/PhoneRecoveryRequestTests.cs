@@ -19,7 +19,8 @@ namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
 /// A recovery proves the code with a MAC, never the code; it waits 24 hours, through a freeze; the pinned phone cancels it
-/// (and blocks new ones for a week) or rotates the code under it; the owner cancels it or removes the device on the web.
+/// (and blocks new ones for a week); the owner cancels it or removes the device on the web. A new code comes only with a new
+/// kit; one without the code waits, and the old code (even within the phone's block) or a freeze stops it.
 /// </summary>
 public sealed class PhoneRecoveryRequestTests
 {
@@ -105,25 +106,47 @@ public sealed class PhoneRecoveryRequestTests
     }
 
     [PostgresFact]
-    public async Task ANewCodeFromThePhone_KillsAWaitingRecovery_EvenWhileFrozen()
+    public async Task ANewCodeOnlyComesWithANewKit_AndTheOldCodeStillStopsAWaitingOne_EvenWithinThePhonesBlock()
     {
         await using var host = IdentityHost.Start();
         var moved = await MovedWithClientsAsync(host);
         var recovery = await AddRecoveryDeviceAsync(host, moved);
-        Assert.Equal(HttpStatusCode.OK, (await moved.Browser.PostAsync("/account/phone-keys/freeze", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/recovery/code", body: NewRecovery(moved.UserId))).StatusCode);
+
+        // The phone cancels a recovery (no recovery for a week), then asks for a new kit without the code.
         var change4 = Change4(host, moved, recovery.DeviceId, moved.Change2.RecoveryCode);
         Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, RecoveryPath)).StatusCode);
+        await AssertRefusedAsync(await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4), "blocked");
+        var kit = JsonSerializer.SerializeToElement(Change4(host, moved, moved.Phone.DeviceId, moved.Change2.RecoveryCode), JsonSerializerOptions.Web);
+        var withoutProof = new { manifest = kit.GetProperty("manifest"), seals = kit.GetProperty("seals"), recovery = kit.GetProperty("recovery") };
+        Assert.Equal(HttpStatusCode.Accepted, (await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest/kit", body: withoutProof)).StatusCode);
 
-        var code = "/sync/v1/recovery/code";
-        Assert.Equal(HttpStatusCode.Forbidden, (await recovery.SendAsync(HttpMethod.Post, code, body: NewRecovery(moved.UserId))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Post, code, body: NewRecovery(moved.UserId))).StatusCode);
-
-        host.Clock.Advance(PhoneRecoveries.Wait + TimeSpan.FromMinutes(1));
-        Assert.Equal(0, await host.Factory.Services.GetRequiredService<RecoveryWorker>().RunOnceAsync(CancellationToken.None));
-        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync(GrantsPath)).StatusCode);
+        // The owner's old code still starts a recovery, which cancels the waiting kit.
+        Assert.Equal(HttpStatusCode.OK, (await recovery.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await moved.Phone.GetAsync("/sync/v1/phone-manifest/kit")).StatusCode);
         await using var context = host.Contexts.For(moved.UserId);
-        Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryStale));
-        Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryCodeChanged));
+        Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.KitRenewalCancelled));
+        Assert.Empty(await context.PhoneKitRenewals.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task AFreezeOnTheWeb_StopsAWaitingNewKitBeingCarriedOut()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var kit = JsonSerializer.SerializeToElement(Change4(host, moved, moved.Phone.DeviceId, moved.Change2.RecoveryCode), JsonSerializerOptions.Web);
+        var withoutProof = new { manifest = kit.GetProperty("manifest"), seals = kit.GetProperty("seals"), recovery = kit.GetProperty("recovery") };
+        Assert.Equal(HttpStatusCode.Accepted, (await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest/kit", body: withoutProof)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await moved.Browser.PostAsync("/account/phone-keys/freeze", new { })).StatusCode);
+
+        host.Clock.Advance(PendingKitRenewals.Wait + TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await host.Factory.Services.GetRequiredService<RecoveryWorker>().RunOnceAsync(CancellationToken.None));
+        await using var context = host.Contexts.For(moved.UserId);
+        Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.KitRenewalStale));
+        Assert.True(await context.PhoneKeySeals.AnyAsync(s => s.IsRecovery && s.KeyEpoch == moved.Change2.Manifest.KeyEpoch));
+        Assert.False(await context.PhoneKeySeals.AnyAsync(s => s.KeyEpoch == moved.Change2.Manifest.KeyEpoch + 1));
+        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync(GrantsPath)).StatusCode);
     }
 
     [PostgresFact]

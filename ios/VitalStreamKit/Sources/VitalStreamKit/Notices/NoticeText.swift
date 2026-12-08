@@ -33,7 +33,7 @@ enum NoticeText {
         "DeletionRequestedByApple": "Apple reported that the linked Apple account was deleted, so deleting this account was requested.",
         "AppleRelinkNeeded": "Sign in with Apple was revoked. Link your Apple account again to use it.",
         "AppleConsentRevoked": "Sign in with Apple was stopped for this app. All sessions were signed out.",
-        "KitRenewalRequested": "New keys and a new recovery kit were asked for without the current code. They take effect in 24 hours unless cancelled.",
+        "KitRenewalRequested": "New keys and a new recovery kit were asked for without the current code. They take effect in 24 hours. If that was not you, freeze the phone keys on the web page, then recover with your kit.",
         "KitRenewalCancelled": "A waiting new recovery kit was cancelled.",
         "KitRenewalStale": "A waiting new recovery kit was dropped because the keys changed meanwhile.",
         "PhoneKeysHandedOver": "This phone handed its keys to a new phone.",

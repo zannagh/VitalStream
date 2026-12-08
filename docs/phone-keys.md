@@ -484,11 +484,10 @@ the notice `RecoveryRequested`, which the web and the old phone see.
 of the whole stored request (change 4, proof, seals, new recovery seal and verifier), the recovery device and the time,
 so the database alone can neither shorten the wait nor change what is carried out. It is stopped by:
 
-- **the pinned phone**: `DELETE /sync/v1/recovery` cancels it, and then no recovery may start for **seven days**; and
-  `POST /sync/v1/recovery/code` `{recoveryId, sealed, verifier}` gives the account a new recovery code (a new seal of RK
-  and its verifier for the current key epoch) at any time, a freeze included. That kills a leaked code and every proof
-  made with it, a waiting recovery's too (`RecoveryCodeChanged`, written only when a seal was replaced). The rotation takes
-  the account's lock, and carrying out a recovery checks the proof under the same lock, so a committed rotation wins;
+- **the pinned phone**: `DELETE /sync/v1/recovery` cancels it, and then no recovery may start for **seven days** (unless a
+  new kit made without the code waits: below). A new recovery code comes only with a new kit, under its rules (with the
+  current code at once, without it after 24 hours, never while frozen); the separate code rotation of earlier versions is
+  gone, because the phone alone could replace the code at once, even while frozen, and then pass any proof with it;
 - **the recovery device that asked**, withdrawing its own request (`DELETE /sync/v1/recovery`), with no block;
 - **the owner on the web** after a passkey sign-in at most ten minutes old: `DELETE /account/recovery` cancels it, and
   `DELETE /account/recovery-device` unpairs the recovery device and cancels what it asked (both on the "Freeze the phone
@@ -620,7 +619,12 @@ groups back; then the phone signs the change 4 and sends it with the new epoch's
   cancel it (`DELETE /sync/v1/phone-manifest/kit`; `GET` there tells the phone what waits). Once due, the recovery
   worker takes it through the manifest intake under the account's lock, with its rules; a request that no longer fits
   is dropped with `KitRenewalStale`. While it waits, the phone signs nothing else (credential approvals stop with
-  `newKitWaiting`).
+  `newKitWaiting`). A recovery with the old code is allowed even within the seven days after the phone cancelled one, so
+  the owner's kit can always stop a new kit someone else asked for.
+
+  **If the phone may be stolen** (a `KitRenewalRequested` the owner did not ask for): freeze the phone keys on the web
+  (a fresh passkey sign-in), which stops the new kit being carried out, then recover with the kit on another phone,
+  which cancels it and moves the keys there after its own wait.
 
 **A waiting recovery goes first:** while one waits, a new kit is refused (`409 {"reason":"recovery_waiting"}`); the
 owner cancels it on the phone (the new-kit screen offers this; it also blocks new recoveries for a week), then makes the

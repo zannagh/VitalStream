@@ -19,7 +19,8 @@ namespace VitalStream.Authentication.PhoneRecovery;
 /// <summary>
 /// A new kit without proof of the current code (the kit is really lost) waits 24 hours (docs/phone-keys.md, a new kit),
 /// announced on the web and the phone. Meanwhile the old recovery seals stay valid, a move to a new phone is refused, a
-/// recovery with the old code cancels it, and the pinned phone can cancel it. The anchor holds the request's hash and time,
+/// recovery with the old code cancels it (even within the 7 days after the phone cancelled a recovery: the owner's kit can
+/// always stop it), the pinned phone can cancel it, and a freeze on the web stops it being carried out. The anchor holds the request's hash and time,
 /// so the database alone can neither swap it nor shorten the wait. Once due it goes through the manifest intake under the
 /// account's lock, with its phone and freeze rules.
 /// </summary>
@@ -29,20 +30,24 @@ public sealed class PendingKitRenewals(BoundContextFactory contexts, PhoneManife
 
     public static readonly TimeSpan Wait = TimeSpan.FromHours(24);
 
-    /// <summary>Ends the waiting new kit inside the caller's transaction (a recovery with the old code started), with a notice.</summary>
-    public static async Task CancelInAsync(
+    /// <summary>
+    /// Deletes the waiting new kit inside the caller's transaction (a recovery with the old code started, or the phone
+    /// cancels), with a notice. True when one waited: the caller ends its anchor entry after the commit
+    /// (<see cref="ManifestAnchors.EndKitRenewal"/>), so a failed commit leaves the anchor as it was.
+    /// </summary>
+    public static async Task<bool> CancelInAsync(
         VitalStreamDbContext context, ManifestAnchors anchors, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(anchors);
         if (anchors.KitRenewalOf(userId) is null && !await context.PhoneKitRenewals.AnyAsync(cancellationToken))
         {
-            return;
+            return false;
         }
 
-        anchors.EndKitRenewal(userId);
         await context.PhoneKitRenewals.ExecuteDeleteAsync(cancellationToken);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.KitRenewalCancelled, now));
+        return true;
     }
 
     /// <summary>From the pinned phone, without proof: checks the change against the vouched manifest and holds it 24 hours.</summary>
@@ -71,6 +76,7 @@ public sealed class PendingKitRenewals(BoundContextFactory contexts, PhoneManife
             await CancelInAsync(context, anchors, userId, time.GetUtcNow(), cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            anchors.EndKitRenewal(userId);
             return true;
         });
     }
