@@ -8,10 +8,11 @@ using VitalStream.Authentication.PhoneRecovery;
 namespace VitalStream.Web.Sync;
 
 /// <summary>
-/// Moving the keys to a new phone (docs/phone-keys.md, a new phone). <c>POST /sync/v1/handoff</c> from the pinned phone keeps
-/// its keys, sealed to the new phone's QR key, for the account's recovery device (204; 403 otherwise).
-/// <c>GET /sync/v1/handoff</c> gives them to that device (404 when none waits). <c>POST /sync/v1/handoff/change</c> from it
-/// takes the co-signed change 3 that makes it the phone, with its seals: 200 with the counter and hash, 409 with the reason.
+/// Moving the keys to a new phone (docs/phone-keys.md, a new phone). <c>POST /sync/v1/handoff</c> from the pinned phone, signed
+/// with its upload key, keeps its keys, sealed to the new phone's QR key, for the account's recovery device (204; 403
+/// otherwise). <c>GET /sync/v1/handoff</c> gives them to that device (404 when none waits). <c>POST /sync/v1/handoff/change</c>
+/// from it takes the co-signed change 3 that makes it the phone, with the owner's proof of the recovery code and the seals:
+/// 200 with the counter and hash, 409 with the reason.
 /// </summary>
 public static class PhoneHandoffEndpoints
 {
@@ -32,12 +33,12 @@ public static class PhoneHandoffEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         return grants.IsRecovery(caller.DeviceId, caller.UserId) && handoffs.Find(caller.UserId, caller.DeviceId) is { } handoff
-            ? Results.Ok(new { enc = handoff.Enc, ciphertext = handoff.Ciphertext })
+            ? Results.Ok(new { handoffId = handoff.HandoffId, enc = handoff.Enc, ciphertext = handoff.Ciphertext })
             : Results.NotFound();
     }
 
     private static async Task<IResult> TakeOverAsync(
-        KitRenewalRequest? body, DeviceCaller caller, PhoneSuccessors successors, DeviceGrants grants, HttpContext http, CancellationToken cancellationToken)
+        HandoffChangeRequest? body, DeviceCaller caller, PhoneSuccessors successors, DeviceGrants grants, HttpContext http, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (!grants.IsRecovery(caller.DeviceId, caller.UserId))

@@ -65,6 +65,8 @@ public enum VS1 {
     public static let recoveryProofLabel = "recovery-proof"
     /// The label of the pinned phone's signed removal of a passkey.
     public static let passkeyRemovalLabel = "passkey-removal"
+    /// The label of the pinned phone's signed handoff of its keys to a new phone.
+    public static let phoneHandoffLabel = "phone-handoff"
 
     /// Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.
     public static let keyHandoffLabel = "key-handoff"
