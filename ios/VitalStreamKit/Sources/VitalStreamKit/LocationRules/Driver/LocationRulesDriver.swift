@@ -7,8 +7,10 @@ import Foundation
 /// Location and motion values are never logged.
 @MainActor
 public final class LocationRulesDriver {
-    /// How far back the motion history is read on a wake and before a tick.
-    public static let historyWindow: TimeInterval = 5 * 60
+    /// How far back the motion history is read on a wake and before a tick. Core Motion may give only the activities
+    /// that began inside the time asked for, so a steady walk that began earlier would read as nothing: the read goes
+    /// back further, and `MotionHistory` keeps only the sample under way at its own window's start and those after.
+    public static let historyWindow: TimeInterval = 30 * 60
 
     private var engine: LocationRulesEngine
     private let log: any ContextEventLog
@@ -22,6 +24,8 @@ public final class LocationRulesDriver {
     /// The start of the session the diagnostics last saw begin; a relaxed session that steps up again is the same one.
     private var diagnosedStart: Date?
     private var lastTrack: (time: Date, fix: LocationFix)?
+    /// iOS refused the live updates of the running session; they are asked for again with the next decision.
+    private var liveRefused = false
 
     public init(
         log: any ContextEventLog,
@@ -64,7 +68,9 @@ public final class LocationRulesDriver {
         guard await prepared() else {
             return
         }
+        let hadSession = engine.state.session != nil
         await apply(engine.handle(.wake(reason, fix: fix, motionHistory: history), at: now()))
+        noteCheck(reason, hadSession: hadSession, samples: history.count)
     }
 
     /// A live fix; recorded as a track point when the session runs and the spacing allows.
@@ -147,6 +153,7 @@ public final class LocationRulesDriver {
         engine = LocationRulesEngine(calendar: engine.calendar)
         store.erase()
         diagnosedStart = nil
+        liveRefused = false
         await stop()
         // After the stop, so nothing it reports is written after the erasing.
         diagnostics?.forget()
@@ -180,13 +187,17 @@ public final class LocationRulesDriver {
     private func apply(_ decision: LocationRulesDecision) async {
         if case let .session(plan) = decision.mode {
             if livePlan?.accuracy != plan.accuracy {
-                providers.live.start(accuracy: plan.accuracy)
+                liveRefused = !providers.live.start(accuracy: plan.accuracy)
             }
-            livePlan = plan
-        } else if livePlan != nil {
-            providers.live.stop()
-            livePlan = nil
-            lastTrack = nil
+            // Refused updates are asked for again with the next decision.
+            livePlan = liveRefused ? nil : plan
+        } else {
+            liveRefused = false
+            if livePlan != nil {
+                providers.live.stop()
+                livePlan = nil
+                lastTrack = nil
+            }
         }
         if let region = decision.region {
             await providers.regions.set(region)
@@ -209,12 +220,31 @@ public final class LocationRulesDriver {
         }
         let battery = engine.state.power.batteryLevel
         if diagnosedStart != nil {
-            diagnostics?.sessionStopped(battery: battery)
+            diagnostics?.sessionStopped(battery: battery, at: engine.state.lastStop ?? now())
         }
-        if start != nil {
-            diagnostics?.sessionStarted(battery: battery)
+        if let start {
+            diagnostics?.sessionStarted(battery: battery, at: start)
         }
         diagnosedStart = start
+    }
+
+    // What the wake decided, with the reason when no session started. A read that brought nothing is told apart from
+    // motion that did not count, since the history may still hold samples of an earlier read.
+    private func noteCheck(_ wake: WakeReason, hadSession: Bool, samples: Int) {
+        var outcome: SessionCheck
+        var active: Int?
+        if engine.state.session != nil {
+            outcome = hadSession ? .running : liveRefused ? .liveUpdatesRefused : .started
+        } else if let why = engine.whyNoSession(at: now()) {
+            (outcome, active) = why
+            if samples == 0, [.notMoving, .tooShort].contains(outcome) {
+                (outcome, active) = (.noMotionData, nil)
+            }
+        } else {
+            return
+        }
+        diagnostics?.noteCheck(LastSessionCheck(
+            time: now(), wake: wake, outcome: outcome, motionSamples: samples, activeSeconds: active))
     }
 
     private func recordTrack(_ fix: LocationFix, spacing: TrackingSpacing) {
