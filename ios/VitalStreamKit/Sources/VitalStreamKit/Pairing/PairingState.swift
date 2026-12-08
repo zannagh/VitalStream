@@ -11,4 +11,6 @@ public enum PairingState: Equatable, Sendable {
     case confirmPairing(PairingProposal)
     case enrolling(PairingProposal)
     case paired(PairingRecord)
+    /// This app is the account's recovery device: the owner recovers the keys of a lost phone with the recovery kit.
+    case recovering(PairingRecord)
 }

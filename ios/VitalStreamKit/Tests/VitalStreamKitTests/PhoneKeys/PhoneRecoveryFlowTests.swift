@@ -59,7 +59,34 @@ final class PhoneRecoveryFlowTests {
         #expect(try await !flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         #expect(try await flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
-        #expect(try await flow.cancel())
+        #expect(try await flow.cancel(FakeSyncServer.userId, in: files))
+    }
+
+    @Test func theStageGoesFromTheKitToWaiting_BackOnCancel_AndToDoneOnceTheServerCarriesItOut() async throws {
+        let moved = try await move()
+        let server = FakeRecoveryServer(answer: try answer(moved))
+        let flow = PhoneRecoveryFlow(device: server)
+        let user = FakeSyncServer.userId
+        let files = try folder.store()
+        #expect(try await flow.stage(user, phoneId: phoneId, in: files, now: FakeSyncServer.now) == .enterKit)
+
+        let prepared = try await flow.prepare(
+            code: moved.plan.keys.recoveryCode, phoneId: phoneId, minKeyEpoch: moved.plan.manifest.keyEpoch,
+            minCounter: moved.plan.manifest.counter, now: FakeSyncServer.now)
+        try PhoneRecoveryFlow.startSlot(prepared, in: files)
+        let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
+        _ = try await requestSayingYes(flow, prepared, slots: files, keyStore: store)
+        #expect(try await flow.stage(user, phoneId: phoneId, in: files, now: FakeSyncServer.now) == .waiting)
+
+        #expect(try await flow.cancel(user, in: files))
+        #expect(server.cancels.withLock { $0 } == 1)
+        #expect(try await flow.stage(user, phoneId: phoneId, in: files, now: FakeSyncServer.now) == .enterKit)
+
+        _ = try await requestSayingYes(flow, prepared, slots: files, keyStore: store)
+        let sent = try #require(server.requests.withLock { $0.last })
+        let manifest = try Self.bytes(try Self.object(sent)["manifest"])
+        server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
+        #expect(try await flow.stage(user, phoneId: phoneId, in: files, now: FakeSyncServer.now) == .done)
     }
 
     @Test func withoutTheKitsNumbers_OrWithAManifestOlderThanThem_TheRecoveryIsRefused() async throws {
