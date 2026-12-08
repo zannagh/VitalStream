@@ -43,7 +43,8 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
 
     public func record(_ event: ContextEvent) {
         lock.withLock {
-            guard var stored = load() else {
+            // An event iOS handed over again is not recorded twice (`RecentEventKeys`).
+            guard var stored = load(), stored.recent.admit(event) else {
                 return
             }
             var next = event
@@ -92,7 +93,7 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
             journal.clear()
             journalLines = 0
             try? FileManager.default.removeItem(at: url)
-            cache = last.map { Stored(last: $0, events: []) }
+            cache = last.map { Stored(last: $0) }
         }
     }
 
@@ -124,6 +125,19 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
     private struct Stored: Codable {
         var last: Int64 = 0
         var events: [ContextEvent] = []
+        var recent = RecentEventKeys()
+
+        init(last: Int64 = 0) {
+            self.last = last
+        }
+
+        // A file from before the recent keys has none.
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            last = try values.decode(Int64.self, forKey: .last)
+            events = try values.decode([ContextEvent].self, forKey: .events)
+            recent = try values.decodeIfPresent(RecentEventKeys.self, forKey: .recent) ?? RecentEventKeys()
+        }
     }
 
     // The snapshot and the journal after it, read once; events the snapshot already holds are not taken twice. Nil, and
@@ -138,6 +152,9 @@ public final class FileContextEventLog: ContextEventLog, @unchecked Sendable {
         var stored = (try? JSONDecoder().decode(Stored.self, from: data)) ?? Stored()
         let journaled = lines.filter { $0.sequence > stored.last }
         stored.events += journaled
+        for event in journaled {
+            _ = stored.recent.admit(event)
+        }
         journalLines = journaled.count
         // An unreadable or lost file does not send the numbers back to zero: the highest one lives in a file of its own.
         stored.last = max(stored.last, journaled.last?.sequence ?? 0, mark)
