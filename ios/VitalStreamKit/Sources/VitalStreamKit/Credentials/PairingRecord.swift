@@ -9,6 +9,11 @@ public struct PairingRecord: Equatable, Sendable, Codable {
     public let queueSigningKeyFingerprint: Data
     public let pairedAt: Date
 
+    /// A recovery device pins no server key (`AccountLogin.addRecoveryDevice`): its fingerprints stay empty.
+    public var isRecoveryDevice: Bool {
+        identityKeyFingerprint.isEmpty && queueSigningKeyFingerprint.isEmpty
+    }
+
     public init(
         server: ServerAddress,
         deviceId: UUID,

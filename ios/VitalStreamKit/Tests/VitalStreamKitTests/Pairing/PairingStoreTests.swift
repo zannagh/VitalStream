@@ -137,6 +137,41 @@ struct PairingStoreTests {
         #expect(setup.paths.last == "/auth/logout")
     }
 
+    @Test func afterThePasskeySignInThisPhoneBecomesTheRecoveryDevice_AndStaysOneAfterARestart() async throws {
+        let setup = Setup()
+        setup.store.enterServer(setup.base.absoluteString)
+        setup.store.confirmServer()
+        await setup.store.signInWithPasskey()
+        await setup.store.becomeRecoveryDevice()
+        guard case .recovering(let record) = setup.store.state else {
+            Issue.record("not recovering: \(setup.store.state)")
+            return
+        }
+        #expect(record.deviceId == setup.server.deviceId && record.isRecoveryDevice)
+        #expect(setup.paths.contains("/account/recovery-device"))
+        #expect(try setup.credentials.read(.deviceSecret) != nil)
+
+        let again = PairingStore(
+            credentials: setup.credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
+            device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"), now: { PairingFixtures.now })
+        again.load()
+        #expect(again.state == .recovering(record))
+        again.endRecovery()
+        #expect(again.state == .enterServer)
+        #expect(try setup.credentials.read(.pairing) == nil)
+    }
+
+    @Test func aSecondRecoveryDeviceIsRefusedWithWhatToDo() async throws {
+        let setup = Setup()
+        setup.server.answers.withLock { $0["/account/recovery-device"] = 409 }
+        setup.store.enterServer(setup.base.absoluteString)
+        setup.store.confirmServer()
+        await setup.store.signInWithPasskey()
+        await setup.store.becomeRecoveryDevice()
+        #expect(setup.store.notice == LoginError.recoveryDeviceInUse.message)
+        #expect(try setup.credentials.read(.pairing) == nil)
+    }
+
     @Test func anUnreadableStoreIsNotTakenForUnpaired() throws {
         let setup = Setup()
         setup.store.scanned("nonsense")
