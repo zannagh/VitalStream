@@ -134,6 +134,12 @@ public static class PhoneRecoveryEndpoints
     private static async Task<IResult> SealAsync(DeviceCaller caller, RecoverySeals seals, HttpContext http, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        return await seals.ReadAsync(caller.UserId, cancellationToken) is { } seal ? Results.Ok(seal) : Results.NotFound();
+        var read = await seals.ReadAsync(caller.UserId, caller.DeviceId, cancellationToken);
+        return read switch
+        {
+            { Forbidden: true } => Results.StatusCode(StatusCodes.Status403Forbidden),
+            { View: { } view } => Results.Ok(view),
+            _ => Results.NotFound(),
+        };
     }
 }

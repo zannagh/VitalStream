@@ -43,7 +43,16 @@ public sealed class PhoneRecoveryTests
             Assert.Equal(moved.Change2.Manifest.KeyEpoch, view.GetProperty("keyEpoch").GetInt64());
             Assert.Equal(moved.Change2.Manifest.IdentityPublicKey, view.GetProperty("identityPublicKey").GetBytesFromBase64());
             Assert.Equal(80, view.GetProperty("sealed").GetBytesFromBase64().Length);
+            Assert.Equal(moved.Change2.Signed, view.GetProperty("manifest").GetBytesFromBase64());
+            var seals = view.GetProperty("seals").EnumerateArray().ToList();
+            var identity = Assert.Single(seals, s => s.GetProperty("target").GetString() == "identity");
+            Assert.Equal(moved.Change2.Manifest.IdentityPublicKey, identity.GetProperty("publicKey").GetBytesFromBase64());
+            Assert.All(seals, s => Assert.Equal(80, s.GetProperty("sealed").GetBytesFromBase64().Length));
+            Assert.True(seals.Count > moved.Change2.Manifest.Groups.Count);
         }
+
+        // The pinned phone may read it too (to check its own kit); any other device gets 403.
+        Assert.Equal(HttpStatusCode.OK, (await moved.Phone.GetAsync("/sync/v1/recovery")).StatusCode);
 
         var challenge = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         Assert.Equal(HttpStatusCode.OK, (await recovery.GetAsync($"/sync/v1/phone-manifest?challenge={challenge}")).StatusCode);

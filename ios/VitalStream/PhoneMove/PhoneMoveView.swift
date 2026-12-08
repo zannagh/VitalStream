@@ -63,6 +63,12 @@ struct PhoneMoveView: View {
         Section("This account's new identity words") {
             Text(prepared.identityWords.joined(separator: " ")).font(.body.monospaced())
         }
+        Section {
+            Text("Key epoch \(prepared.kitKeyEpoch) · counter \(prepared.kitCounter)").font(.body.monospaced())
+            Text("Write both numbers down with the code: a recovery needs them, so the server cannot serve older keys.")
+        } header: {
+            Text("For the recovery kit")
+        }
     }
 
     @ViewBuilder
