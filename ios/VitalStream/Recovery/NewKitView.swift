@@ -15,6 +15,8 @@ struct NewKitView: View {
     @State private var isWorking = false
     @State private var isDone = false
     @State private var mayCancelRecovery = false
+    @State private var currentCode = ""
+    @State private var waiting: PhoneKitRenewalOutcome?
 
     var body: some View {
         NavigationStack {
@@ -22,6 +24,13 @@ struct NewKitView: View {
                 if isDone {
                     Section {
                         Text("Done. Only the new kit opens the keys now; destroy the old one if you find it.")
+                        Button("Close") { dismiss() }
+                    }
+                } else if case .waiting(let due)? = waiting {
+                    Section {
+                        Text("The new kit takes effect \(due.map { "on " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "in 24 hours"). Until then the old kit still works, and the web page and this iPhone show that a new kit waits.")
+                        Button("Cancel the new kit", role: .destructive) { Task { await cancelPending() } }
+                            .disabled(isWorking)
                         Button("Close") { dismiss() }
                     }
                 } else if let prepared {
@@ -73,6 +82,16 @@ struct NewKitView: View {
             }
         }
         Section {
+            SecureField("Current recovery code (optional)", text: $currentCode)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .font(.body.monospaced())
+        } header: {
+            Text("Do you still have the current kit?")
+        } footer: {
+            Text("With its code the new kit takes effect at once. Without it (the kit is lost) it waits 24 hours, so that someone holding this iPhone cannot make a kit of their own unnoticed.")
+        }
+        Section {
             Button("Make the new kit") { Task { await finish(nil) } }
                 .disabled(isWorking || typed.values.filter { !$0.isEmpty }.count < prepared.groupsToTypeBack.count)
             Button("Not now", role: .cancel) { dismiss() }
@@ -114,6 +133,18 @@ struct NewKitView: View {
         }
     }
 
+    private func cancelPending() async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            _ = try await renewal.cancelPending(
+                slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+            dismiss()
+        } catch {
+            failure = "The new kit could not be cancelled. Try again."
+        }
+    }
+
     private func answer() {
         guard let asked = question else { return }
         let yes = asked.answered(atMs: Int64(Date().timeIntervalSince1970 * 1000))
@@ -126,11 +157,25 @@ struct NewKitView: View {
         failure = nil
         isWorking = true
         defer { isWorking = false }
+        let code: RecoveryCode?
+        if currentCode.isEmpty {
+            code = nil
+        } else if let parsed = try? RecoveryCode(parsing: currentCode) {
+            code = parsed
+        } else {
+            failure = "This is not a recovery code. Check it, or leave it empty if the kit is lost."
+            return
+        }
         do {
-            try await renewal.finish(
-                prepared, typed: typed, slotFolder: try PhoneMoveView.folder(),
+            let outcome = try await renewal.finish(
+                prepared, typed: typed, currentCode: code, slotFolder: try PhoneMoveView.folder(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
-            isDone = true
+            currentCode = ""
+            if outcome == .done {
+                isDone = true
+            } else {
+                waiting = outcome
+            }
         } catch PhoneManifestSigningError.askOwner(let asked) {
             question = asked
         } catch PhoneRecoveryRefusal.newCodeNotConfirmed {
@@ -138,7 +183,7 @@ struct NewKitView: View {
         } catch PhoneRecoveryRefusal.refused {
             self.prepared = nil
             mayCancelRecovery = true
-            failure = "The server refused the new keys: a recovery of this account waits (cancel it first), or the phone keys are frozen. Nothing changed; the old kit still works."
+            failure = "The server refused the new keys: the current code is wrong, a recovery of this account waits (cancel it first), another new kit waits, or the phone keys are frozen. Nothing changed; the old kit still works."
         } catch {
             failure = "The new kit was not sent. Try again; it is not sent twice."
         }

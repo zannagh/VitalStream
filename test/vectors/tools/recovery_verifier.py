@@ -34,6 +34,16 @@ def proof(name, manifest, code=CODE, user=USER, recovery=RECOVERY):
             "verifier": verifier.hex(), "proof": hmac.new(verifier, message, hashlib.sha256).hexdigest()}
 
 
+HANDOFF = uuid.UUID("00000000-0000-4000-8000-0000000000c1")
+
+
+def phone_change(name, manifest, handoff=HANDOFF, code=CODE, user=USER, recovery=RECOVERY):
+    verifier = hkdf(code, canon("VS1", "recovery-verify", 2, user, recovery))
+    message = canon("VS1", "phone-change-proof", 2, user, recovery, handoff, hashlib.sha256(manifest).digest())
+    return {"name": name, "code": code.hex(), "user_id": str(user), "recovery_id": str(recovery), "handoff_id": str(handoff),
+            "manifest": manifest.hex(), "verifier": verifier.hex(), "proof": hmac.new(verifier, message, hashlib.sha256).hexdigest()}
+
+
 def refused(name, user=USER, recovery=RECOVERY, manifest=b"synthetic change 4"):
     made = proof(name, manifest, user=user, recovery=recovery)
     return {"name": name, "code": CODE.hex(), "user_id": str(USER), "recovery_id": str(RECOVERY),
@@ -59,4 +69,11 @@ write("recovery-verifier.json", {
                                   "proof was made for something else and must not match.",
     "refused_proofs": [refused("made for another account", user=OTHER), refused("made for another recovery id", recovery=OTHER_RECOVERY),
                        refused("made for another change 4", manifest=b"another synthetic change 4")],
+    "phone_change_description": "The owner's proof of the code for a move to a new phone, bound to the handoff and its "
+                                "change 3: HMAC-SHA256(key = the verifier, canon(\"VS1\", \"phone-change-proof\", 2, user_id, "
+                                "recovery_id, handoff_id, SHA-256(manifest))). Its own label: it never equals the recovery "
+                                "proof of the same manifest.",
+    "phone_change_proofs": [phone_change("a change 3", b"synthetic change 3"),
+                            phone_change("another handoff", b"synthetic change 3",
+                                         handoff=uuid.UUID("00000000-0000-4000-8000-0000000000c3"))],
 })

@@ -35,10 +35,12 @@ public static class SyncPaths
         [Version + "/phone-move/complete"] = 384 * 1024,
         [Version + "/recovery"] = 384 * 1024,
         [Version + "/phone-manifest/kit"] = 384 * 1024,
+        [Version + "/handoff"] = 96 * 1024,
+        [Version + "/handoff/change"] = 384 * 1024,
     };
 
     private static readonly string[] RecoveryReads =
-        [Version + "/phone-manifest", Version + "/phone-manifest/chain", Version + "/recovery", Version + "/notices"];
+        [Version + "/phone-manifest", Version + "/phone-manifest/chain", Version + "/recovery", Version + "/notices", Version + "/handoff"];
 
     public static bool IsSync(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);
 
@@ -47,12 +49,16 @@ public static class SyncPaths
         string.Equals(path.Value?.TrimEnd('/'), Version + "/reset", StringComparison.OrdinalIgnoreCase)
         || string.Equals(path.Value?.TrimEnd('/'), Version + "/deletion", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>What a recovery device may do: read the manifest, its chain, the recovery seal and notices, and ask for or cancel the recovery.</summary>
+    /// <summary>
+    /// What a recovery device may do: read the manifest, its chain, the recovery seal, notices and keys handed to it, ask
+    /// for or cancel the recovery, and send the change that makes it the phone when the pinned phone handed it the keys.
+    /// </summary>
     public static bool IsRecoveryAllowed(HttpRequest request) =>
         request.Path.Value?.TrimEnd('/') is { } path
         && (HttpMethods.IsGet(request.Method) ? RecoveryReads.Contains(path, StringComparer.OrdinalIgnoreCase)
-            : (HttpMethods.IsPost(request.Method) || HttpMethods.IsDelete(request.Method))
-                && string.Equals(path, Version + "/recovery", StringComparison.OrdinalIgnoreCase));
+            : ((HttpMethods.IsPost(request.Method) || HttpMethods.IsDelete(request.Method))
+                && string.Equals(path, Version + "/recovery", StringComparison.OrdinalIgnoreCase))
+            || (HttpMethods.IsPost(request.Method) && string.Equals(path, Version + "/handoff/change", StringComparison.OrdinalIgnoreCase)));
 
     public static bool IsEnrollment(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && string.Equals(request.Path.Value?.TrimEnd('/'), Enrollment, StringComparison.OrdinalIgnoreCase);

@@ -79,7 +79,9 @@ public sealed class PhoneRecoveries(
         }
 
         var (manifest, reason) = Verify(request, head.Pin, deviceId, now);
-        reason ??= anchors.RecoveryBlockedUntil(userId, now) is not null ? "blocked" : null;
+
+        // The phone's 7-day block does not hold while a new kit made without the code waits: the owner's kit stops it.
+        reason ??= anchors.RecoveryBlockedUntil(userId, now) is not null && anchors.KitRenewalOf(userId) is null ? "blocked" : null;
         reason ??= await ProvesCodeAsync(context, request, head.Pin.KeyEpoch, userId, cancellationToken) ? null : "code";
         reason ??= PhoneMoveSeals.Rows(userId, manifest!, request.Seals, request.Recovery) is null ? "seals" : null;
         if (reason is not null)
@@ -102,8 +104,16 @@ public sealed class PhoneRecoveries(
             UserId = userId, DeviceId = deviceId, ManifestHash = hash, Request = stored, RequestedAt = now,
         });
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.RecoveryRequested, now, deviceId: deviceId));
+
+        // A recovery with the current code cancels a new kit made without it.
+        var kitCancelled = await PendingKitRenewals.CancelInAsync(context, anchors, userId, now, cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        if (kitCancelled)
+        {
+            anchors.EndKitRenewal(userId);
+        }
+
         return new RecoveryResult(RecoveryOutcome.Waiting, now + Wait);
     }
 

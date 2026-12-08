@@ -37,4 +37,20 @@ enum RecoveryVerifier {
         }
         return Data(HMAC<SHA256>.authenticationCode(for: message, using: verifier))
     }
+
+    /// The owner's proof of the code for a move to a new phone, bound to the handoff and its change 3:
+    /// `HMAC-SHA256(key = verifier, canon("VS1", "phone-change-proof", 2, user_id, recovery_id, handoff_id, SHA-256(change 3)))`.
+    static func phoneChangeProof(code: Data, userId: UUID, recoveryId: UUID, handoffId: UUID, manifest: Data) throws -> Data {
+        let verifier = SymmetricKey(data: try derive(code: code, userId: userId, recoveryId: recoveryId))
+        let message = try CanonWriter.encode { writer in
+            try writer.add(VS1.name)
+            try writer.add(VS1.phoneChangeProofLabel)
+            try writer.add(PhoneManifest.version)
+            try writer.add(userId)
+            try writer.add(recoveryId)
+            try writer.add(handoffId)
+            try writer.add(Data(SHA256.hash(data: manifest)))
+        }
+        return Data(HMAC<SHA256>.authenticationCode(for: message, using: verifier))
+    }
 }

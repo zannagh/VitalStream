@@ -77,20 +77,7 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
         }
 
         context.PhoneKeySeals.AddRange(rows);
-        foreach (var device in await context.Devices.Where(d => d.RevokedAt == null).ToListAsync(cancellationToken))
-        {
-            if (device.Id == due.DeviceId)
-            {
-                // Recorded outside Postgres before the commit, as at pairing: from now on it is the phone.
-                grants.Grant(device.Id, userId, device.PublicKey);
-                device.ExpiresAt = now + DevicePolicy.CredentialLifetime;
-            }
-            else
-            {
-                grants.Withdraw(device.Id, userId);
-                device.RevokedAt = now;
-            }
-        }
+        await OnlyPhone.MakeAsync(context, grants, userId, due.DeviceId, now, cancellationToken);
 
         await context.PhoneRecoveries.ExecuteDeleteAsync(cancellationToken);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.RecoveryDone, now, deviceId: due.DeviceId));

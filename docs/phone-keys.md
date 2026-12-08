@@ -484,11 +484,10 @@ the notice `RecoveryRequested`, which the web and the old phone see.
 of the whole stored request (change 4, proof, seals, new recovery seal and verifier), the recovery device and the time,
 so the database alone can neither shorten the wait nor change what is carried out. It is stopped by:
 
-- **the pinned phone**: `DELETE /sync/v1/recovery` cancels it, and then no recovery may start for **seven days**; and
-  `POST /sync/v1/recovery/code` `{recoveryId, sealed, verifier}` gives the account a new recovery code (a new seal of RK
-  and its verifier for the current key epoch) at any time, a freeze included. That kills a leaked code and every proof
-  made with it, a waiting recovery's too (`RecoveryCodeChanged`, written only when a seal was replaced). The rotation takes
-  the account's lock, and carrying out a recovery checks the proof under the same lock, so a committed rotation wins;
+- **the pinned phone**: `DELETE /sync/v1/recovery` cancels it, and then no recovery may start for **seven days** (unless a
+  new kit made without the code waits: below). A new recovery code comes only with a new kit, under its rules (with the
+  current code at once, without it after 24 hours, never while frozen); the separate code rotation of earlier versions is
+  gone, because the phone alone could replace the code at once, even while frozen, and then pass any proof with it;
 - **the recovery device that asked**, withdrawing its own request (`DELETE /sync/v1/recovery`), with no block;
 - **the owner on the web** after a passkey sign-in at most ten minutes old: `DELETE /account/recovery` cancels it, and
   `DELETE /account/recovery-device` unpairs the recovery device and cancels what it asked (both on the "Freeze the phone
@@ -508,6 +507,36 @@ so the database alone can neither shorten the wait nor change what is carried ou
   - **The phone is lost:** the owner replaces the passkey (below): adds a new one, removes the stolen one, and then
     removes the stranger's recovery device on the "Freeze the phone keys" page. A web session ends at most 12 hours after
     its sign-in (60 minutes idle), so the attacker is out once the stolen passkey no longer signs in.
+
+**A new phone** (the old one still works). The new phone signs in with a passkey and becomes the account's recovery device
+(as above: restricted rights, one at a time, a week). It shows a QR code with its device id, its new upload public key, a
+one-time X25519 key and a secret. The old phone scans it and shows the new phone's device name and a fingerprint of that
+upload key, which the owner compares on both phones; it takes the target only from the QR code, never from the server.
+After Face ID it seals RK, the identity key, its upload key and the history keys to the one-time key, bound to the secret,
+and signs the handoff with its upload key: `canon("VS1", "phone-handoff", 2, account, handoff id, new device id, new
+upload key, SHA-256(canon(enc, ciphertext)), atMs)`, within five minutes of the server's clock (vector
+`vs1/phone-handoff.json`). `POST /sync/v1/handoff` `{handoffId, toDeviceId, toUploadKey, enc, ciphertext, atMs,
+signature}` from the pinned phone keeps it for that recovery device for 15 minutes, in memory, the newest replacing the
+one before (403 from any other device, for a device that is not the account's recovery device, or without a valid
+signature; the notice `PhoneKeysHandedOver`, so the web sees it). `GET /sync/v1/handoff` gives `{handoffId, enc,
+ciphertext}` to that device only; the server opens nothing.
+
+The new phone makes new keys and signs a change 3 naming itself as the only phone with the upload key from its QR code,
+cross-signed by the old identity key and co-signed with the old upload key it was handed. **The owner confirms the
+change with the recovery kit:** the new phone asks for the current code and both numbers, opens nothing with them, and
+sends a proof of its own kind, bound to the handoff: `HMAC-SHA256(key = verifier, canon("VS1", "phone-change-proof", 2,
+account, recovery id, handoff id, SHA-256(change 3)))` with the verifier derived from the code (vector
+`vs1/recovery-verifier.json`, `phone_change_proofs`); a recovery's proof never passes for it. A stolen phone with
+its passcode and a stolen passkey are not enough. `POST /sync/v1/handoff/change` `{handoffId, manifest, proof, seals,
+recovery}` from the new phone takes the change through the manifest intake (not while frozen; the shared verifier checks
+the co-signature against the pinned upload key, `BadCoSignature` otherwise). Under the account's lock it is refused,
+storing nothing, unless the handoff named is the one waiting for this device (`no_handoff`; a change made for an earlier
+handoff is not taken with a later one), no new kit waits (`kit_pending`), the change is co-signed and names only that device (`not_cosigned`) with the
+handed upload key (`not_handed_phone`), no recovery waits (`recovery_waiting`), the proof matches the verifier of the
+current key epoch (`code`), and the seals fit a new key epoch (`seals`). Only then, in the same transaction, are the seals
+stored, the recovery seals of earlier epochs deleted, the new device made the phone and every other device unpaired,
+with the notice `PhoneReplaced`; the handoff ends once that has committed. The new phone then shows its new kit. The old phone archives its slot
+once it sees the change (the phone screens, 10c). Every device asks the owner to confirm such a change 3.
 
 **Passkeys.** The Security page's "Passkeys" lists the account's working passkeys (`GET /account/passkeys`: when each was
 added and the start of its credential id). Adding one (`POST /account/passkeys/start`, then `POST /account/passkeys`; its
@@ -575,10 +604,29 @@ Make a new one" asks for Face ID, opens every key of the current epoch (`PhoneRo
 with a new identity key, new group keys, a new RK and a new recovery code; the phone stays the same
 (`PhoneKitRenewal`). The owner writes down the new kit (code, words, and the new key epoch and counter) and types two
 groups back; then the phone signs the change 4 and sends it with the new epoch's seals and recovery seal to
-`POST /sync/v1/phone-manifest/kit`. The server takes it in one transaction of the manifest intake, with its rules (only
-from the pinned phone, refused while frozen), checks that the seals fit the new manifest and start a new key epoch
-(`409 {"reason":"seals"}` otherwise; nothing is stored), deletes the recovery seals of earlier epochs, so the lost
-kit's code opens nothing the server keeps (backups aside), and writes the notice `RecoveryKitRenewed`. **A waiting recovery goes first:** while one waits, a new kit is refused (`409 {"reason":"recovery_waiting"}`); the
+`POST /sync/v1/phone-manifest/kit`.
+
+- **With the current code** (the kit was seen, not lost): the request carries the owner's proof of it over the change 4,
+  the same proof as a recovery's. The server takes it at once, in one transaction of the manifest intake, with its rules
+  (only from the pinned phone, refused while frozen), checks the proof against the verifier of the epoch it leaves
+  (`409 {"reason":"code"}`) and that the seals fit a new key epoch (`seals`), deletes the recovery seals of earlier
+  epochs, so the old kit's code opens nothing the server keeps (backups aside), and writes `RecoveryKitRenewed`.
+- **Without it** (the kit is really lost): the change waits **24 hours** (`202 {"dueAt"}`), stored like a waiting
+  recovery (`phone_kit_renewals`, its hash and time in the anchor), announced on the web and the phone
+  (`KitRenewalRequested`). Otherwise a thief with the phone, its passcode and a passkey could make a kit of their own and
+  then move the keys with it. Meanwhile the old recovery seals stay valid, a move to a new phone is refused
+  (`kit_pending`), a recovery started with the old code cancels it (`KitRenewalCancelled`), and the pinned phone can
+  cancel it (`DELETE /sync/v1/phone-manifest/kit`; `GET` there tells the phone what waits). Once due, the recovery
+  worker takes it through the manifest intake under the account's lock, with its rules; a request that no longer fits
+  is dropped with `KitRenewalStale`. While it waits, the phone signs nothing else (credential approvals stop with
+  `newKitWaiting`). A recovery with the old code is allowed even within the seven days after the phone cancelled one, so
+  the owner's kit can always stop a new kit someone else asked for.
+
+  **If the phone may be stolen** (a `KitRenewalRequested` the owner did not ask for): freeze the phone keys on the web
+  (a fresh passkey sign-in), which stops the new kit being carried out, then recover with the kit on another phone,
+  which cancels it and moves the keys there after its own wait.
+
+**A waiting recovery goes first:** while one waits, a new kit is refused (`409 {"reason":"recovery_waiting"}`); the
 owner cancels it on the phone (the new-kit screen offers this; it also blocks new recoveries for a week), then makes the
 new kit. The check runs under the account's lock, so a new kit never ends a recovery. A change of keys never goes
 through the plain manifest upload: `POST /sync/v1/phone-manifest` refuses any new key epoch (`409 {"reason":"KeyEpoch"}`),
