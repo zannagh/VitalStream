@@ -27,25 +27,66 @@ final class PhoneKitRenewalTests {
         let prepared = try PhoneKitRenewal.prepared(pin, keys)
         #expect(prepared.kitKeyEpoch == pin.keyEpoch + 1 && prepared.kitCounter == pin.counter + 1)
 
-        server.refuse.withLock { $0 = true }
-        await #expect(throws: PhoneRecoveryRefusal.refused) {
-            try await self.finishSayingYes(renewal, prepared, slots, store)
-        }
-        #expect(try slots.update(FakeSyncServer.userId) { $0.unconfirmed }.isEmpty)
-        #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == oldRoot)
+        // Refused (409) or busy (503): the server stored nothing; the change and its pending keys are set aside.
+        server.reply.withLock { $0 = .refused }
+        await #expect(throws: PhoneRecoveryRefusal.refused) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        try expectOldKeys(slots, store, oldRoot)
+        server.reply.withLock { $0 = .busy }
+        await #expect(throws: APIError.self) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        try expectOldKeys(slots, store, oldRoot)
 
-        server.refuse.withLock { $0 = false }
+        server.reply.withLock { $0 = .taken }
         try await finishSayingYes(renewal, prepared, slots, store)
-        let sent = try #require(server.renewals.withLock { $0.first })
-        guard let body = try JSONSerialization.jsonObject(with: sent) as? [String: Any],
-              let text = body["manifest"] as? String, let manifest = Data(base64Encoded: text)
-        else {
-            Issue.record("no manifest sent")
-            return
-        }
+        let manifest = try #require(server.renewals.withLock { $0.first })
         let check = try PhoneManifestVerifier.verify(manifest, against: pin, now: FakeSyncServer.now)
         #expect(check.manifest.change == .rotationForCause)
         #expect(check.manifest.phones.map(\.phoneId) == [pin.phone.phoneId])
+        try expectNewKeys(slots, store, prepared, pin)
+    }
+
+    @Test func aLostReply_IsDecidedByTheHead_AlsoAfterARestart() async throws {
+        let (slots, store, pin, oldRoot) = try await moved()
+        let server = FakeKitServer()
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+
+        // Lost before the server, and the head names the old manifest: set aside.
+        server.reply.withLock { $0 = .lostBefore }
+        server.head.withLock { $0 = pin.manifestHash }
+        await #expect(throws: URLError.self) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        try expectOldKeys(slots, store, oldRoot)
+
+        // Taken with the answer lost, and no head either (offline): the change waits beside the old keys, which still work.
+        server.reply.withLock { $0 = .lostAfter }
+        server.headReachable.withLock { $0 = false }
+        await #expect(throws: URLError.self) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        #expect(try PhoneKeyChangeSettlement.waitingChange(FakeSyncServer.userId, slots) != nil)
+        #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == oldRoot)
+
+        // After a restart the head names the change: the pending keys become the phone's.
+        server.headReachable.withLock { $0 = true }
+        let restarted = PhoneRootKeyStore(folder: folder.url, sealer: .software(deviceKey))
+        let outcome = try await PhoneKeyChangeSettlement.settle(
+            userId: FakeSyncServer.userId, slots: slots, keyStore: restarted, device: server, now: FakeSyncServer.now)
+        #expect(outcome == .taken)
+        try expectNewKeys(slots, restarted, prepared, pin)
+    }
+
+    @Test func thePinnedPhoneCancelsAWaitingRecovery() async throws {
+        let server = FakeKitServer()
+        #expect(try await PhoneKitRenewal(device: server, userId: FakeSyncServer.userId).cancelWaitingRecovery())
+        #expect(server.cancels.withLock { $0 } == 1)
+    }
+
+    private func expectOldKeys(_ slots: FakeManifestSlots, _ store: PhoneRootKeyStore, _ oldRoot: SymmetricKey) throws {
+        #expect(try slots.update(FakeSyncServer.userId) { $0.unconfirmed }.isEmpty)
+        #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == oldRoot)
+        #expect(try !store.promotePending(userId: FakeSyncServer.userId))
+    }
+
+    private func expectNewKeys(
+        _ slots: FakeManifestSlots, _ store: PhoneRootKeyStore, _ prepared: PhoneKitRenewalPrepared, _ pin: PhoneManifestPin
+    ) throws {
         #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == prepared.plan.keys.rootKey)
         let confirmed = try slots.update(FakeSyncServer.userId) { slot -> PhoneManifestPin? in
             guard case .confirmed(let now) = slot.base, slot.unconfirmed.isEmpty else { return nil }

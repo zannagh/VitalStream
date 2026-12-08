@@ -1,22 +1,32 @@
+import CryptoKit
 import Foundation
 @testable import VitalStreamKit
 
-/// A server for a new kit: it records the change 4 it was sent, answers it with a receipt, or refuses it (409); and names
-/// `head` to the phone once set.
+/// A server for a new kit. `reply` decides what the upload does: taken and answered, refused (409), busy (503), lost
+/// before the server (no head), or taken with the answer lost (the head names it). `headReachable` false makes the head
+/// question fail too, as when the phone is offline.
 final class FakeKitServer: DeviceRequesting {
+    enum Reply {
+        case taken, refused, busy, lostBefore, lostAfter
+    }
+
+    let reply = Locked(Reply.taken)
+    let headReachable = Locked(true)
     let renewals = Locked([Data]())
-    let refuse = Locked(false)
     let head = Locked<Data?>(nil)
+    let cancels = Locked(0)
 
     func send(_ path: String, method: String, body: Data?) async throws -> Data {
         switch (path, method) {
         case ("sync/v1/phone-manifest/kit", "POST"):
-            if refuse.withLock({ $0 }) {
-                throw APIError.status(409)
-            }
-            renewals.withLock { $0.append(body ?? Data()) }
-            return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
+            return try upload(body ?? Data())
+        case ("sync/v1/recovery", "DELETE"):
+            cancels.withLock { $0 += 1 }
+            return Data()
         case ("sync/v1/phone-move/head", "GET"):
+            guard headReachable.withLock({ $0 }) else {
+                throw URLError(.notConnectedToInternet)
+            }
             guard let hash = head.withLock({ $0 }) else {
                 throw APIError.status(404)
             }
@@ -24,5 +34,34 @@ final class FakeKitServer: DeviceRequesting {
         default:
             throw APIError.status(403)
         }
+    }
+
+    private func upload(_ body: Data) throws -> Data {
+        let manifest = try Self.manifest(body)
+        switch reply.withLock({ $0 }) {
+        case .taken:
+            renewals.withLock { $0.append(manifest) }
+            head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
+            return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
+        case .refused:
+            throw APIError.status(409)
+        case .busy:
+            throw APIError.status(503)
+        case .lostBefore:
+            throw URLError(.networkConnectionLost)
+        case .lostAfter:
+            renewals.withLock { $0.append(manifest) }
+            head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
+            throw URLError(.networkConnectionLost)
+        }
+    }
+
+    static func manifest(_ body: Data) throws -> Data {
+        guard let object = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let text = object["manifest"] as? String, let manifest = Data(base64Encoded: text)
+        else {
+            throw VS1Error.malformedEncoding
+        }
+        return manifest
     }
 }

@@ -550,10 +550,20 @@ groups back; then the phone signs the change 4 and sends it with the new epoch's
 `POST /sync/v1/phone-manifest/kit`. The server takes it in one transaction of the manifest intake, with its rules (only
 from the pinned phone, refused while frozen), checks that the seals fit the new manifest and start a new key epoch
 (`409 {"reason":"seals"}` otherwise; nothing is stored), deletes the recovery seals of earlier epochs, so the lost
-kit's code opens nothing the server keeps (backups aside), and writes the notice `RecoveryKitRenewed`. A waiting
-recovery made with the old kit goes stale. The phone stores the new RK only once the server took the change: a refusal
-sets the change 4 aside and the old keys stay; after a lost reply, the server's head decides. Should the app stop
-between the server taking it and storing the new RK, the new kit recovers the keys. Data read with the old keys before
+kit's code opens nothing the server keeps (backups aside), and writes the notice `RecoveryKitRenewed`. **A waiting recovery goes first:** while one waits, a new kit is refused (`409 {"reason":"recovery_waiting"}`); the
+owner cancels it on the phone (the new-kit screen offers this; it also blocks new recoveries for a week), then makes the
+new kit. The check runs under the account's lock, so a new kit never ends a recovery. A change of keys never goes
+through the plain manifest upload: `POST /sync/v1/phone-manifest` refuses any new key epoch (`409 {"reason":"KeyEpoch"}`),
+so the server never trusts an identity key whose seals it does not hold; keys change only through the move, the
+recovery and the new-kit endpoint, each with its seals.
+
+On the phone, the new keys are stored as **pending**, beside the current ones, before the change is sent
+(`PhoneRootKeyStore.storePending`). Once the server took it they become the phone's keys and the change is confirmed.
+An answer that stored nothing (a refusal, busy, too many) sets the change and its pending keys aside. Without an answer
+only the server's head decides (`PhoneKeyChangeSettlement`): the head names the change, so the pending keys are
+promoted; it names another manifest, so the change is set aside; no answer, so the change waits with its pending keys
+while the current keys keep working. A waiting change of keys is never sent through the plain upload; the next new kit,
+the next credential approval and the app's settings check settle it first, after a restart too. Data read with the old keys before
 stays readable to whoever had them; new data is sealed to the new group keys.
 
 ## RK on the phone

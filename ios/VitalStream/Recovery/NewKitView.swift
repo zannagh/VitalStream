@@ -14,6 +14,7 @@ struct NewKitView: View {
     @State private var failure: String?
     @State private var isWorking = false
     @State private var isDone = false
+    @State private var mayCancelRecovery = false
 
     var body: some View {
         NavigationStack {
@@ -37,6 +38,14 @@ struct NewKitView: View {
                 }
                 if let failure {
                     Section { Text(failure).foregroundStyle(.red) }
+                }
+                if mayCancelRecovery {
+                    Section {
+                        Button("Cancel a waiting recovery", role: .destructive) { Task { await cancelRecovery() } }
+                            .disabled(isWorking)
+                    } footer: {
+                        Text("If someone started a recovery of this account, it goes before a new kit. Cancelling it here also stops new recoveries for a week.")
+                    }
                 }
             }
             .privacyCover()
@@ -91,6 +100,20 @@ struct NewKitView: View {
         }
     }
 
+    private func cancelRecovery() async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let cancelled = try await renewal.cancelWaitingRecovery()
+            mayCancelRecovery = false
+            failure = cancelled
+                ? "The waiting recovery was cancelled. Make the new kit again."
+                : "No recovery waits. The phone keys may be frozen: the web page says until when."
+        } catch {
+            failure = "The recovery could not be cancelled. Try again."
+        }
+    }
+
     private func answer() {
         guard let asked = question else { return }
         let yes = asked.answered(atMs: Int64(Date().timeIntervalSince1970 * 1000))
@@ -114,7 +137,8 @@ struct NewKitView: View {
             failure = "These groups do not match the new code. Check what you wrote down."
         } catch PhoneRecoveryRefusal.refused {
             self.prepared = nil
-            failure = "The server refused the new keys (are the phone keys frozen?). Nothing changed; the old kit still works."
+            mayCancelRecovery = true
+            failure = "The server refused the new keys: a recovery of this account waits (cancel it first), or the phone keys are frozen. Nothing changed; the old kit still works."
         } catch {
             failure = "The new kit was not sent. Try again; it is not sent twice."
         }

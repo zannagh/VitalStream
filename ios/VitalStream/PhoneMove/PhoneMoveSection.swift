@@ -70,6 +70,9 @@ struct PhoneMoveSection: View {
            (try? await flow.settleUnfinished(
                slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)) == true {
             isSettled = true
+            // A new kit whose answer was lost: the server's head decides it.
+            try? await AppServices.shared.pairing.kitRenewal(record: record)?.settleUnfinished(
+                slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             return
         }
         isAllowed = (try? await flow.isAllowed()) ?? false

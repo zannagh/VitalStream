@@ -5,9 +5,10 @@ import LocalAuthentication
 /// A lost recovery kit, on the phone that holds the keys (docs/phone-keys.md, a new kit): after Face ID, `prepare` opens
 /// every key of the current epoch and makes a change 4 with a new identity key, new group keys, a new RK and a new code
 /// (the phone stays the same). `finish` takes the owner's typed groups of the new code, signs the change 4 on the
-/// account's slot and sends it with the new seals; only once the server took it is the new RK stored here. A refusal
-/// (frozen, or the keys changed) sets the change 4 aside and keeps the old keys; after a lost reply the server's head
-/// decides.
+/// account's slot, stores the new keys as pending beside the current ones and sends the change with the new seals; once
+/// the server took it the pending keys become the phone's. An answer that stored nothing (a refusal, busy, too many) sets
+/// the change aside with its pending keys; without an answer the server's head decides (`PhoneKeyChangeSettlement`),
+/// now or after a restart. The change is never sent through the plain manifest upload.
 public struct PhoneKitRenewal: Sendable {
     static let path = "sync/v1/phone-manifest/kit"
     private let device: any DeviceRequesting
@@ -21,9 +22,10 @@ public struct PhoneKitRenewal: Sendable {
     /// `owner` is an evaluated Face ID context. Manifests still waiting for the server are sent first.
     public func prepare(slotFolder: URL, protectedDataAvailable: Bool, owner: LAContext) async throws -> PhoneKitRenewalPrepared {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        let pin = try await settledPin(slots, now: Date())
+        let keyStore = try PhoneRootKeyStore.secureEnclave(folder: slotFolder)
+        let pin = try await settledPin(slots, keyStore: keyStore, now: Date())
         let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
-        return try Self.prepared(pin, try PhoneRootKeyStore.secureEnclave(folder: slotFolder).allKeys(pin: pin, opener: opener))
+        return try Self.prepared(pin, try keyStore.allKeys(pin: pin, opener: opener))
     }
 
     /// Signs and sends the change 4 once the owner typed back the asked groups (numbered 1 to 8). The first manifest of a
@@ -53,25 +55,61 @@ public struct PhoneKitRenewal: Sendable {
         let plan = prepared.plan
         let signed = try PhoneManifestSigner.sign(
             plan.manifest, identityKey: plan.keys.identity, keyChange: prepared.keyChange, slots: slots, clock: clock)
+        // Before anything is sent: a restart from here on finds the new keys beside the old ones.
+        try keyStore.storePending(plan)
         let body = try JSONEncoder().encode(PhoneKitRenewalRequest(manifest: signed, seals: plan.seals, recovery: plan.recovery))
         do {
             _ = try await device.send(Self.path, method: "POST", body: body)
         } catch DeviceSessionError.conflict, APIError.status(409) {
-            // Nothing was stored: the change 4 is set aside, and the old keys stay this phone's keys.
-            try slots.update(plan.userId) { slot in
-                slot = PhoneManifestSlot(base: slot.base)
-            }
+            try PhoneKeyChangeSettlement.setAside(userId: plan.userId, slots: slots, keyStore: keyStore)
             throw PhoneRecoveryRefusal.refused
+        } catch let error as APIError where Self.answeredWithoutStoring(error) {
+            // The server answered (busy, too many, malformed): it stored nothing.
+            try PhoneKeyChangeSettlement.setAside(userId: plan.userId, slots: slots, keyStore: keyStore)
+            throw error
         } catch {
-            guard try await isHead(signed) else {
+            // No answer: the server's head decides; without one the change waits with its pending keys.
+            let outcome = try await PhoneKeyChangeSettlement.settle(
+                userId: plan.userId, slots: slots, keyStore: keyStore, device: device, now: clock.now)
+            guard outcome == .taken else {
                 throw error
             }
+            return
         }
-        try keyStore.store(plan)
+        try keyStore.promotePending(userId: plan.userId)
         try PhoneManifestSigner.confirm(signed, userId: plan.userId, slots: slots, now: clock.now)
     }
 
-    private func settledPin(_ slots: any PhoneManifestSlots, now: Date) async throws -> PhoneManifestPin {
+    /// After a restart or a lost reply: settles a new kit's change that waits (`PhoneKeyChangeSettlement`).
+    public func settleUnfinished(slotFolder: URL, protectedDataAvailable: Bool) async throws {
+        let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        _ = try await PhoneKeyChangeSettlement.settle(
+            userId: userId, slots: slots, keyStore: try .secureEnclave(folder: slotFolder), device: device, now: Date())
+    }
+
+    /// Cancels a recovery that waits for this account, from the pinned phone; no new recovery may then start for a week.
+    /// A waiting recovery goes before a new kit, so the owner cancels it first. False when none waits.
+    public func cancelWaitingRecovery() async throws -> Bool {
+        do {
+            _ = try await device.send(PhoneRecoveryFlow.path, method: "DELETE", body: nil)
+            return true
+        } catch APIError.status(404) {
+            return false
+        }
+    }
+
+    private static func answeredWithoutStoring(_ error: APIError) -> Bool {
+        switch error {
+        case .retryLater: true
+        case .status(let code): code != 401
+        default: false
+        }
+    }
+
+    private func settledPin(
+        _ slots: any PhoneManifestSlots, keyStore: PhoneRootKeyStore, now: Date
+    ) async throws -> PhoneManifestPin {
+        _ = try await PhoneKeyChangeSettlement.settle(userId: userId, slots: slots, keyStore: keyStore, device: device, now: now)
         let waiting = try PhoneManifestOutbox.waiting(userId: userId, slots: slots, now: now)
         if let last = waiting.last {
             _ = try await device.send(
@@ -84,17 +122,5 @@ public struct PhoneKitRenewal: Sendable {
             }
             return pin
         }
-    }
-
-    /// Whether the server names `signed` as the account's newest manifest for this phone. 404: not.
-    private func isHead(_ signed: Data) async throws -> Bool {
-        let data: Data
-        do {
-            data = try await device.send("sync/v1/phone-move/head", method: "GET", body: nil)
-        } catch APIError.status(404) {
-            return false
-        }
-        let head = try JSONDecoder().decode(PhoneManifestReceiptAnswer.self, from: data)
-        return head.hash.map { ConstantTime.equals($0, Data(SHA256.hash(data: signed))) } ?? false
     }
 }
