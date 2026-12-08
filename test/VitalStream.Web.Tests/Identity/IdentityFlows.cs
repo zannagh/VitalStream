@@ -28,10 +28,16 @@ internal static class IdentityFlows
         return userId;
     }
 
-    /// <summary>A browser holding a fresh session of <paramref name="userId"/>, as a sign-in would leave it.</summary>
-    public static async Task<Browser> SignedInAsync(IdentityHost host, Guid userId)
+    /// <summary>
+    /// A browser holding a fresh session of <paramref name="userId"/>, as a sign-in would leave it: a passkey sign-in (of a
+    /// passkey the test does not hold) unless <paramref name="method"/> says otherwise.
+    /// </summary>
+    public static async Task<Browser> SignedInAsync(IdentityHost host, Guid userId, SignInMethod method = SignInMethod.Passkey)
     {
-        var issued = new SessionStore(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(), host.Factory.Services.GetRequiredService<ManifestAnchors>(), host.Clock).Create(userId);
+        var store = new SessionStore(
+            host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(),
+            host.Factory.Services.GetRequiredService<ManifestAnchors>(), host.Clock);
+        var issued = store.Create(userId, method, method == SignInMethod.Passkey ? Guid.NewGuid() : null);
         await using var context = host.Contexts.For(userId);
         context.Sessions.Add(issued.Session);
         await context.SaveChangesAsync();

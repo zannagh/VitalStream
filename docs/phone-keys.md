@@ -77,7 +77,7 @@ not of small order. No signing key and no sealing key may appear twice.
 | 0 | Same IK and key epoch | nobody |
 | 1 | First manifest; key epoch 1, counter 1 | first use |
 | 2 | Handover from server keys | always the owner |
-| 3 | Routine change of all keys | nobody when the pinned phone co-signed it, the owner is told; otherwise the owner |
+| 3 | Routine change of all keys | nobody when the pinned phone co-signed it and it keeps that phone, the owner is told; otherwise the owner |
 | 4 | Change because a key may have leaked, or recovery | the owner |
 | 5 | Time correction: same content, earlier time | the owner |
 
@@ -94,11 +94,13 @@ Both languages check in this order and give the same reason for a refusal:
 4. IK signature, then the old IK's signature.
 5. The rules below.
 6. For change 3 against a pin: a co-signature must be the pinned phone's upload key's (`bad_cosignature`); without one,
-   the owner must confirm.
+   or when the change names another phone (a move to a new phone), the owner must confirm.
 
 **Change 3 needs the current phone or the owner.** A change 3 brings new phone keys, and the phone's id may stay, so
 neither the id nor the new keys say the current phone agreed. Only the pinned phone's upload key can say that, by
-co-signing. Without it, every device asks the owner, as for a change for cause.
+co-signing. Without it, every device asks the owner, as for a change for cause. **A change 3 to another phone always
+needs the owner**, co-signed or not: the old phone's agreement alone could come from a stolen phone whose passcode is
+known (vector `vs1/phone-manifest.json`, "rotation that names another phone, co-signed by the pinned phone").
 
 **Against a pin.** The identical manifest is accepted again. Otherwise the counter must be exactly one higher, field 8
 must be the pin's hash, and time must not go back. With change 0 the IK and key epoch stay. With changes 3 and 4 the pinned
@@ -516,14 +518,20 @@ removed (409).
 
 - **While the keys are on the phone, the phone decides.** The web cannot remove passkeys (`403 {"reason":"phone"}`), so a
   stolen passkey cannot remove the owner's. The pinned phone lists them (`GET /sync/v1/passkeys`) and removes any but the
-  last one (`DELETE /sync/v1/passkeys/{id}`), after Face ID in the app (Settings, Passkeys); any other device gets 403.
+  last one (`POST /sync/v1/passkeys/{id}/removal` `{atMs, signature}`), after Face ID in the app (Settings, Passkeys);
+  any other device gets 403. The removal carries an Ed25519 signature of the pinned phone's upload key (which Face ID
+  opens) over `canon("VS1", "passkey-removal", 2, account, passkey, atMs)`, signed within five minutes of the server's
+  clock (vector `vs1/passkey-removal.json`), so a copied device token alone removes nothing.
   A thief who adds a passkey is shown on the phone, which removes it.
 - **While the server holds the keys, whoever acts first wins.** A stolen passkey can add its own and remove the owner's,
   and the owner hears of it only from the notice. This stays so for server-keyed accounts; moving the keys to the phone
   is the protection.
 
 A removal is recorded in the anchor file before the row is deleted, so the removed passkey signs nobody in even if its
-row comes back from a backup or a database writer; every session it signed in ends at once, with its unlocked keys. The
+row comes back from a backup or a database writer; every session it signed in ends at once, with its unlocked keys,
+and a session row of it put back later resumes nothing. At the move to phone keys every session that records no passkey
+(Apple sign-ins, and sessions from before sessions recorded it) ends, so that on a phone-keyed account every session can
+be ended by removing its passkey. The
 anchor forgets a removal 400 days after it once the row is gone from the database: a restore of a backup older than that
 could bring the passkey back. Should the removal fail after the anchor recorded it, the notice is written on its own.
 Every change writes the notice `PasskeyAdded` or `PasskeyRemoved`. The phone shows these, and the recovery and kit

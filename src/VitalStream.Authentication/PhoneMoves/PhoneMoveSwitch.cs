@@ -135,6 +135,10 @@ public sealed class PhoneMoveSwitch(
         user.WrappedIdentityKey = null;
         await context.SaveChangesAsync(cancellationToken);
         await context.KeyWraps.ExecuteDeleteAsync(cancellationToken);
+
+        // Sessions that record no passkey (Apple sign-ins, and those from before sessions recorded it) end here: on a
+        // phone-keyed account a removed passkey must end every session it signed in.
+        await context.Sessions.Where(s => s.PasskeyId == null).ExecuteDeleteAsync(cancellationToken);
         await PhoneMovePause.PauseClientsAsync(context, now, cancellationToken);
         await context.GroupKeys.ExecuteUpdateAsync(
             u => u.SetProperty(g => g.WrappedPrivateKey, Array.Empty<byte>()),

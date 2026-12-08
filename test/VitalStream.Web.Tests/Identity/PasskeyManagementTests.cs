@@ -10,6 +10,8 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.PhoneKeys;
 
 namespace VitalStream.Web.Tests.Identity;
 
@@ -43,9 +45,11 @@ public sealed class PasskeyManagementTests
         Assert.Equal(2, (await ListAsync(browser)).Count);
 
         Passkey removed;
+        Session firstSession;
         await using (var context = host.Contexts.For(userId))
         {
             removed = await context.Passkeys.AsNoTracking().SingleAsync(p => p.Id == firstId);
+            firstSession = await context.Sessions.AsNoTracking().SingleAsync(s => s.PasskeyId == firstId);
         }
 
         // The session the first passkey signed in ends with it.
@@ -60,8 +64,12 @@ public sealed class PasskeyManagementTests
             Assert.Contains(NoticeKind.PasskeyAdded, kinds);
             Assert.Contains(NoticeKind.PasskeyRemoved, kinds);
             context.Passkeys.Add(removed);
+            context.Sessions.Add(firstSession);
             await context.SaveChangesAsync();
         }
+
+        // Its session, put back as from a backup, resumes nothing.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/account/passkeys")).StatusCode);
 
         using var other = host.NewBrowser();
         using (var refused = await PasskeyFlows.LoginAsync(other, first))
@@ -79,7 +87,7 @@ public sealed class PasskeyManagementTests
         await using var host = IdentityHost.Start();
         using var authenticator = new SoftwareAuthenticator();
         var userId = await PasskeyFlows.SeedAccountAsync(host, authenticator);
-        using (var notByPasskey = await IdentityFlows.SignedInAsync(host, userId))
+        using (var notByPasskey = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple))
         {
             Assert.Equal(HttpStatusCode.Forbidden, (await notByPasskey.PostAsync("/account/passkeys/start")).StatusCode);
         }
@@ -98,7 +106,16 @@ public sealed class PasskeyManagementTests
     public async Task WhileThePhoneHoldsTheKeys_OnlyThePhoneRemovesPasskeys_AndEndsTheirSessions()
     {
         await using var host = IdentityHost.Start();
-        var moved = await Devices.CredentialGrantFlows.MovedWithClientsAsync(host);
+        Browser? apple = null;
+        var moved = await Devices.CredentialGrantFlows.MovedWithClientsAsync(host, async (userId, _, _) => apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple));
+
+        // The move ended the session that recorded no passkey; the passkey one goes on.
+        using (apple)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await apple!.GetAsync("/account/passkeys")).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await moved.Browser.GetAsync("/account/passkeys")).StatusCode);
         using var mine = new SoftwareAuthenticator();
         using var stolen = new SoftwareAuthenticator();
         await PasskeyFlows.AddPasskeyAsync(host, moved.UserId, mine, tagged: true);
@@ -122,16 +139,22 @@ public sealed class PasskeyManagementTests
             Assert.Contains(stolenId, ids);
         }
 
-        Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, $"/sync/v1/passkeys/{stolenId}")).StatusCode);
+        // A copied device token alone removes nothing: the removal carries the pinned upload key's signature.
+        using (var unsigned = await moved.Phone.SendAsync(HttpMethod.Post, $"/sync/v1/passkeys/{stolenId}/removal", body: new { atMs = 0L, signature = new byte[64] }))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, unsigned.StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await RemoveFromPhoneAsync(host, moved, stolenId)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await thief.GetAsync("/account/passkeys")).StatusCode);
         await using var context = host.Contexts.For(moved.UserId);
         Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.PasskeyRemoved && n.DeviceId == moved.Phone.DeviceId));
         foreach (var id in (await context.Passkeys.Select(p => p.Id).ToListAsync()).Where(id => id != mineId))
         {
-            Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Delete, $"/sync/v1/passkeys/{id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await RemoveFromPhoneAsync(host, moved, id)).StatusCode);
         }
 
-        Assert.Equal(HttpStatusCode.Conflict, (await moved.Phone.SendAsync(HttpMethod.Delete, $"/sync/v1/passkeys/{mineId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await RemoveFromPhoneAsync(host, moved, mineId)).StatusCode);
     }
 
     [PostgresFact]
@@ -149,6 +172,14 @@ public sealed class PasskeyManagementTests
         anchors.RemovePasskey(userId, Guid.NewGuid(), now, [kept]);
         Assert.False(anchors.IsPasskeyRemoved(userId, gone));
         Assert.True(anchors.IsPasskeyRemoved(userId, kept));
+    }
+
+    private static Task<HttpResponseMessage> RemoveFromPhoneAsync(IdentityHost host, Devices.MovedWithClients moved, Guid passkeyId)
+    {
+        var atMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        using var upload = SigningKeys.FromSeed(moved.Change2.UploadSeed);
+        var signature = SigningKeys.Algorithm.Sign(upload, PasskeyRemovalSignature.Message(moved.UserId, passkeyId, atMs));
+        return moved.Phone.SendAsync(HttpMethod.Post, $"/sync/v1/passkeys/{passkeyId}/removal", body: new { atMs, signature });
     }
 
     private static async Task<Guid> IdOfAsync(IdentityHost host, Guid userId, SoftwareAuthenticator authenticator)
