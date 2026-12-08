@@ -82,6 +82,9 @@ public static class Vs1Suite
     /// <summary>The label of the pinned phone's signed removal of a passkey.</summary>
     public const string PasskeyRemovalLabel = "passkey-removal";
 
+    /// <summary>The label of the pinned phone's signed handoff of its keys to a new phone.</summary>
+    public const string PhoneHandoffLabel = "phone-handoff";
+
     /// <summary>Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.</summary>
     public const string KeyHandoffLabel = "key-handoff";
 

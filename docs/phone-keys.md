@@ -510,20 +510,33 @@ so the database alone can neither shorten the wait nor change what is carried ou
     its sign-in (60 minutes idle), so the attacker is out once the stolen passkey no longer signs in.
 
 **A new phone** (the old one still works). The new phone signs in with a passkey and becomes the account's recovery device
-(as above: restricted rights, one at a time, a week). It shows a QR code with a one-time X25519 key and a secret; the old
-phone scans it, asks for Face ID and seals RK, the identity key and the history keys to that key, bound to the secret.
-`POST /sync/v1/handoff` `{toDeviceId, enc, ciphertext}` from the pinned phone keeps the sealed keys for that recovery
-device for 15 minutes, in memory (403 from any other device, or for a device that is not the account's recovery device;
-the notice `PhoneKeysHandedOver`, so the web sees it). `GET /sync/v1/handoff` gives them to that device only; the server
-opens nothing. The new phone makes new keys and signs a change 3 naming itself as the only phone, cross-signed by the
-old identity key and co-signed by the old phone's upload key, which is the old phone's agreement.
-`POST /sync/v1/handoff/change` `{manifest, seals, recovery}` from the new phone takes it through the manifest intake
-(not while frozen) only when a handoff waits for it (`no_handoff`), the change is co-signed and names only that device
-(`not_cosigned`; the shared verifier checks the co-signature against the pinned upload key), no recovery waits
-(`recovery_waiting`), and the seals fit a new key epoch (`seals`). In the same transaction the seals are stored, the
-recovery seals of earlier epochs deleted, the new device made the phone and every other device unpaired, with the notice
-`PhoneReplaced`. Every device asks the owner to confirm such a change 3, co-signed or not. The phone's screens for this
-come next.
+(as above: restricted rights, one at a time, a week). It shows a QR code with its device id, its new upload public key, a
+one-time X25519 key and a secret. The old phone scans it and shows the new phone's device name and a fingerprint of that
+upload key, which the owner compares on both phones; it takes the target only from the QR code, never from the server.
+After Face ID it seals RK, the identity key, its upload key and the history keys to the one-time key, bound to the secret,
+and signs the handoff with its upload key: `canon("VS1", "phone-handoff", 2, account, handoff id, new device id, new
+upload key, SHA-256(canon(enc, ciphertext)), atMs)`, within five minutes of the server's clock (vector
+`vs1/phone-handoff.json`). `POST /sync/v1/handoff` `{handoffId, toDeviceId, toUploadKey, enc, ciphertext, atMs,
+signature}` from the pinned phone keeps it for that recovery device for 15 minutes, in memory, the newest replacing the
+one before (403 from any other device, for a device that is not the account's recovery device, or without a valid
+signature; the notice `PhoneKeysHandedOver`, so the web sees it). `GET /sync/v1/handoff` gives `{handoffId, enc,
+ciphertext}` to that device only; the server opens nothing.
+
+The new phone makes new keys and signs a change 3 naming itself as the only phone with the upload key from its QR code,
+cross-signed by the old identity key and co-signed with the old upload key it was handed. **The owner confirms the
+change with the recovery kit:** the new phone asks for the current code and both numbers, opens nothing with them, and
+sends the same proof as a recovery, `HMAC-SHA256(key = verifier, canon("VS1", "recovery-proof", 2, account, recovery id,
+SHA-256(change 3)))` with the verifier derived from the code (vector `vs1/recovery-verifier.json`). A stolen phone with
+its passcode and a stolen passkey are not enough. `POST /sync/v1/handoff/change` `{handoffId, manifest, proof, seals,
+recovery}` from the new phone takes the change through the manifest intake (not while frozen; the shared verifier checks
+the co-signature against the pinned upload key, `BadCoSignature` otherwise). Under the account's lock it is refused,
+storing nothing, unless the handoff named is the one waiting for this device (`no_handoff`; a change made for an earlier
+handoff is not taken with a later one), the change is co-signed and names only that device (`not_cosigned`) with the
+handed upload key (`not_handed_phone`), no recovery waits (`recovery_waiting`), the proof matches the verifier of the
+current key epoch (`code`), and the seals fit a new key epoch (`seals`). Only then, in the same transaction, are the seals
+stored, the recovery seals of earlier epochs deleted, the handoff ended, the new device made the phone and every other
+device unpaired, with the notice `PhoneReplaced`. The new phone then shows its new kit. The old phone archives its slot
+once it sees the change (the phone screens, 10c). Every device asks the owner to confirm such a change 3.
 
 **Passkeys.** The Security page's "Passkeys" lists the account's working passkeys (`GET /account/passkeys`: when each was
 added and the start of its credential id). Adding one (`POST /account/passkeys/start`, then `POST /account/passkeys`; its

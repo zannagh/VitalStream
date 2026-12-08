@@ -14,11 +14,13 @@ public sealed class PhoneHandoffs(TimeProvider time)
     private readonly Lock gate = new();
     private readonly Dictionary<Guid, PhoneHandoff> handoffs = [];
 
-    public void Put(Guid userId, Guid toDeviceId, byte[] enc, byte[] ciphertext)
+    public void Put(Guid userId, PhoneHandoffUpload upload)
     {
+        ArgumentNullException.ThrowIfNull(upload);
         lock (gate)
         {
-            handoffs[userId] = new PhoneHandoff(toDeviceId, enc, ciphertext, time.GetUtcNow() + Lifetime);
+            handoffs[userId] = new PhoneHandoff(
+                upload.HandoffId, upload.ToDeviceId, upload.ToUploadKey!, upload.Enc!, upload.Ciphertext!, time.GetUtcNow() + Lifetime);
         }
     }
 
@@ -33,11 +35,15 @@ public sealed class PhoneHandoffs(TimeProvider time)
         }
     }
 
-    public void End(Guid userId)
+    /// <summary>Ends <paramref name="handoffId"/>; a newer handoff of the account stays.</summary>
+    public void End(Guid userId, Guid handoffId)
     {
         lock (gate)
         {
-            handoffs.Remove(userId);
+            if (handoffs.TryGetValue(userId, out var handoff) && handoff.HandoffId == handoffId)
+            {
+                handoffs.Remove(userId);
+            }
         }
     }
 
