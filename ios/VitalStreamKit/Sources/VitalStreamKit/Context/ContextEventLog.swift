@@ -5,6 +5,8 @@ import Foundation
 public protocol ContextEventLog: Sendable {
     /// Records an event and gives it its sequence number.
     func record(_ event: ContextEvent)
+    /// Records events in their order, written at once (a workout route's points come by the thousand).
+    func record(contentsOf events: [ContextEvent])
     /// At most `limit` events with a sequence above `anchor`, oldest first.
     func events(of type: String, after anchor: Int64, limit: Int) -> [ContextEvent]
     /// Forgets the events already acknowledged (sequence up to `sequence`) of one type.
@@ -14,6 +16,12 @@ public protocol ContextEventLog: Sendable {
 }
 
 extension ContextEventLog {
+    public func record(contentsOf events: [ContextEvent]) {
+        for event in events {
+            record(event)
+        }
+    }
+
     /// Erases the log unless the account allows context data. Asked again on the thread that records, after an "off"
     /// was stored elsewhere: an event that passed its check just before may have been saved after the first erase.
     public func wipeUnlessAllowed(_ accountAllows: Bool) {

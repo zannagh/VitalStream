@@ -22,6 +22,11 @@ enum SeriesIDs {
         derive(end ? "workoutEnd" : "workoutStart", series, index: nil)
     }
 
+    /// The context event of a workout route's fix at `index`, as `workoutMark`: the same on every sync.
+    static func workoutRoutePoint(of series: UUID, index: Int) -> UUID {
+        derive("routePoint", series, index: index)
+    }
+
     private static func derive(_ label: String, _ series: UUID, index: Int?) -> UUID {
         var message = Data("VS1/series/\(label)".utf8)
         if let index {
