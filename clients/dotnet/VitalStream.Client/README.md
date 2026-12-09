@@ -111,6 +111,17 @@ See `docs/webhooks.md` and `docs/api.md` in the repository for the formats.
 - **Breaking:** `TypeSpan` gains `LatestStartUs`, the start of the type's newest sample, as a fifth positional
   parameter, because `GET /api/v1/types` now answers it. Code that reads `TypeSpan` is unaffected; code that constructs
   one itself (in tests, for example) must pass the new value.
+- **Breaking:** `WhoAmI` gains `UserId`, the account's id, as a sixth positional parameter, because `GET /api/v1/me`
+  now answers it (a signed write covers it). The same applies: only code that constructs a `WhoAmI` must change.
+- Signed writes for accounts whose phone holds the keys: `ClientSigningKey` (`Generate`, `Parse`, `ExportSeed`; its
+  `PublicKey` goes into the web form, its `Words` under the role `api-signer` are compared on the phone). With
+  `VitalStreamClientOptions.SigningKey` set, `WriteAsync` sends `signedAtMs` and `signature`, and `DeleteSampleAsync`
+  sends `VitalStream-Signed-At` and `VitalStream-Signature`. A value that is not finite is refused before anything is
+  sent. Vector: `vs1/client-write.json`.
+- `AwaitsPhone` on `CreatedWebhook` and `ManagementKeys`: true when the account's phone holds the keys. The management
+  client then makes a webhook without wraps, and the webhook sends nothing until the phone approves it.
+- `WebhookView` gains `PausedAt` and `PausedFor` (`move`, `key-change`, `ended-by-phone` or `new`): why a webhook waits
+  for the phone.
 
 ### 0.1.0
 
