@@ -33,7 +33,7 @@ public sealed class PhoneKeyedWriterTests
         var signingKey = signer.PublicKey.Export(KeyBlobFormat.RawPublicKey);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await CredentialFlows.CreateAsync(browser, Writer(["vitals"], "not a key"))).StatusCode);
-        using (var restricted = await CredentialFlows.CreateAsync(browser, Writer(["HKQuantityTypeIdentifierBloodGlucose"], Convert.ToBase64String(signingKey))))
+        using (var restricted = await CredentialFlows.CreateAsync(browser, Writer([WriteFlows.Glucose], Convert.ToBase64String(signingKey), [WriteFlows.Glucose])))
         {
             Assert.Equal(HttpStatusCode.Conflict, restricted.StatusCode);
         }
@@ -62,8 +62,8 @@ public sealed class PhoneKeyedWriterTests
         Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
     }
 
-    private static object Writer(string[] writes, string signingKey) =>
-        new { name = "Synthetic writer", readGroups = Array.Empty<string>(), writes, readsOwnWrites = false, signingKey };
+    private static object Writer(string[] writes, string signingKey, string[]? consent = null) =>
+        new { name = "Synthetic writer", readGroups = Array.Empty<string>(), writes, readsOwnWrites = false, consentedRestrictedTypes = consent, signingKey };
 
     // A write grant's upload: no wraps, or the reader-style upload's wraps to show they are refused.
     private static object WriterUpload(Guid credentialId, byte[] grant, object? withWraps = null) =>
