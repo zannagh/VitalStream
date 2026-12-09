@@ -795,7 +795,7 @@ epochs, which no client grant covers. The phone uploads its history again under 
   vouched manifest lists, its epoch, its live samples still under older epochs (`olderSamples`) and its newest change
   number (`highWaterSeq`). 404 for an account whose server holds the keys; 503 when unvouched.
 - **Retirement, bound to what the phone saw.** Once the phone has uploaded a group's history again, it reads the status
-  and signs `canon("VS1", "history-retire", 2, user_id, retirement_id, group, group_epoch, key_epoch, count,
+  and signs `canon("VS1", "history-retire", 3, user_id, retirement_id, group, group_epoch, key_epoch, count,
   high_water_seq, at_ms)` with its upload key (vector `vs1/history-retire.json`), posting those fields and the signature
   to `POST /sync/v1/history/retire`. Under the account lock the server refuses: another device (403); a key or group
   epoch the manifest does not list (409 `stale_epoch`); a signature that does not verify within five minutes (422); a
@@ -803,9 +803,12 @@ epochs, which no client grant covers. The phone uploads its history again under 
   `changed`), so a sample sealed again, uploaded or deleted since keeps everything. Then it deletes exactly those samples,
   marking them with the retirement's id instead of a delete request: no phone's delete cap counts them and no device
   restore revives them. The retirement is recorded (`history_retirements`) and the owner gets a `HistoryRetired` notice.
-- **Restore.** `POST /account/history/retirements/{id}/restore` (the owner; an unlocked session, or a passkey sign-in at
-  most ten minutes old on a phone-keyed account) brings back exactly that retirement's samples still within the undo
-  window. After it, deleted samples are purged as any others.
+- **Restore.** `GET /account/history/retirements` lists the retirements still within the undo window, and the web's
+  Security page links to them ("Retired history", `/security/history`), as the `HistoryRetired` notice says.
+  `POST /account/history/retirements/{id}/restore` (the owner; an unlocked session, or a passkey sign-in at most ten
+  minutes old on a phone-keyed account) brings back exactly that retirement's samples, all or none. It refuses with 409
+  and a reason, recording nothing: `restored` (done before), `expired` (outside the undo window) or `purged` (any of its
+  samples' payload already purged, so no half comes back). After the window, retired samples are purged as any others.
 - **Residual:** a retirement deletes what the phone no longer has in Health (pruned, or from another phone before the
   move). The restore and the notice are the owner's way back; the phone says so before it signs (S3b, S4).
 
