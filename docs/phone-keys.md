@@ -404,10 +404,25 @@ and the phone checks every write against it:
 - **To the phone.** The queue stores the signature and its time (`write_queue.client_signature`,
   `client_signed_at_ms`); `GET /sync/v1/writes` gives each signed write `clientSignature`, `clientSignedAtMs` and
   `clientGrant`, the client's write grant as stored now. The phone checks that grant against its own manifest.
-- **The words for a writer** (for 12f). The phone shows a write client's eight words over its **signing key**, under a
-  fingerprint role of its own (not `api-receiver`), and the client tools print them the same way, so an X25519 receiver
-  key can never stand in for a signing key or the other way round.
-- **Still to come:** the phone's approval and check (12f), and signing in the client libraries (12g). **Residual:** the server still sees a write's value while it seals it to the
+- **The words for a writer** (PR 12f). The phone shows a write client's eight words over its **signing key** under the
+  fingerprint role `api-signer` (`SHA-256(canon("VS1", "fingerprint", "api-signer", key))`, vector
+  `vs1/client-write.json`: `client_words`), and the client tools print them the same way, so an X25519 receiver key can
+  never stand in for a signing key or the other way round.
+- **Approving a writer on the phone** (12f). The approval screen names it a write client that asks to write its groups;
+  the grant it signs has access `write`, the writer's signing key, exactly the writer's groups (no narrowing, no
+  widening screen) and no wraps. An earlier grant counts only if its access matches the kind.
+- **The phone's check before it applies a write** (12f, `ClientWriteCheck`). With its own write grants in the write
+  context (`PhoneWriteTrust`: identity key, key epoch and the grants its newest manifest lists), the phone refuses any
+  write that lacks the client's signature, signing time or grant; whose grant is not one it signed (identity key), not
+  for this credential, not at its key epoch, not listed, not of access `write` or not covering the type's group
+  (`not-allowed`); or whose signature does not verify with the grant's key over the write as the phone decrypted it, or
+  is dated more than five minutes ahead or older than a write lives (`bad-signature`). The server puts the client's
+  idempotency key into every sealed payload for this. The ledger keeps `"<credential>/<idempotency key>"` of every signed
+  write it took until it could no longer apply, so the same write handed out again under another id is refused.
+- **Not wired yet:** the app polls writes only inside the sync, which phone-keyed accounts do not run yet. The checks
+  are in place for when that sync passes the phone's own grants as `PhoneWriteTrust`; until then writes queued for a
+  phone-keyed account wait and expire after 14 days.
+- **Still to come:** signing in the client libraries (12g). **Residual:** the server still sees a write's value while it seals it to the
   phone; a client that sealed it to the phone itself would need the phone's key, vouched for by the manifest.
 
 **While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is

@@ -23,7 +23,7 @@ public static class WritePayload
         ArgumentNullException.ThrowIfNull(request);
         return Padded(writer =>
         {
-            Common(writer, writeId, "create", request.Type, credential);
+            Common(writer, writeId, "create", request.Type, credential, request.IdempotencyKey);
             writer.WriteNumber("startUs", request.StartUs);
             writer.WriteNumber("endUs", request.EndUs);
             writer.WriteNumber("value", request.Value);
@@ -40,19 +40,22 @@ public static class WritePayload
         });
     }
 
-    public static byte[] ForDelete(Guid writeId, ApiCredential credential, string type, Guid sampleUuid)
+    public static byte[] ForDelete(Guid writeId, ApiCredential credential, string type, Guid sampleUuid, string idempotencyKey)
     {
         ArgumentNullException.ThrowIfNull(credential);
         return Padded(writer =>
         {
-            Common(writer, writeId, "delete", type, credential);
+            Common(writer, writeId, "delete", type, credential, idempotencyKey);
             writer.WriteString("sampleUuid", sampleUuid);
         });
     }
 
-    private static void Common(Utf8JsonWriter writer, Guid writeId, string operation, string type, ApiCredential credential)
+    // The idempotency key is in every payload: on an account whose phone holds the keys the client's signature covers it,
+    // and the phone rebuilds the signed message from what it decrypts.
+    private static void Common(Utf8JsonWriter writer, Guid writeId, string operation, string type, ApiCredential credential, string idempotencyKey)
     {
         writer.WriteNumber("v", Version);
+        writer.WriteString("idempotencyKey", idempotencyKey);
         writer.WriteString("writeId", writeId);
         writer.WriteString("op", operation);
         writer.WriteString("type", type);
