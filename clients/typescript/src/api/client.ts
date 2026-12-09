@@ -6,6 +6,9 @@ import type { ApiCredential } from "./apiCredential.js";
 import { VitalStreamApiError } from "./apiError.js";
 import { resolveOptions, type ClientOptions } from "./options.js";
 import { Transport } from "./transport.js";
+import { toBase64 } from "../crypto/bytes.js";
+import type { ClientSigningKey } from "../writes/signingKey.js";
+import { createMessage, deleteKey, deleteMessage } from "../writes/writeSignature.js";
 import type { ChangePage, ChangePageBody, GroupStatus, RecordPage, SamplePageBody, SampleQuery, SampleWrite, TypeSpan, WhoAmI, WriteRequest } from "./types.js";
 
 export const MAX_PAGE_SIZE = 500;
@@ -13,6 +16,13 @@ export const MAX_PAGE_SIZE = 500;
 export interface VitalStreamClientOptions extends ClientOptions {
   /** The account the records must belong to; the first page whose group key opens is kept when left out. */
   userId?: string;
+  /**
+   * The write client's signing key. On an account whose keys are on the owner's phone every write must be signed with it;
+   * the client then signs each write and deletion itself, for the account `userId` names or `me()` answers.
+   */
+  signingKey?: ClientSigningKey;
+  /** The clock a signature is dated by, in Unix milliseconds; tests replace it. */
+  now?: () => number;
 }
 
 /**
@@ -23,10 +33,18 @@ export interface VitalStreamClientOptions extends ClientOptions {
 export class VitalStreamClient {
   readonly #transport: Transport;
   readonly #opener: SealedRecordOpener;
+  readonly #credentialId: string;
+  readonly #signingKey: ClientSigningKey | undefined;
+  readonly #now: () => number;
+  #userId: string | undefined;
 
   constructor(baseAddress: string | URL, credential: ApiCredential, key: ReceiverKey, options: VitalStreamClientOptions = {}) {
     this.#transport = new Transport(baseAddress, credential.token(), resolveOptions(options));
     this.#opener = new SealedRecordOpener(key, credential.id, options.userId);
+    this.#credentialId = credential.id;
+    this.#signingKey = options.signingKey;
+    this.#now = options.now ?? Date.now;
+    this.#userId = options.userId;
   }
 
   /** The credential's id, name, scopes, expiry and readable groups; the quickest check that it works. */
@@ -93,9 +111,24 @@ export class VitalStreamClient {
     } while (page.hasMore);
   }
 
-  /** Asks the owner's phone to write a sample. Needs a write scope. `unit` is sent as null for a category. */
-  write(request: WriteRequest, signal?: AbortSignal): Promise<SampleWrite> {
-    return this.#transport.json("POST", "writes", { ...request, unit: request.unit ?? null }, signal);
+  /**
+   * Asks the owner's phone to write a sample. Needs a write scope. `unit` is sent as null for a category. With a signing
+   * key the write is signed first; a value that is not finite throws.
+   */
+  async write(request: WriteRequest, signal?: AbortSignal): Promise<SampleWrite> {
+    const body = { ...request, unit: request.unit ?? null };
+    if (this.#signingKey) {
+      const { idempotencyKey, type, startUs, endUs, value } = request;
+      if (idempotencyKey == null || type == null || startUs == null || endUs == null || value == null) {
+        throw new TypeError("A signed write names its idempotency key, type, times and value.");
+      }
+      const at = this.#now();
+      const message = createMessage(
+        await this.#account(signal), this.#credentialId,
+        { idempotencyKey, type, startUs, endUs, value, unit: request.unit, cycleStart: request.cycleStart }, at);
+      Object.assign(body, { signedAtMs: at, signature: toBase64(this.#signingKey.sign(message)) });
+    }
+    return this.#transport.json("POST", "writes", body, signal);
   }
 
   getWrite(writeId: string, signal?: AbortSignal): Promise<SampleWrite> {
@@ -103,8 +136,18 @@ export class VitalStreamClient {
   }
 
   /** Asks the owner's phone to delete a sample this credential wrote. */
-  deleteSample(uuid: string, signal?: AbortSignal): Promise<SampleWrite> {
-    return this.#transport.json("DELETE", `samples/${id(uuid)}`, undefined, signal);
+  async deleteSample(uuid: string, signal?: AbortSignal): Promise<SampleWrite> {
+    const sample = id(uuid);
+    if (!this.#signingKey) return this.#transport.json("DELETE", `samples/${sample}`, undefined, signal);
+    const at = this.#now();
+    const message = deleteMessage(await this.#account(signal), this.#credentialId, deleteKey(sample), sample, at);
+    const headers = { "VitalStream-Signed-At": String(at), "VitalStream-Signature": toBase64(this.#signingKey.sign(message)) };
+    return this.#transport.json("DELETE", `samples/${sample}`, undefined, signal, headers);
+  }
+
+  async #account(signal?: AbortSignal): Promise<string> {
+    this.#userId ??= (await this.me(signal)).userId;
+    return this.#userId;
   }
 }
 

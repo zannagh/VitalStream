@@ -8,8 +8,13 @@ import { WORDS } from "../generated/wordlist.js";
  * mod 7776 of the EFF large wordlist. Vector: vs1/receiver-words.json.
  */
 export function receiverWords(publicKey: Uint8Array): string[] {
-  if (publicKey.length !== 32) throw new RangeError("A receiver key has 32 bytes.");
-  const fingerprint = sha256(canon("VS1", "fingerprint", "api-receiver", publicKey));
+  return fingerprintWords("api-receiver", publicKey);
+}
+
+/** The eight words of a key under a fingerprint role: `api-receiver` for a receiver key, `api-signer` for a signing key. */
+export function fingerprintWords(role: "api-receiver" | "api-signer", publicKey: Uint8Array): string[] {
+  if (publicKey.length !== 32) throw new RangeError("A key has 32 bytes.");
+  const fingerprint = sha256(canon("VS1", "fingerprint", role, publicKey));
   const view = new DataView(fingerprint.buffer, fingerprint.byteOffset, fingerprint.byteLength);
   return Array.from({ length: 8 }, (_, i) => WORDS[view.getUint32(4 * i) % WORDS.length] ?? "");
 }
