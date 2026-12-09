@@ -772,6 +772,21 @@ think is stolen, and an unpaired device uploads nothing.
 **The unvouched 503 carries no `Retry-After`.** It means the stored manifest is not the one the anchor vouches for (a
 restore or a database writer), which waiting does not fix: the phone shows it as needing attention and does not retry it
 on its own (S2b).
+
+**The phone's sync under phone keys** (S2b). When this phone holds a slot for the account (`<user>.slot` in its slot
+folder; looked for without opening the store, so a phone without one never makes a Secure Enclave key for it), a sync
+uses `PhoneSyncKeySource` instead of the server's manifest: the newest manifest the server confirmed, from that slot,
+gives the account, key epoch and listed group keys that batches are sealed under, and its grants (`PhoneWriteTrust`)
+are what writes are checked with (12f's `ClientWriteCheck`). The pin must name this phone (otherwise the sync stops as
+not allowed). Only the queue-signing key comes from the server (`GET /sync/v1/phone-manifest`), and only when its
+fingerprint is the one pinned at pairing. A change still waiting for the server's confirmation makes the sync wait (the
+server's head is still the base). The account comes from the server pin stored at pairing; a phone-keyed account made
+new on the phone, with no such pin, does not sync this way yet.
+
+**The phone and the unvouched 503.** A 503 without `Retry-After` is its own error (`APIError.unvouched`, stop
+`unvouched`, "Needs attention"): not retried by the uploader, not resumed by itself, and counted among the stops that
+concern the keys. A busy server always sends `Retry-After`. A proxy's 503 without one (during a deploy, say) shows the
+same until the next sync.
 Everything else about a batch (idempotency by device and batch id, refused duplicate samples, budgets) is unchanged.
 Deletes and write polling never depended on the server's manifest and work unchanged. The phone reads its own manifest
 from `GET /sync/v1/phone-manifest`.

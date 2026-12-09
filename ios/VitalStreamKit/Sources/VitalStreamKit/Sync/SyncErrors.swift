@@ -21,6 +21,7 @@ enum SyncErrors {
         case APIError.status(let status) where status >= 500: SyncStop.serverError(status)
         case APIError.status(let status): SyncStop.batchRefused(status)
         case APIError.retryLater: SyncStop.serverBusy
+        case APIError.unvouched: SyncStop.unvouched
         case APIError.notHTTP: SyncStop.tryLater
         case URLError.cancelled: CancellationError()
         case URLError.timedOut: SyncStop.serverTimedOut
