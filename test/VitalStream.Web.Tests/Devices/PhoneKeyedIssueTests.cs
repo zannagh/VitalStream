@@ -73,7 +73,7 @@ public sealed class PhoneKeyedIssueTests
             Assert.Equal(CredentialPause.New, credential.PauseReason);
         }
 
-        using (var writer = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: [], writes: ["heart_rate"])))
+        using (var writer = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: ["sleep"], writes: ["vitals"])))
         {
             Assert.Equal(HttpStatusCode.Conflict, writer.StatusCode);
             Assert.Equal("phone_keys", (await writer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
