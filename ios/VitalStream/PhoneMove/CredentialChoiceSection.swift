@@ -6,23 +6,25 @@ import VitalStreamKit
 struct CredentialChoiceSection: View {
     let proposal: CredentialGrantProposal
     let choice: CredentialGrantChoice
+    /// A write client: it writes the groups, and its grant names all of them.
+    var isWriter = false
     let change: (CredentialGrantChoice) -> Void
 
     var body: some View {
         Section {
-            Text("Reads: \(choice.groups.joined(separator: ", "))")
+            Text("\(isWriter ? "Writes" : "Reads"): \(choice.groups.joined(separator: ", "))")
             Text("Until: \(choice.expiresAt.formatted(date: .long, time: .omitted))")
             if let earlier = proposal.earlierGroups {
                 Text("Before: \(earlier.joined(separator: ", "))\(proposal.earlierExpiresAt.map { ", until \($0.formatted(date: .long, time: .omitted))" } ?? "")")
                     .font(.caption)
             }
-            if !proposal.addableGroups.isEmpty || proposal.latestExpiresAt > choice.expiresAt {
+            if !isWriter, !proposal.addableGroups.isEmpty || proposal.latestExpiresAt > choice.expiresAt {
                 NavigationLink("Add groups or a later end") {
                     CredentialWidenView(proposal: proposal, choice: choice, change: change)
                 }
             }
         } header: {
-            Text("What this key may read")
+            Text(isWriter ? "What this client may write" : "What this key may read")
         }
     }
 }

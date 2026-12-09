@@ -16,6 +16,8 @@ struct WritePayload: Decodable, Equatable {
     /// it still open.
     let cycleStart: Int?
     let sampleUuid: UUID?
+    /// The client's idempotency key, which its own signature covers on an account whose phone holds the keys.
+    let idempotencyKey: String?
 
     static func decode(_ plain: Data) throws -> WritePayload {
         let payload = try JSONDecoder().decode(WritePayload.self, from: plain)

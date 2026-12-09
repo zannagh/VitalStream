@@ -36,6 +36,8 @@ struct WriteFixture {
         var expiresAtMs = Int64(WriteFixture.now.timeIntervalSince1970 * 1000) + 3_600_000
         var payloadType: String?
         var payloadWriteId: UUID?
+        /// The client's idempotency key, which the server puts in every payload.
+        var idempotencyKey: String?
     }
 
     func item(_ spec: Spec = Spec(), signedFor: WriteContext? = nil) throws -> QueuedWrite {
@@ -46,6 +48,9 @@ struct WriteFixture {
             "type": spec.payloadType ?? spec.type, "consumer": "Test consumer",
             "credentialId": spec.credential.uuidString,
         ]
+        if let key = spec.idempotencyKey {
+            json["idempotencyKey"] = key
+        }
         if spec.op == "create" {
             json["startUs"] = start
             json["endUs"] = start

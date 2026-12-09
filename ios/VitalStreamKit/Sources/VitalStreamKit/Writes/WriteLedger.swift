@@ -107,6 +107,16 @@ public final class WriteLedger: @unchecked Sendable {
         }
     }
 
+    /// Whether a signed write with this client key was taken before (under phone keys).
+    func sawClientWrite(_ key: String) -> Bool {
+        lock.withLock { state.clientWrites[key] != nil }
+    }
+
+    /// Remembers a signed write's client key until `untilMs`; a ledger that cannot save refuses the write.
+    func noteClientWrite(_ key: String, untilMs: Int64) throws {
+        try mutate { $0.clientWrites[key] = untilMs }
+    }
+
     /// Whether this app applied the write with that id (a delete may only remove such a sample).
     public func didApply(_ id: UUID) -> Bool {
         lock.withLock { state.applied.contains(id) }

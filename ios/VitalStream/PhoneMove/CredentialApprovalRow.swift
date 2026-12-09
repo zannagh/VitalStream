@@ -8,13 +8,17 @@ struct CredentialApprovalRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.name).font(.headline)
-            Text("\(entry.kind == "webhook" ? "Webhook" : "API key") · asks to read \(entry.groups.joined(separator: ", "))")
+            Text("\(Self.kind(entry)) · asks to \(entry.isWriter ? "write" : "read") \(entry.groups.joined(separator: ", "))")
                 .font(.subheadline)
             if let url = entry.webhookUrl {
                 Text(url).font(.caption).foregroundStyle(.secondary)
             }
             Text(Self.reason(entry.pausedFor)).font(.caption)
         }
+    }
+
+    static func kind(_ entry: CredentialForPhone) -> String {
+        entry.isWriter ? "Write client" : entry.kind == "webhook" ? "Webhook" : "API key"
     }
 
     static func reason(_ pausedFor: String?) -> String {

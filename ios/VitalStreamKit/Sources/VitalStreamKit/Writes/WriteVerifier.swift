@@ -12,6 +12,13 @@ public struct WriteVerifier: Sendable {
     /// 14 days and five minutes of clock skew, in milliseconds.
     static let longestLife: Int64 = 14 * 86_400_000 + 300_000
 
+    /// Under phone keys: the client's write grant and signature, checked against this phone's own grants.
+    private func clientKey(_ item: QueuedWrite, payload: WritePayload, context: WriteContext) throws(WriteRejection) -> String? {
+        guard let trust = context.phoneGrants else { return nil }
+        let key = try ClientWriteCheck.check(item, payload: payload, userId: context.userId, trust: trust, nowMs: nowMs())
+        return "\(item.credentialId.uuidString)/\(key)"
+    }
+
     private let deviceKey: @Sendable () -> Curve25519.KeyAgreement.PrivateKey?
     private let now: @Sendable () -> Date
 
@@ -39,6 +46,7 @@ public struct WriteVerifier: Sendable {
         _ item: QueuedWrite, context: WriteContext, isConfirmed: (UUID, String, String) -> Bool
     ) throws(WriteRejection) -> VerifiedWrite {
         let payload = try open(item, context: context)
+        let client = try clientKey(item, payload: payload, context: context)
         let tier = try localTier(of: item)
         guard WriteItem.confirmations.contains(item.confirmation),
               tier == .standard || item.confirmation == "every"
@@ -50,7 +58,8 @@ public struct WriteVerifier: Sendable {
         let known = isConfirmed(item.credentialId, item.type, item.operation)
         return VerifiedWrite(
             id: item.id, credentialId: item.credentialId, consumer: payload.consumer, type: item.type, tier: tier,
-            expiresAtMs: item.expiresAtMs, needsConfirmation: tier == .restricted || every || !known, action: action)
+            expiresAtMs: item.expiresAtMs, needsConfirmation: tier == .restricted || every || !known, action: action,
+            clientKey: client, clientKeyUntilMs: item.clientSignedAtMs.map { $0 + Self.longestLife })
     }
 
     /// Signature, expiry, and the payload opened and matched to the signed fields.

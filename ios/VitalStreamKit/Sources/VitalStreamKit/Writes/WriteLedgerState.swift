@@ -20,6 +20,21 @@ struct WriteLedgerState: Codable, Equatable {
     var applied: [UUID] = []
     /// Per credential, when items were applied without asking (milliseconds), for the daily cap.
     var autoApplied: [UUID: [Int64]] = [:]
+    /// Under phone keys, `"<credential>/<client idempotency key>"` of every signed write taken, until it could no longer be
+    /// applied (its signing time plus the longest life of a write).
+    var clientWrites: [String: Int64] = [:]
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try values.decode([UUID: Entry].self, forKey: .entries)
+        confirmed = try values.decode(Set<String>.self, forKey: .confirmed)
+        applied = try values.decode([UUID].self, forKey: .applied)
+        autoApplied = try values.decode([UUID: [Int64]].self, forKey: .autoApplied)
+        // A ledger written before signed writes has none.
+        clientWrites = try values.decodeIfPresent([String: Int64].self, forKey: .clientWrites) ?? [:]
+    }
 
     static func key(credential: UUID, type: String, operation: String) -> String {
         "\(credential.uuidString)/\(type)/\(operation)"
@@ -42,6 +57,7 @@ struct WriteLedgerState: Codable, Equatable {
     /// Forgets rejected and old items once they have expired and the server knows.
     mutating func prune(nowMs: Int64) {
         entries = entries.filter { !($0.value.expiresAtMs <= nowMs && $0.value.reported) }
+        clientWrites = clientWrites.filter { $0.value > nowMs }
         let dayAgo = nowMs - 86_400_000
         autoApplied = autoApplied.compactMapValues { times in
             let recent = times.filter { $0 >= dayAgo }

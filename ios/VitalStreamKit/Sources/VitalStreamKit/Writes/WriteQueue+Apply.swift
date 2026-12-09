@@ -16,6 +16,7 @@ extension WriteQueue {
             let write = try verifier.verify(item, context: context) {
                 ledger.hasConfirmed(credential: $0, type: $1, operation: $2)
             }
+            try takeClientWrite(write)
             if write.needsConfirmation {
                 hold(write)
             } else if overCap(write.credentialId) {
@@ -31,6 +32,17 @@ extension WriteQueue {
             return
         } catch {
             await finish(.rejected(error), of: item.id, expiresAtMs: item.expiresAtMs)
+        }
+    }
+
+    // Under phone keys the same signed write must not be taken twice, whatever id the server gives it.
+    private func takeClientWrite(_ write: VerifiedWrite) throws(WriteRejection) {
+        guard let key = write.clientKey, let until = write.clientKeyUntilMs else { return }
+        guard !ledger.sawClientWrite(key) else { throw .notAllowed }
+        do {
+            try ledger.noteClientWrite(key, untilMs: until)
+        } catch {
+            throw .failed
         }
     }
 

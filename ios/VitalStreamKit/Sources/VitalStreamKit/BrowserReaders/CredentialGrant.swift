@@ -25,11 +25,11 @@ public struct CredentialGrant: Equatable, Sendable {
 
     public init(
         userId: UUID, grantId: UUID, keyEpoch: Int64, receiverKey: Data, groups: [ManifestGroupKey],
-        credentialId: UUID, issuedAtMs: Int64, expiresAtMs: Int64
+        credentialId: UUID, issuedAtMs: Int64, expiresAtMs: Int64, access: String = BrowserGrant.access
     ) {
         fields = GrantFields(
             kind: Self.kind, userId: userId, grantId: grantId, keyEpoch: keyEpoch, receiverKey: receiverKey, groups: groups,
-            subjectId: credentialId, issuedAtMs: issuedAtMs, expiresAtMs: expiresAtMs)
+            subjectId: credentialId, issuedAtMs: issuedAtMs, expiresAtMs: expiresAtMs, access: access)
     }
 
     init(_ fields: GrantFields) {

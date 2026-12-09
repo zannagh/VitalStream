@@ -61,7 +61,8 @@ struct JSON: @unchecked Sendable {
     /// A JSON number.
     var double: Double {
         get throws {
-            guard let number = value as? NSNumber, !(value is Bool) else {
+            // A zero bridges to Bool too; only CoreFoundation's own boolean is one.
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
                 throw VectorError.missing
             }
             return number.doubleValue
