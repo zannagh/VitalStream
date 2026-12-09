@@ -13,6 +13,8 @@ namespace VitalStream.Client.Api;
 /// <param name="Value">The quantity, or a category's raw value.</param>
 /// <param name="Unit">The type's one accepted unit for a quantity; null for a category.</param>
 /// <param name="CycleStart">Only for menstrual flow: whether the sample begins a cycle.</param>
+/// <param name="SignedAtMs">On an account whose phone holds the keys: when the client signed, Unix milliseconds.</param>
+/// <param name="Signature">On an account whose phone holds the keys: the client's Ed25519 signature over the write.</param>
 public sealed record WriteRequest(
     string IdempotencyKey,
     string Type,
@@ -20,4 +22,6 @@ public sealed record WriteRequest(
     long EndUs,
     double Value,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Unit = null,
-    bool? CycleStart = null);
+    bool? CycleStart = null,
+    long? SignedAtMs = null,
+    byte[]? Signature = null);

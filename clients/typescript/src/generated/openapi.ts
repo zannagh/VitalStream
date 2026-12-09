@@ -1375,7 +1375,9 @@ export interface components {
          *     `unit` is the type's one accepted unit (HealthKit syntax) for a quantity and absent for a category, whose
          *     `value` is its raw value. `cycleStart` says whether a menstrual-flow sample begins a cycle: required for that
          *     type, refused for every other. `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`) makes a retry return
-         *     the same write.
+         *     the same write. On an account whose phone holds the keys, `signature` is the write client's Ed25519 signature over
+         *     the write and `signedAtMs` when it signed, in Unix milliseconds (docs/phone-keys.md, vector
+         *     `vs1/client-write.json`); both are required there and come together everywhere.
          */
         ApiWriteRequest: {
             idempotencyKey: string | null;
@@ -1388,6 +1390,10 @@ export interface components {
             value: number | null;
             unit: string | null;
             cycleStart?: boolean | null;
+            /** Format: int64 */
+            signedAtMs?: number | null;
+            /** Format: byte */
+            signature?: string | null;
         };
         /**
          * @description Where a queued write stands.

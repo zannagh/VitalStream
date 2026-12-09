@@ -7,10 +7,10 @@ using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Push;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
+using VitalStream.Crypto.Writes;
 
 namespace VitalStream.Authentication.Writes;
 
@@ -34,13 +34,19 @@ public sealed class WriteQueue(
     DeviceGrants devices,
     WriteSigning signing,
     WriteRequestMac macs,
-    ManifestAnchors anchors,
+    ClientWriteCheck clients,
+    WriteBudget budget,
     PushHints hints,
     TimeProvider time)
 {
     private delegate Task<(WriteOutcome? Refusal, QueuedWrite? Write)> Plan(VitalStreamDbContext context, DateTimeOffset now);
 
-    public async Task<WriteResult> EnqueueAsync(ApiCredential credential, WriteRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Queues a new sample. <paramref name="signedAtMs"/> and <paramref name="signature"/> are the client's own signature,
+    /// which an account whose phone holds the keys requires.
+    /// </summary>
+    public async Task<WriteResult> EnqueueAsync(
+        ApiCredential credential, WriteRequest request, CancellationToken cancellationToken, long? signedAtMs = null, byte[]? signature = null)
     {
         ArgumentNullException.ThrowIfNull(credential);
         ArgumentNullException.ThrowIfNull(request);
@@ -59,12 +65,20 @@ public sealed class WriteQueue(
             return WriteResult.Of(WriteOutcome.Forbidden);
         }
 
+        // Built only after the rules held, so a value that is not finite is never put into a message.
+        var signed = signedAtMs is { } at && signature is not null
+            ? new ClientSigned(ClientWriteSignature.CreateMessage(new ClientWrite(
+                credential.UserId, credential.Id, request.IdempotencyKey, request.Type, request.StartUs, request.EndUs, request.Value,
+                request.Unit, request.CycleStart, at)), at, signature)
+            : null;
         var mac = macs.ForCreate(credential.Id, request);
-        return await RunAsync(credential, request.IdempotencyKey, mac, WriteRules.TierOf(request.Type), (context, now) => PlanCreateAsync(context, credential, request, mac, now, cancellationToken), cancellationToken);
+        var run = new Run(credential, request.IdempotencyKey, mac, WriteRules.TierOf(request.Type), signed, request.Type);
+        return await RunAsync(run, (context, now) => PlanCreateAsync(context, credential, request, mac, now, cancellationToken), cancellationToken);
     }
 
     /// <summary>Queues the deletion of <paramref name="sampleUuid"/>, which this credential must have written.</summary>
-    public async Task<WriteResult> EnqueueDeleteAsync(ApiCredential credential, Guid sampleUuid, string idempotencyKey, CancellationToken cancellationToken)
+    public async Task<WriteResult> EnqueueDeleteAsync(
+        ApiCredential credential, Guid sampleUuid, string idempotencyKey, CancellationToken cancellationToken, long? signedAtMs = null, byte[]? signature = null)
     {
         ArgumentNullException.ThrowIfNull(credential);
         if (!grants.Allows(credential.Id, credential.UserId))
@@ -72,8 +86,12 @@ public sealed class WriteQueue(
             return WriteResult.Of(WriteOutcome.Forbidden);
         }
 
+        var signed = signedAtMs is { } at && signature is not null
+            ? new ClientSigned(ClientWriteSignature.DeleteMessage(credential.UserId, credential.Id, idempotencyKey, sampleUuid, at), at, signature)
+            : null;
         var mac = macs.ForDelete(credential.Id, idempotencyKey, sampleUuid);
-        return await RunAsync(credential, idempotencyKey, mac, null, (context, now) => PlanDeleteAsync(context, credential, sampleUuid, idempotencyKey, mac, now, cancellationToken), cancellationToken);
+        var run = new Run(credential, idempotencyKey, mac, null, signed, null);
+        return await RunAsync(run, (context, now) => PlanDeleteAsync(context, credential, sampleUuid, idempotencyKey, mac, now, cancellationToken), cancellationToken);
     }
 
     private static bool MayWrite(ApiCredential credential, string type) =>
@@ -81,22 +99,25 @@ public sealed class WriteQueue(
 
     // Repeat-safe: a repeat after a lost commit reply finds the write by its idempotency key and returns it.
     // A delete's tier is known only once its target is found; the plan checks the restricted cap for it.
-    private async Task<WriteResult> RunAsync(ApiCredential credential, string key, byte[] mac, WriteTier? tier, Plan plan, CancellationToken cancellationToken)
+    private async Task<WriteResult> RunAsync(Run run, Plan plan, CancellationToken cancellationToken)
     {
+        var (credential, key, mac, tier) = (run.Credential, run.Key, run.Mac, run.Tier);
         await using var outer = contexts.For(credential.UserId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var context = contexts.For(credential.UserId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch)
-            {
-                return WriteResult.Of(WriteOutcome.Forbidden);
-            }
 
-            // Under phone keys only a write the client signed may reach the phone; until the intake checks that, none does.
-            if (await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
+            // Under phone keys the write grant, checked against the manifest the anchor vouches for, stands in for the
+            // server's key epoch and manifest; and only a write the client signed may reach the phone.
+            var epoch = await AccountLock.TakeAsync(context, credential.UserId, cancellationToken);
+            var phoneKeyed = await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken);
+            var refused = phoneKeyed
+                ? await clients.RefusalAsync(context, credential, run.Signed, run.Type, cancellationToken)
+                : epoch != credential.KeyEpoch ? WriteOutcome.Forbidden : null;
+            if (refused is { } refusedFirst)
             {
-                return WriteResult.Of(WriteOutcome.Unsigned);
+                return WriteResult.Of(refusedFirst);
             }
 
             if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id && c.MutedAt != null, cancellationToken))
@@ -111,7 +132,7 @@ public sealed class WriteQueue(
                 return CryptographicOperations.FixedTimeEquals(existing.RequestMac, mac) ? new WriteResult(WriteOutcome.Repeated, existing) : WriteResult.Of(WriteOutcome.KeyReused);
             }
 
-            if (await RefusalAsync(context, credential, tier, cancellationToken) is { } refusal)
+            if (await budget.RefusalAsync(context, credential, tier, phoneKeyed, cancellationToken) is { } refusal)
             {
                 return WriteResult.Of(refusal);
             }
@@ -122,51 +143,13 @@ public sealed class WriteQueue(
                 return WriteResult.Of(planned ?? WriteOutcome.NoDevice);
             }
 
+            (write.ClientSignature, write.ClientSignedAtMs) = (run.Signed?.Signature, run.Signed?.SignedAtMs);
             context.WriteQueue.Add(write);
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             hints.Notify(write.UserId, write.DeviceId);
             return new WriteResult(WriteOutcome.Queued, write);
         });
-    }
-
-    // The manifest anchor (outside Postgres) must vouch for the account's keys at the credential's epoch, and the
-    // credential's daily budget and its pending caps must have room.
-    private async Task<WriteOutcome?> RefusalAsync(VitalStreamDbContext context, ApiCredential credential, WriteTier? tier, CancellationToken cancellationToken)
-    {
-        var manifest = await context.Users.Select(u => u.Manifest).SingleAsync(cancellationToken);
-        var anchor = manifest is null ? null : anchors.Check(credential.UserId, manifest);
-        if (anchor is null)
-        {
-            return WriteOutcome.Unanchored;
-        }
-
-        if (anchor.KeyEpoch != credential.KeyEpoch)
-        {
-            return WriteOutcome.Forbidden;
-        }
-
-        var since = time.GetUtcNow() - TimeSpan.FromDays(1);
-        var today = await context.WriteQueue.CountAsync(w => w.CredentialId == credential.Id && w.CreatedAt > since, cancellationToken);
-        if (today >= WritePolicy.WritesPerDay)
-        {
-            return WriteOutcome.OverBudget;
-        }
-
-        return await PendingCapAsync(context, credential, tier, cancellationToken);
-    }
-
-    // At most MaxPending writes of the credential wait for the phone at once, and MaxPendingRestricted of restricted types.
-    private static async Task<WriteOutcome?> PendingCapAsync(VitalStreamDbContext context, ApiCredential credential, WriteTier? tier, CancellationToken cancellationToken)
-    {
-        var waiting = context.WriteQueue.Where(w => w.CredentialId == credential.Id && (w.Status == WriteStatus.Pending || w.Status == WriteStatus.Leased));
-        if (await waiting.CountAsync(cancellationToken) >= WritePolicy.MaxPending
-            || (tier == WriteTier.Restricted && await waiting.CountAsync(w => w.Tier == WriteTier.Restricted, cancellationToken) >= WritePolicy.MaxPendingRestricted))
-        {
-            return WriteOutcome.TooManyPending;
-        }
-
-        return null;
     }
 
     private async Task<(WriteOutcome? Refusal, QueuedWrite? Write)> PlanCreateAsync(
@@ -226,7 +209,7 @@ public sealed class WriteQueue(
         }
 
         if (WriteRules.TierOf(target.Type) == WriteTier.Restricted
-            && await PendingCapAsync(context, credential, WriteTier.Restricted, cancellationToken) is { } capped)
+            && await WritePendingCaps.RefusalAsync(context, credential, WriteTier.Restricted, cancellationToken) is { } capped)
         {
             return (capped, null);
         }
