@@ -3,7 +3,8 @@ import Foundation
 
 /// A move between phones ready to send, on the new phone: the opened manifest's pin and recovery id, the handoff, the change 3
 /// with new keys and a new kit, the old identity key's signature over it, the old upload key the old phone handed over (for
-/// the co-signature) and the owner's current code (for the proof). The old keys are not kept beyond this.
+/// the co-signature) and the verifier of the owner's current code (for the proof): the code itself is not kept once it
+/// opened the keys.
 public struct PhoneHandoffPrepared: Sendable {
     let oldPin: PhoneManifestPin
     let recoveryId: UUID
@@ -11,7 +12,7 @@ public struct PhoneHandoffPrepared: Sendable {
     let plan: PhoneMovePlan
     let keyChange: KeyChangeSigner
     let oldUpload: Curve25519.Signing.PrivateKey
-    let code: RecoveryCode
+    let verifier: Data
 
     /// The new recovery code, shown once, to write down: the old one stops working when the move is taken.
     public var recoveryCode: String {

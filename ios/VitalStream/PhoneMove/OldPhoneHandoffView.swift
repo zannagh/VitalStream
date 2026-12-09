@@ -4,7 +4,7 @@ import VitalStreamKit
 
 /// The old phone's side of a move to a new iPhone: it shows the words of the new iPhone's key from its QR code, which the
 /// owner compares with what the new iPhone shows; only then, after Face ID, it hands its key over. Once the new iPhone took
-/// over with the recovery kit, this iPhone's keys are archived here.
+/// over with the recovery kit and the server unpaired this iPhone, its keys are deleted here.
 struct OldPhoneHandoffView: View {
     let offer: PhoneHandoffOffer
     let sender: PhoneHandoffSender
@@ -20,7 +20,7 @@ struct OldPhoneHandoffView: View {
             Form {
                 if moved {
                     Section {
-                        Text("The keys moved to the new iPhone. This iPhone no longer holds them; its old keys are archived here.")
+                        Text("The keys moved to the new iPhone and were deleted from this iPhone. It no longer reads your data.")
                         Button("Close") { dismiss() }
                     }
                 } else if sent {
@@ -35,7 +35,7 @@ struct OldPhoneHandoffView: View {
                     } header: {
                         Text("The new iPhone's words")
                     } footer: {
-                        Text("The new iPhone shows words under its code. Hand over only if they are exactly these.")
+                        Text("The new iPhone shows words under its code. Hand over only if they are exactly these: they cover everything in the code.")
                     }
                     Section {
                         Button("They match: hand over with Face ID") { Task { await send() } }

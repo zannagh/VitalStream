@@ -60,10 +60,82 @@ final class PhoneHandoffTests {
         #expect(try Self.bytes(body["proof"]) == proof)
         #expect(!String(decoding: try #require(server.changes.withLock { $0.first }), as: UTF8.self).contains(code.base64EncodedString()))
 
+        // The old phone, which handed over (the marker), learns it was unpaired: its slot is archived and its keys deleted.
         let files = try folder.store()
         try files.create(user, base: .confirmed(prepared.oldPin))
-        #expect(try await PhoneHandoffSender(device: server, userId: user).settle(slots: files))
+        let oldKeys = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
+        try oldKeys.store(moved.plan)
+        try PhoneKeyRetirement.markHandedOver(user, folder: folder.url)
+        #expect(try await PhoneHandoffSender(device: server, userId: user).settle(slots: files, keyStore: oldKeys, folder: folder.url))
         #expect(!FileManager.default.fileExists(atPath: files.file(user).path))
+        #expect(throws: (any Error).self) { try oldKeys.rootKey(userId: user, opener: .software(P256.KeyAgreement.PrivateKey())) }
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("\(user.uuidString.lowercased()).keys").path))
+    }
+
+    @Test func theOldPhoneKeepsItsSlotUntilTheServerSaysUnpaired_ANotFoundIsNotEnough() async throws {
+        let moved = try await move()
+        let user = FakeSyncServer.userId
+        let server = FakeHandoffServer(answer: try answer(moved))
+        try FilePhoneManifestSlots.prepare(folder.url)
+        let files = try folder.store()
+        let pin = try PhoneManifestVerifier.verifyFirstUse(
+            moved.signed,
+            PhoneManifestFirstUse(
+                userId: user, identityFingerprint: try Fingerprint.of(moved.plan.manifest.identityKey, role: .phoneIdentity),
+                minKeyEpoch: 1, minCounter: 1),
+            now: FakeSyncServer.now).pin
+        try files.create(user, base: .confirmed(try #require(pin)))
+        let keys = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
+        let sender = PhoneHandoffSender(device: server, userId: user)
+        #expect(try await !sender.settle(slots: files, keyStore: keys, folder: folder.url))
+        server.headMissing.withLock { $0 = true }
+        #expect(try await !sender.settle(slots: files, keyStore: keys, folder: folder.url))
+        #expect(FileManager.default.fileExists(atPath: files.file(user).path))
+    }
+
+    @Test func theSenderRefusesAnotherAccountsCode() async throws {
+        let server = FakeHandoffServer(answer: Data())
+        let session = PhoneHandoffSession(server: fixture.record.server.origin, accountId: UUID(), deviceId: newDevice)
+        await #expect(throws: BrowserReaderOfferError.otherAccount) {
+            _ = try await PhoneHandoffSender(device: server, userId: FakeSyncServer.userId).send(
+                session.offer, upload: Curve25519.Signing.PrivateKey(), now: FakeSyncServer.now)
+        }
+        #expect(server.handoff.withLock { $0 } == nil)
+    }
+
+    @Test func withoutAHandoff_WithASwappedHandoffId_OrAWrongNewCode_NothingIsSent_AndARefusalIsReported() async throws {
+        let moved = try await move()
+        let user = FakeSyncServer.userId
+        let server = FakeHandoffServer(answer: try answer(moved))
+        let session = PhoneHandoffSession(server: fixture.record.server.origin, accountId: user, deviceId: newDevice)
+        let takeover = PhoneHandoffTakeover(device: server, session: session)
+        let (epoch, counter) = (moved.plan.manifest.keyEpoch, moved.plan.manifest.counter)
+        await #expect(throws: PhoneRecoveryRefusal.notHandedOver) {
+            _ = try await takeover.prepare(code: moved.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
+        }
+        _ = try await PhoneHandoffSender(device: server, userId: user).send(session.offer, upload: moved.plan.keys.upload, now: FakeSyncServer.now)
+
+        // The seal names the handoff: a server naming another one gets nothing opened.
+        server.swappedHandoffId.withLock { $0 = UUID() }
+        await #expect(throws: (any Error).self) {
+            _ = try await takeover.prepare(code: moved.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
+        }
+        server.swappedHandoffId.withLock { $0 = nil }
+
+        let prepared = try await takeover.prepare(
+            code: moved.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
+        let slots = FakeManifestSlots([user: PhoneManifestSlot(base: .confirmed(prepared.oldPin))])
+        try FilePhoneManifestSlots.prepare(folder.url)
+        let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
+        let clock = SigningClock(now: FakeSyncServer.now, server: FakeSyncServer.now)
+        await #expect(throws: PhoneRecoveryRefusal.newCodeNotConfirmed) {
+            try await takeover.finish(prepared, typed: [1: "0000"], slots: slots, keyStore: store, clock: clock)
+        }
+        server.refuseChange.withLock { $0 = true }
+        await #expect(throws: PhoneRecoveryRefusal.refused) {
+            try await self.finishSayingYes(takeover, prepared, slots, store)
+        }
+        #expect(server.changes.withLock { $0.isEmpty })
     }
 
     @Test func aHandedKeyThatIsNotThePinnedPhonesIsRefused() async throws {

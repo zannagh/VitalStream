@@ -5,7 +5,8 @@ import LocalAuthentication
 /// The old phone's side of a move between phones (docs/phone-keys.md, a new phone). After the owner compared the new phone's
 /// words and confirmed with Face ID, `send` seals this phone's upload key to the QR code's one-time key and hands it over
 /// through the server, signed with that key over the target from the QR code. Nothing else leaves: the new phone opens
-/// the other keys with the owner's recovery code. Once the new phone took over, `settle` archives this phone's slot.
+/// the other keys with the owner's recovery code. Once the server says this phone is unpaired, `settle` archives its slot
+/// and deletes its keys.
 public struct PhoneHandoffSender: Sendable {
     static let path = "sync/v1/handoff"
     private let device: any DeviceRequesting
@@ -14,6 +15,11 @@ public struct PhoneHandoffSender: Sendable {
     public init(device: any DeviceRequesting, userId: UUID) {
         self.device = device
         self.userId = userId
+    }
+
+    /// The account whose keys this phone holds, which a scanned code must name.
+    public var accountId: UUID {
+        userId
     }
 
     /// `owner` is an evaluated Face ID context that opens the upload key. Returns the handoff's id.
@@ -31,10 +37,15 @@ public struct PhoneHandoffSender: Sendable {
         }
         let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
         let upload = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).uploadKey(pin: pin, opener: opener)
-        return try await send(offer, upload: upload, now: Date())
+        let handoffId = try await send(offer, upload: upload, now: Date())
+        try PhoneKeyRetirement.markHandedOver(userId, folder: slotFolder)
+        return handoffId
     }
 
     func send(_ offer: PhoneHandoffOffer, upload: Curve25519.Signing.PrivateKey, now: Date) async throws -> UUID {
+        guard offer.accountId == userId else {
+            throw BrowserReaderOfferError.otherAccount
+        }
         let handoffId = UUID()
         let recipient = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: offer.oneTimeKey)
         let sealed = try VS1HPKE.seal(upload.rawRepresentation, to: recipient, info: try offer.sealInfo(handoffId: handoffId))
@@ -49,19 +60,23 @@ public struct PhoneHandoffSender: Sendable {
         return handoffId
     }
 
-    /// After the handoff: true once the keys moved (this phone was unpaired, or the server names another phone's manifest),
-    /// and this phone's slot was archived (kept, never read again). False while this phone is still the phone.
+    /// After the handoff: true once the server answered that this phone is unpaired, the only answer that counts (a 404 or
+    /// a missing head proves nothing: a rolled-back or hostile server gives those too). Then this phone's slot is archived
+    /// and, as it handed its key over itself, its keys are deleted (`PhoneKeyRetirement`). False while it is still paired.
     public func settle(slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
-        try await settle(slots: try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable))
+        let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        return try await settle(slots: slots, keyStore: try .secureEnclave(folder: slotFolder), folder: slotFolder)
     }
 
-    func settle(slots: FilePhoneManifestSlots) async throws -> Bool {
+    func settle(slots: FilePhoneManifestSlots, keyStore: PhoneRootKeyStore, folder: URL) async throws -> Bool {
         do {
             _ = try await device.send("sync/v1/phone-move/head", method: "GET", body: nil)
             return false
-        } catch DeviceSessionError.unpaired, APIError.status(404) {
-            try slots.archive(userId, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+        } catch DeviceSessionError.unpaired {
+            try PhoneKeyRetirement.retire(userId, slots: slots, keyStore: keyStore, folder: folder)
             return true
+        } catch APIError.status(404) {
+            return false
         }
     }
 }

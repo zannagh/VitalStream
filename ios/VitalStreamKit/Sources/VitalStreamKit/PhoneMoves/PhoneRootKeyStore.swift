@@ -72,6 +72,17 @@ struct PhoneRootKeyStore: Sendable {
         }
     }
 
+    /// Deletes this phone's keys of the account (RK's file, its seals, the pending ones) and the Secure Enclave key that
+    /// wraps RK: after the keys moved to another phone.
+    func forget(userId: UUID) throws {
+        try SlotFiles.locked(folder, name(userId)) {
+            unlink(folder.appendingPathComponent(name(userId)).path)
+            unlink(folder.appendingPathComponent(pendingName(userId)).path)
+            unlink(folder.appendingPathComponent(Self.keyFileName).path)
+            try SlotFiles.syncFolder(folder)
+        }
+    }
+
     /// Forgets the pending keys: the server never took the change they belong to.
     func discardPending(userId: UUID) throws {
         try SlotFiles.locked(folder, name(userId)) {
