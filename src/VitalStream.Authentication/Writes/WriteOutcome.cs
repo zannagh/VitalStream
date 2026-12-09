@@ -36,6 +36,12 @@ public enum WriteOutcome
     /// <summary>For a delete: no live sample with that id was written by this credential.</summary>
     NotFound,
 
+    /// <summary>
+    /// The account's phone holds the keys: its writes must carry the client's own signature, which this server does not
+    /// check yet, so none is queued.
+    /// </summary>
+    Unsigned,
+
     /// <summary>The account's keys could not be vouched for (the database holds an older manifest than this server signed).</summary>
     Unanchored,
 }

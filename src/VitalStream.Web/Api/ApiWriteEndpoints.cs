@@ -109,6 +109,7 @@ public static class ApiWriteEndpoints
             WriteOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             WriteOutcome.NotFound => Results.NotFound(),
             WriteOutcome.Muted => Problem(StatusCodes.Status403Forbidden, "The owner muted this consumer on the phone."),
+            WriteOutcome.Unsigned => Problem(StatusCodes.Status403Forbidden, "The account's keys are on its phone: writes must be signed by the client, which this server does not take yet."),
             _ => Results.StatusCode(StatusCodes.Status403Forbidden),
         };
 
