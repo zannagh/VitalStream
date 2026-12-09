@@ -62,7 +62,7 @@ public sealed class CredentialGrantAccess(ManifestAnchors anchors, TimeProvider 
         try
         {
             var grant = CredentialGrantVerifier.Verify(row.Signed, credential.UserId, pin.IdentityPublicKey, time.GetUtcNow().ToUnixTimeMilliseconds());
-            return grant.CredentialId == credential.Id && grant.GrantId == row.Id && grant.KeyEpoch == row.KeyEpoch
+            return !grant.IsWrite && grant.CredentialId == credential.Id && grant.GrantId == row.Id && grant.KeyEpoch == row.KeyEpoch
                 && grant.KeyEpoch == pin.KeyEpoch && grant.KeyEpoch <= int.MaxValue
                 && grant.Groups.All(g => pin.Listed.Any(l => l.Group == g.Group && l.GroupEpoch == g.GroupEpoch))
                 && grant.ReceiverPublicKey.AsSpan().SequenceEqual(credential.PublicKey)

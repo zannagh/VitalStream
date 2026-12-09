@@ -6,11 +6,13 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSec.Cryptography;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
@@ -59,9 +61,12 @@ public sealed class CredentialGrantTests
         var hookGrant = Grant(moved, moved.HookCredentialId, now);
         var otherReceiver = Grant(moved, moved.ReaderId, now, new ReceiverKey().PublicBytes);
         var tooLong = Grant(moved, moved.ReaderId, now, days: 200);
+        using var writer = SigningKeys.FromSeed(new byte[32]);
+        var writeAccess = Grant(moved, moved.ReaderId, now, writer.PublicKey.Export(KeyBlobFormat.RawPublicKey), access: "write");
 
         await AssertRefusedAsync(await PostAsync(moved, Upload(moved, moved.ReaderId, readerGrant)), "not_listed");
-        var listed = await ListAsync(host, moved, readerGrant, hookGrant, otherReceiver, tooLong);
+        var listed = await ListAsync(host, moved, readerGrant, hookGrant, otherReceiver, tooLong, writeAccess);
+        await AssertRefusedAsync(await PostAsync(moved, Upload(moved, moved.ReaderId, writeAccess)), "access");
         await AssertRefusedAsync(await PostAsync(moved, Upload(moved, moved.ReaderId, tooLong)), "lifetime");
         await AssertRefusedAsync(await PostAsync(moved, Upload(moved, moved.HookCredentialId, readerGrant)), "other_credential");
         await AssertRefusedAsync(await PostAsync(moved, Upload(moved, moved.ReaderId, otherReceiver)), "other_credential");

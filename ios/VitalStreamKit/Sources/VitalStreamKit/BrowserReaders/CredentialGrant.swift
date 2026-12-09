@@ -7,6 +7,8 @@ import Foundation
 public struct CredentialGrant: Equatable, Sendable {
     public static let kind = "credential"
     public static let maxLifetimeMs: Int64 = 366 * 86_400_000
+    /// A write client's grant: `receiverKey` is its Ed25519 signing key and no group key is wrapped for it.
+    public static let writeAccess = "write"
 
     let fields: GrantFields
 
@@ -18,6 +20,8 @@ public struct CredentialGrant: Equatable, Sendable {
     public var credentialId: UUID { fields.subjectId }
     public var issuedAtMs: Int64 { fields.issuedAtMs }
     public var expiresAtMs: Int64 { fields.expiresAtMs }
+    public var access: String { fields.access }
+    public var isWrite: Bool { fields.access == Self.writeAccess }
 
     public init(
         userId: UUID, grantId: UUID, keyEpoch: Int64, receiverKey: Data, groups: [ManifestGroupKey],
