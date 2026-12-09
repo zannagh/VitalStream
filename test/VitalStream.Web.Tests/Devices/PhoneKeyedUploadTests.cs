@@ -38,6 +38,14 @@ public sealed class PhoneKeyedUploadTests
             Assert.Equal(2, stored.GetProperty("accepted").GetInt32());
         }
 
+        // The group key row the data key names mirrors the manifest's public key, with no private half.
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            var row = await context.GroupKeys.SingleAsync(g => g.GroupEpoch == groupEpoch && g.Group == Core.Entities.TypeGroup.Activity);
+            Assert.Equal(activity.PublicKey, row.PublicKey);
+            Assert.Empty(row.WrappedPrivateKey);
+        }
+
         await AssertRefusedAsync(moved, keyEpoch - 1, "activity", groupEpoch, activity.PublicKey, HttpStatusCode.Conflict);
         await AssertRefusedAsync(moved, keyEpoch, "activity", groupEpoch + 1, activity.PublicKey, HttpStatusCode.Conflict);
 
