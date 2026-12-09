@@ -783,6 +783,24 @@ fingerprint is the one pinned at pairing. A change still waiting for the server'
 server's head is still the base). The account comes from the server pin stored at pairing; a phone-keyed account made
 new on the phone, with no such pin, does not sync this way yet.
 
+**History re-sync, server** (S3a; D43 item 2). After the move, what was stored before is still under the server's old
+epochs, which no client grant covers. The phone uploads its history again under each group's current epoch:
+
+- **Sealed again in place.** On a phone-keyed account, a sample the account holds live under an older epoch of the same
+  group is not refused as taken: the upload seals it again (same id, the batch's new data key and ciphertext, this
+  phone as uploader). The change feed moves it, so readers fetch it again. A deleted sample stays refused.
+- **Status.** `GET /sync/v1/history` gives each group the vouched manifest lists, its epoch, and its live samples still
+  under older epochs (`olderSamples`). 404 for an account whose server holds the keys; 503 when unvouched.
+- **Retirement.** Once the phone has uploaded a group's history again, it signs
+  `canon("VS1", "history-retire", 2, user_id, group, group_epoch, at_ms)` with its upload key (vector
+  `vs1/history-retire.json`) and posts `{group, groupEpoch, atMs, signature}` to `POST /sync/v1/history/retire`. Under
+  the account lock the server checks the pinned phone (403), the epoch the manifest lists (409) and the signature within
+  five minutes (422), then deletes the group's live samples still under older epochs as a phone's deletes are deleted:
+  kept for the undo window, then purged. The daily delete cap does not apply, since only the pinned phone's upload key
+  can ask; the owner gets a `HistoryRetired` notice.
+- **Residual:** a retirement deletes what the phone no longer has in Health (pruned, or from another phone before the
+  move). The undo window and the notice are the owner's way back; the phone says so before it signs (S3b, S4).
+
 **The phone and the unvouched 503.** A 503 without `Retry-After` is its own error (`APIError.unvouched`, stop
 `unvouched`, "Needs attention"): not retried by the uploader, not resumed by itself, and counted among the stops that
 concern the keys. A busy server always sends `Retry-After`. A proxy's 503 without one (during a deploy, say) shows the

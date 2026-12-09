@@ -205,4 +205,7 @@ public enum NoticeKind
 
     /// <summary>A passkey was removed from the account.</summary>
     PasskeyRemoved,
+
+    /// <summary>The phone re-sent a group's history under its keys; what it no longer had from before was deleted (undo for 7 days).</summary>
+    HistoryRetired,
 }

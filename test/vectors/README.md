@@ -179,6 +179,14 @@ presented for the base values. The phone (Swift) builds the message and signs (C
 so Swift checks the message and that both signatures verify); the server (C#) checks the signature against the pinned
 upload key and a five-minute window around its clock.
 
+## History retirement (`vs1/history-retire.json`)
+
+The pinned phone's word that it uploaded a group's history again under the group's current epoch
+(`POST /sync/v1/history/retire`): an Ed25519 signature with its upload key over
+`canon("VS1", "history-retire", 2, user_id, group, group_epoch, at_ms)`. `accepted` holds the message and a signature;
+`refused` holds signatures made for another group, epoch, account, time or key. The server (C#) checks it against the
+pinned upload key and a five-minute window; the phone (Swift) signs it (S3b).
+
 ## Phone handoff (`vs1/phone-handoff.json`)
 
 The pinned phone's handoff of its keys to a new phone (`POST /sync/v1/handoff`): an Ed25519 signature with its upload key
