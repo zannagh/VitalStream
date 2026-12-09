@@ -128,6 +128,8 @@ public static class AuthenticationSetup
         services.AddSingleton<WriteSigning>();
         services.AddSingleton<WriteRequestMac>();
         services.AddScoped<WriteQueue>();
+        services.AddScoped<ClientWriteCheck>();
+        services.AddScoped<WriteBudget>();
         services.AddScoped<WriteLeases>();
         services.AddScoped<ConsumerMutes>();
         services.AddHostedService<WriteQueueSweeper>();

@@ -72,4 +72,13 @@ public sealed class QueuedWrite
 
     /// <summary>Gets or sets when the owner was told that the applied write never came back in an upload.</summary>
     public DateTimeOffset? UnverifiedNoticeAt { get; set; }
+
+    /// <summary>
+    /// Gets or sets the write client's own Ed25519 signature over the write (docs/phone-keys.md), on an account whose phone
+    /// holds the keys; the phone checks it against the client's write grant before it applies the write.
+    /// </summary>
+    public byte[]? ClientSignature { get; set; }
+
+    /// <summary>Gets or sets when the client signed, in Unix milliseconds, as its signature covers it.</summary>
+    public long? ClientSignedAtMs { get; set; }
 }

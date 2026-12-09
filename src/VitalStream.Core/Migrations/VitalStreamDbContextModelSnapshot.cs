@@ -971,6 +971,14 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("applied_sample_uuid");
 
+                    b.Property<byte[]>("ClientSignature")
+                        .HasColumnType("bytea")
+                        .HasColumnName("client_signature");
+
+                    b.Property<long?>("ClientSignedAtMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("client_signed_at_ms");
+
                     b.Property<string>("Confirmation")
                         .IsRequired()
                         .HasColumnType("text")

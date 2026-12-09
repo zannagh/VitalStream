@@ -22,6 +22,11 @@ public static class ApiWriteEndpoints
 {
     private const string IdempotencyHeader = "Idempotency-Key";
 
+    // A deletion has no body: on an account whose phone holds the keys the client's signature comes in these headers.
+    private const string SignedAtHeader = "VitalStream-Signed-At";
+
+    private const string SignatureHeader = "VitalStream-Signature";
+
     public static void MapApiWriteEndpoints(this RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
@@ -66,7 +71,13 @@ public static class ApiWriteEndpoints
             return Problem(StatusCodes.Status422UnprocessableEntity, "A field is missing or malformed.");
         }
 
-        var result = await queue.EnqueueAsync(caller.Credential, new WriteRequest(body.IdempotencyKey!, body.Type, start, end, value, body.Unit, body.CycleStart), cancellationToken);
+        if (body.Signature is { Length: not 64 } || (body.Signature is null) != (body.SignedAtMs is null))
+        {
+            return Problem(StatusCodes.Status422UnprocessableEntity, "signedAtMs and a 64-byte signature come together.");
+        }
+
+        var request = new WriteRequest(body.IdempotencyKey!, body.Type, start, end, value, body.Unit, body.CycleStart);
+        var result = await queue.EnqueueAsync(caller.Credential, request, cancellationToken, body.SignedAtMs, body.Signature);
         return ToResult(result);
     }
 
@@ -94,7 +105,12 @@ public static class ApiWriteEndpoints
             return Problem(StatusCodes.Status422UnprocessableEntity, "The idempotency key is malformed.");
         }
 
-        return ToResult(await queue.EnqueueDeleteAsync(caller.Credential, uuid, key!, cancellationToken));
+        if (!TrySigned(request, out var signedAt, out var signature))
+        {
+            return Problem(StatusCodes.Status422UnprocessableEntity, "The signature headers are malformed.");
+        }
+
+        return ToResult(await queue.EnqueueDeleteAsync(caller.Credential, uuid, key!, cancellationToken, signedAt, signature));
     }
 
     private static IResult ToResult(WriteResult result) =>
@@ -109,7 +125,9 @@ public static class ApiWriteEndpoints
             WriteOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             WriteOutcome.NotFound => Results.NotFound(),
             WriteOutcome.Muted => Problem(StatusCodes.Status403Forbidden, "The owner muted this consumer on the phone."),
-            WriteOutcome.Unsigned => Problem(StatusCodes.Status403Forbidden, "The account's keys are on its phone: writes must be signed by the client, which this server does not take yet."),
+            WriteOutcome.Unsigned => Problem(StatusCodes.Status403Forbidden, "The account's keys are on its phone: a write must carry the client's own signature."),
+            WriteOutcome.NotApproved => Problem(StatusCodes.Status403Forbidden, "The owner has not approved this client to write this on the phone."),
+            WriteOutcome.BadSignature => Problem(StatusCodes.Status403Forbidden, "The client's signature does not verify, or was not made within five minutes of the server's clock."),
             _ => Results.StatusCode(StatusCodes.Status403Forbidden),
         };
 
@@ -149,4 +167,25 @@ public static class ApiWriteEndpoints
     };
 
     private static IResult Problem(int status, string title) => Results.Problem(title: title, statusCode: status);
+
+    // Both headers or neither; the signature is base64 of 64 bytes and the time a whole number of milliseconds.
+    private static bool TrySigned(HttpRequest request, out long? signedAt, out byte[]? signature)
+    {
+        (signedAt, signature) = (null, null);
+        var (at, sig) = (request.Headers[SignedAtHeader], request.Headers[SignatureHeader]);
+        if (at.Count == 0 && sig.Count == 0)
+        {
+            return true;
+        }
+
+        var bytes = new byte[64];
+        if (at.Count != 1 || sig.Count != 1 || !long.TryParse(at[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ms)
+            || !Convert.TryFromBase64String(sig[0] ?? string.Empty, bytes, out var written) || written != 64)
+        {
+            return false;
+        }
+
+        (signedAt, signature) = (ms, bytes);
+        return true;
+    }
 }
