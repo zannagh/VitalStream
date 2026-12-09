@@ -45,7 +45,8 @@ struct PhoneHistoryTests {
     @Test func nothingIsOfferedBeforeTheGroupIsReadUnderThisEpoch_OrWhenNothingIsLeft() {
         var resync = GroupResync(baseline: 3)
         resync.read = ["HKQuantityTypeIdentifierStepCount": 4]
-        let group = PhoneHistoryStatus.Group(group: "activity", groupEpoch: 2, olderSamples: 3, highWaterSeq: 9, olderTypes: ["HKQuantityTypeIdentifierStepCount"])
+        resync.oldestRead = ["HKQuantityTypeIdentifierStepCount": 1]
+        let group = PhoneHistoryStatus.Group(group: "activity", groupEpoch: 2, olderSamples: 3, highWaterSeq: 9, olderTypes: [.init(type: "HKQuantityTypeIdentifierStepCount", oldestStartUs: 1)])
         let reading = HistoryResyncProgress(keyEpoch: 4, groups: ["activity": resync], deferredTypes: [:])
         #expect(HistoryOffer.decide(group, keyEpoch: 4, progress: nil) == .stillReading)
         #expect(HistoryOffer.decide(group, keyEpoch: 4, progress: reading) == .stillReading)

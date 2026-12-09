@@ -36,9 +36,10 @@ public sealed class PhoneHistory(BoundContextFactory contexts, ManifestAnchors a
         {
             var group = TypeGroupNames.Parse(listed.Group);
             var older = Older(context, group, listed.GroupEpoch);
+            var types = await older.GroupBy(s => s.Type).OrderBy(g => g.Key)
+                .Select(g => new OlderType(g.Key, g.Min(s => s.StartUs))).ToListAsync(cancellationToken);
             groups.Add(new HistoryGroup(
-                listed.Group, listed.GroupEpoch, await older.CountAsync(cancellationToken), await HighWaterAsync(context, group, cancellationToken),
-                await older.Select(s => s.Type).Distinct().OrderBy(t => t).ToListAsync(cancellationToken)));
+                listed.Group, listed.GroupEpoch, await older.CountAsync(cancellationToken), await HighWaterAsync(context, group, cancellationToken), types));
         }
 
         return (HistoryOutcome.Done, new HistoryStatus(head.Pin.KeyEpoch, groups));

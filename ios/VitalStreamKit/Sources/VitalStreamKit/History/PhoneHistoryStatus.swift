@@ -8,10 +8,15 @@ public struct PhoneHistoryStatus: Decodable, Equatable, Sendable {
         public let groupEpoch: Int64
         public let olderSamples: Int
         public let highWaterSeq: Int64
-        /// The types the server still holds older records of.
-        public let olderTypes: [String]
+        /// The types the server still holds older records of, each with the oldest start among them.
+        public let olderTypes: [OlderType]
 
         public var id: String { group }
+    }
+
+    public struct OlderType: Decodable, Equatable, Sendable {
+        public let type: String
+        public let oldestStartUs: Int64
     }
 
     public let keyEpoch: Int64

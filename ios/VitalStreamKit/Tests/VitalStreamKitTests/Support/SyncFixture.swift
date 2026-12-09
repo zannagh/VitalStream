@@ -20,18 +20,18 @@ struct SyncFixture {
     }
 
     func engine(
-        _ source: any HealthChangeSource, device: (any DeviceRequesting)? = nil, bulkAllowed: Bool = true
+        _ source: any HealthChangeSource, device: (any DeviceRequesting)? = nil, bulkAllowed: Bool = true, ownBundleId: String? = nil
     ) -> SyncEngine {
-        engine(source, device: device, permission: { UploadPermission(recent: true, history: bulkAllowed) })
+        engine(source, device: device, ownBundleId: ownBundleId, permission: { UploadPermission(recent: true, history: bulkAllowed) })
     }
 
     func engine(
         _ source: any HealthChangeSource, device: (any DeviceRequesting)? = nil,
-        summaries: (any QuantityDayReading)? = nil, permission: @escaping @Sendable () async -> UploadPermission
+        summaries: (any QuantityDayReading)? = nil, ownBundleId: String? = nil, permission: @escaping @Sendable () async -> UploadPermission
     ) -> SyncEngine {
         SyncEngine(
             store: store, device: device ?? server, source: source, states: states,
-            now: { [clock] in clock.withLock { $0 } }, permission: permission, summaries: summaries, wait: { _ in })
+            now: { [clock] in clock.withLock { $0 } }, permission: permission, summaries: summaries, ownBundleId: ownBundleId, wait: { _ in })
     }
 
     /// Moves the phone's clock, and the server's statement with it.

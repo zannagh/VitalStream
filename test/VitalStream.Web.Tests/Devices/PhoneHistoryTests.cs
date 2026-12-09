@@ -65,7 +65,11 @@ public sealed class PhoneHistoryTests
 
         var group = await GroupAsync(moved.Phone);
         Assert.Equal(Dropped + 2, group.GetProperty("olderSamples").GetInt32());
-        Assert.Equal([SyntheticBatch.StepType], group.GetProperty("olderTypes").EnumerateArray().Select(t => t.GetString()));
+        var olderType = Assert.Single(group.GetProperty("olderTypes").EnumerateArray());
+        Assert.Equal(SyntheticBatch.StepType, olderType.GetProperty("type").GetString());
+
+        // spare is the oldest left under the old epoch: index 1 of the batch made before the move.
+        Assert.Equal(1_000_000, olderType.GetProperty("oldestStartUs").GetInt64());
         var highWater = group.GetProperty("highWaterSeq").GetInt64();
         var recovery = await RecoveryFlows.AddRecoveryDeviceAsync(host, moved);
         Assert.Equal(HttpStatusCode.Forbidden, (await recovery.GetAsync("/sync/v1/history")).StatusCode);
