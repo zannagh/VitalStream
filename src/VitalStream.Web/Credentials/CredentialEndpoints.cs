@@ -76,15 +76,13 @@ public static class CredentialEndpoints
             return Results.BadRequest();
         }
 
-        // Reading needs a public key to seal to; a key that only writes has nothing to seal.
-        byte[]? publicKey = null;
-        var reads = CredentialScopes.ReadGroups(scopes).Count > 0;
-        if (reads ? !ClientPublicKey.TryParse(body.PublicKey, out publicKey) : !string.IsNullOrEmpty(body.PublicKey))
+        var forPhone = await phoneKeyed.IsAsync(cancellationToken);
+        var (valid, publicKey) = Key(body, scopes, forPhone);
+        if (!valid)
         {
             return Results.BadRequest();
         }
 
-        var forPhone = await phoneKeyed.IsAsync(cancellationToken);
         var (outcome, issued) = forPhone
             ? await phoneIssuer.CreateAsync(user.UserId!.Value, name, scopes, publicKey ?? [], days, cancellationToken)
             : await issuer.CreateAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, days, cancellationToken);
@@ -126,5 +124,25 @@ public static class CredentialEndpoints
             RevokeOutcome.NotFound => Results.NotFound(),
             _ => Results.Conflict(),
         };
+    }
+
+    // Reading needs a public key to seal to. A key that only writes has nothing to seal, but on a phone-keyed account it
+    // brings the signing key it signs each write with.
+    private static (bool Valid, byte[]? Key) Key(CredentialRequest body, string[] scopes, bool forPhone)
+    {
+        if (CredentialScopes.ReadGroups(scopes).Count > 0)
+        {
+            var parsed = ClientPublicKey.TryParse(body.PublicKey, out var publicKey);
+            return (parsed && string.IsNullOrEmpty(body.SigningKey), publicKey);
+        }
+
+        if (!string.IsNullOrEmpty(body.PublicKey))
+        {
+            return (false, null);
+        }
+
+        return forPhone && !string.IsNullOrEmpty(body.SigningKey)
+            ? (ClientSigningKey.TryParse(body.SigningKey, out var signingKey), signingKey)
+            : (string.IsNullOrEmpty(body.SigningKey), null);
     }
 }

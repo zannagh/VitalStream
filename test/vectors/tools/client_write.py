@@ -60,7 +60,9 @@ write("client-write.json", {
                    "credential_id, idempotency_key, \"delete\", sample_uuid, signed_at_ms). value_bits: the IEEE 754 bits of "
                    "the value as a signed 64-bit integer, negative zero as zero; unit empty when none; cycle_start \"true\", "
                    "\"false\" or empty. Clients sign; the server checks at intake, within five minutes of its clock, and "
-                   "the phone checks against the signing key in the grant it signed for the client.",
+                   "the phone checks against the signing key in the grant it signed for the client. not_signable: values (as text) that "
+                   "are never signed and that the server refuses at intake: NaN, whose bits could carry any payload, and the "
+                   "infinities.",
     "client_seed": seed(CLIENT).hex(),
     "client_public_key": pub(ed(CLIENT)).hex(),
     "accepted": [
@@ -68,6 +70,11 @@ write("client-write.json", {
         create("negative zero signs as zero, no unit, a cycle start", value=-0.0, unit=None, cycle=True,
                type="HKCategoryTypeIdentifierMenstrualFlow"),
         delete("a deletion"),
+    ],
+    "not_signable": [
+        {"name": "NaN", "value": "NaN"},
+        {"name": "infinity", "value": "Infinity"},
+        {"name": "negative infinity", "value": "-Infinity"},
     ],
     "refused": [
         refused("signed for another value", BASE, create("x", value=72.6)),

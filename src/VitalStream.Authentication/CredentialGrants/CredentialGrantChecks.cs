@@ -16,13 +16,15 @@ namespace VitalStream.Authentication.CredentialGrants;
 /// What the server checks of a credential grant (docs/phone-keys.md): it verifies against the pinned identity key, names
 /// this credential and its stored receiver key, its key epoch and group epochs are the manifest's, the manifest lists it,
 /// and its groups are the credential's (all of them for a webhook, any for a reader). The wraps must cover exactly the
-/// grant's groups; the server holds no key that opens them. A grant of write access is refused (<c>access</c>).
+/// grant's groups; the server holds no key that opens them. A write client is approved with a grant of write access,
+/// naming its signing key and exactly its groups, and no wraps; any other credential with such a grant is refused
+/// (<c>access</c>).
 /// </summary>
 internal static class CredentialGrantChecks
 {
     /// <summary>Whether every field is present and of its size, and the wrap ids are distinct.</summary>
     public static bool HasValidShape(CredentialGrantUpload? upload) =>
-        upload is { CredentialId: var id, Grant.Length: > 0 and <= BrowserGrantChecks.MaxGrantBytes, Wraps: { Count: > 0 } wraps }
+        upload is { CredentialId: var id, Grant.Length: > 0 and <= BrowserGrantChecks.MaxGrantBytes, Wraps: { } wraps }
         && id != Guid.Empty
         && wraps.All(w => w is { Group: not null, Enc.Length: ReceiverWraps.EncapsulatedKeySize, Ciphertext.Length: ReceiverWraps.CiphertextSize }
             && w.WrapId != Guid.Empty && w.GroupEpoch <= int.MaxValue)
@@ -43,8 +45,8 @@ internal static class CredentialGrantChecks
 
         var hash = SHA256.HashData(signed);
 
-        // A write client's grant is checked by the write intake, which comes later; until then none is taken.
-        var reason = grant.IsWrite ? "access"
+        // A write client is approved with a write grant, and nothing else with one.
+        var reason = grant.IsWrite != CredentialScopes.IsPhoneWriter(credential.Scopes, credential.PublicKey) ? "access"
             : grant.CredentialId != credential.Id || !grant.ReceiverPublicKey.AsSpan().SequenceEqual(credential.PublicKey) ? "other_credential"
             : grant.KeyEpoch != pin.KeyEpoch || grant.KeyEpoch > int.MaxValue ? "key_epoch"
             : !grant.Groups.All(g => pin.Listed.Any(l => l.Group == g.Group && l.GroupEpoch == g.GroupEpoch)) ? "group_epoch"
@@ -62,11 +64,14 @@ internal static class CredentialGrantChecks
         return [.. grant.Groups.Select(g => TypeGroupNames.Parse(g.Group)).Where(allowed.Contains)];
     }
 
-    // A webhook sends every group of its scopes, so its grant covers exactly those; a reader's may cover fewer.
+    // A webhook sends every group of its scopes, and a write client writes every group of its scopes, so their grants cover
+    // exactly those; a reader's may cover fewer.
     private static bool CoversGroups(ApiCredential credential, CredentialGrant grant)
     {
-        var allowed = CredentialScopes.AllGroups(credential.Scopes).Select(TypeGroupNames.NameOf).ToHashSet(StringComparer.Ordinal);
+        var writer = grant.IsWrite;
+        var allowed = (writer ? CredentialScopes.WriteGroups(credential.Scopes) : CredentialScopes.AllGroups(credential.Scopes))
+            .Select(TypeGroupNames.NameOf).ToHashSet(StringComparer.Ordinal);
         var named = grant.Groups.Select(g => g.Group).ToHashSet(StringComparer.Ordinal);
-        return CredentialScopes.IsHook(credential.Scopes) ? named.SetEquals(allowed) : named.IsSubsetOf(allowed);
+        return writer || CredentialScopes.IsHook(credential.Scopes) ? named.SetEquals(allowed) : named.IsSubsetOf(allowed);
     }
 }
