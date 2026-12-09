@@ -92,10 +92,16 @@ struct PhoneMoveSection: View {
         failure = nil
         do {
             let offer = try PhoneHandoffOffer(parsing: text)
-            try offer.requireFor(server: record.server.origin, account: offer.accountId)
+            guard let sender = try AppServices.shared.pairing.phoneHandoffSender(record: record) else {
+                failure = "This iPhone holds no keys to hand over."
+                return
+            }
+            try offer.requireFor(server: record.server.origin, account: sender.accountId)
             handoffOffer = offer
         } catch BrowserReaderOfferError.otherServer {
             failure = "This code is for another server."
+        } catch BrowserReaderOfferError.otherAccount {
+            failure = "This code is for another account."
         } catch {
             failure = "This is not a code from a new iPhone setting up this account."
         }

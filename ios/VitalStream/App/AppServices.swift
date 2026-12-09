@@ -1,6 +1,7 @@
 import CryptoKit
 import HealthKit
 import MetricKit
+import UIKit
 import VitalStreamKit
 
 /// The app's long-lived objects, shared by the window and by background launches.
@@ -111,7 +112,11 @@ final class AppServices {
         lockPresenter = LockWindowPresenter(lock: lock)
         notices = NoticeCenter(
             source: NoticeClient(device: pairing.deviceSession), log: SeenNotices(defaults: .standard),
-            onUnpaired: { AppServices.shared.pairing.serverUnpairedThisPhone() })
+            onUnpaired: {
+                // The phone keys this iPhone held are retired with the pairing: archived, and deleted if it handed them over.
+                AppServices.shared.pairing.serverUnpairedThisPhone(
+                    slotFolder: try? PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+            })
     }
 
     /// The diagnostics screen's model: Health's contents next to the sync's progress, on this iPhone only. Kept, so

@@ -42,9 +42,14 @@ public struct PhoneHandoffTakeover: Sendable {
         }
         let plan = try PhoneMovePlan.movingTo(
             phoneId: session.offer.deviceId, upload: session.upload, pin: opened.pin, oldSigned: opened.signed, handoff: opened.keys)
+        var raw = code.key.withUnsafeBytes { Data($0) }
+        defer {
+            raw.resetBytes(in: 0..<raw.count)
+        }
         return PhoneHandoffPrepared(
             oldPin: opened.pin, recoveryId: opened.recoveryId, handoffId: handed.handoffId, plan: plan,
-            keyChange: try KeyChangeSigner.signedAhead(plan.manifest, by: opened.keys.identity), oldUpload: oldUpload, code: code)
+            keyChange: try KeyChangeSigner.signedAhead(plan.manifest, by: opened.keys.identity), oldUpload: oldUpload,
+            verifier: try RecoveryVerifier.derive(code: raw, userId: plan.userId, recoveryId: opened.recoveryId))
     }
 
     /// Signs, co-signs and sends the change 3 once the owner typed back the asked groups (numbered 1 to 8). The first
@@ -72,12 +77,9 @@ public struct PhoneHandoffTakeover: Sendable {
             plan.manifest, identityKey: plan.keys.identity, keyChange: prepared.keyChange, slots: slots, clock: clock)
         let coSigned = try Self.coSign(signed, with: prepared.oldUpload, userId: plan.userId, slots: slots)
         try keyStore.store(plan)
-        var code = prepared.code.key.withUnsafeBytes { Data($0) }
-        defer {
-            code.resetBytes(in: 0..<code.count)
-        }
         let proof = try RecoveryVerifier.phoneChangeProof(
-            code: code, userId: plan.userId, recoveryId: prepared.recoveryId, handoffId: prepared.handoffId, manifest: coSigned)
+            verifier: prepared.verifier, userId: plan.userId, recoveryId: prepared.recoveryId, handoffId: prepared.handoffId,
+            manifest: coSigned)
         let body = PhoneHandoffChange(
             handoffId: prepared.handoffId, manifest: coSigned, proof: proof, seals: plan.seals, recovery: plan.recovery)
         do {

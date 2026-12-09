@@ -74,6 +74,8 @@ public enum VS1 {
     public static let keyHandoffLabel = "key-handoff"
     /// The HPKE info label of the old phone's upload key sealed to a new phone's QR code.
     public static let phoneHandoffSealLabel = "phone-handoff-seal"
+    /// The fingerprint label of the comparison words over a new phone's QR code.
+    public static let phoneHandoffWordsLabel = "phone-handoff-words"
 
     /// Label of a public-key fingerprint, followed by the key's role.
     public static let fingerprintLabel = "fingerprint"
