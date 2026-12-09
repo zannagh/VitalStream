@@ -66,6 +66,11 @@ public sealed class CredentialRevocation(
         // Never skipped on the stored leaked mark: a repeat rotates again, which costs a new group epoch and is safe.
         if (!asLeaked)
         {
+            foreach (var manager in ended.Where(c => CredentialScopes.IsManagement(c.Scopes)))
+            {
+                await RevokeUnapprovedAsync(userId, manager.Id, cancellationToken);
+            }
+
             return RevokeOutcome.Revoked;
         }
 
@@ -99,6 +104,86 @@ public sealed class CredentialRevocation(
         await context.ApiCredentials.Where(c => credentialIds.Contains(c.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedForCause, true), cancellationToken);
         return RevokeOutcome.Revoked;
+    }
+
+    /// <summary>
+    /// A management key revoked or run out: the webhooks it made that the phone never approved end with it, and leave the
+    /// phone's list. Those approved keep sending.
+    /// </summary>
+    public async Task RevokeUnapprovedAsync(Guid userId, Guid managementKeyId, CancellationToken cancellationToken)
+    {
+        List<Guid> unapproved;
+        await using (var context = contexts.For(userId))
+        {
+            var made = context.Webhooks.Where(h => h.CreatedBy == managementKeyId).Select(h => h.CredentialId);
+            unapproved = await context.ApiCredentials
+                .Where(c => c.RevokedAt == null && c.PauseReason == CredentialPause.New && made.Contains(c.Id))
+                .Select(c => c.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        foreach (var id in unapproved)
+        {
+            await RevokeRowAsync(userId, id, cancellationToken);
+        }
+
+        await StopHooksAsync(userId, unapproved, cancellationToken);
+    }
+
+    /// <summary>
+    /// On a phone-keyed account, a management key that leaked: it and every webhook it made, approved or not, end in one
+    /// step. No group is rotated: the key never held one, and changing the keys is the phone's.
+    /// <see cref="RevokeOutcome.PhoneKeys"/> for any other credential, whose leak would need the groups rotated.
+    /// </summary>
+    public async Task<RevokeOutcome> RevokeLeakedManagerAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken)
+    {
+        await using (var context = contexts.For(userId))
+        {
+            var scopes = await context.ApiCredentials.Where(c => c.Id == credentialId).Select(c => c.Scopes).SingleOrDefaultAsync(cancellationToken);
+            if (scopes is null)
+            {
+                return RevokeOutcome.NotFound;
+            }
+
+            if (!CredentialScopes.IsManagement(scopes))
+            {
+                return RevokeOutcome.PhoneKeys;
+            }
+        }
+
+        if ((await RevokeRowAsync(userId, credentialId, cancellationToken)).Credential is null)
+        {
+            return RevokeOutcome.NotFound;
+        }
+
+        anchors.MarkManagementKeyLeaked(userId, credentialId);
+        List<Guid> made;
+        await using (var context = contexts.For(userId))
+        {
+            made = await context.Webhooks.Where(h => h.CreatedBy == credentialId).Select(h => h.CredentialId).ToListAsync(cancellationToken);
+        }
+
+        await RevokeIssuedAsync(userId, credentialId, cancellationToken);
+        await StopHooksAsync(userId, made, cancellationToken);
+        await using var done = contexts.For(userId);
+        await done.ApiCredentials.Where(c => c.Id == credentialId)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.RevokedForCause, true), cancellationToken);
+        return RevokeOutcome.Revoked;
+    }
+
+    // The webhooks of these keys stop for good; their waiting deliveries go.
+    private async Task StopHooksAsync(Guid userId, List<Guid> credentialIds, CancellationToken cancellationToken)
+    {
+        if (credentialIds.Count == 0)
+        {
+            return;
+        }
+
+        await using var context = contexts.For(userId);
+        var hooks = context.Webhooks.Where(h => credentialIds.Contains(h.CredentialId));
+        await context.WebhookDeliveries.Where(d => hooks.Any(h => h.Id == d.WebhookId) && d.Status == WebhookDeliveryStatus.Pending)
+            .ExecuteDeleteAsync(cancellationToken);
+        await hooks.ExecuteUpdateAsync(u => u.SetProperty(h => h.State, WebhookState.Stopped), cancellationToken);
     }
 
     // The webhooks a leaked management key made, or gave their secret or public key: revoked before the groups rotate, so none of them

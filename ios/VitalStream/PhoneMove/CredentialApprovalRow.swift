@@ -14,7 +14,7 @@ struct CredentialApprovalRow: View {
                 Text(url).font(.caption).foregroundStyle(.secondary)
             }
             if let maker = Self.maker(entry) {
-                Text(maker).font(.caption).foregroundStyle(entry.makerRevoked ? .red : .secondary)
+                Text(maker).font(.caption).foregroundStyle(.secondary)
             }
             Text(Self.reason(entry.pausedFor)).font(.caption)
         }
@@ -26,12 +26,7 @@ struct CredentialApprovalRow: View {
 
     /// Who made it, when an agent did with a management key.
     static func maker(_ entry: CredentialForPhone) -> String? {
-        guard let name = entry.madeBy else {
-            return nil
-        }
-        return entry.makerRevoked
-            ? "Made by the management key \(name), which you revoked since. Approve it only if you know this webhook."
-            : "Made by an agent with the management key \(name), not by you on the web."
+        entry.madeBy.map { "Made by an agent with the management key \($0), not by you on the web." }
     }
 
     static func reason(_ pausedFor: String?) -> String {

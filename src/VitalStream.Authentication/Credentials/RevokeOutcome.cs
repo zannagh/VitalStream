@@ -19,4 +19,7 @@ public enum RevokeOutcome
     /// removed all the same, and a notice records it.
     /// </summary>
     Unclear,
+
+    /// <summary>On a phone-keyed account: revoking this as leaked would rotate groups, which only the phone can.</summary>
+    PhoneKeys,
 }

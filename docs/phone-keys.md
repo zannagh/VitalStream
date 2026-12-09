@@ -378,17 +378,25 @@ a management key cannot hand any out; instead every webhook it makes waits for t
   is still asked for and kept, but nothing is sealed to it.
 - **The agent's webhooks.** `GET /api/v1/webhooks/keys` answers `awaitsPhone: true` and no groups. `POST
   /api/v1/webhooks` then takes no wraps (any wraps answer `409 phone_keys`; a group the key may not hand out `403`).
-  The hook is made as the owner's is on the web (`PhoneApprovalKeySource`, now with the management key as `IssuedBy`
-  and the agent's `credentialId`): no wraps, paused as `New`, `awaitsPhone: true` in the answer. A new secret
+  The hook is made as the owner's is on the web (`PhoneApprovalKeySource`, now with the management key as `IssuedBy`):
+  no wraps, paused as `New`, `awaitsPhone: true` in the answer. The server picks the webhook key's id; a
+  `credentialId` the agent sends is ignored, as nothing is bound to it yet (PR 12b-2). A new secret
   (`/rotate`) answers `409 phone_keys`; resuming it answers `409`, as only the phone resumes it.
 - **The phone.** `GET /sync/v1/credential-grants` lists it like the owner's webhook, plus `madeBy` (the management key's
-  name) and `madeByRevoked`. The phone says an agent made it, or that its key was revoked since, before the owner
-  compares the eight words and approves it with a credential grant. Not approved within 7 days, it stops.
+  name). The phone says an agent made it before the owner compares the eight words and approves it with a credential
+  grant. Not approved within 7 days, it stops.
+- **When the key ends** (PR 12b-2). Revoking a management key, or its running out, ends the webhooks it made that the
+  phone never approved (`CredentialRevocation.RevokeUnapprovedAsync`): their keys are revoked and the webhooks
+  stopped. On revoking this happens at once; for a key that ran out, the webhook worker's hourly sweep does it
+  (`ManagementKeyExpiry`), and meanwhile the phone's list leaves them out and a grant for one answers `409 stopped`.
+  Webhooks the phone approved keep sending.
 - **What a leak gives away.** The key holds no group key and reads no data. A leaked key can make webhooks, but each one
   sends nothing until the owner approves it on the phone, after comparing the eight words of a receiver key they
-  expect. Revoking the key stops it making more; webhooks it made and the phone approved keep sending, as before the
-  move. Revoking "as leaked" needs the passphrase and so is not offered on a phone-keyed account: the owner stops such
-  webhooks on the phone or deletes them on the web.
+  expect. Revoking it "as leaked" (PR 12b-2) needs the owner's step-up (a passkey sign-in at most 10 minutes old) and
+  ends, in one step, the key and every webhook it made, approved or not (`RevokeLeakedManagerAsync`; the leaked mark is
+  anchored as before). No group is rotated: the key never held one, and changing the keys is the phone's. Only the part
+  that needs the passphrase answers `409 phone_keys`: revoking a reader, writer or webhook key as leaked, which would
+  rotate groups. If a receiver's private key may have leaked too, the owner changes the keys on the phone.
 - **Clients.** `manage.py`, and `WebhookManagementClient` of the .NET and TypeScript packages, send no wraps when the
   keys answer says `awaitsPhone`, and report that the webhook waits for the phone (`AwaitsPhone`/`awaitsPhone`).
 

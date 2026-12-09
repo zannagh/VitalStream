@@ -17,6 +17,7 @@
 @inject PageActions Actions
 @inject NavigationManager Navigation
 @inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
+@inject TimeProvider Clock
 
 <PageTitle>API access · VitalStream</PageTitle>
 
@@ -263,7 +264,7 @@
 
         replacing = null;
         var revoked = await Actions.PostAsync(Http, () => CredentialEndpoints.RevokeAsync(
-            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Vault, Revocation, Http.RequestAborted));
+            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Vault, Revocation, PhoneKeyed, Clock, Http.RequestAborted));
         error = revoked.Succeeded ? null : "The new credential was made, but the old one could not be revoked. Revoke it from the list.";
         await LoadAsync();
     }
@@ -311,7 +312,7 @@
     {
         var leaked = Reason == RevokeRequest.Leaked;
         Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(
-            RevokeTarget, new RevokeRequest(Reason), Viewer, Vault, Revocation, Http.RequestAborted);
+            RevokeTarget, new RevokeRequest(Reason), Viewer, Vault, Revocation, PhoneKeyed, Clock, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {

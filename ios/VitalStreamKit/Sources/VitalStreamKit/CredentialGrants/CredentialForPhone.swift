@@ -3,7 +3,8 @@ import Foundation
 /// An API reader or webhook key as the server lists it for re-approval (`GET /sync/v1/credential-grants`): its receiver key,
 /// whose eight words the owner compares with the client tool, the groups a grant must cover, and where it stands.
 /// `pausedFor` is `move`, `key-change`, `ended-by-phone` or `new` (made on the web, never approved) while it waits for a grant.
-/// A webhook an agent made with a management key names that key in `madeBy`, and `madeByRevoked` says it was revoked since.
+/// A webhook an agent made with a management key names that key in `madeBy`; one whose key ended before it was approved is
+/// not listed.
 public struct CredentialForPhone: Decodable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let name: String
@@ -19,10 +20,6 @@ public struct CredentialForPhone: Decodable, Equatable, Identifiable, Sendable {
     let grant: Data?
     /// The management key that made this webhook, if an agent did.
     public let madeBy: String?
-    let madeByRevoked: Bool?
-
-    /// Whether the management key that made it was revoked since it was made.
-    public var makerRevoked: Bool { madeByRevoked ?? false }
 
     /// Whether it waits for the phone's grant.
     public var isWaiting: Bool { pausedAt != nil }
