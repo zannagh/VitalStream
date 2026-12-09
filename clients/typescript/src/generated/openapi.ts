@@ -1327,7 +1327,8 @@ export interface components {
          * @description A webhook to make. The agent picks `credentialId` and the wrap ids (new random ids), and seals every epoch of each
          *     group's key (from `GET /api/v1/webhooks/keys`) to the receiver's public key itself. With the location group,
          *     `locationEvents` picks visit, move, track and workout (visit, move and workout when left out) and `collectMinutes` (0 to 30,
-         *     only with track) how long records are collected before a message goes.
+         *     only with track) how long records are collected before a message goes. On an account whose phone holds the keys
+         *     (`awaitsPhone`) no wraps are sent and the server picks the key's id; a given `credentialId` is ignored.
          */
         ApiWebhookCreate: {
             name: string | null;

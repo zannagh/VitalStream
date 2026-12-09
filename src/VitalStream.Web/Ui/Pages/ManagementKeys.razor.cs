@@ -38,7 +38,9 @@ public partial class ManagementKeys
     private string? DoneText => Done switch
     {
         "revoked" => "The management key was revoked.",
-        "leaked" => "The management key was revoked, its webhooks were stopped, and all your data groups got new keys.",
+        "leaked" => phoneKeyedAccount
+            ? "The management key was revoked and every webhook it made was stopped."
+            : "The management key was revoked, its webhooks were stopped, and all your data groups got new keys.",
         _ => null,
     };
 
@@ -92,8 +94,8 @@ public partial class ManagementKeys
         var reason = Http.Request.Form["Reason"].ToString();
         var leaked = reason == RevokeRequest.Leaked;
         var id = Guid.TryParse(Http.Request.Form["Key"], out var parsed) ? parsed : Guid.Empty;
-        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Vault, Revocation, Http.RequestAborted);
-        var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
+        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Vault, Revocation, PhoneKeyed, Time, Http.RequestAborted);
+        var outcome = leaked ? await Actions.OwnerStepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {
             Navigation.NavigateTo("/webhooks/keys?done=" + (leaked ? "leaked" : "revoked"));

@@ -108,8 +108,9 @@ public static class ApiWebhookEndpoints
             return PhoneKeysRefusal.Result();
         }
 
+        // Under phone keys nothing is bound to the credential's id yet, so the server picks it; a given one is ignored.
         IWebhookKeySource? source = forPhone
-            ? new PhoneApprovalKeySource(caller.Credential.Id, body.CredentialId == Guid.Empty ? null : body.CredentialId)
+            ? new PhoneApprovalKeySource(caller.Credential.Id)
             : Source(caller, body.CredentialId, body.Wraps);
         if (WebhookEndpoints.Spec(new WebhookRequest(body.Name, body.Url, body.PublicKey, body.Groups, body.ExpiresInDays, body.Groups, body.LocationEvents, body.CollectMinutes)) is not { } spec
             || source is null)

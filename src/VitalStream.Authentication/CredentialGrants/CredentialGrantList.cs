@@ -34,7 +34,8 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
         return [.. rows
             .Where(c => (CredentialScopes.IsReapprovable(c.Scopes, c.PublicKey) || CredentialScopes.IsPhoneWriter(c.Scopes, c.PublicKey))
                 && guard.Check(c) == KeyStanding.Sound
-                && (c.WebhookId is null || hooks.ContainsKey(c.Id)))
+                && (c.WebhookId is null || hooks.ContainsKey(c.Id))
+                && !(paused.GetValueOrDefault(c.Id).PauseReason == CredentialPause.New && makers.GetValueOrDefault(c.Id) is { Live: false }))
             .OrderBy(c => c.CreatedAt)
             .Select(c => new CredentialForPhone(
                 c.Id,
@@ -48,8 +49,7 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
                 approved.TryGetValue(c.Id, out var grant) ? grant.ApprovedAt : null,
                 approved.TryGetValue(c.Id, out var earlier) ? earlier.Signed : null,
                 c.ExpiresAt,
-                makers.GetValueOrDefault(c.Id)?.Name,
-                makers.GetValueOrDefault(c.Id)?.Revoked ?? false))];
+                makers.GetValueOrDefault(c.Id)?.Name))];
     }
 
     /// <summary>The name the phone and the owner's pages give a pause reason.</summary>
@@ -66,12 +66,14 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
     private static string Kind(ApiCredential credential) =>
         credential.WebhookId is not null ? "webhook" : CredentialScopes.IsPhoneWriter(credential.Scopes, credential.PublicKey) ? "writer" : "reader";
 
-    // Per webhook key, the management key that made its webhook: its name, and whether it was revoked since.
-    private static async Task<Dictionary<Guid, Maker>> MakersAsync(VitalStreamDbContext context, CancellationToken cancellationToken)
+    // Per webhook key, the management key that made its webhook: its name, and whether it is still in force. A webhook
+    // never approved whose key was revoked or ran out is not offered (its key is revoked by then, or at the next sweep).
+    private async Task<Dictionary<Guid, Maker>> MakersAsync(VitalStreamDbContext context, CancellationToken cancellationToken)
     {
+        var now = time.GetUtcNow();
         var made = await context.Webhooks.Where(h => h.CreatedBy != null)
-            .Join(context.ApiCredentials, h => h.CreatedBy, c => (Guid?)c.Id, (h, c) => new { h.CredentialId, c.Name, c.RevokedAt })
+            .Join(context.ApiCredentials, h => h.CreatedBy, c => (Guid?)c.Id, (h, c) => new { h.CredentialId, c.Name, c.RevokedAt, c.ExpiresAt })
             .ToListAsync(cancellationToken);
-        return made.ToDictionary(m => m.CredentialId, m => new Maker(m.Name, m.RevokedAt != null));
+        return made.ToDictionary(m => m.CredentialId, m => new Maker(m.Name, m.RevokedAt == null && m.ExpiresAt > now));
     }
 }
