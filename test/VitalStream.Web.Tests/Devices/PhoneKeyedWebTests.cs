@@ -1,0 +1,73 @@
+// Copyright (c) 2026 zannagh.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.PhoneRecovery;
+using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Entities;
+using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Identity;
+using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
+
+namespace VitalStream.Web.Tests.Devices;
+
+/// <summary>
+/// The web after the move to phone keys: what needs the passphrase or the server's keys says <c>phone_keys</c>; marking a
+/// notice read needs a fresh passkey sign-in instead of an unlocked session; the server's own manifest goes after 14 days.
+/// </summary>
+public sealed class PhoneKeyedWebTests
+{
+    [PostgresFact]
+    public async Task ThePassphraseIsGone_StatusNeedsAFreshPasskey_AndTheOldManifestGoesAfter14Days()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
+        await AssertPhoneKeysAsync(await browser.PostAsync("/account/unlock", new { passphrase = "anything at all" }));
+        await AssertPhoneKeysAsync(await browser.PostAsync("/account/keys/rotate", new { }));
+
+        var notice = NoticeRows.New(moved.UserId, NoticeKind.PasskeyAdded, host.Clock.GetUtcNow());
+        var noticeId = notice.Id;
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            context.Notices.Add(notice);
+            await context.SaveChangesAsync();
+            Assert.NotNull((await context.Users.SingleAsync()).SupersededManifest);
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync($"/account/notices/{noticeId}/read")).StatusCode);
+        host.Clock.Advance(RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1));
+        using var stale = await IdentityFlows.SignedInAsync(host, moved.UserId, SignInMethod.Apple);
+        Assert.Equal(HttpStatusCode.Forbidden, (await stale.PostAsync($"/account/notices/{noticeId}/read")).StatusCode);
+
+        var purge = host.Factory.Services.GetServices<IHostedService>().OfType<ExpiredRowPurge>().Single();
+        host.Clock.Advance(ExpiredRowPurge.SupersededLifetime - TimeSpan.FromHours(1));
+        await purge.PurgeOnceAsync(CancellationToken.None);
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            Assert.NotNull((await context.Users.SingleAsync()).SupersededManifest);
+        }
+
+        host.Clock.Advance(TimeSpan.FromHours(2));
+        await purge.PurgeOnceAsync(CancellationToken.None);
+        await using var after = host.Contexts.For(moved.UserId);
+        var user = await after.Users.SingleAsync();
+        Assert.Null(user.SupersededManifest);
+        Assert.Null(user.SupersededAt);
+    }
+
+    private static async Task AssertPhoneKeysAsync(HttpResponseMessage response)
+    {
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("phone_keys", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        }
+    }
+}

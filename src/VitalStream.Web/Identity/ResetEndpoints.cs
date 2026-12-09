@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 
@@ -24,14 +25,15 @@ public static class ResetEndpoints
         account.MapDelete("/reset", CancelAsync);
     }
 
-    internal static async Task<IResult> CancelAsync(RequestUser user, AccountReset reset, KeyVault vault, CancellationToken cancellationToken)
+    internal static async Task<IResult> CancelAsync(
+        RequestUser user, AccountReset reset, KeyVault vault, PhoneKeyedAccount phoneKeyed, TimeProvider time, CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        if (user.UserId is not { } userId || user.SessionId is null)
         {
             return Results.Unauthorized();
         }
 
-        if (!vault.IsUnlocked(sessionId, userId))
+        if (!await StatusStepUp.AllowsAsync(user, vault, phoneKeyed, time))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
