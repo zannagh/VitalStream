@@ -71,6 +71,11 @@ public sealed class SyntheticAccount
         context.AddRange(credentialGrant, NewCredentialGrantWrap(credentialGrant.Id));
         context.Add(new PhoneRecoveryRow { UserId = User.Id, DeviceId = Device.Id, ManifestHash = Bytes(), Request = Bytes(), RequestedAt = Now });
         context.Add(new PhoneKitRenewalRow { UserId = User.Id, DeviceId = Device.Id, ManifestHash = Bytes(), Request = Bytes(), RequestedAt = Now });
+        context.Add(new HistoryRetirement
+        {
+            Id = Guid.NewGuid(), UserId = User.Id, Group = TypeGroup.Activity, GroupEpoch = 2, KeyEpoch = 2, Retired = 1, HighWaterSeq = 1,
+            DeviceId = Device.Id, RetiredAt = Now,
+        });
         await context.SaveChangesAsync();
     }
 

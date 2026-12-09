@@ -182,6 +182,7 @@ public sealed partial class ResetWorker(
         await context.PhoneKeySeals.ExecuteDeleteAsync(cancellationToken);
         await context.PhoneRecoveries.ExecuteDeleteAsync(cancellationToken);
         await context.PhoneKitRenewals.ExecuteDeleteAsync(cancellationToken);
+        await context.HistoryRetirements.ExecuteDeleteAsync(cancellationToken);
         await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true), cancellationToken);
     }
 
