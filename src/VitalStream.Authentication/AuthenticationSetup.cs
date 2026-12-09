@@ -82,6 +82,7 @@ public static class AuthenticationSetup
         services.AddScoped<DeviceAuthenticator>();
         services.AddScoped<DeviceConfirmation>();
         services.AddScoped<BatchUploads>();
+        services.AddScoped<PhoneHistory>();
         services.AddScoped<UploadBudget>();
         services.AddOptions<UploadLimits>().BindConfiguration(UploadLimits.SectionName);
         services.AddScoped<DeviceDeletes>();

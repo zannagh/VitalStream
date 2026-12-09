@@ -105,7 +105,7 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         {
             return await PhoneKeyedUploads.RefusalAsync(context, anchors, userId, deviceId, batch, cancellationToken) is { } refused
                 ? new UploadResult(refused)
-                : await StoreAsync(context, userId, deviceId, TypeGroupNames.Parse(batch.Group), batch, cancellationToken);
+                : await StoreAsync(context, userId, deviceId, TypeGroupNames.Parse(batch.Group), batch, cancellationToken, reseal: true);
         }
 
         var manifest = account.Manifest;
@@ -146,23 +146,31 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         return [.. uuids.Where(u => !mine.Contains(u))];
     }
 
+    // With reseal (an account whose phone holds the keys), a sample the account holds live under an older epoch of the
+    // group is not refused but sealed again: the history re-sync (HistoryReseal).
     private async Task<UploadResult> StoreAsync(
-        VitalStreamDbContext context, Guid userId, Guid deviceId, TypeGroup group, BatchUpload batch, CancellationToken cancellationToken)
+        VitalStreamDbContext context, Guid userId, Guid deviceId, TypeGroup group, BatchUpload batch, CancellationToken cancellationToken,
+        bool reseal = false)
     {
         var now = time.GetUtcNow();
         var uuids = batch.Samples.Select(s => s.Uuid).ToList();
         var taken = (await context.Samples.Where(s => uuids.Contains(s.Uuid)).Select(s => s.Uuid).ToListAsync(cancellationToken)).ToHashSet();
+        var older = reseal ? await HistoryReseal.OlderAsync(context, group, batch.GroupEpoch, [.. taken], cancellationToken) : [];
         var fresh = batch.Samples.Where(s => !taken.Contains(s.Uuid)).ToList();
+        var resealed = batch.Samples.Where(s => older.Contains(s.Uuid)).ToList();
         if (await budget.CheckAsync(context, userId, deviceId, batch.Samples, fresh, cancellationToken) is { } refusal)
         {
             return refusal;
         }
 
-        if (fresh.Count > 0)
+        if (fresh.Count > 0 || resealed.Count > 0)
         {
-            AddSamples(context, userId, deviceId, group, batch, fresh, now);
+            var dataKey = AddDataKey(context, userId, group, batch);
+            AddSamples(context, userId, deviceId, group, dataKey.Id, fresh, now);
+            await HistoryReseal.SealAgainAsync(context, resealed, dataKey.Id, deviceId, now, cancellationToken);
         }
 
+        taken.ExceptWith(older);
         Guid[] rejected = [.. uuids.Where(taken.Contains)];
         context.UploadBatches.Add(new UploadBatch
         {
@@ -170,7 +178,7 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             BatchId = batch.BatchId,
             UserId = userId,
             ContentHash = batch.ContentHash,
-            ResultCounts = JsonSerializer.Serialize(new { accepted = fresh.Count, rejected = rejected.Length }),
+            ResultCounts = JsonSerializer.Serialize(new { accepted = fresh.Count + resealed.Count, rejected = rejected.Length }),
             CreatedAt = now,
         });
         await context.SaveChangesAsync(cancellationToken);
@@ -180,11 +188,10 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             await WriteVerification.MatchCreatesAsync(context, deviceId, now, cancellationToken);
         }
 
-        return new UploadResult(UploadOutcome.Stored, fresh.Count, rejected);
+        return new UploadResult(UploadOutcome.Stored, fresh.Count + resealed.Count, rejected);
     }
 
-    private static void AddSamples(
-        VitalStreamDbContext context, Guid userId, Guid deviceId, TypeGroup group, BatchUpload batch, List<SampleUpload> fresh, DateTimeOffset now)
+    private static DataKey AddDataKey(VitalStreamDbContext context, Guid userId, TypeGroup group, BatchUpload batch)
     {
         var dataKey = new DataKey
         {
@@ -197,10 +204,16 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             CommitTag = batch.DataKey.CommitTag,
         };
         context.DataKeys.Add(dataKey);
+        return dataKey;
+    }
+
+    private static void AddSamples(
+        VitalStreamDbContext context, Guid userId, Guid deviceId, TypeGroup group, Guid dataKeyId, List<SampleUpload> fresh, DateTimeOffset now)
+    {
         context.Samples.AddRange(fresh.Select(s => new Sample
         {
             UserId = userId, Uuid = s.Uuid, Type = s.Type, Group = group, StartUs = s.StartUs, EndUs = s.EndUs,
-            SourceId = s.SourceId, PayloadVersion = s.PayloadVersion, DataKeyId = dataKey.Id, Nonce = s.Nonce,
+            SourceId = s.SourceId, PayloadVersion = s.PayloadVersion, DataKeyId = dataKeyId, Nonce = s.Nonce,
             Ciphertext = s.Ciphertext, UploadedByDevice = deviceId, UploadedAt = now,
         }));
     }
