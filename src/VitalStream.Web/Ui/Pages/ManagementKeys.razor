@@ -51,7 +51,7 @@
         <h2 id="revoke-title">Revoke <bdi>@revoking.Name</bdi>?</h2>
         <p>
             It stops working at once. @(phoneKeyedAccount
-                ? "Webhooks it made that you approved on your phone keep sending: stop them on your phone or delete them here."
+                ? "Webhooks it made that you have not approved on your phone go with it. Those you approved keep sending unless you choose that it leaked."
                 : "Webhooks it made keep sending unless you choose that it leaked.")
         </p>
         <form method="post" @formname="revoke" @onsubmit="RevokeAsync">
@@ -59,14 +59,18 @@
             <input type="hidden" name="Key" value="@revoking.Id" />
             <div class="choices">
                 <button type="submit" name="Reason" value="@RevokeRequest.Routine" class="danger">Revoke it</button>
-                @if (!phoneKeyedAccount)
-                {
-                    <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Revoke it, it leaked</button>
-                }
+                <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Revoke it, it leaked</button>
                 <a class="button" href="/webhooks/keys">Keep it</a>
             </div>
         </form>
-        @if (!phoneKeyedAccount)
+        @if (phoneKeyedAccount)
+        {
+            <p class="meta">
+                If it leaked, every webhook it made is stopped for good, approved or not. That needs a passkey sign-in at most
+                10 minutes old. If a webhook's receiver may have leaked too, change your keys on your phone.
+            </p>
+        }
+        else
         {
             <p class="meta">
                 If it leaked, every webhook it made is stopped for good, and all your data groups get new keys. That needs your

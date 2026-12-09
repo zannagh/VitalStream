@@ -3,8 +3,8 @@
 
 namespace VitalStream.Authentication.CredentialGrants;
 
-/// <summary>The management key that made a webhook, as the phone's list names it.</summary>
-internal sealed record Maker(string Name, bool Revoked)
+/// <summary>The management key that made a webhook, as the phone's list names it, and whether it is still in force.</summary>
+internal sealed record Maker(string Name, bool Live)
 {
     public override string ToString() => nameof(Maker);
 }
