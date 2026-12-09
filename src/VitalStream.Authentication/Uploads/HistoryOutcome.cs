@@ -31,4 +31,13 @@ public enum HistoryOutcome
 
     /// <summary>No such retirement on the account.</summary>
     NotFound,
+
+    /// <summary>The retirement is older than the undo window.</summary>
+    Expired,
+
+    /// <summary>Some of its samples were purged already: nothing is brought back, so no half is restored.</summary>
+    Purged,
+
+    /// <summary>It was restored before.</summary>
+    AlreadyRestored,
 }

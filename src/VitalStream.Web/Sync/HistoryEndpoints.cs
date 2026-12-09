@@ -28,6 +28,9 @@ public static class HistoryEndpoints
         HistoryOutcome.StaleEpoch => Results.Json(new { reason = "stale_epoch" }, statusCode: StatusCodes.Status409Conflict),
         HistoryOutcome.Changed => Results.Json(new { reason = "changed" }, statusCode: StatusCodes.Status409Conflict),
         HistoryOutcome.Used => Results.Json(new { reason = "used" }, statusCode: StatusCodes.Status409Conflict),
+        HistoryOutcome.Expired => Results.Json(new { reason = "expired" }, statusCode: StatusCodes.Status409Conflict),
+        HistoryOutcome.Purged => Results.Json(new { reason = "purged" }, statusCode: StatusCodes.Status409Conflict),
+        HistoryOutcome.AlreadyRestored => Results.Json(new { reason = "restored" }, statusCode: StatusCodes.Status409Conflict),
         _ => Results.UnprocessableEntity(),
     };
 

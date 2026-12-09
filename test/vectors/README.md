@@ -183,7 +183,7 @@ upload key and a five-minute window around its clock.
 
 The pinned phone's word that it uploaded a group's history again under the group's current epoch
 (`POST /sync/v1/history/retire`): an Ed25519 signature with its upload key over
-`canon("VS1", "history-retire", 2, user_id, retirement_id, group, group_epoch, key_epoch, count, high_water_seq, at_ms)`:
+`canon("VS1", "history-retire", 3, user_id, retirement_id, group, group_epoch, key_epoch, count, high_water_seq, at_ms)`:
 the retirement's own id (taken once), and exactly what the phone saw (samples left under older epochs, the group's
 newest change number). `accepted` holds the message and a signature; `refused` holds signatures made for another group,
 epoch, retirement, key epoch, count, high-water mark, account, time or key. The server (C#) checks it against the

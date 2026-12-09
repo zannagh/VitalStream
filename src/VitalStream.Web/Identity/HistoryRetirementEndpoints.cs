@@ -10,14 +10,21 @@ using VitalStream.Web.Sync;
 namespace VitalStream.Web.Identity;
 
 /// <summary>
-/// The owner's undo of one history retirement (docs/phone-keys.md, S3): <c>POST /account/history/retirements/{id}/restore</c>
-/// brings back exactly its samples still within the undo window. It asks what status actions ask (an unlocked session,
-/// or on a phone-keyed account a passkey sign-in at most ten minutes old).
+/// The owner's undo of a history retirement (docs/phone-keys.md, S3): <c>GET /account/history/retirements</c> lists those
+/// still within the undo window, and <c>POST /account/history/retirements/{id}/restore</c> brings back exactly one's
+/// samples, all or none (409 <c>expired</c>, <c>purged</c> or <c>restored</c> otherwise). The restore asks what status
+/// actions ask (an unlocked session, or on a phone-keyed account a passkey sign-in at most ten minutes old).
 /// </summary>
 public static class HistoryRetirementEndpoints
 {
-    public static void MapHistoryRetirements(this RouteGroupBuilder account) =>
+    public static void MapHistoryRetirements(this RouteGroupBuilder account)
+    {
+        account.MapGet("/history/retirements", ListAsync);
         account.MapPost("/history/retirements/{id:guid}/restore", RestoreAsync);
+    }
+
+    internal static async Task<IResult> ListAsync(RequestUser user, PhoneHistory history, CancellationToken cancellationToken) =>
+        user.UserId is { } userId ? Results.Ok(new { retirements = await history.RecentAsync(userId, cancellationToken) }) : Results.Unauthorized();
 
     internal static async Task<IResult> RestoreAsync(
         Guid id, RequestUser user, KeyVault vault, PhoneKeyedAccount phoneKeyed, PhoneHistory history, TimeProvider time, CancellationToken cancellationToken)

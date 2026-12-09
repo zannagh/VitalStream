@@ -103,12 +103,84 @@ public sealed class PhoneHistoryTests
     }
 
     [PostgresFact]
+    public async Task ARestore_IsRefusedOnceDone_AfterAPurge_AndOutsideTheWindow_WithoutBeingRecorded()
+    {
+        await using var host = IdentityHost.Start();
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var moved = await MovedWithClientsAsync(host, async (userId, phone, _) =>
+        {
+            var (old, oldKey) = await SyntheticBatch.SealAsync(host, userId, [first, second]);
+            using (oldKey)
+            {
+                await UploadTests.UploadAsync(phone, old);
+            }
+        });
+        var (keyEpoch, activity) = (moved.Change2.Manifest.KeyEpoch, moved.Change2.Manifest.Groups.Single(g => g.Group == "activity"));
+
+        var done = await RetireAllAsync(host, moved, keyEpoch, activity.GroupEpoch);
+        using (var browser = await IdentityFlows.SignedInAsync(host, moved.UserId))
+        {
+            await AssertRestoreAsync(browser, done, HttpStatusCode.OK, null);
+            await AssertRestoreAsync(browser, done, HttpStatusCode.Conflict, "restored");
+        }
+
+        // A second later, so the list's newest-first order is the order of the two.
+        host.Clock.Advance(TimeSpan.FromSeconds(1));
+        var retired = await RetireAllAsync(host, moved, keyEpoch, activity.GroupEpoch);
+        using (var browser = await IdentityFlows.SignedInAsync(host, moved.UserId))
+        {
+            using var listed = await browser.GetAsync("/account/history/retirements");
+            var list = (await listed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("retirements").EnumerateArray().ToList();
+            Assert.Equal([retired, done], list.Select(r => r.GetProperty("id").GetGuid()));
+            Assert.Equal(2, list[0].GetProperty("retired").GetInt32());
+
+            // One sample's payload is gone: nothing comes back, so no half is restored.
+            await using (var context = host.Contexts.For(moved.UserId))
+            {
+                await context.Samples.Where(s => s.Uuid == first).ExecuteUpdateAsync(u => u.SetProperty(x => x.Ciphertext, (byte[]?)null));
+            }
+
+            await AssertRestoreAsync(browser, retired, HttpStatusCode.Conflict, "purged");
+        }
+
+        host.Clock.Advance(DeviceDeletes.UndoWindow + TimeSpan.FromSeconds(1));
+        using (var late = await IdentityFlows.SignedInAsync(host, moved.UserId))
+        {
+            await AssertRestoreAsync(late, retired, HttpStatusCode.Conflict, "expired");
+        }
+
+        await using var after = host.Contexts.For(moved.UserId);
+        Assert.Null((await after.HistoryRetirements.SingleAsync(r => r.Id == retired)).RestoredAt);
+        Assert.Equal(2, await after.Samples.CountAsync(s => s.RetirementId == retired && s.DeletedAt != null));
+    }
+
+    [PostgresFact]
     public async Task AnAccountWhoseServerHoldsTheKeys_HasNoPhoneHistory()
     {
         await using var host = IdentityHost.Start();
         var (_, _, phone) = await PairedAsync(host);
 
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync("/sync/v1/history")).StatusCode);
+    }
+
+    // Retires every sample the group still holds under older epochs, as the phone sees them now; the retirement's id.
+    private static async Task<Guid> RetireAllAsync(IdentityHost host, MovedWithClients moved, long keyEpoch, long groupEpoch)
+    {
+        var group = await GroupAsync(moved.Phone);
+        var id = Guid.NewGuid();
+        var terms = Terms(host, id, groupEpoch, keyEpoch, group.GetProperty("olderSamples").GetInt32(), group.GetProperty("highWaterSeq").GetInt64());
+        Assert.Equal(HttpStatusCode.OK, await RetireAsync(moved.Phone, moved, terms));
+        return id;
+    }
+
+    private static async Task AssertRestoreAsync(Browser browser, Guid id, HttpStatusCode expected, string? reason)
+    {
+        using var response = await browser.PostAsync($"/account/history/retirements/{id}/restore");
+        Assert.Equal(expected, response.StatusCode);
+        if (reason is not null)
+        {
+            Assert.Equal(reason, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        }
     }
 
     private static HistoryRetirementTerms Terms(IdentityHost host, Guid id, long epoch, long keyEpoch, long count, long highWater) =>
