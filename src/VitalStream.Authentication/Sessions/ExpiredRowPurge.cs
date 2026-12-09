@@ -22,6 +22,9 @@ public sealed partial class ExpiredRowPurge(
 
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
 
+    /// <summary>How long the server's own manifest of an account that moved to phone keys is kept.</summary>
+    public static readonly TimeSpan SupersededLifetime = TimeSpan.FromDays(14);
+
     public async Task PurgeOnceAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
@@ -34,6 +37,14 @@ public sealed partial class ExpiredRowPurge(
         await context.OneTimeTokens.IgnoreQueryFilters()
             .Where(t => t.UsedAt != null || t.ExpiresAt <= now)
             .ExecuteDeleteAsync(cancellationToken);
+
+        // The server's own manifest of an account that moved to phone keys is kept for 14 days, then goes.
+        var supersededBefore = now - SupersededLifetime;
+        await context.Users.IgnoreQueryFilters()
+            .Where(u => u.SupersededAt != null && u.SupersededAt <= supersededBefore)
+            .ExecuteUpdateAsync(
+                u => u.SetProperty(x => x.SupersededManifest, (byte[]?)null).SetProperty(x => x.SupersededAt, (DateTimeOffset?)null),
+                cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

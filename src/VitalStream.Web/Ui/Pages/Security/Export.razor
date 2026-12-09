@@ -5,6 +5,7 @@
 <PageTitle>Export · VitalStream</PageTitle>
 
 <h1>Export your data</h1>
+<PhoneKeyedGate>
 <p>
     The export is a ZIP file with your account, your phones and API credentials (without secrets), and every stored
     sample exactly as your phone encrypted it. The server decrypts nothing for it: only your recovery code opens the
@@ -24,6 +25,8 @@ else
         <a href="/unlock?next=security-export">Enter your passphrase</a>, then come back.
     </p>
 }
+
+</PhoneKeyedGate>
 
 @code {
     private bool recent;

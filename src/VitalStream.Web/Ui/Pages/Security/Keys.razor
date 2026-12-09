@@ -11,6 +11,7 @@
 <PageTitle>Replace keys · VitalStream</PageTitle>
 
 <h1>Replace keys</h1>
+<PhoneKeyedGate>
 <Alert Text="@error" />
 <StepUpPrompt Needed="stepUpNeeded" Next="security-keys" />
 <Alert Text="@(Done == "group" ? "That data group has a new key." : null)" Success="true" />
@@ -44,6 +45,8 @@ else
         <button type="submit" class="primary">Replace all keys</button>
     </form>
 }
+
+</PhoneKeyedGate>
 
 @code {
     private PassphraseOfferView? offer;

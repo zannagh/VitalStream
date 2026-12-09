@@ -16,11 +16,17 @@
 <Alert Text="@(Done switch { "passphrase" => "The passphrase was changed. Other sessions must unlock with the new one.", "keys" => "Your new keys and recovery code are saved. The old recovery code no longer works.", _ => null })" Success="true" />
 
 <ul class="links" role="list">
+    @if (!phoneKeyed)
+    {
     <li><a href="/security/keys">Replace keys</a>, for one data group or all of them</li>
     <li><a href="/security/recover">Use the recovery code</a> if you lost the passphrase</li>
+    }
     <li><a href="/security/reset">Erase the account</a> if you lost both</li>
     <li><a href="/security/passkeys">Passkeys</a>: add one, or remove one you lost</li>
+    @if (!phoneKeyed)
+    {
     <li><a href="/security/context">Location and device data</a>, off until you turn it on</li>
+    }
     @if (Viewer.UserId is { } moving && PhoneMoves.Value.Allows(moving))
     {
         <li><a href="/security/move">Move the keys to your phone</a>, so only your phone holds them (test accounts)</li>
@@ -29,9 +35,18 @@
     {
         <li><a href="/security/freeze">Freeze the phone keys</a> if your phone was stolen</li>
     }
+    @if (!phoneKeyed)
+    {
     <li><a href="/security/export">Export your data</a>, encrypted, to open with your recovery code</li>
+    }
     <li><a href="/security/delete">Delete the account</a> and everything stored for it</li>
 </ul>
+
+@if (phoneKeyed)
+{
+    <p>Your keys are on your phone: there is no passphrase. New keys and a new recovery kit come from the phone.</p>
+    return;
+}
 
 <h2>Change the passphrase</h2>
 <p>

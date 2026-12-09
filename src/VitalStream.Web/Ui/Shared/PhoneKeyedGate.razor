@@ -1,0 +1,29 @@
+@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
+
+@* On an account whose phone holds the keys, the passphrase and the server-held keys are gone: such a page says so
+   instead of offering what would be refused. Every other account sees the page as it is. *@
+@if (phoneKeyed is null)
+{
+}
+else if (phoneKeyed.Value)
+{
+    <p>
+        Your keys are on your phone. There is no passphrase and no key on this server any more, so this is done on the
+        phone, or with your recovery kit. The web keeps status, devices, notices, deliveries, passkeys and deleting the
+        account.
+    </p>
+    <p><a href="/security">Back to Security</a></p>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    private bool? phoneKeyed;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnInitializedAsync() => phoneKeyed = await PhoneKeyed.IsAsync();
+}
