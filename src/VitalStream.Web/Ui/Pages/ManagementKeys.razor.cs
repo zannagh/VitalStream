@@ -22,6 +22,7 @@ public partial class ManagementKeys
     private string? nonce;
     private string? error;
     private bool stepUpNeeded;
+    private bool phoneKeyedAccount;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
@@ -41,7 +42,15 @@ public partial class ManagementKeys
         _ => null,
     };
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    private string StepUpText => phoneKeyedAccount
+        ? "Making one needs a passkey sign-in at most 10 minutes old. Webhooks it makes wait for your phone's approval."
+        : "Making one needs your passphrase typed within the last 10 minutes.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        phoneKeyedAccount = await PhoneKeyed.IsAsync(Http.RequestAborted);
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -65,7 +74,9 @@ public partial class ManagementKeys
             return;
         }
 
-        var outcome = await Actions.StepUpAsync(Http, () => ManagementKeyEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
+        var outcome = await Actions.OwnerStepUpAsync(
+            Http,
+            () => ManagementKeyEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
         {
             (created, chosen) = (view, []);

@@ -7,10 +7,15 @@ import type { AgentWrap, ManagementKeys } from "../api/types.js";
 export const wrapInfo = (keys: ManagementKeys, wrapId: string, owner: string, wrap: AgentWrap): Uint8Array =>
   canon("VS1", "receiver-wrap", uuidBytes(keys.userId), uuidBytes(wrapId), uuidBytes(owner), keys.keyEpoch, wrap.group ?? "", wrap.groupEpoch);
 
-/** Opens the agent's group keys and locks those of `groups` to the receiver with new ids, as manage.py does. */
+/**
+ * Opens the agent's group keys and locks those of `groups` to the receiver with new ids, as manage.py does. When the
+ * account's phone holds the keys (`awaitsPhone`) there is nothing to lock: the webhook is made without wraps and waits
+ * for the phone's approval.
+ */
 export function sealFor(keys: ManagementKeys, agent: ReceiverKey, receiverPublicKey: string, groups: string[]): { credentialId: string; wraps: AgentWrap[] } {
   const receiver = fromBase64(String(receiverPublicKey).trim(), "a public key in base64");
   if (receiver.length !== 32) throw new FormatError("The receiver's public key is not 32 bytes.");
+  if (keys.awaitsPhone) return { credentialId: crypto.randomUUID(), wraps: [] };
   const missing = groups.filter((group) => !keys.groups.some((wrap) => wrap.group === group));
   if (missing.length > 0) throw new RangeError(`The management key holds no keys for: ${missing.join(", ")}`);
   const credentialId = crypto.randomUUID();

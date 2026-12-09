@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Webhooks;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -18,8 +19,9 @@ namespace VitalStream.Authentication.Credentials;
 /// <see cref="CredentialIssuer"/> makes them, but no wraps, since the server holds no key. It starts paused as
 /// <see cref="CredentialPause.New"/> and reads nothing until the phone approves it with a credential grant, comparing the
 /// receiver key's eight words. A reader with a receiver key, or a write client of whole groups with its Ed25519 signing key
-/// (kept in <see cref="ApiCredential.PublicKey"/>; the phone approves it with a write grant), may be made this way; a
-/// management key needs the phone's approval of its own kind.
+/// (kept in <see cref="ApiCredential.PublicKey"/>; the phone approves it with a write grant), may be made this way.
+/// A management key (<see cref="CreateManagementAsync"/>) holds no group keys here and needs no approval: each webhook it
+/// makes waits for the phone's (docs/phone-keys.md, PR 12b).
 /// </summary>
 public sealed class PhoneCredentialIssuer(
     BoundContextFactory contexts, CredentialIntegrity integrity, CredentialGuard guard, WriteGrants grants, TimeProvider time)
@@ -34,11 +36,30 @@ public sealed class PhoneCredentialIssuer(
             return (CreateOutcome.NotForPhone, null);
         }
 
+        return await IssueAsync(userId, name, scopes, publicKey, TimeSpan.FromDays(lifetimeDays), cancellationToken);
+    }
+
+    /// <summary>
+    /// Makes a management key with no group keys: it is in force at once, and every webhook it makes is made paused and
+    /// without keys (<see cref="PhoneApprovalKeySource"/>) until the phone approves it.
+    /// </summary>
+    public Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateManagementAsync(
+        Guid userId, string name, string[] scopes, byte[] publicKey, TimeSpan lifetime, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(scopes);
+        return CredentialScopes.IsManagement(scopes)
+            ? IssueAsync(userId, name, scopes, publicKey, lifetime, cancellationToken)
+            : Task.FromResult<(CreateOutcome, IssuedCredential?)>((CreateOutcome.NotForPhone, null));
+    }
+
+    private async Task<(CreateOutcome Outcome, IssuedCredential? Issued)> IssueAsync(
+        Guid userId, string name, string[] scopes, byte[] publicKey, TimeSpan lifetime, CancellationToken cancellationToken)
+    {
         // Whole milliseconds, as the tag keeps it.
         var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
         var credential = new ApiCredential
         {
-            Id = Guid.NewGuid(), UserId = userId, Name = name, Scopes = scopes, CreatedAt = now, ExpiresAt = now.AddDays(lifetimeDays),
+            Id = Guid.NewGuid(), UserId = userId, Name = name, Scopes = scopes, CreatedAt = now, ExpiresAt = now + lifetime,
             PublicKey = publicKey, Verifier = [],
         };
         var secret = RandomNumberGenerator.GetBytes(ApiCredentialToken.SecretBytes);
@@ -50,7 +71,8 @@ public sealed class PhoneCredentialIssuer(
                 return (CreateOutcome.NotForPhone, null);
             }
 
-            return (CreateOutcome.Created, new IssuedCredential(credential.Id, ApiCredentialToken.Format(credential.Id, secret), credential.ExpiresAt));
+            var token = CredentialScopes.IsManagement(scopes) ? ManagementToken.Format(credential.Id, secret) : ApiCredentialToken.Format(credential.Id, secret);
+            return (CreateOutcome.Created, new IssuedCredential(credential.Id, token, credential.ExpiresAt));
         }
         finally
         {
@@ -83,12 +105,19 @@ public sealed class PhoneCredentialIssuer(
                 grants.Grant(credential.Id, credential.UserId);
             }
 
+            // A management key reads nothing and is in force at once; anything else waits for the phone.
+            var management = CredentialScopes.IsManagement(credential.Scopes);
             var row = CredentialIssuer.Copy(credential);
             row.KeyEpoch = epoch;
             row.RowMac = integrity.Tag(row);
-            (row.PausedAt, row.PauseReason) = (credential.CreatedAt, CredentialPause.New);
+            if (!management)
+            {
+                (row.PausedAt, row.PauseReason) = (credential.CreatedAt, CredentialPause.New);
+            }
+
             context.ApiCredentials.Add(row);
-            context.Notices.Add(NoticeRows.New(credential.UserId, NoticeKind.CredentialCreated, time.GetUtcNow(), credentialId: credential.Id));
+            var kind = management ? NoticeKind.ManagementKeyCreated : NoticeKind.CredentialCreated;
+            context.Notices.Add(NoticeRows.New(credential.UserId, kind, time.GetUtcNow(), credentialId: credential.Id));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return true;

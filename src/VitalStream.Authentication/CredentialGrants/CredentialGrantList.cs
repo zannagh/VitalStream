@@ -30,6 +30,7 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
             .ToDictionaryAsync(c => c.Id, c => (c.PausedAt, c.PauseReason), cancellationToken);
         var approved = await context.CredentialGrants.ToDictionaryAsync(g => g.CredentialId, g => (g.ApprovedAt, g.Signed), cancellationToken);
         var hooks = await context.Webhooks.Where(h => h.State != WebhookState.Stopped).ToDictionaryAsync(h => h.CredentialId, h => h.Url, cancellationToken);
+        var makers = await MakersAsync(context, cancellationToken);
         return [.. rows
             .Where(c => (CredentialScopes.IsReapprovable(c.Scopes, c.PublicKey) || CredentialScopes.IsPhoneWriter(c.Scopes, c.PublicKey))
                 && guard.Check(c) == KeyStanding.Sound
@@ -46,7 +47,9 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
                 ReasonName(paused.GetValueOrDefault(c.Id).PauseReason),
                 approved.TryGetValue(c.Id, out var grant) ? grant.ApprovedAt : null,
                 approved.TryGetValue(c.Id, out var earlier) ? earlier.Signed : null,
-                c.ExpiresAt))];
+                c.ExpiresAt,
+                makers.GetValueOrDefault(c.Id)?.Name,
+                makers.GetValueOrDefault(c.Id)?.Revoked ?? false))];
     }
 
     /// <summary>The name the phone and the owner's pages give a pause reason.</summary>
@@ -62,4 +65,13 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
     // A write client's public key is its signing key; the phone approves it with a write grant.
     private static string Kind(ApiCredential credential) =>
         credential.WebhookId is not null ? "webhook" : CredentialScopes.IsPhoneWriter(credential.Scopes, credential.PublicKey) ? "writer" : "reader";
+
+    // Per webhook key, the management key that made its webhook: its name, and whether it was revoked since.
+    private static async Task<Dictionary<Guid, Maker>> MakersAsync(VitalStreamDbContext context, CancellationToken cancellationToken)
+    {
+        var made = await context.Webhooks.Where(h => h.CreatedBy != null)
+            .Join(context.ApiCredentials, h => h.CreatedBy, c => (Guid?)c.Id, (h, c) => new { h.CredentialId, c.Name, c.RevokedAt })
+            .ToListAsync(cancellationToken);
+        return made.ToDictionary(m => m.CredentialId, m => new Maker(m.Name, m.RevokedAt != null));
+    }
 }

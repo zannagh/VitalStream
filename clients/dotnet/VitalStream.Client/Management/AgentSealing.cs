@@ -7,13 +7,22 @@ using VitalStream.Client.Records;
 
 namespace VitalStream.Client.Management;
 
-/// <summary>Opens the agent's group keys and locks those of the chosen groups to a receiver, as manage.py does.</summary>
+/// <summary>
+/// Opens the agent's group keys and locks those of the chosen groups to a receiver, as manage.py does. When the account's
+/// phone holds the keys (<see cref="ManagementKeys.AwaitsPhone"/>) there is nothing to lock: the webhook is made without
+/// wraps and waits for the phone's approval.
+/// </summary>
 internal static class AgentSealing
 {
     public static (Guid CredentialId, List<AgentWrap> Wraps) Seal(
         ManagementKeys keys, ReceiverKey agent, string receiverPublicKey, IReadOnlyList<string> groups)
     {
         var receiver = PublicKeyBytes(receiverPublicKey);
+        if (keys.AwaitsPhone)
+        {
+            return (Guid.NewGuid(), []);
+        }
+
         var missing = groups.Except(keys.Groups.Select(g => g.Group), StringComparer.Ordinal).ToList();
         if (missing.Count > 0)
         {
