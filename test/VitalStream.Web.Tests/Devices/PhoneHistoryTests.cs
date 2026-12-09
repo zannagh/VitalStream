@@ -124,6 +124,8 @@ public sealed class PhoneHistoryTests
             await AssertRestoreAsync(browser, done, HttpStatusCode.Conflict, "restored");
         }
 
+        // A second later, so the list's newest-first order is the order of the two.
+        host.Clock.Advance(TimeSpan.FromSeconds(1));
         var retired = await RetireAllAsync(host, moved, keyEpoch, activity.GroupEpoch);
         using (var browser = await IdentityFlows.SignedInAsync(host, moved.UserId))
         {
