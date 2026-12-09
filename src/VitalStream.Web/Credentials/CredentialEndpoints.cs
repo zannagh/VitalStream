@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
@@ -22,7 +23,7 @@ public static class CredentialEndpoints
     public static void MapCredentials(this RouteGroupBuilder account)
     {
         account.MapGet("/credentials", ListAsync);
-        account.MapPost("/credentials", CreateAsync).RequireRecentPassphrase();
+        account.MapPost("/credentials", CreateAsync).RequireOwnerStepUp();
         account.MapPost("/credentials/{id:guid}/revoke", RevokeAsync);
     }
 
@@ -63,6 +64,8 @@ public static class CredentialEndpoints
         CredentialRequest? body,
         RequestUser user,
         CredentialIssuer issuer,
+        PhoneCredentialIssuer phoneIssuer,
+        PhoneKeyedAccount phoneKeyed,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -81,10 +84,16 @@ public static class CredentialEndpoints
             return Results.BadRequest();
         }
 
-        var (outcome, issued) = await issuer.CreateAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, days, cancellationToken);
-        return outcome == CreateOutcome.Created
-            ? Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt))
-            : Results.Conflict();
+        var forPhone = await phoneKeyed.IsAsync(cancellationToken);
+        var (outcome, issued) = forPhone
+            ? await phoneIssuer.CreateAsync(user.UserId!.Value, name, scopes, publicKey ?? [], days, cancellationToken)
+            : await issuer.CreateAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, days, cancellationToken);
+        return outcome switch
+        {
+            CreateOutcome.Created => Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt, forPhone)),
+            CreateOutcome.NotForPhone => PhoneKeysRefusal.Result(),
+            _ => Results.Conflict(),
+        };
     }
 
     internal static async Task<IResult> RevokeAsync(

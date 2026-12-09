@@ -353,17 +353,26 @@ scope) and a webhook's key may stay through the move. Their wraps held the serve
 wrap; the switch sets `paused_at` on each credential and the webhook's state to `Paused`, in its transaction. Write keys
 and management keys still refuse the move (`HasClients`; the decision above).
 
-**Not yet: new keys after the move.** `CredentialIssuer` and `WebhookIssuer` refuse phone-keyed accounts: the server
-holds no group key to wrap. So after a move no API key, webhook or management key can be made, and a write key or
-management key deleted for the move, or a webhook stopped after 7 days, cannot be made again, until issuing for
-phone-keyed accounts exists (the phone wraps the keys; write keys get their own signing key): **PR 12, "Issuing API
-keys, webhooks and management keys for phone-keyed accounts"**, a new row in the plan after the re-approval screen (PR 7).
+**New readers and webhooks after the move** (PR 12a). On a phone-keyed account the web makes them without keys and the
+phone approves them like any paused key:
+
+- `POST /account/credentials` and `POST /account/webhooks` sit behind the owner's step-up (`OwnerStepUpFilter`): the
+  passphrase typed within 10 minutes, or, on a phone-keyed account, a passkey sign-in at most 10 minutes old.
+- `PhoneCredentialIssuer` (readers) and `WebhookIssuer` with `PhoneApprovalKeySource` (webhooks) make the credential with
+  its secret and verifier but no wraps, under the account lock and only while the account is still phone-keyed. It
+  starts paused with the reason `New` (`pausedFor: new`), a webhook in the state `Paused`. The answer carries
+  `awaitsPhone: true`, and the page says to approve it on the phone after comparing the eight words.
+- The phone lists it in `GET /sync/v1/credential-grants` and approves it with a credential grant (below). Until then a
+  reader reads nothing and a webhook sends nothing but keeps what arrives; a webhook not approved within 7 days is
+  stopped, as after the move.
+- Only a reader with a receiver key, or a webhook, is made this way. A write client (it needs its own signing key), a
+  management key (it needs the phone's approval of its own kind, D43: one approval, 24 hours by default, 7 days at
+  most) and a new secret for an existing webhook answer `409 {"reason":"phone_keys"}`: **PR 12b and 12c**.
 
 **While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is
 stored meanwhile waits for it; nobody but the phone resumes it (the owner's and a management key's resume answer
 `Refused`). A webhook still paused 7 days after the move is stopped by the webhook worker's hourly sweep, with a
-`WebhookStopped` notice; its waiting deliveries go, and it cannot be made again until issuing for phone-keyed accounts
-exists (above).
+`WebhookStopped` notice; its waiting deliveries go. A new one can be made on the web and approved on the phone (above).
 
 **Re-approval.** `GET /sync/v1/credential-grants` (the phone's device auth; 404 while the server holds the keys) lists the
 live readers and webhook keys: id, name, `reader` or `webhook`, the groups a grant must cover, the receiver key (whose

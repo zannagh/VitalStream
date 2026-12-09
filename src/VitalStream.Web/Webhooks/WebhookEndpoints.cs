@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
@@ -24,7 +25,7 @@ public static class WebhookEndpoints
     public static void MapWebhooks(this RouteGroupBuilder account)
     {
         account.MapGet("/webhooks", ListAsync);
-        account.MapPost("/webhooks", CreateAsync).RequireRecentPassphrase();
+        account.MapPost("/webhooks", CreateAsync).RequireOwnerStepUp();
         account.MapPost("/webhooks/{id:guid}/rotate", RotateAsync).RequireRecentPassphrase();
         account.MapPost("/webhooks/{id:guid}/resume", ResumeAsync).RequireRecentPassphrase();
         account.MapPost("/webhooks/{id:guid}/pause", PauseAsync);
@@ -45,7 +46,13 @@ public static class WebhookEndpoints
     }
 
     internal static async Task<IResult> CreateAsync(
-        HttpContext http, WebhookRequest? body, RequestUser user, KeyVault vault, WebhookIssuer issuer, CancellationToken cancellationToken)
+        HttpContext http,
+        WebhookRequest? body,
+        RequestUser user,
+        KeyVault vault,
+        WebhookIssuer issuer,
+        PhoneKeyedAccount phoneKeyed,
+        CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (Spec(body) is not { } spec)
@@ -53,8 +60,11 @@ public static class WebhookEndpoints
             return Results.BadRequest();
         }
 
-        var (outcome, issued) = await issuer.IssueAsync(user.UserId!.Value, new SessionKeySource(vault, user.SessionId!.Value), spec, existing: null, cancellationToken);
-        return Answer(outcome, issued);
+        // On a phone-keyed account the hook is made without keys and waits for the phone's approval.
+        var forPhone = await phoneKeyed.IsAsync(cancellationToken);
+        IWebhookKeySource source = forPhone ? new PhoneApprovalKeySource() : new SessionKeySource(vault, user.SessionId!.Value);
+        var (outcome, issued) = await issuer.IssueAsync(user.UserId!.Value, source, spec, existing: null, cancellationToken);
+        return Answer(outcome, issued, forPhone);
     }
 
     internal static async Task<IResult> RotateAsync(
@@ -156,9 +166,9 @@ public static class WebhookEndpoints
         };
     }
 
-    internal static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued) => outcome switch
+    internal static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued, bool awaitsPhone = false) => outcome switch
     {
-        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt))),
+        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt), awaitsPhone)),
         WebhookOutcome.NotFound => Results.NotFound(),
         WebhookOutcome.TooMany => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
         WebhookOutcome.TooOften => Results.StatusCode(StatusCodes.Status429TooManyRequests),

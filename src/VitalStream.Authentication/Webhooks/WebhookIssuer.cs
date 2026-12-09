@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.ApiReads;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
@@ -43,6 +44,11 @@ public sealed class WebhookIssuer(
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(spec);
+        if (source.AwaitsPhone && existing is not null)
+        {
+            return (WebhookOutcome.NoKeys, null);
+        }
+
         if (!options.Value.AllowsPort(new Uri(spec.Url).Port))
         {
             return (WebhookOutcome.PortRefused, null);
@@ -94,6 +100,8 @@ public sealed class WebhookIssuer(
             CreatedAt = now,
             ExpiresAt = spec.LifetimeDays is { } days ? now.AddDays(days) : WebhookPolicy.NoExpiry,
             Verifier = RandomNumberGenerator.GetBytes(CredentialWraps.VerifierSize),
+            PausedAt = source.AwaitsPhone ? now : null,
+            PauseReason = source.AwaitsPhone ? CredentialPause.New : null,
         };
     }
 
@@ -140,7 +148,10 @@ public sealed class WebhookIssuer(
         {
             await using var context = contexts.For(credential.UserId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            var epoch = await AccountLock.TakeForServerKeysAsync(context, credential.UserId, cancellationToken);
+            var awaitsPhone = credential.PauseReason == CredentialPause.New;
+            var epoch = awaitsPhone
+                ? await PhoneKeyedEpochAsync(context, credential.UserId, cancellationToken)
+                : await AccountLock.TakeForServerKeysAsync(context, credential.UserId, cancellationToken);
             if (epoch != credential.KeyEpoch || !guard.IsAnchorReadable)
             {
                 return WebhookOutcome.KeysChanged;
@@ -162,7 +173,7 @@ public sealed class WebhookIssuer(
                 return WebhookOutcome.TooOften;
             }
 
-            if (!await CredentialIssuer.CoversAsync(context, wraps, groups, cancellationToken))
+            if (!awaitsPhone && !await CredentialIssuer.CoversAsync(context, wraps, groups, cancellationToken))
             {
                 return WebhookOutcome.KeysChanged;
             }
@@ -170,7 +181,7 @@ public sealed class WebhookIssuer(
             context.ApiCredentials.Add(CredentialIssuer.Copy(credential));
             context.KeyWraps.AddRange(wraps.Select(CredentialIssuer.Copy));
             context.Notices.Add(NoticeRows.New(credential.UserId, NoticeKind.WebhookCreated, time.GetUtcNow(), credentialId: credential.Id));
-            var outcome = await PutAsync(context, webhook, replaced, cancellationToken);
+            var outcome = await PutAsync(context, webhook, credential, replaced, cancellationToken);
             if (outcome == WebhookOutcome.Done && replaced is { } old)
             {
                 outcome = await RetireAsync(context, webhook.UserId, old, anchored, credential is { IssuedBy: null, PublicKeyFrom: null }, cancellationToken);
@@ -235,7 +246,14 @@ public sealed class WebhookIssuer(
         return WebhookOutcome.Done;
     }
 
-    private async Task<WebhookOutcome> PutAsync(VitalStreamDbContext context, Webhook webhook, Guid? replaced, CancellationToken cancellationToken)
+    // The account lock, for a hook that waits for the phone: only while the account is still phone-keyed.
+    private static async Task<int?> PhoneKeyedEpochAsync(VitalStreamDbContext context, Guid userId, CancellationToken cancellationToken) =>
+        await AccountLock.TakeAsync(context, userId, cancellationToken) is { } epoch && await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken)
+            ? epoch
+            : null;
+
+    private async Task<WebhookOutcome> PutAsync(
+        VitalStreamDbContext context, Webhook webhook, ApiCredential credential, Guid? replaced, CancellationToken cancellationToken)
     {
         if (replaced is null)
         {
@@ -254,6 +272,7 @@ public sealed class WebhookIssuer(
                 VisitsAfter = webhook.VisitsAfter, MovesAfter = webhook.MovesAfter, TracksAfter = webhook.TracksAfter,
                 WorkoutsAfter = webhook.WorkoutsAfter,
                 CollectMinutes = webhook.CollectMinutes,
+                State = credential.PauseReason == CredentialPause.New ? WebhookState.Paused : WebhookState.Active,
             });
             return WebhookOutcome.Done;
         }
