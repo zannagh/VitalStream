@@ -24,9 +24,20 @@ public static class ClientWriteSignature
     /// <summary>How far the signing time may be from the server's clock when the write is queued.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
+    /// <summary>Whether <paramref name="publicKey"/> may be a write client's signing key: 32 bytes, canonical, not of small order.</summary>
+    public static bool IsAcceptableKey(ReadOnlySpan<byte> publicKey) => PublicKeyRules.IsAcceptableEd25519(publicKey);
+
+    /// <summary>The message a client signs for a new sample.</summary>
+    /// <exception cref="ArgumentException">The value is NaN or infinite: such a write is never signed (its bits could
+    /// carry any NaN payload), and the server refuses it at intake.</exception>
     public static byte[] CreateMessage(ClientWrite write)
     {
         ArgumentNullException.ThrowIfNull(write);
+        if (!double.IsFinite(write.Value))
+        {
+            throw new ArgumentException("Only a finite value is signed.", nameof(write));
+        }
+
         return Head(write, WriteItemSigner.Create)
             .Add(write.Type)
             .Add(write.StartUs)

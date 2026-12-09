@@ -31,13 +31,14 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
         var approved = await context.CredentialGrants.ToDictionaryAsync(g => g.CredentialId, g => (g.ApprovedAt, g.Signed), cancellationToken);
         var hooks = await context.Webhooks.Where(h => h.State != WebhookState.Stopped).ToDictionaryAsync(h => h.CredentialId, h => h.Url, cancellationToken);
         return [.. rows
-            .Where(c => CredentialScopes.IsReapprovable(c.Scopes, c.PublicKey) && guard.Check(c) == KeyStanding.Sound
+            .Where(c => (CredentialScopes.IsReapprovable(c.Scopes, c.PublicKey) || CredentialScopes.IsPhoneWriter(c.Scopes, c.PublicKey))
+                && guard.Check(c) == KeyStanding.Sound
                 && (c.WebhookId is null || hooks.ContainsKey(c.Id)))
             .OrderBy(c => c.CreatedAt)
             .Select(c => new CredentialForPhone(
                 c.Id,
                 c.Name,
-                c.WebhookId is null ? "reader" : "webhook",
+                Kind(c),
                 [.. CredentialScopes.AllGroups(c.Scopes).Select(TypeGroupNames.NameOf).Order(StringComparer.Ordinal)],
                 c.PublicKey!,
                 hooks.GetValueOrDefault(c.Id),
@@ -57,4 +58,8 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
         CredentialPause.New => "new",
         _ => null,
     };
+
+    // A write client's public key is its signing key; the phone approves it with a write grant.
+    private static string Kind(ApiCredential credential) =>
+        credential.WebhookId is not null ? "webhook" : CredentialScopes.IsPhoneWriter(credential.Scopes, credential.PublicKey) ? "writer" : "reader";
 }

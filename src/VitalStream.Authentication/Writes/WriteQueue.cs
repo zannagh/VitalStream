@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
@@ -90,6 +91,12 @@ public sealed class WriteQueue(
             if (await AccountLock.TakeAsync(context, credential.UserId, cancellationToken) != credential.KeyEpoch)
             {
                 return WriteResult.Of(WriteOutcome.Forbidden);
+            }
+
+            // Under phone keys only a write the client signed may reach the phone; until the intake checks that, none does.
+            if (await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
+            {
+                return WriteResult.Of(WriteOutcome.Unsigned);
             }
 
             if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id && c.MutedAt != null, cancellationToken))

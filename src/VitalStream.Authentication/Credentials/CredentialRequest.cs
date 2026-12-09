@@ -12,6 +12,8 @@ namespace VitalStream.Authentication.Credentials;
 /// <param name="ConfirmedReadGroups">The location and device groups the owner confirmed it may read (like the web form's tick boxes); required for each of them in <paramref name="ReadGroups"/>.</param>
 /// <param name="ExpiresInDays">Days until it expires; 90 when not given, at most 365.</param>
 /// <param name="PublicKey">The client's X25519 public key (base64); needed exactly when it reads.</param>
+/// <param name="SigningKey">A write client's Ed25519 public key (base64), with which it signs each write; needed exactly
+/// for a write client of an account whose phone holds the keys, and refused otherwise.</param>
 public sealed record CredentialRequest(
     string? Name,
     IReadOnlyList<string>? ReadGroups,
@@ -20,7 +22,8 @@ public sealed record CredentialRequest(
     IReadOnlyList<string>? ConsentedRestrictedTypes,
     int? ExpiresInDays,
     string? PublicKey = null,
-    IReadOnlyList<string>? ConfirmedReadGroups = null)
+    IReadOnlyList<string>? ConfirmedReadGroups = null,
+    string? SigningKey = null)
 {
     public override string ToString() => nameof(CredentialRequest);
 }

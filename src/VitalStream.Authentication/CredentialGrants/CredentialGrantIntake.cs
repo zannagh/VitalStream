@@ -91,7 +91,7 @@ public sealed class CredentialGrantIntake(BoundContextFactory contexts, Manifest
     private string? Refusal(ApiCredential? credential, Webhook? webhook, DateTimeOffset now)
     {
         if (credential is null || credential.RevokedAt is not null || credential.ExpiresAt <= now
-            || !CredentialScopes.IsReapprovable(credential.Scopes, credential.PublicKey))
+            || !(CredentialScopes.IsReapprovable(credential.Scopes, credential.PublicKey) || CredentialScopes.IsPhoneWriter(credential.Scopes, credential.PublicKey)))
         {
             return "unknown_credential";
         }
@@ -109,8 +109,9 @@ public sealed class CredentialGrantIntake(BoundContextFactory contexts, Manifest
         return null;
     }
 
+    // A write grant carries no wraps: a write client is given no group key.
     private static bool WrapsMatch(CredentialGrant grant, CredentialGrantUpload upload) =>
-        upload.Wraps!.Count == grant.Groups.Count
+        grant.IsWrite ? upload.Wraps!.Count == 0 : upload.Wraps!.Count == grant.Groups.Count
         && grant.Groups.All(g => upload.Wraps!.Count(w => w.Group == g.Group && w.GroupEpoch == g.GroupEpoch) == 1);
 
     // The old grant goes with its wraps; the new ones carry the manifest's key epoch, which sealed reads give the client.

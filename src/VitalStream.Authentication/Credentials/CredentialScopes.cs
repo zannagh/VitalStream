@@ -123,6 +123,17 @@ public static class CredentialScopes
         publicKey is not null && !IsManagement(scopes) && AllGroups(scopes).Count > 0
         && !scopes.Any(s => s?.StartsWith(WritePrefix, StringComparison.Ordinal) == true || s == WritesRead);
 
+    /// <summary>
+    /// Whether this is a write client of a phone-keyed account: it has a signing key, writes whole groups (their standard
+    /// types) and nothing else, so the phone's write grant, which names groups, says exactly what it may write.
+    /// </summary>
+    public static bool IsPhoneWriter(IReadOnlyCollection<string?> scopes, byte[]? signingKey) =>
+        signingKey is not null && scopes.Count > 0
+        && scopes.All(s => s?.StartsWith(WritePrefix, StringComparison.Ordinal) == true && TypeGroupNames.TryParse(s[WritePrefix.Length..], out _));
+
+    /// <summary>The groups a write client may write whole: its <c>write:&lt;group&gt;</c> scopes.</summary>
+    public static IReadOnlyList<TypeGroup> WriteGroups(IEnumerable<string?> scopes) => Groups(scopes, WritePrefix);
+
     /// <summary>Every group whose keys a credential with <paramref name="scopes"/> is given, of whatever kind it is. A management key
     /// that only reads logs is given none: its groups say which webhooks it sees.</summary>
     public static IReadOnlyList<TypeGroup> AllGroups(IReadOnlyCollection<string?> scopes) =>
