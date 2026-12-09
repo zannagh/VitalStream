@@ -1394,13 +1394,17 @@ export interface components {
          * @enum {unknown}
          */
         ApiWriteStatus: "Pending" | "Leased" | "Applied" | "Rejected" | "Expired";
-        /** @description A webhook just made or given a new secret. The secret is in this answer only. */
+        /**
+         * @description A webhook just made or given a new secret. The secret is in this answer only. When `awaitsPhone` is true
+         *     the account's phone holds the keys: the hook sends nothing until the phone approves it.
+         */
         CreatedWebhookView: {
             /** Format: uuid */
             id: string;
             secret: string;
             /** Format: date-time */
             expiresAt: string | null;
+            awaitsPhone: boolean;
         };
         ProblemDetails: {
             type?: string | null;

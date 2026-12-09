@@ -3,5 +3,5 @@
 
 namespace VitalStream.Client.Management;
 
-/// <summary>The answer to create and rotate, as it arrives.</summary>
-internal sealed record CreatedWebhookBody(Guid Id, string Secret, DateTimeOffset? ExpiresAt);
+/// <summary>The answer to create and rotate, as it arrives. A management key never makes a hook that waits for the phone.</summary>
+internal sealed record CreatedWebhookBody(Guid Id, string Secret, DateTimeOffset? ExpiresAt, bool AwaitsPhone);

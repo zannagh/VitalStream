@@ -5,10 +5,10 @@ namespace VitalStream.Web.Credentials;
 
 /// <summary>
 /// A new credential. <see cref="Credential"/> is shown this once; the server cannot show it again. When
-/// <see cref="AwaitsPhone"/> is true the account's phone holds the keys: the credential reads nothing until the phone
+/// <c>awaitsPhone</c> is true the account's phone holds the keys: the credential reads nothing until the phone
 /// approves it.
 /// </summary>
-public sealed record CreatedCredentialView(Guid Id, string Credential, DateTimeOffset ExpiresAt, bool AwaitsPhone = false)
+public sealed record CreatedCredentialView(Guid Id, string Credential, DateTimeOffset ExpiresAt, bool AwaitsPhone)
 {
     public override string ToString() => nameof(CreatedCredentialView);
 }

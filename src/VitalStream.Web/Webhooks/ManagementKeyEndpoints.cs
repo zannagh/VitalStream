@@ -56,7 +56,7 @@ public static class ManagementKeyEndpoints
         var (outcome, issued) = await issuer.CreateManagementAsync(
             user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, TimeSpan.FromHours(hours), cancellationToken);
         return outcome == CreateOutcome.Created
-            ? Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt))
+            ? Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt, AwaitsPhone: false))
             : Results.Conflict();
     }
 
