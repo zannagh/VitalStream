@@ -25,6 +25,7 @@ struct CredentialGrantVectorTests {
             #expect(grant.groups.map(\.group) == (try expected["groups"].array.map { try $0["group"].string }))
             #expect(grant.groups.map(\.groupEpoch) == (try expected["groups"].array.map { try int($0["group_epoch"]) }))
             #expect(grant.expiresAtMs == (try int(expected["expires_at_ms"])))
+            #expect(grant.access == (try expected["access"].string))
             #expect(try GrantFields.parse(signed, kind: CredentialGrant.kind).1 == (try grant.fields.body()))
             #expect(throws: BrowserGrantRefusal.malformed) {
                 try BrowserGrantVerifier.verify(signed, userId: user, identityKey: identity, nowMs: now)

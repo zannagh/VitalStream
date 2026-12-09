@@ -16,7 +16,7 @@ namespace VitalStream.Authentication.CredentialGrants;
 /// What the server checks of a credential grant (docs/phone-keys.md): it verifies against the pinned identity key, names
 /// this credential and its stored receiver key, its key epoch and group epochs are the manifest's, the manifest lists it,
 /// and its groups are the credential's (all of them for a webhook, any for a reader). The wraps must cover exactly the
-/// grant's groups; the server holds no key that opens them.
+/// grant's groups; the server holds no key that opens them. A grant of write access is refused (<c>access</c>).
 /// </summary>
 internal static class CredentialGrantChecks
 {
@@ -42,7 +42,10 @@ internal static class CredentialGrantChecks
         }
 
         var hash = SHA256.HashData(signed);
-        var reason = grant.CredentialId != credential.Id || !grant.ReceiverPublicKey.AsSpan().SequenceEqual(credential.PublicKey) ? "other_credential"
+
+        // A write client's grant is checked by the write intake, which comes later; until then none is taken.
+        var reason = grant.IsWrite ? "access"
+            : grant.CredentialId != credential.Id || !grant.ReceiverPublicKey.AsSpan().SequenceEqual(credential.PublicKey) ? "other_credential"
             : grant.KeyEpoch != pin.KeyEpoch || grant.KeyEpoch > int.MaxValue ? "key_epoch"
             : !grant.Groups.All(g => pin.Listed.Any(l => l.Group == g.Group && l.GroupEpoch == g.GroupEpoch)) ? "group_epoch"
             : !CoversGroups(credential, grant) ? "groups"

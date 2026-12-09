@@ -3,7 +3,8 @@
 """Writes vs1/credential-grant.json from the layout in docs/phone-keys.md (API keys and webhooks). All keys are made up.
 
 A credential grant has the layout of a browser grant (docs/web-reading.md) with kind "credential" and the re-approved
-credential's id in field 10, and may run 366 days.
+credential's id in field 10, and may run 366 days. Its access is "read", or "write" for a write client: the key field
+then holds the client's Ed25519 signing key.
 
 Run from the repository root: uv run --no-project --with cryptography python test/vectors/tools/credential_grant.py
 """
@@ -13,6 +14,8 @@ import struct
 import uuid
 
 from vs1_canon import USER, canon, ed, pub, write, xpub
+
+SIGNER = pub(ed(0x65))
 
 WORDS = (pathlib.Path(__file__).parents[3] / "src/VitalStream.Authentication/Passphrases/eff-large-wordlist.txt").read_text().split()
 assert len(WORDS) == 7776
@@ -62,6 +65,7 @@ def accepted():
         ok("ninety days, two groups"),
         ok("a webhook's one group for 366 days", groups=[("sleep", 3)], expires=AT + 366 * DAY),
         ok("signed a day ahead of the clock", now=AT - DAY),
+        ok("a write client's grant of one group", access="write", receiver=SIGNER, groups=[("vitals", 2)]),
     ]
 
 
@@ -70,7 +74,8 @@ def refused():
     return [
         bad("kind browser", "malformed", signed(kind="browser")),
         bad("kind api", "malformed", signed(kind="api")),
-        bad("access write", "malformed", signed(access="write")),
+        bad("access delete", "malformed", signed(access="delete")),
+        bad("access write with a small-order key", "malformed", signed(access="write", receiver=bytes(32))),
         bad("zero credential id", "malformed", signed(credential=ZERO)),
         bad("no groups", "malformed", signed(groups=[])),
         bad("version 3", "unknown_version", signed(version=3)),
@@ -88,8 +93,9 @@ FINGERPRINT = hashlib.sha256(canon("VS1", "fingerprint", "api-receiver", RECEIVE
 write("credential-grant.json", {
     "description": "A credential grant signed by the account's identity key, see docs/phone-keys.md: the layout of "
                    "browser-grant.json with kind \"credential\" and the credential id in field 10. body = canon(\"VS1\", "
-                   "\"key-grant\", 2, user_id, grant_id, \"credential\", \"read\", key_epoch, receiver_public_key, groups, "
-                   "credential_id, issued_at_ms, expires_at_ms). Each accepted entry verifies against user_id and "
+                   "\"key-grant\", 2, user_id, grant_id, \"credential\", access, key_epoch, receiver_public_key, groups, "
+                   "credential_id, issued_at_ms, expires_at_ms), access \"read\", or \"write\" for a write client, whose "
+                   "Ed25519 signing key is then in the key field. Each accepted entry verifies against user_id and "
                    "identity_public_key at now_ms and reads back as grant; each refused entry fails with its reason, in the "
                    "order of browser grants. A browser grant reader refuses every entry here as malformed. receiver_words: the eight "
                    "words of receiver_public_key, fingerprint = SHA-256(canon(\"VS1\", \"fingerprint\", \"api-receiver\", key)), "
