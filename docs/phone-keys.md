@@ -745,6 +745,24 @@ while the current keys keep working. A waiting change of keys is never sent thro
 the next credential approval and the app's settings check settle it first, after a restart too. Data read with the old keys before
 stays readable to whoever had them; new data is sealed to the new group keys.
 
+## Sync under phone keys
+
+The plan's parts S1 to S4 (accepted 2026-12-09): phone-keyed accounts sync (S1 server, S2 phone), then their history is
+uploaded again under the new keys (S3, before any real account moves), and the web and phone show where that stands (S4).
+
+**Uploads (S1).** The server's manifest and group keys are gone after the move, so `POST /sync/v1/batches` on a
+phone-keyed account is checked against the newest phone manifest the anchor vouches for (`PhoneKeyedUploads`), under
+the account lock: the batch must come from the phone that manifest pins (403 otherwise), at its key epoch, for a group it
+lists at that group's epoch (409 otherwise, as for stale keys). When the stored manifest is not the one the anchor
+vouches for, nothing is taken (503). A data key must name a group key row (a foreign key in the database); the move
+left the server's rows with their public keys only, and on the first upload at a phone epoch the server adds the row
+from the vouched manifest's public key, again with no private half. A stored row at that epoch with another public key
+takes nothing (409). The server cannot check what the data key is sealed to; a batch sealed to a wrong
+key is only unreadable, as before. Context groups still need the account's context switch on, as before the move.
+Everything else about a batch (idempotency by device and batch id, refused duplicate samples, budgets) is unchanged.
+Deletes and write polling never depended on the server's manifest and work unchanged. The phone reads its own manifest
+from `GET /sync/v1/phone-manifest`.
+
 ## RK on the phone
 
 RK is sealed to a P-256 key in the Secure Enclave whose use needs Face ID, Touch ID or the passcode
