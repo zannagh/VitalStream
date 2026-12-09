@@ -11,6 +11,7 @@ struct RecoveryView: View {
     @State private var prepared: PhoneRecoveryPrepared?
     @State private var failure: String?
     @State private var isWorking = false
+    @State private var handoff: PhoneHandoffTakeover?
 
     var body: some View {
         Form {
@@ -27,6 +28,14 @@ struct RecoveryView: View {
         }
         .privacyCover()
         .task { await look() }
+        .sheet(
+            isPresented: Binding(get: { handoff != nil }, set: { if !$0 { handoff = nil } }),
+            onDismiss: { Task { await look() } }
+        ) {
+            if let handoff {
+                NewPhoneHandoffView(takeover: handoff)
+            }
+        }
     }
 
     @ViewBuilder
@@ -41,6 +50,13 @@ struct RecoveryView: View {
                     stage = .waiting
                 }
             } else {
+                Section {
+                    Button("My old iPhone still works: move from it", systemImage: "iphone.and.arrow.forward") {
+                        Task { await startHandoff() }
+                    }
+                } footer: {
+                    Text("The old iPhone scans a code here and hands over; your recovery kit confirms it.")
+                }
                 RecoveryKitEntryView(flow: pairing.phoneRecoveryFlow(), phoneId: record.deviceId) { prepared = $0 }
                 leave
             }
@@ -71,6 +87,16 @@ struct RecoveryView: View {
             Button("Stop recovering on this iPhone", role: .destructive) { pairing.endRecovery() }
         } footer: {
             Text("This iPhone forgets that it may recover the account. The server ends it a week after it was added, or remove it on the web page sooner.")
+        }
+    }
+
+    private func startHandoff() async {
+        do {
+            let account = try await pairing.phoneRecoveryFlow().accountId()
+            let session = PhoneHandoffSession(server: record.server.origin, accountId: account, deviceId: record.deviceId)
+            handoff = pairing.phoneHandoffTakeover(session: session)
+        } catch {
+            failure = "The server could not be asked. Try again in a moment."
         }
     }
 

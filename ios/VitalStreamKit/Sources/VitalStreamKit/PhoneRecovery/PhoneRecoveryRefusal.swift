@@ -4,6 +4,8 @@ import Foundation
 public enum PhoneRecoveryRefusal: Error, Equatable, Sendable {
     /// The kit's key epoch and counter were not given: without them an older manifest could be served.
     case kitNumbersMissing
+    /// The old phone has not handed its key over yet (or the handoff ended).
+    case notHandedOver
     /// The code does not open the account's recovery seal.
     case wrongCode
     /// The server's manifest and seal do not belong together, or not to this account.
