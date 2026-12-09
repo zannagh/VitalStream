@@ -224,7 +224,7 @@ public sealed class WriteQueue(
         var confirmation = await ConfirmationAsync(context, credential, target.Type, WriteOperation.Delete, cancellationToken);
         var write = NewWrite(credential, key, WriteOperation.Delete, target.Type, device.Id, mac, confirmation, now);
         write.TargetSampleUuid = sampleUuid;
-        signing.SealAndSign(write, device.PublicKey, WritePayload.ForDelete(write.Id, credential, target.Type, sampleUuid));
+        signing.SealAndSign(write, device.PublicKey, WritePayload.ForDelete(write.Id, credential, target.Type, sampleUuid, key));
         return (null, write);
     }
 

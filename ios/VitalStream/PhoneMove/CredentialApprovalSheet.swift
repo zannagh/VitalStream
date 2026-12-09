@@ -24,7 +24,7 @@ struct CredentialApprovalSheet: View {
             Form {
                 wordsSection
                 if let proposal, let choice {
-                    CredentialChoiceSection(proposal: proposal, choice: choice) { self.choice = $0 }
+                    CredentialChoiceSection(proposal: proposal, choice: choice, isWriter: entry.isWriter) { self.choice = $0 }
                 }
                 if let failure {
                     Section { Text(failure).foregroundStyle(.red) }
@@ -105,7 +105,7 @@ struct CredentialApprovalSheet: View {
         }
         let owner = LAContext()
         defer { owner.invalidate() }
-        let reason = stop ? "Stop \(entry.name)" : "Approve \(entry.name) to read your data"
+        let reason = stop ? "Stop \(entry.name)" : "Approve \(entry.name) to \(entry.isWriter ? "write" : "read") your data"
         guard (try? await owner.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true else { return }
         do {
             let folder = try PhoneMoveView.folder()

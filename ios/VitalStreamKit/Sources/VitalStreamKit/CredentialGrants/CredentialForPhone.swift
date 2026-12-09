@@ -6,7 +6,7 @@ import Foundation
 public struct CredentialForPhone: Decodable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let name: String
-    /// `reader` or `webhook`.
+    /// `reader`, `webhook` or `writer` (a write client, whose `publicKey` is its Ed25519 signing key).
     public let kind: String
     public let groups: [String]
     public let publicKey: Data
@@ -26,9 +26,13 @@ public struct CredentialForPhone: Decodable, Equatable, Identifiable, Sendable {
     /// When the pause began; a webhook stops 7 days after it.
     public var pausedAtDate: Date? { pausedAt.flatMap(Self.date) }
 
-    /// The receiver key's eight words (fingerprint role `api-receiver`).
+    /// Whether it is a write client: approved with a write grant, no group key wrapped for it.
+    public var isWriter: Bool { kind == "writer" }
+
+    /// The key's eight words: a receiver key's under `api-receiver`, a writer's signing key's under `api-signer`, so one
+    /// kind of key never passes for the other.
     public func words() throws -> [String] {
-        try FingerprintWords.words(for: Fingerprint.of(publicKey, role: .apiReceiver))
+        try FingerprintWords.words(for: Fingerprint.of(publicKey, role: isWriter ? .apiSigner : .apiReceiver))
     }
 
     static func date(_ text: String) -> Date? {

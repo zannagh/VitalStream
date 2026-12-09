@@ -17,6 +17,7 @@ enum CredentialGrantBuilder {
               let (fields, body, signature) = try? GrantFields.parse(signed, kind: CredentialGrant.kind),
               Ed25519Signature.isValid(signature, of: body, publicKey: pin.identityKey),
               fields.userId == pin.userId, fields.subjectId == entry.id, fields.receiverKey == entry.publicKey,
+              (fields.access == CredentialGrant.writeAccess) == entry.isWriter,
               pin.grants.contains(ManifestGrant(grantId: fields.grantId, hash: Data(SHA256.hash(data: signed))))
         else {
             return nil
@@ -55,6 +56,8 @@ enum CredentialGrantBuilder {
     ) throws {
         let readable = Set(entry.groups).intersection(pin.listed.map(\.group))
         guard !choice.groups.isEmpty, Set(choice.groups).isSubset(of: readable) else { throw CredentialReapprovalError.groupNotListed }
+        // A write client writes all of its groups: its grant names exactly those.
+        guard !entry.isWriter || Set(choice.groups) == Set(entry.groups) else { throw CredentialReapprovalError.groupNotListed }
         guard let credentialExpiry = entry.expiresAtDate else { throw CredentialReapprovalError.unreadableExpiry }
         let endMs = ms(choice.expiresAt)
         guard endMs > nowMs, endMs <= ms(credentialExpiry), endMs <= nowMs + CredentialGrant.maxLifetimeMs else {
@@ -76,7 +79,10 @@ enum CredentialGrantBuilder {
         let grant = CredentialGrant(
             userId: keys.accountId, grantId: UUID(), keyEpoch: keys.keyEpoch, receiverKey: entry.publicKey,
             groups: chosen.map { ManifestGroupKey(group: $0.group, groupEpoch: $0.groupEpoch, publicKey: Data()) },
-            credentialId: entry.id, issuedAtMs: nowMs, expiresAtMs: ms(choice.expiresAt))
+            credentialId: entry.id, issuedAtMs: nowMs, expiresAtMs: ms(choice.expiresAt),
+            access: entry.isWriter ? CredentialGrant.writeAccess : BrowserGrant.access)
+        // A write client is given no group key: it only signs what it writes.
+        guard !entry.isWriter else { return (grant, []) }
         let wraps = try chosen.map { listed in
             let key = try keys.groupKey(listed.group, epoch: listed.groupEpoch)
             guard key.publicKey.rawRepresentation == listed.publicKey else { throw VS1Error.unacceptableKey }

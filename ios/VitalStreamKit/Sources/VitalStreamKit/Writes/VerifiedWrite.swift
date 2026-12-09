@@ -20,6 +20,10 @@ public struct VerifiedWrite: Equatable, Identifiable, Sendable {
     /// Whether the owner must confirm this item before it is written (restricted types, `every`, and a first use).
     public let needsConfirmation: Bool
     public let action: Action
+    /// Under phone keys: `"<credential>/<client idempotency key>"`, which the ledger keeps until `clientKeyUntilMs` so the
+    /// same signed write handed out again under another id is refused.
+    let clientKey: String?
+    let clientKeyUntilMs: Int64?
 
     /// Every confirmation is Face ID or the passcode, not a tap: a first use is the one that can be abused.
     public var needsOwnerAuthentication: Bool {
@@ -38,13 +42,15 @@ public struct VerifiedWrite: Equatable, Identifiable, Sendable {
     func requiringConfirmation() -> VerifiedWrite {
         VerifiedWrite(
             id: id, credentialId: credentialId, consumer: consumer, type: type, tier: tier, expiresAtMs: expiresAtMs,
-            needsConfirmation: true, action: action)
+            needsConfirmation: true, action: action, clientKey: clientKey, clientKeyUntilMs: clientKeyUntilMs)
     }
 
     init(
         id: UUID, credentialId: UUID, consumer: String, type: String, tier: WriteTier, expiresAtMs: Int64,
-        needsConfirmation: Bool, action: Action
+        needsConfirmation: Bool, action: Action, clientKey: String? = nil, clientKeyUntilMs: Int64? = nil
     ) {
+        self.clientKey = clientKey
+        self.clientKeyUntilMs = clientKeyUntilMs
         self.id = id
         self.credentialId = credentialId
         self.consumer = consumer

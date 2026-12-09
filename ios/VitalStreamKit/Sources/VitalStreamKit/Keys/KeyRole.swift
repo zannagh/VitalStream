@@ -13,4 +13,7 @@ public enum KeyRole: String, Sendable {
     case browserReader = "browser-reader"
     /// An API reader's or webhook's X25519 receiver key, shown as eight words on the phone before it re-approves the key.
     case apiReceiver = "api-receiver"
+    /// A write client's Ed25519 signing key, shown as eight words before the phone approves the writer. Its own role, so a
+    /// receiver key's words never match a signing key's.
+    case apiSigner = "api-signer"
 }
