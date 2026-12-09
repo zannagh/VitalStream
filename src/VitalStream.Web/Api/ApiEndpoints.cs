@@ -27,6 +27,6 @@ public static class ApiEndpoints
     private static IResult Me(ApiCaller caller)
     {
         var credential = caller.Credential;
-        return Results.Ok(new WhoAmIView(credential.Id, credential.Name, credential.Scopes, caller.ReadableGroups, credential.ExpiresAt));
+        return Results.Ok(new WhoAmIView(credential.Id, credential.Name, credential.Scopes, caller.ReadableGroups, credential.ExpiresAt, credential.UserId));
     }
 }

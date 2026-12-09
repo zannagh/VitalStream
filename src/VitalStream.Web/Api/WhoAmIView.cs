@@ -4,7 +4,7 @@
 namespace VitalStream.Web.Api;
 
 /// <summary>
-/// The calling credential: its id, name, scopes and expiry, and the groups whose current key its secret actually opens
-/// (normally the same as its <c>read:</c> scopes).
+/// The calling credential: its id, name, scopes and expiry, the groups whose current key its secret actually opens
+/// (normally the same as its <c>read:</c> scopes), and the account it belongs to, whose id a write client's signature covers.
 /// </summary>
-public sealed record WhoAmIView(Guid CredentialId, string Name, IReadOnlyList<string> Scopes, IReadOnlyList<string> ReadableGroups, DateTimeOffset ExpiresAt);
+public sealed record WhoAmIView(Guid CredentialId, string Name, IReadOnlyList<string> Scopes, IReadOnlyList<string> ReadableGroups, DateTimeOffset ExpiresAt, Guid UserId);

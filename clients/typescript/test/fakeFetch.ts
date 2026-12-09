@@ -3,6 +3,7 @@ export interface Sent {
   method: string;
   url: URL;
   authorization: string | null;
+  headers: Headers;
   body: string | null;
   signal: AbortSignal | null;
 }
@@ -24,7 +25,7 @@ export function fakeFetch(answer: (sent: Sent) => Answer) {
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const headers = new Headers(init?.headers);
     const sent = {
-      method: init?.method ?? "GET", url: new URL(String(input)), authorization: headers.get("Authorization"),
+      method: init?.method ?? "GET", url: new URL(String(input)), authorization: headers.get("Authorization"), headers,
       body: (init?.body as string | undefined) ?? null, signal: init?.signal ?? null,
     };
     requests.push(sent);

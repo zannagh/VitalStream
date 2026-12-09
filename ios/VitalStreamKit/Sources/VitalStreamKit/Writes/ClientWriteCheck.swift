@@ -15,6 +15,11 @@ enum ClientWriteCheck {
         else {
             throw .badSignature
         }
+        // The message is built from the payload's credential id: it must be the item's, which the grant is checked against,
+        // here and not only in the item's own checks.
+        guard payload.credentialId == item.credentialId else {
+            throw .badSignature
+        }
         guard let grant = try? CredentialGrant.verify(signedGrant, userId: userId, identityKey: trust.identityKey, nowMs: nowMs),
               grant.isWrite, grant.credentialId == item.credentialId, grant.keyEpoch == trust.keyEpoch,
               trust.grants.contains(ManifestGrant(grantId: grant.grantId, hash: Data(SHA256.hash(data: signedGrant)))),
