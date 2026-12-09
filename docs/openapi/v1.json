@@ -968,7 +968,8 @@
           "userId",
           "credentialId",
           "keyEpoch",
-          "groups"
+          "groups",
+          "awaitsPhone"
         ],
         "type": "object",
         "properties": {
@@ -989,9 +990,12 @@
             "items": {
               "$ref": "#/components/schemas/AgentWrap"
             }
+          },
+          "awaitsPhone": {
+            "type": "boolean"
           }
         },
-        "description": "The group keys a management key may hand out, sealed to the agent's public key. The server cannot open them."
+        "description": "The group keys a management key may hand out, sealed to the agent's public key. The server cannot open them. When\n`awaitsPhone` is true the account's phone holds the keys: `groups` is empty, a webhook is made with no\n`wraps`, and it waits paused until the phone approves it."
       },
       "ApiSamplePage": {
         "required": [

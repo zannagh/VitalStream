@@ -27,6 +27,8 @@ export interface CreatedWebhook {
   id: string;
   secret: WebhookSecret;
   expiresAt: string | null;
+  /** True when the account's phone holds the keys: the webhook sends nothing until the owner approves it there. */
+  awaitsPhone: boolean;
 }
 
 /**
@@ -102,4 +104,6 @@ export class WebhookManagementClient {
 
 const path = (webhookId: string): string => `webhooks/${id(webhookId)}`;
 
-const created = (body: CreatedWebhookBody): CreatedWebhook => ({ id: body.id, secret: WebhookSecret.parse(body.secret), expiresAt: body.expiresAt ?? null });
+const created = (body: CreatedWebhookBody): CreatedWebhook => ({
+  id: body.id, secret: WebhookSecret.parse(body.secret), expiresAt: body.expiresAt ?? null, awaitsPhone: body.awaitsPhone ?? false,
+});

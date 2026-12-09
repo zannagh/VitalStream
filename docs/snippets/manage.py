@@ -23,7 +23,12 @@ def hpke_seal(public, info, plaintext):
 
 
 def seal_for(private_key_text, keys, public_key_text, groups):
-    """Opens the agent's group keys and seals those of `groups` to a receiver. Nothing secret is returned."""
+    """Opens the agent's group keys and seals those of `groups` to a receiver. Nothing secret is returned.
+
+    When the account's phone holds the keys (awaitsPhone) there is nothing to seal: the webhook is made without wraps and
+    waits for the owner's approval on the phone."""
+    if keys.get("awaitsPhone"):
+        return {"credentialId": str(uuid.uuid4()), "wraps": []}
     private, public, b64 = base64.b64decode(private_key_text), base64.b64decode(public_key_text), base64.b64decode
     user, own, epoch, credential = uuid.UUID(keys["userId"]), uuid.UUID(keys["credentialId"]), keys["keyEpoch"], uuid.uuid4()
 
@@ -67,3 +72,5 @@ if __name__ == "__main__":
             made = create(args.server, key_file.read(), args.name, args.url, args.public_key, args.groups.split(","), events)
         secret_file.write(made["secret"] + "\n")
     print(made["id"])
+    if made.get("awaitsPhone"):
+        print("It sends nothing until the owner approves it in VitalStream on their phone.")

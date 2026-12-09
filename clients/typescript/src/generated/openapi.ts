@@ -1275,7 +1275,11 @@ export interface components {
             /** Format: date-time */
             latestUploadedAt: string | null;
         };
-        /** @description The group keys a management key may hand out, sealed to the agent's public key. The server cannot open them. */
+        /**
+         * @description The group keys a management key may hand out, sealed to the agent's public key. The server cannot open them. When
+         *     `awaitsPhone` is true the account's phone holds the keys: `groups` is empty, a webhook is made with no
+         *     `wraps`, and it waits paused until the phone approves it.
+         */
         ApiManagementKeys: {
             /** Format: uuid */
             userId: string;
@@ -1284,6 +1288,7 @@ export interface components {
             /** Format: int32 */
             keyEpoch: number;
             groups: components["schemas"]["AgentWrap"][];
+            awaitsPhone: boolean;
         };
         /** @description A page of sealed records of one type, by start time. */
         ApiSamplePage: {

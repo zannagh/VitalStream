@@ -98,5 +98,5 @@ public sealed class WebhookManagementClient
 
     private static string Path(Guid id) => Root + "/" + id.ToString("D");
 
-    private static CreatedWebhook Created(CreatedWebhookBody body) => new(body.Id, WebhookSecret.Parse(body.Secret), body.ExpiresAt);
+    private static CreatedWebhook Created(CreatedWebhookBody body) => new(body.Id, WebhookSecret.Parse(body.Secret), body.ExpiresAt, body.AwaitsPhone);
 }

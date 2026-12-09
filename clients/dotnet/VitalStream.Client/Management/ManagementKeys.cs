@@ -4,4 +4,4 @@
 namespace VitalStream.Client.Management;
 
 /// <summary>The group keys locked to the agent: <c>GET /api/v1/webhooks/keys</c>.</summary>
-public sealed record ManagementKeys(Guid UserId, Guid CredentialId, int KeyEpoch, IReadOnlyList<AgentWrap> Groups);
+public sealed record ManagementKeys(Guid UserId, Guid CredentialId, int KeyEpoch, IReadOnlyList<AgentWrap> Groups, bool AwaitsPhone = false);

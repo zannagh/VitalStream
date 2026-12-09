@@ -7,6 +7,8 @@
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject CredentialIssuer Issuer
+@inject PhoneCredentialIssuer PhoneIssuer
+@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject CredentialRevocation Revocation
 @inject CredentialGuard Guard
 @inject KeyVault Vault
@@ -32,6 +34,14 @@
         <h2 id="secret-title">Copy the management key now</h2>
         <p>It is shown only now. Valid until <Moment At="created.ExpiresAt" />.</p>
         <p class="secret" id="management-key" translate="no">@created.Credential</p>
+        @if (phoneKeyedAccount)
+        {
+            <p>
+                Your keys are on your phone, so this key holds none. Each webhook the agent makes waits, paused, until you
+                approve it in VitalStream on your phone, after comparing its eight words with the ones the agent's receiver
+                shows. Approve it within 7 days.
+            </p>
+        }
     </section>
 }
 
@@ -39,20 +49,30 @@
 {
     <section aria-labelledby="revoke-title">
         <h2 id="revoke-title">Revoke <bdi>@revoking.Name</bdi>?</h2>
-        <p>It stops working at once. Webhooks it made keep sending unless you choose that it leaked.</p>
+        <p>
+            It stops working at once. @(phoneKeyedAccount
+                ? "Webhooks it made that you approved on your phone keep sending: stop them on your phone or delete them here."
+                : "Webhooks it made keep sending unless you choose that it leaked.")
+        </p>
         <form method="post" @formname="revoke" @onsubmit="RevokeAsync">
             <AntiforgeryToken />
             <input type="hidden" name="Key" value="@revoking.Id" />
             <div class="choices">
                 <button type="submit" name="Reason" value="@RevokeRequest.Routine" class="danger">Revoke it</button>
-                <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Revoke it, it leaked</button>
+                @if (!phoneKeyedAccount)
+                {
+                    <button type="submit" name="Reason" value="@RevokeRequest.Leaked" class="danger">Revoke it, it leaked</button>
+                }
                 <a class="button" href="/webhooks/keys">Keep it</a>
             </div>
         </form>
-        <p class="meta">
-            If it leaked, every webhook it made is stopped for good, and all your data groups get new keys. That needs your
-            passphrase typed within the last 10 minutes.
-        </p>
+        @if (!phoneKeyedAccount)
+        {
+            <p class="meta">
+                If it leaked, every webhook it made is stopped for good, and all your data groups get new keys. That needs your
+                passphrase typed within the last 10 minutes.
+            </p>
+        }
     </section>
 }
 
@@ -105,7 +125,7 @@
             <option value="72">3 days</option>
             <option value="168">7 days</option>
         </select>
-        <p class="meta">Making one needs your passphrase typed within the last 10 minutes.</p>
+        <p class="meta">@StepUpText</p>
         <button type="submit" class="primary">Create the management key</button>
     </form>
 </details>

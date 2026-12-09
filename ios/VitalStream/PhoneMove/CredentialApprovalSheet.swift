@@ -22,6 +22,9 @@ struct CredentialApprovalSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let maker = CredentialApprovalRow.maker(entry) {
+                    Section { Text(maker).foregroundStyle(entry.makerRevoked ? .red : .primary) }
+                }
                 wordsSection
                 if let proposal, let choice {
                     CredentialChoiceSection(proposal: proposal, choice: choice, isWriter: entry.isWriter) { self.choice = $0 }
