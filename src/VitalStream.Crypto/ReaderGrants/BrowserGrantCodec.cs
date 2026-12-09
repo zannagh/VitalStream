@@ -49,7 +49,7 @@ internal static class BrowserGrantCodec
         var userId = reader.ReadGuid();
         var grantId = reader.ReadGuid();
         reader.Expect(kind);
-        reader.Expect(BrowserGrant.Access);
+        var access = reader.ReadAscii();
         var keyEpoch = reader.ReadInt64();
         var receiver = ImmutableArray.Create(reader.ReadField(BrowserGrant.ReceiverKeySize));
         var groups = ReadGroups(reader.ReadField());
@@ -57,7 +57,7 @@ internal static class BrowserGrantCodec
         var issuedAt = reader.ReadInt64();
         var expiresAt = reader.ReadInt64();
         reader.EnsureEnd();
-        return new GrantFields(kind, userId, grantId, keyEpoch, receiver, groups, requestId, issuedAt, expiresAt);
+        return new GrantFields(kind, userId, grantId, keyEpoch, receiver, groups, requestId, issuedAt, expiresAt, access);
     }
 
     private static List<GrantGroup> ReadGroups(ReadOnlySpan<byte> encoded)

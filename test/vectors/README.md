@@ -104,6 +104,16 @@ The grant the identity key signs to re-approve an API reader or webhook key afte
 `"credential"` and the credential id in field 10. The C# tests verify, read back and sign each accepted entry, refuse each
 refused one for its reason, and check that the browser grant reader refuses every accepted one; the phone does the same.
 `receiver_words` are the receiver key's eight words with the fingerprint role `api-receiver`, checked in C# and Swift.
+The access field is `"read"`, or `"write"` for a write client's grant, which then names the client's Ed25519 signing
+key in the key field; any other access, or a write grant with an unacceptable Ed25519 key, is malformed.
+
+## Client writes (`vs1/client-write.json`)
+
+A write client's own Ed25519 signature over a write it asks for, on an account whose phone holds the keys, written by
+`test/vectors/tools/client_write.py` (format in `docs/phone-keys.md`). `accepted` holds a create, a create with negative
+zero, no unit and a cycle start, and a deletion, each with its message and signature; `refused` holds signatures made
+for another value, type, credential, account, time, key or sample. The C# tests build each message, sign it to the same
+bytes and verify it; the phone and the client libraries check the same file when they sign or verify.
 
 ## Receiver words (`vs1/receiver-words.json`)
 

@@ -58,6 +58,7 @@ public sealed class CredentialGrantVectorTests
         Assert.Equal(Guid.Parse(expected.Text("credential_id")), grant.CredentialId);
         Assert.Equal(Number(expected, "issued_at_ms"), grant.IssuedAtMs);
         Assert.Equal(Number(expected, "expires_at_ms"), grant.ExpiresAtMs);
+        Assert.Equal(expected.Text("access"), grant.Access);
         Assert.Equal(entry.Hex("signed"), BrowserGrantSigner.Sign(grant, identity));
         var asBrowser = Assert.Throws<BrowserGrantException>(
             () => BrowserGrantVerifier.Verify(entry.Hex("signed"), UserId, identityKey, now));

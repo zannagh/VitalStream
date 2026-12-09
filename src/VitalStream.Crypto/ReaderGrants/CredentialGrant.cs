@@ -19,9 +19,19 @@ public sealed record CredentialGrant(
     IReadOnlyList<GrantGroup> Groups,
     Guid CredentialId,
     long IssuedAtMs,
-    long ExpiresAtMs)
+    long ExpiresAtMs,
+    string Access = BrowserGrant.Access)
 {
     public const string Kind = "credential";
+
+    /// <summary>
+    /// The access of a write client's grant: <see cref="ReceiverPublicKey"/> is then the client's Ed25519 signing key, the
+    /// groups are the ones it may write, and no group key is wrapped for it.
+    /// </summary>
+    public const string WriteAccess = "write";
+
+    /// <summary>Gets whether this grant lets a write client write rather than a reader read.</summary>
+    public bool IsWrite => Access == WriteAccess;
 
     /// <summary>The longest a credential grant may run: 366 days, a credential's longest life and a day.</summary>
     public const long MaxLifetimeMs = 366L * 24 * 60 * 60 * 1000;
@@ -32,9 +42,9 @@ public sealed record CredentialGrant(
     internal byte[] ToBody() => Fields().ToBody();
 
     internal GrantFields Fields() =>
-        new(Kind, UserId, GrantId, KeyEpoch, ReceiverPublicKey, Groups, CredentialId, IssuedAtMs, ExpiresAtMs);
+        new(Kind, UserId, GrantId, KeyEpoch, ReceiverPublicKey, Groups, CredentialId, IssuedAtMs, ExpiresAtMs, Access);
 
     internal static CredentialGrant From(GrantFields fields) => new(
         fields.UserId, fields.GrantId, fields.KeyEpoch, fields.ReceiverPublicKey, fields.Groups, fields.SubjectId,
-        fields.IssuedAtMs, fields.ExpiresAtMs);
+        fields.IssuedAtMs, fields.ExpiresAtMs, fields.Access);
 }

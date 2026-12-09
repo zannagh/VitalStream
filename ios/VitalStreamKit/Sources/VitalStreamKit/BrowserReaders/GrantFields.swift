@@ -15,6 +15,8 @@ struct GrantFields: Equatable, Sendable {
     let subjectId: UUID
     let issuedAtMs: Int64
     let expiresAtMs: Int64
+    /// `read`, or `write` for a write client's credential grant, whose `receiverKey` is then its Ed25519 signing key.
+    var access: String = BrowserGrant.access
 
     /// The signed body; throws `BrowserGrantRefusal.malformed` when a field rule is broken.
     func body() throws -> Data {
@@ -32,7 +34,7 @@ struct GrantFields: Equatable, Sendable {
             try writer.add(userId)
             try writer.add(grantId)
             try writer.add(kind)
-            try writer.add(BrowserGrant.access)
+            try writer.add(access)
             try writer.add(keyEpoch)
             try writer.add(receiverKey)
             try writer.add(list)
@@ -57,9 +59,18 @@ struct GrantFields: Equatable, Sendable {
         let names = groups.map(\.group)
         return nonZero(userId) && nonZero(grantId) && nonZero(subjectId)
             && (1 ... BrowserGrant.maxEpoch).contains(keyEpoch) && issuedAtMs >= 1
-            && receiverKey.count == 32 && PublicKeyRules.isAcceptableX25519(receiverKey)
+            && receiverKey.count == 32 && hasValidKey
             && !groups.isEmpty && zip(names, names.dropFirst()).allSatisfy { $0.utf8.lexicographicallyPrecedes($1.utf8) }
             && groups.allSatisfy { VS1TypeGroups.groups.contains($0.group) && (1 ... BrowserGrant.maxEpoch).contains($0.groupEpoch) }
+    }
+
+    // A reading grant names an X25519 receiver key; only a credential grant may give write access, naming an Ed25519 key.
+    private var hasValidKey: Bool {
+        switch access {
+        case BrowserGrant.access: PublicKeyRules.isAcceptableX25519(receiverKey)
+        case CredentialGrant.writeAccess: kind == CredentialGrant.kind && PublicKeyRules.isAcceptableEd25519(receiverKey)
+        default: false
+        }
     }
 
     /// Checks in the shared order: encoding and field rules, account, signature, lifetime, then the clock.
@@ -101,7 +112,7 @@ struct GrantFields: Equatable, Sendable {
         guard try reader.readInt64() == BrowserGrant.version else { throw BrowserGrantRefusal.unknownVersion }
         let (userId, grantId) = (try reader.readUUID(), try reader.readUUID())
         try reader.expect(kind)
-        try reader.expect(BrowserGrant.access)
+        let access = try reader.readASCII()
         let keyEpoch = try reader.readInt64()
         let receiver = try reader.readField(length: 32)
         var list = CanonReader(try reader.readField())
@@ -113,6 +124,6 @@ struct GrantFields: Equatable, Sendable {
         try reader.ensureEnd()
         return GrantFields(
             kind: kind, userId: userId, grantId: grantId, keyEpoch: keyEpoch, receiverKey: receiver, groups: groups,
-            subjectId: subjectId, issuedAtMs: issued, expiresAtMs: expires)
+            subjectId: subjectId, issuedAtMs: issued, expiresAtMs: expires, access: access)
     }
 }
