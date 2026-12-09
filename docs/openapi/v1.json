@@ -1322,9 +1322,13 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "awaitsPhone": {
+            "type": "boolean",
+            "default": false
           }
         },
-        "description": "A webhook just made or given a new secret. The secret is in this answer only."
+        "description": "A webhook just made or given a new secret. The secret is in this answer only. When bool CreatedWebhookView.AwaitsPhone is true\nthe account's phone holds the keys: the hook sends nothing until the phone approves it."
       },
       "ProblemDetails": {
         "type": "object",
