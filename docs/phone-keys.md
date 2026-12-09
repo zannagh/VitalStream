@@ -754,7 +754,10 @@ uploaded again under the new keys (S3, before any real account moves), and the w
 phone-keyed account is checked against the newest phone manifest the anchor vouches for (`PhoneKeyedUploads`), under
 the account lock: the batch must come from the phone that manifest pins (403 otherwise), at its key epoch, for a group it
 lists at that group's epoch (409 otherwise, as for stale keys). When the stored manifest is not the one the anchor
-vouches for, nothing is taken (503). The server cannot check what the data key is sealed to; a batch sealed to a wrong
+vouches for, nothing is taken (503). A data key must name a group key row (a foreign key in the database); the move
+left the server's rows with their public keys only, and on the first upload at a phone epoch the server adds the row
+from the vouched manifest's public key, again with no private half. A stored row at that epoch with another public key
+takes nothing (409). The server cannot check what the data key is sealed to; a batch sealed to a wrong
 key is only unreadable, as before. Context groups still need the account's context switch on, as before the move.
 Everything else about a batch (idempotency by device and batch id, refused duplicate samples, budgets) is unchanged.
 Deletes and write polling never depended on the server's manifest and work unchanged. The phone reads its own manifest
