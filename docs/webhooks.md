@@ -238,6 +238,12 @@ webhooks whose groups are all on its list. The exact formats are in [`openapi/v1
 
 A key that only reads delivery logs gets no group keys.
 
+**If your keys are on your phone** (you moved them there): the management key holds no group keys, and `GET
+/api/v1/webhooks/keys` says `"awaitsPhone": true`. The agent makes each webhook without `wraps`, and it sends nothing
+until you approve it in VitalStream on your phone, after comparing its eight words with the ones the receiver's key
+pair printed. The phone tells you an agent made it, and with which management key. Approve it within 7 days.
+`manage.py` and the client packages do this on their own; giving a webhook a new secret is not possible then.
+
 **Be aware:** an agent that makes webhooks holds the group keys you give it, so it could open records of those groups if it also got hold of
 the encrypted records. Give it only the groups it needs.
 

@@ -13,7 +13,7 @@ const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const agent = ReceiverKey.generate();
 const receiver = ReceiverKey.generate();
 const groupKeys = new Map([["activity", crypto.getRandomValues(new Uint8Array(32))], ["vitals", crypto.getRandomValues(new Uint8Array(32))]]);
-const bare: ManagementKeys = { userId: crypto.randomUUID(), credentialId: crypto.randomUUID(), keyEpoch: 1, groups: [] };
+const bare: ManagementKeys = { userId: crypto.randomUUID(), credentialId: crypto.randomUUID(), keyEpoch: 1, groups: [], awaitsPhone: false };
 const keys: ManagementKeys = {
   ...bare,
   groups: [...groupKeys].map(([group, key]) => {
@@ -23,10 +23,11 @@ const keys: ManagementKeys = {
   }),
 };
 
-function manager(webhookId = crypto.randomUUID()) {
+function manager(webhookId = crypto.randomUUID(), held: ManagementKeys = keys) {
   const fake = fakeFetch(({ method, url }) =>
-    method === "GET" ? { status: 200, body: JSON.stringify(keys) }
-      : /\/webhooks(\/[^/]+\/rotate)?$/.test(url.pathname) ? { status: 200, body: JSON.stringify({ id: webhookId, secret: SECRET, expiresAt: null }) }
+    method === "GET" ? { status: 200, body: JSON.stringify(held) }
+      : /\/webhooks(\/[^/]+\/rotate)?$/.test(url.pathname)
+        ? { status: 200, body: JSON.stringify({ id: webhookId, secret: SECRET, expiresAt: null, awaitsPhone: held.awaitsPhone }) }
         : { status: 204 });
   return { m: new WebhookManagementClient(ORIGIN, ManagementKey.parse(KEY), agent, { fetch: fake.fetch, sleep: fake.sleep }), ...fake };
 }
@@ -45,6 +46,15 @@ test("create locks only the chosen groups to the receiver", async () => {
   assert.equal(created.secret.reveal(), SECRET);
   assert.ok(!inspect(created).includes("Ycanaryq8") && !JSON.stringify(created).includes("Ycanaryq8"));
   assert.ok(!inspect(ManagementKey.parse(KEY)).includes("Zcanaryq8"));
+});
+
+test("when the phone holds the keys, the webhook is made without wraps and waits for it", async () => {
+  const { m, requests } = manager(crypto.randomUUID(), { ...bare, awaitsPhone: true });
+  const created = await m.create({ name: "Synthetic hook", url: "https://hooks.example.test/in", receiverPublicKey: receiver.publicKey, groups: ["sleep"] });
+  const body = JSON.parse(requests[1]?.body ?? "{}");
+  assert.deepEqual(body.wraps, []);
+  assert.ok(body.credentialId);
+  assert.equal(created.awaitsPhone, true);
 });
 
 test("a group the key does not hold is refused before anything is sent", async () => {
