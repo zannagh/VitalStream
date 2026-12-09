@@ -1,0 +1,77 @@
+@page "/security/history"
+@using VitalStream.Authentication.BrowserReaders
+@using VitalStream.Authentication.Uploads
+@using VitalStream.Web.Identity
+@inject RequestUser Viewer
+@inject PhoneKeyedAccount PhoneKeyed
+@inject PhoneHistory History
+@inject KeyVault Vault
+@inject PageActions Actions
+@inject TimeProvider Time
+
+<PageTitle>Retired history · VitalStream</PageTitle>
+
+<h1>Retired history</h1>
+<Alert Text="@error" />
+<Alert Text="@done" Success="true" />
+<p>
+    After the move to your phone, it sends your history again under its keys. What it no longer has in Health (pruned, or
+    from another phone) is deleted when it says a data group is done. For seven days you can bring each such deletion back
+    here, as a whole. Restoring needs a passkey sign-in from the last 10 minutes.
+</p>
+@if (retirements.Count == 0)
+{
+    <p>Nothing was retired in the last seven days.</p>
+}
+<ul class="links" role="list">
+    @foreach (var r in retirements)
+    {
+        <li>
+            <strong>@r.Group</strong>: @r.Retired records, <Moment At="r.RetiredAt" />.
+            @if (r.RestoredAt is { } restored)
+            {
+                <span>Restored <Moment At="restored" />.</span>
+            }
+            else
+            {
+                <span>Can be restored until <Moment At="r.RestorableUntil" />.</span>
+                <form method="post" @formname="@("restore-" + r.Id)" @onsubmit="() => RestoreAsync(r.Id)">
+                    <AntiforgeryToken />
+                    <button type="submit">Restore these records</button>
+                </form>
+            }
+        </li>
+    }
+</ul>
+
+@code {
+    private IReadOnlyList<RetirementView> retirements = [];
+    private string? error;
+    private string? done;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (Viewer.UserId is { } userId)
+        {
+            retirements = await History.RecentAsync(userId, Http.RequestAborted);
+        }
+    }
+
+    private async Task RestoreAsync(Guid id)
+    {
+        var outcome = await Actions.PostAsync(Http, () => HistoryRetirementEndpoints.RestoreAsync(id, Viewer, Vault, PhoneKeyed, History, Time, Http.RequestAborted));
+        done = outcome.Succeeded ? "The records are back." : null;
+        error = outcome.Succeeded ? null : outcome.Status switch
+        {
+            StatusCodes.Status403Forbidden => "This needs a passkey sign-in from the last 10 minutes. Sign out, sign in with a passkey again, then try again.",
+            StatusCodes.Status409Conflict => "These records can no longer be restored: the seven days are over, they were purged, or they were restored already.",
+            var status => CommonMessages.For(status),
+        };
+        await LoadAsync();
+    }
+}

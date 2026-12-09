@@ -8,13 +8,16 @@ namespace VitalStream.Crypto.PhoneKeys;
 
 /// <summary>
 /// The pinned phone's word that it uploaded a group's history again under the group's current epoch: an Ed25519
-/// signature with its upload key over <c>canon("VS1", "history-retire", 2, account, retirement, group, group_epoch,
+/// signature with its upload key over <c>canon("VS1", "history-retire", 3, account, retirement, group, group_epoch,
 /// key_epoch, count, high_water_seq, atMs)</c> (vector <c>vs1/history-retire.json</c>). It binds exactly what the phone
 /// saw: how many samples are left under older epochs and the group's newest change number. The server retires them only
 /// while both still hold, and takes each retirement id once.
 /// </summary>
 public static class HistoryRetireSignature
 {
+    /// <summary>The message's version: 3, the first a phone signs (2 never shipped and bound less).</summary>
+    public const long Version = 3;
+
     /// <summary>How far the signing time may be from the server's clock.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
@@ -24,7 +27,7 @@ public static class HistoryRetireSignature
         return new CanonicalWriter()
             .Add(Vs1Suite.Name)
             .Add(Vs1Suite.HistoryRetireLabel)
-            .Add(PhoneManifest.Version)
+            .Add(Version)
             .Add(userId)
             .Add(terms.RetirementId)
             .AddAscii(terms.Group)

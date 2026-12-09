@@ -49,24 +49,46 @@ public sealed class PhoneHistory(BoundContextFactory contexts, ManifestAnchors a
         return LockedAsync(userId, context => RetireLockedAsync(context, userId, deviceId, request, cancellationToken), cancellationToken);
     }
 
-    /// <summary>Brings back exactly the samples of one retirement still within the undo window (the owner's).</summary>
+    /// <summary>
+    /// Brings back exactly the samples of one retirement (the owner's), all of them or none: refused once restored, outside
+    /// the undo window, or when any of its samples was purged. Only a restore that happens records <c>RestoredAt</c>.
+    /// </summary>
     public Task<(HistoryOutcome Outcome, int Restored)> RestoreAsync(Guid userId, Guid retirementId, CancellationToken cancellationToken) =>
         LockedAsync(userId, async context =>
         {
             var retirement = await context.HistoryRetirements.SingleOrDefaultAsync(r => r.Id == retirementId, cancellationToken);
-            if (retirement is null)
+            var now = time.GetUtcNow();
+            var refused = retirement switch
             {
-                return (HistoryOutcome.NotFound, 0);
+                null => HistoryOutcome.NotFound,
+                { RestoredAt: not null } => HistoryOutcome.AlreadyRestored,
+                _ when retirement.RetiredAt < now - DeviceDeletes.UndoWindow => HistoryOutcome.Expired,
+                _ => (HistoryOutcome?)null,
+            };
+            var rows = context.Samples.Where(s => s.RetirementId == retirementId);
+            refused ??= await rows.AnyAsync(s => s.Ciphertext == null, cancellationToken) ? HistoryOutcome.Purged : null;
+            if (refused is { } refusal)
+            {
+                return (refusal, 0);
             }
 
-            var from = time.GetUtcNow() - DeviceDeletes.UndoWindow;
-            var restored = await context.Samples
-                .Where(s => s.RetirementId == retirementId && s.DeletedAt >= from && s.Ciphertext != null)
-                .ExecuteUpdateAsync(u => u.SetProperty(s => s.DeletedAt, (DateTimeOffset?)null).SetProperty(s => s.RetirementId, (Guid?)null), cancellationToken);
-            retirement.RestoredAt ??= time.GetUtcNow();
+            var restored = await rows.ExecuteUpdateAsync(
+                u => u.SetProperty(s => s.DeletedAt, (DateTimeOffset?)null).SetProperty(s => s.RetirementId, (Guid?)null), cancellationToken);
+            retirement!.RestoredAt = now;
             await context.SaveChangesAsync(cancellationToken);
             return (HistoryOutcome.Done, restored);
         }, cancellationToken);
+
+    /// <summary>The account's retirements still within the undo window, newest first, for the owner to find the undo.</summary>
+    public async Task<IReadOnlyList<RetirementView>> RecentAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        var since = time.GetUtcNow() - DeviceDeletes.UndoWindow;
+        var rows = await context.HistoryRetirements.AsNoTracking().Where(r => r.RetiredAt >= since)
+            .OrderByDescending(r => r.RetiredAt).ToListAsync(cancellationToken);
+        return [.. rows.Select(r => new RetirementView(
+            r.Id, TypeGroupNames.NameOf(r.Group), r.Retired, r.RetiredAt, r.RetiredAt + DeviceDeletes.UndoWindow, r.RestoredAt))];
+    }
 
     private async Task<(HistoryOutcome Outcome, int Retired)> RetireLockedAsync(
         VitalStreamDbContext context, Guid userId, Guid deviceId, HistoryRetireRequest request, CancellationToken cancellationToken)

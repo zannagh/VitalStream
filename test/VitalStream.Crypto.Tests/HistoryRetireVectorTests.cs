@@ -24,6 +24,10 @@ public sealed class HistoryRetireVectorTests
     }
 
     [Fact]
+    public void TheVersionIsThree_TheFirstThePhoneSigns() =>
+        Assert.Equal(3, HistoryRetireSignature.Version);
+
+    [Fact]
     public void Refused_SignaturesForAnythingElse_DoNotVerify()
     {
         var entries = Vectors.GetProperty("refused").EnumerateArray().ToList();
