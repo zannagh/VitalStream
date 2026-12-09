@@ -856,6 +856,11 @@ epochs, which no client grant covers. The phone uploads its history again under 
   number it showed, a 409 means they changed, and a retired number other than the one shown is reported. "Keep them"
   dismisses the group for this key epoch: the records stay on the server under the old keys, which only the phone's kept
   history keys open (there is no export for a phone-keyed account yet).
+- **Progress** (S4). The phone's Sync diagnostics show per group whether its history is still being read, waits for some
+  series, or was read in full, with how many records from before the move it sent again (`GroupResyncStage`). The web's
+  Retired history page counts per group the records under the phone's newest keys and those still from before
+  (`PhoneHistory.ProgressAsync`). The batch that seals a group's last record from before again leaves the notice
+  `HistoryResealed`, once. The rehearsal runbook for a test account is `phone-keys-rehearsal.md`.
 - **What the signature does and does not do.** The upload key's signature stops anyone but the phone's owner from
   triggering a retirement: not the server's operator, not a copied device token. It does not protect availability against
   the server: the server holds the database and can delete any record anyway. The count check against this phone's own

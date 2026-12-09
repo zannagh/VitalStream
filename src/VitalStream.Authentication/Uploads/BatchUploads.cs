@@ -8,6 +8,7 @@ using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Notices;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -189,6 +190,14 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             CreatedAt = now,
         });
         await context.SaveChangesAsync(cancellationToken);
+
+        // The batch that seals a group's last record from before the move again says so, once.
+        if (resealed.Count > 0 && !await PhoneHistory.Older(context, group, batch.GroupEpoch).AnyAsync(cancellationToken))
+        {
+            context.Notices.Add(NoticeRows.New(userId, NoticeKind.HistoryResealed, now, group: group, deviceId: deviceId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
         await budget.ChargeHeldAsync(context, userId, deviceId, batch.Samples.Where(s => taken.Contains(s.Uuid)).ToList(), cancellationToken);
         if (fresh.Count > 0)
         {
