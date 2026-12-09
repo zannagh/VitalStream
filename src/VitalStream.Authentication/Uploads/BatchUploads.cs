@@ -22,7 +22,8 @@ namespace VitalStream.Authentication.Uploads;
 /// already holds (live or tombstoned) is refused and listed, and the rest of the batch is stored; refused samples count
 /// against the daily budgets like stored ones, and their list is worked out again for a retry instead of being kept.
 /// The change feed position is set by the database. The stored manifest must be one the <see cref="ManifestAnchors"/>
-/// vouch for, and the batch's epochs those it lists.
+/// vouch for, and the batch's epochs those it lists; on an account whose phone holds the keys, the newest phone manifest
+/// the anchor vouches for, from the phone it pins (<see cref="PhoneKeyedUploads"/>).
 /// </summary>
 public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors anchors, UploadBudget budget, TimeProvider time)
 {
@@ -94,6 +95,14 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         if (ContextData.IsContextGroup(batch.Group) && ContextSwitch.Of(anchors, userId, account.ContextDataEnabled, account.Manifest) == ContextSwitchState.Off)
         {
             return new UploadResult(UploadOutcome.ContextOff);
+        }
+
+        // Under phone keys the phone's own manifest, vouched for by the anchor, takes the place of the server's.
+        if (await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
+        {
+            return await PhoneKeyedUploads.RefusalAsync(context, anchors, userId, deviceId, batch, cancellationToken) is { } refused
+                ? new UploadResult(refused)
+                : await StoreAsync(context, userId, deviceId, TypeGroupNames.Parse(batch.Group), batch, cancellationToken);
         }
 
         var manifest = account.Manifest;
