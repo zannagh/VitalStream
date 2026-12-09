@@ -10,6 +10,8 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// The server's statement that the manifest is current is missing, wrong or too old.
     case manifestNotCurrent
     case queueSigningKeyChanged
+    /// The server cannot vouch for the account's keys (503 without `Retry-After`): it needs its operator, not a retry.
+    case unvouched
     case confirmationRequired(KeyChange)
     /// 403: unpaired, or waiting for the owner's confirmation after a reset.
     case notAllowed
@@ -47,7 +49,7 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Stops that concern the server's keys: nothing is sealed or uploaded until they are resolved.
     public var concernsKeys: Bool {
         switch self {
-        case .manifestRefused, .queueSigningKeyChanged, .confirmationRequired: true
+        case .manifestRefused, .queueSigningKeyChanged, .confirmationRequired, .unvouched: true
         default: false
         }
     }
@@ -71,6 +73,8 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .manifestNotCurrent:
             "The server could not show that its keys are current. Check the date and time on this iPhone and the server."
         case .queueSigningKeyChanged: "The server's queue-signing key is not the one this iPhone pinned at pairing."
+        case .unvouched:
+            "The server cannot vouch for this account's keys: what it stores is not what it last confirmed (a restore or a change to its database). Nothing is sent until its operator has looked at it."
         case .confirmationRequired: "The server's keys were replaced because one may have leaked. Confirm that it was you."
         case .notAllowed: "The server does not accept uploads from this iPhone. Check its web page."
         case .storageFull: "The server's storage limit for this account is reached."
@@ -113,6 +117,7 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .serverTimedOut: "Server did not answer"
         case .interrupted: "Interrupted"
         case .stalled: "Sync got stuck"
+        case .unvouched: "Needs attention"
         default: isWaiting ? "Waiting" : "Sync stopped"
         }
     }

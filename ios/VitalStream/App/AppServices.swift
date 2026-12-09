@@ -95,7 +95,11 @@ final class AppServices {
             permission: { await conditions.permission(setting: MobileDataStore.setting) },
             // The one sync also looks at the write queue; there is no second loop.
             writes: writes,
-            breadcrumb: breadcrumb)
+            breadcrumb: breadcrumb,
+            // When this phone holds the account's keys, it syncs under its own manifest.
+            phoneKeys: (try? PhoneMoveView.folder()).map { folder in
+                PhoneSyncKeySource(folder: folder, protectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable })
+            })
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(
