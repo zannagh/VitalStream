@@ -14,6 +14,32 @@
 <h1>Retired history</h1>
 <Alert Text="@error" />
 <Alert Text="@done" Success="true" />
+@if (progress.Count > 0)
+{
+    <section aria-labelledby="progress-title">
+        <h2 id="progress-title">History under your phone's keys</h2>
+        <p>
+            Your phone sends your history again under its keys, group by group. Records still under the keys from before the
+            move stay readable to it; once a group has none left, nothing of it depends on the old keys.
+        </p>
+        <ul class="links" role="list">
+            @foreach (var p in progress)
+            {
+                <li>
+                    <strong>@p.Group</strong>:
+                    @if (p.Older == 0)
+                    {
+                        <span>all @p.Current records under your phone's keys.</span>
+                    }
+                    else
+                    {
+                        <span>@p.Current under your phone's keys, @p.Older still from before the move.</span>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
 <p>
     After the move to your phone, it sends your history again under its keys. What it no longer has in Health (pruned, or
     from another phone) is deleted when it says a data group is done. For seven days you can bring each such deletion back
@@ -46,6 +72,7 @@
 
 @code {
     private IReadOnlyList<RetirementView> retirements = [];
+    private IReadOnlyList<HistoryProgress> progress = [];
     private string? error;
     private string? done;
 
@@ -59,6 +86,7 @@
         if (Viewer.UserId is { } userId)
         {
             retirements = await History.RecentAsync(userId, Http.RequestAborted);
+            progress = await History.ProgressAsync(userId, Http.RequestAborted);
         }
     }
 
