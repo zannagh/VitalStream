@@ -109,6 +109,7 @@ public static class IdentitySetup
         account.MapBrowserReaders();
         account.MapSealedReads();
         account.MapDeviceData();
+        account.MapHistoryRetirements();
         account.MapCredentials();
         account.MapWebhooks();
         account.MapWebhookDeliveries();

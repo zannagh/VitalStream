@@ -564,6 +564,60 @@ namespace VitalStream.Core.Migrations
                     b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
                 });
 
+            modelBuilder.Entity("VitalStream.Core.Entities.HistoryRetirement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("group");
+
+                    b.Property<int>("GroupEpoch")
+                        .HasColumnType("integer")
+                        .HasColumnName("group_epoch");
+
+                    b.Property<long>("HighWaterSeq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("high_water_seq");
+
+                    b.Property<long>("KeyEpoch")
+                        .HasColumnType("bigint")
+                        .HasColumnName("key_epoch");
+
+                    b.Property<DateTimeOffset?>("RestoredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("restored_at");
+
+                    b.Property<int>("Retired")
+                        .HasColumnType("integer")
+                        .HasColumnName("retired");
+
+                    b.Property<DateTimeOffset>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<Guid>("UserId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("history_retirements", (string)null);
+
+                    b.HasAnnotation("VitalStream:OwnerProperty", "UserId");
+                });
+
             modelBuilder.Entity("VitalStream.Core.Entities.KeyWrap", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1144,6 +1198,10 @@ namespace VitalStream.Core.Migrations
                     b.Property<int>("PayloadVersion")
                         .HasColumnType("integer")
                         .HasColumnName("payload_version");
+
+                    b.Property<Guid?>("RetirementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retirement_id");
 
                     b.Property<Guid>("SourceId")
                         .HasColumnType("uuid")
@@ -1744,6 +1802,15 @@ namespace VitalStream.Core.Migrations
                 });
 
             modelBuilder.Entity("VitalStream.Core.Entities.GroupKey", b =>
+                {
+                    b.HasOne("VitalStream.Core.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("VitalStream.Core.Entities.HistoryRetirement", b =>
                 {
                     b.HasOne("VitalStream.Core.Entities.User", null)
                         .WithMany()
