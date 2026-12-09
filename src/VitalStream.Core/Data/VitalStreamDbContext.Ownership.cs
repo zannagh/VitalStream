@@ -57,6 +57,7 @@ public partial class VitalStreamDbContext
         model.Entity<CredentialGrantWrap>().OwnedBy(nameof(CredentialGrantWrap.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<PhoneRecoveryRow>().OwnedBy(nameof(PhoneRecoveryRow.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<PhoneKitRenewalRow>().OwnedBy(nameof(PhoneKitRenewalRow.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
+        model.Entity<HistoryRetirement>().OwnedBy(nameof(HistoryRetirement.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
         model.Entity<BrowserGrantWrap>().OwnedBy(nameof(BrowserGrantWrap.UserId), e => CurrentUserId != null && e.UserId == CurrentUserId);
     }
 }

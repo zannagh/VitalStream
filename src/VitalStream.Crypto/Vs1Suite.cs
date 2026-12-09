@@ -82,6 +82,9 @@ public static class Vs1Suite
     /// <summary>The label of the pinned phone's signed removal of a passkey.</summary>
     public const string PasskeyRemovalLabel = "passkey-removal";
 
+    /// <summary>The label of the pinned phone's signed retirement of a group's history under older epochs.</summary>
+    public const string HistoryRetireLabel = "history-retire";
+
     /// <summary>The label of a write client's own signature over a write it asks for.</summary>
     public const string ClientWriteLabel = "client-write";
 

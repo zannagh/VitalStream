@@ -44,6 +44,7 @@ public static class SyncEndpoints
         device.MapPhoneHandoff();
         device.MapPost("/device/confirm", ConfirmAsync);
         device.MapUploads();
+        device.MapHistory();
         device.MapSyncWrites();
         device.MapPushToken(app.Services);
         device.MapDelete("/device", UnpairSelfAsync);

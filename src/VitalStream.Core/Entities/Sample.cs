@@ -45,6 +45,13 @@ public sealed class Sample
     public DateTimeOffset? DeletedAt { get; set; }
 
     /// <summary>
+    /// Gets or sets the history retirement that deleted this sample (docs/phone-keys.md, S3): set with <see cref="DeletedAt"/>
+    /// instead of <see cref="DeleteRequestedAt"/>, so neither a phone's delete cap nor a device's restore counts it, and
+    /// only the restore of that retirement brings it back.
+    /// </summary>
+    public Guid? RetirementId { get; set; }
+
+    /// <summary>
     /// Position in the change feed. The database assigns a new, higher number when the sample is inserted, deleted or
     /// restored; values set by the application are ignored. Per user, numbers become visible in increasing order.
     /// </summary>
