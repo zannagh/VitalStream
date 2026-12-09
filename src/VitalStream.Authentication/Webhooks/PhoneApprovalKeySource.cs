@@ -6,14 +6,15 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
-/// The owner's new webhook on an account whose phone holds the keys: the server has no key to seal, so the hook is made
-/// with none and paused (<see cref="CredentialPause.New"/>) until the phone approves its key with a credential grant.
+/// A new webhook on an account whose phone holds the keys, made by the owner or by a management key
+/// (<paramref name="issuedBy"/>): the server has no key to seal, so the hook is made with none and paused
+/// (<see cref="CredentialPause.New"/>) until the phone approves its key with a credential grant.
 /// </summary>
-public sealed class PhoneApprovalKeySource : IWebhookKeySource
+public sealed class PhoneApprovalKeySource(Guid? issuedBy = null, Guid? credentialId = null) : IWebhookKeySource
 {
-    public Guid? IssuedBy => null;
+    public Guid? IssuedBy => issuedBy;
 
-    public Guid CredentialId { get; } = Guid.NewGuid();
+    public Guid CredentialId { get; } = credentialId ?? Guid.NewGuid();
 
     public bool AwaitsPhone => true;
 

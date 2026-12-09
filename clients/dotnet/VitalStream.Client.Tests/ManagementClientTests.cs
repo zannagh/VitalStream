@@ -55,6 +55,19 @@ public sealed class ManagementClientTests
     }
 
     [Fact]
+    public async Task WhenThePhoneHoldsTheKeys_TheWebhookIsMadeWithoutWraps_AndWaitsForIt()
+    {
+        var server = Server(Guid.NewGuid(), keys with { Groups = [], AwaitsPhone = true });
+
+        var created = await Client(server).CreateAsync(new WebhookSpec("Synthetic hook", "https://hooks.example.test/in", receiver.PublicKey, ["sleep"]));
+
+        var body = JsonSerializer.Deserialize<JsonElement>(server.Requests[1].Body!);
+        Assert.Empty(body.GetProperty("wraps").EnumerateArray());
+        Assert.NotEqual(Guid.Empty, body.GetProperty("credentialId").GetGuid());
+        Assert.True(created.AwaitsPhone);
+    }
+
+    [Fact]
     public async Task AGroupTheKeyDoesNotHold_IsRefused_BeforeAnythingIsSent()
     {
         var server = Server(Guid.NewGuid());
@@ -88,9 +101,9 @@ public sealed class ManagementClientTests
         Assert.Equal("Bearer " + Key, server.Requests[0].Authorization);
     }
 
-    private FakeServer Server(Guid id) => new((request, _) => request.Method == HttpMethod.Get
-        ? (HttpStatusCode.OK, JsonSerializer.Serialize(keys, Vectors.Web))
-        : (HttpStatusCode.OK, $$"""{"id":"{{id}}","secret":"{{Secret}}","expiresAt":null}"""));
+    private FakeServer Server(Guid id, ManagementKeys? held = null) => new((request, _) => request.Method == HttpMethod.Get
+        ? (HttpStatusCode.OK, JsonSerializer.Serialize(held ?? keys, Vectors.Web))
+        : (HttpStatusCode.OK, $$"""{"id":"{{id}}","secret":"{{Secret}}","expiresAt":null,"awaitsPhone":{{((held ?? keys).AwaitsPhone ? "true" : "false")}}}"""));
 
     private WebhookManagementClient Client(FakeServer server) =>
         new(server.Client(), new Uri(FakeServer.Origin), ManagementKey.Parse(Key), agent);

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Webhooks;
@@ -13,15 +14,16 @@ using VitalStream.Web.Identity;
 namespace VitalStream.Web.Webhooks;
 
 /// <summary>
-/// Management keys, made and listed from a web session only. Making one needs the step-up; they are revoked like API
-/// credentials (<c>/account/credentials/{id}/revoke</c>), as leaked together with every webhook they made.
+/// Management keys, made and listed from a web session only. Making one needs the owner's step-up; they are revoked like
+/// API credentials (<c>/account/credentials/{id}/revoke</c>), as leaked together with every webhook they made. On a
+/// phone-keyed account a key holds no group keys and needs no approval; each webhook it makes waits for the phone's.
 /// </summary>
 public static class ManagementKeyEndpoints
 {
     public static void MapManagementKeys(this RouteGroupBuilder account)
     {
         account.MapGet("/management-keys", ListAsync);
-        account.MapPost("/management-keys", CreateAsync).RequireRecentPassphrase();
+        account.MapPost("/management-keys", CreateAsync).RequireOwnerStepUp();
     }
 
     internal static async Task<IResult> ListAsync(
@@ -43,7 +45,13 @@ public static class ManagementKeyEndpoints
     }
 
     internal static async Task<IResult> CreateAsync(
-        HttpContext http, ManagementKeyRequest? body, RequestUser user, CredentialIssuer issuer, CancellationToken cancellationToken)
+        HttpContext http,
+        ManagementKeyRequest? body,
+        RequestUser user,
+        CredentialIssuer issuer,
+        PhoneCredentialIssuer phoneIssuer,
+        PhoneKeyedAccount phoneKeyed,
+        CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         var hours = body?.ExpiresInHours ?? ManagementKeyRequest.DefaultHours;
@@ -53,8 +61,12 @@ public static class ManagementKeyEndpoints
             return Results.BadRequest();
         }
 
-        var (outcome, issued) = await issuer.CreateManagementAsync(
-            user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, TimeSpan.FromHours(hours), cancellationToken);
+        var lifetime = TimeSpan.FromHours(hours);
+        var (outcome, issued) = await phoneKeyed.IsAsync(cancellationToken)
+            ? await phoneIssuer.CreateManagementAsync(user.UserId!.Value, name, scopes, publicKey, lifetime, cancellationToken)
+            : await issuer.CreateManagementAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, lifetime, cancellationToken);
+
+        // The key itself never waits for the phone; the webhooks it makes do.
         return outcome == CreateOutcome.Created
             ? Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt, AwaitsPhone: false))
             : Results.Conflict();

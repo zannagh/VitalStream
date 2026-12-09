@@ -2,10 +2,12 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
+using VitalStream.Web.Identity;
 using VitalStream.Web.Webhooks;
 
 namespace VitalStream.Web.Api;
@@ -70,6 +72,11 @@ public static class ApiWebhookEndpoints
         var manager = caller.Credential;
         var granted = CredentialScopes.GrantGroups(manager.Scopes);
         await using var context = contexts.For(manager.UserId);
+        if (await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
+        {
+            return Results.Ok(new ApiManagementKeys(manager.UserId, manager.Id, manager.KeyEpoch, [], AwaitsPhone: true));
+        }
+
         var wraps = await context.KeyWraps.AsNoTracking()
             .Where(w => w.Kind == KeyWrapKind.Credential && w.CredentialId == manager.Id && granted.Contains(w.Group!.Value))
             .OrderBy(w => w.Group).ThenBy(w => w.GroupEpoch)
@@ -78,11 +85,16 @@ public static class ApiWebhookEndpoints
             manager.UserId,
             manager.Id,
             manager.KeyEpoch,
-            [.. wraps.Select(w => new AgentWrap(w.Id, TypeGroupNames.NameOf(w.Group!.Value), w.GroupEpoch!.Value, w.Nonce, w.Ciphertext))]));
+            [.. wraps.Select(w => new AgentWrap(w.Id, TypeGroupNames.NameOf(w.Group!.Value), w.GroupEpoch!.Value, w.Nonce, w.Ciphertext))],
+            AwaitsPhone: false));
     }
 
-    /// <summary>Makes a webhook for some of the key's groups. The answer holds its signing secret, once.</summary>
-    private static async Task<IResult> CreateAsync(ApiWebhookCreate body, ApiCaller caller, WebhookIssuer issuer, CancellationToken cancellationToken)
+    /// <summary>
+    /// Makes a webhook for some of the key's groups. The answer holds its signing secret, once. On a phone-keyed account
+    /// it is made with no wraps (any given answer <c>409 phone_keys</c>) and waits paused until the phone approves it.
+    /// </summary>
+    private static async Task<IResult> CreateAsync(
+        ApiWebhookCreate body, ApiCaller caller, BoundContextFactory contexts, WebhookIssuer issuer, CancellationToken cancellationToken)
     {
         if (!MayManage(caller))
         {
@@ -90,8 +102,17 @@ public static class ApiWebhookEndpoints
         }
 
         // The owner confirmed location and device data, if any, when making the management key.
+        var forPhone = await IsPhoneKeyedAsync(caller, contexts, cancellationToken);
+        if (forPhone && body.Wraps is { Count: > 0 })
+        {
+            return PhoneKeysRefusal.Result();
+        }
+
+        IWebhookKeySource? source = forPhone
+            ? new PhoneApprovalKeySource(caller.Credential.Id, body.CredentialId == Guid.Empty ? null : body.CredentialId)
+            : Source(caller, body.CredentialId, body.Wraps);
         if (WebhookEndpoints.Spec(new WebhookRequest(body.Name, body.Url, body.PublicKey, body.Groups, body.ExpiresInDays, body.Groups, body.LocationEvents, body.CollectMinutes)) is not { } spec
-            || Source(caller, body.CredentialId, body.Wraps) is not { } source)
+            || source is null)
         {
             return Results.BadRequest();
         }
@@ -102,7 +123,13 @@ public static class ApiWebhookEndpoints
         }
 
         var (outcome, issued) = await issuer.IssueAsync(caller.Credential.UserId, source, spec, existing: null, cancellationToken);
-        return WebhookEndpoints.Answer(outcome, issued);
+        return WebhookEndpoints.Answer(outcome, issued, forPhone);
+    }
+
+    private static async Task<bool> IsPhoneKeyedAsync(ApiCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(caller.Credential.UserId);
+        return await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken);
     }
 
     /// <summary>Makes a new signing secret, which the answer holds, once; can change the receiver key and the groups too.</summary>
@@ -112,6 +139,12 @@ public static class ApiWebhookEndpoints
         if (await RefusalAsync(id, caller, contexts, gate, cancellationToken) is { } refusal)
         {
             return refusal;
+        }
+
+        // A new secret needs new wraps, which only the phone can make: as on the web (PR 12a).
+        if (await IsPhoneKeyedAsync(caller, contexts, cancellationToken))
+        {
+            return PhoneKeysRefusal.Result();
         }
 
         // The wraps are sealed to one public key, so it is always named.

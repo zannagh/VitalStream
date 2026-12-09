@@ -365,9 +365,32 @@ phone approves them like any paused key:
 - The phone lists it in `GET /sync/v1/credential-grants` and approves it with a credential grant (below). Until then a
   reader reads nothing and a webhook sends nothing but keeps what arrives; a webhook not approved within 7 days is
   stopped, as after the move.
-- Only a reader with a receiver key, or a webhook, is made this way. A write client (it needs its own signing key), a
-  management key (it needs the phone's approval of its own kind, D43: one approval, 24 hours by default, 7 days at
-  most) and a new secret for an existing webhook answer `409 {"reason":"phone_keys"}`: **PR 12b and 12c**.
+- Only a reader with a receiver key, or a webhook, is made this way. A write client (it needs its own signing key) and
+  a new secret for an existing webhook answer `409 {"reason":"phone_keys"}`; write clients came with PR 12c and 12d.
+
+**Management keys after the move** (PR 12b; Patrick's decision: one tap per webhook). The server holds no group key, so
+a management key cannot hand any out; instead every webhook it makes waits for the phone:
+
+- **The key.** `POST /account/management-keys` sits behind the owner's step-up (`OwnerStepUpFilter`, as above).
+  `PhoneCredentialIssuer.CreateManagementAsync` makes it with no wraps, under the account lock and only while the
+  account is phone-keyed. It needs no approval and is in force at once: 24 hours by default, 7 days at most. Its scopes
+  are as before (make and change webhooks, read delivery logs, the groups its webhooks may send); the agent's public key
+  is still asked for and kept, but nothing is sealed to it.
+- **The agent's webhooks.** `GET /api/v1/webhooks/keys` answers `awaitsPhone: true` and no groups. `POST
+  /api/v1/webhooks` then takes no wraps (any wraps answer `409 phone_keys`; a group the key may not hand out `403`).
+  The hook is made as the owner's is on the web (`PhoneApprovalKeySource`, now with the management key as `IssuedBy`
+  and the agent's `credentialId`): no wraps, paused as `New`, `awaitsPhone: true` in the answer. A new secret
+  (`/rotate`) answers `409 phone_keys`; resuming it answers `409`, as only the phone resumes it.
+- **The phone.** `GET /sync/v1/credential-grants` lists it like the owner's webhook, plus `madeBy` (the management key's
+  name) and `madeByRevoked`. The phone says an agent made it, or that its key was revoked since, before the owner
+  compares the eight words and approves it with a credential grant. Not approved within 7 days, it stops.
+- **What a leak gives away.** The key holds no group key and reads no data. A leaked key can make webhooks, but each one
+  sends nothing until the owner approves it on the phone, after comparing the eight words of a receiver key they
+  expect. Revoking the key stops it making more; webhooks it made and the phone approved keep sending, as before the
+  move. Revoking "as leaked" needs the passphrase and so is not offered on a phone-keyed account: the owner stops such
+  webhooks on the phone or deletes them on the web.
+- **Clients.** `manage.py`, and `WebhookManagementClient` of the .NET and TypeScript packages, send no wraps when the
+  keys answer says `awaitsPhone`, and report that the webhook waits for the phone (`AwaitsPhone`/`awaitsPhone`).
 
 **Write clients after the move: the format** (PR 12c). The server holds the queue-signing key, so under phone keys its
 signature on a write proves nothing about who asked for it. A write client therefore gets its own Ed25519 signing key,
