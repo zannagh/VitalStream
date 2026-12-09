@@ -66,6 +66,11 @@ public struct SyncEngine: SyncRunning {
         uploader = BatchUploader(device: device, wait: wait, now: now)
     }
 
+    /// The key epoch whose history this phone has sent again in full, or nil (`SyncState.historyResent`).
+    public func historyResentEpoch() -> Int64? {
+        (try? states.load()).flatMap { $0 }?.historyResent
+    }
+
     /// The stored pairing.
     public func pairing() throws -> PairingRecord {
         do {
@@ -157,6 +162,9 @@ public struct SyncEngine: SyncRunning {
             throw SyncStop.limitReached(until: until)
         }
         run.state.noteTypes(syncableTypes(manifest))
+        if keys.phoneGrants != nil {
+            run.state.startHistoryResync(keyEpoch: manifest.keyEpoch, now: now())
+        }
         try save(run)
         do {
             try await step(.deferredSeries, token) { try await retryDeferred(&run) }

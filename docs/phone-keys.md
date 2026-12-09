@@ -809,6 +809,14 @@ epochs, which no client grant covers. The phone uploads its history again under 
   minutes old on a phone-keyed account) brings back exactly that retirement's samples, all or none. It refuses with 409
   and a reason, recording nothing: `restored` (done before), `expired` (outside the undo window) or `purged` (any of its
   samples' payload already purged, so no half comes back). After the window, retired samples are purged as any others.
+- **The phone's part** (S3c). A phone-keyed sync starts one re-scan per key epoch (`SyncState.historyResyncEpoch`):
+  every anchor is dropped and the whole history is read and uploaded again under that epoch's keys, so the server seals
+  its older rows again in place. Only once a sync has completed after that re-scan does the phone count the history as
+  sent again (`historyResent`). Then the app's diagnostics show, per group the server still holds older records for, how
+  many there are ("Records Health no longer has"), with a "Delete them" button. Nothing is deleted without that tap and
+  Face ID; the phone then signs the retirement with its upload key over exactly the count and newest change number it
+  showed. A 409 means they changed: nothing was deleted, and the owner is shown them again. The phone's notice text says
+  where the web restores them.
 - **Residual:** a retirement deletes what the phone no longer has in Health (pruned, or from another phone before the
   move). The restore and the notice are the owner's way back; the phone says so before it signs (S3b, S4).
 
