@@ -93,8 +93,8 @@ public sealed class PhoneHistory(BoundContextFactory contexts, ManifestAnchors a
     }
 
     /// <summary>
-    /// For the owner's page: per group with keys, how many live records are under its newest epoch and how many still under
-    /// an older one. Empty unless the account is phone-keyed.
+    /// For the owner's page: per group the phone's newest manifest lists, how many live records are under that epoch and how
+    /// many still under an older one. Empty unless the account is phone-keyed and its manifest is vouched for.
     /// </summary>
     public async Task<IReadOnlyList<HistoryProgress>> ProgressAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -104,14 +104,22 @@ public sealed class PhoneHistory(BoundContextFactory contexts, ManifestAnchors a
             return [];
         }
 
-        var newest = await context.GroupKeys.GroupBy(k => k.Group).Select(g => new { Group = g.Key, Epoch = g.Max(k => k.GroupEpoch) })
-            .ToListAsync(cancellationToken);
-        var progress = new List<HistoryProgress>();
-        foreach (var row in newest.OrderBy(r => TypeGroupNames.NameOf(r.Group), StringComparer.Ordinal))
+        // The epochs the phone's newest manifest lists, as the anchor vouches for it: the server's key rows follow only
+        // once the phone uploaded under them.
+        var storedPin = await context.Users.Select(u => u.PhonePin).SingleAsync(cancellationToken);
+        var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, userId, storedPin, cancellationToken);
+        if (!vouched || head is null)
         {
-            var older = await Older(context, row.Group, row.Epoch).CountAsync(cancellationToken);
-            var live = await context.Samples.CountAsync(s => s.Group == row.Group && s.DeletedAt == null, cancellationToken);
-            progress.Add(new HistoryProgress(TypeGroupNames.NameOf(row.Group), live - older, older));
+            return [];
+        }
+
+        var progress = new List<HistoryProgress>();
+        foreach (var listed in head.Pin.Listed.OrderBy(l => l.Group, StringComparer.Ordinal))
+        {
+            var group = TypeGroupNames.Parse(listed.Group);
+            var older = await Older(context, group, listed.GroupEpoch).CountAsync(cancellationToken);
+            var live = await context.Samples.CountAsync(s => s.Group == group && s.DeletedAt == null, cancellationToken);
+            progress.Add(new HistoryProgress(listed.Group, live - older, older));
         }
 
         return progress;

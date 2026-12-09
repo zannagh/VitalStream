@@ -6,5 +6,5 @@ namespace VitalStream.Authentication.Uploads;
 /// <summary>A data group's records on a phone-keyed account: how many are under the phone's newest keys, how many still from before.</summary>
 public sealed record HistoryProgress(string Group, int Current, int Older)
 {
-    public override string ToString() => nameof(HistoryProgress);
+    public override string ToString() => $"{Group}: {Current} current, {Older} older";
 }
