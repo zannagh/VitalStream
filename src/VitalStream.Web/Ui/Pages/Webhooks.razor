@@ -15,6 +15,7 @@
 @inject FormNonces Nonces
 @inject PageActions Actions
 @inject NavigationManager Navigation
+@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 
 <PageTitle>Webhooks · VitalStream</PageTitle>
 
@@ -30,6 +31,15 @@
 @if (created is not null)
 {
     <WebhookSecret Secret="@created.Secret" />
+}
+
+@if (created?.AwaitsPhone == true)
+{
+    <p class="alert" role="status">
+        Your keys are on your phone, so this webhook sends nothing yet. Open VitalStream on your phone and approve it under
+        the keys you gave out, after comparing its eight words with your server's. What arrives meanwhile waits for it.
+        Approve it within 7 days.
+    </p>
 }
 
 @if (Find(DeleteId) is { } deleting)

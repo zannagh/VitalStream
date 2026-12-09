@@ -7,6 +7,7 @@
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject CredentialIssuer Issuer
+@inject PhoneCredentialIssuer PhoneIssuer
 @inject CredentialRevocation Revocation
 @inject KeyVault Vault
 @inject CredentialIntegrity Integrity
@@ -15,6 +16,7 @@
 @inject IOptions<HostingOptions> Hosting
 @inject PageActions Actions
 @inject NavigationManager Navigation
+@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 
 <PageTitle>API access · VitalStream</PageTitle>
 
@@ -30,6 +32,14 @@
 @if (created is not null)
 {
     <CredentialSecret Secret="@created.Credential" Expires="created.ExpiresAt" Origin="@Hosting.Value.PublicOrigin" />
+}
+
+@if (created?.AwaitsPhone == true)
+{
+    <p class="alert" role="status">
+        Your keys are on your phone, so this reads nothing yet. Open VitalStream on your phone and approve it under the
+        keys you gave out, after comparing its eight words with the ones your tool shows. Approve it within 7 days.
+    </p>
 }
 
 @if (confirming is not null)
@@ -258,6 +268,11 @@
         await LoadAsync();
     }
 
+    private const string PhoneOnlyReaders =
+        "Your keys are on your phone: only readers, with a public key, can be made here. Write clients and management keys come later.";
+
+    private bool phoneKeyedAccount;
+
     private async Task<bool> IssueAsync(CredentialRequest request, string? invalid)
     {
         if (invalid is null && !ClientPublicKey.TryParse(request.PublicKey, out _))
@@ -271,9 +286,10 @@
             return false;
         }
 
-        var outcome = await Actions.StepUpAsync(
+        phoneKeyedAccount = await PhoneKeyed.IsAsync();
+        var outcome = await Actions.OwnerStepUpAsync(
             Http,
-            () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
+            () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
         {
             (created, chosen, Name, PublicKey) = (view, [], null, null);
@@ -284,6 +300,7 @@
         Refuse(outcome, outcome.Status switch
         {
             StatusCodes.Status400BadRequest => "Give it a name without control characters, and choose at least one group.",
+            StatusCodes.Status409Conflict when outcome.Value is null && phoneKeyedAccount => PhoneOnlyReaders,
             StatusCodes.Status409Conflict => "Your keys changed meanwhile, or this session is locked. Unlock again and retry.",
             var status => CommonMessages.For(status),
         });

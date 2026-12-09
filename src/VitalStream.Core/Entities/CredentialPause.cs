@@ -14,4 +14,7 @@ public enum CredentialPause
 
     /// <summary>The phone dropped the grant from its manifest: the owner stopped this key on the phone.</summary>
     EndedByPhone,
+
+    /// <summary>Made on the web for a phone-keyed account: it has no keys until the phone approves it.</summary>
+    New,
 }
