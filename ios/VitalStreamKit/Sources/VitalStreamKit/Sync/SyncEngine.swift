@@ -14,7 +14,7 @@ public struct SyncEngine: SyncRunning {
 
     private let store: any CredentialStore
     let source: any HealthChangeSource
-    private let states: any SyncStateStore
+    let states: any SyncStateStore
     private let gate: ManifestGate
     let uploader: BatchUploader
     public let activity = SyncActivity()
@@ -28,7 +28,9 @@ public struct SyncEngine: SyncRunning {
     let permission: @Sendable () async -> UploadPermission
     private let writes: (any WriteQueuePolling)?
     private let phoneKeys: PhoneSyncKeySource?
-    private let device: any DeviceRequesting
+    let device: any DeviceRequesting
+    /// This app's own source in Health, whose samples Health gives back even when reading is not allowed.
+    let ownBundleId: String?
     private let breadcrumb: CrashBreadcrumb?
     /// Reads Health for the hourly summaries; nil (no summaries) unless the account's phone holds the keys.
     let summaries: (any QuantityDayReading)?
@@ -47,8 +49,10 @@ public struct SyncEngine: SyncRunning {
         breadcrumb: CrashBreadcrumb? = nil,
         summaries: (any QuantityDayReading)? = nil,
         phoneKeys: PhoneSyncKeySource? = nil,
+        ownBundleId: String? = Bundle.main.bundleIdentifier,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
+        self.ownBundleId = ownBundleId
         self.phoneKeys = phoneKeys
         self.device = device
         self.store = store
@@ -157,6 +161,9 @@ public struct SyncEngine: SyncRunning {
             throw SyncStop.limitReached(until: until)
         }
         run.state.noteTypes(syncableTypes(manifest))
+        if keys.phoneGrants != nil {
+            await beginHistoryResync(&run)
+        }
         try save(run)
         do {
             try await step(.deferredSeries, token) { try await retryDeferred(&run) }

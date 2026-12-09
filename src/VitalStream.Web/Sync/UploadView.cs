@@ -4,4 +4,4 @@
 namespace VitalStream.Web.Sync;
 
 /// <summary>The ack of a batch: the phone saves its anchor only after it. Rejected UUIDs are already stored or tombstoned.</summary>
-public sealed record UploadView(int Accepted, IReadOnlyList<Guid> Rejected);
+public sealed record UploadView(int Accepted, IReadOnlyList<Guid> Rejected, int Resealed = 0);

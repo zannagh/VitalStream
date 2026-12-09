@@ -809,6 +809,27 @@ epochs, which no client grant covers. The phone uploads its history again under 
   minutes old on a phone-keyed account) brings back exactly that retirement's samples, all or none. It refuses with 409
   and a reason, recording nothing: `restored` (done before), `expired` (outside the undo window) or `purged` (any of its
   samples' payload already purged, so no half comes back). After the window, retired samples are purged as any others.
+- **The phone's part** (S3c). Once per key epoch, a phone-keyed sync first reads the server's count of older records
+  per group (`GET /sync/v1/history`; without it the re-sync waits for the next sync), then starts a full re-scan: every
+  anchor goes, and the whole history is uploaded again under that epoch's keys. The server's answer to each batch says
+  how many of its samples it sealed again in place (`resealed`); the phone keeps that per group with how many records
+  Health gave per type (`SyncState.resync`).
+- **What it offers to delete, per group** (`HistoryOffer`). Only a group whose history was read to its end under this
+  epoch in a run that left none of it out (no type timed out, the server refused none of it, its context data not
+  paused), with no series of it waiting to be read again, with records read of every type the server still holds older
+  records from other sources of (`olderTypes`), reaching back at least to the oldest start the server reports for that
+  type: with reading not allowed, Health still gives back what this app wrote, so only other sources count, and a
+  permission taken away midway leaves the older pages empty. Nothing read means nothing offered, and the screen says to
+  check the permission. And the server count must be exactly the start count less this phone's reseals. Otherwise the screen says why: still reading, nothing read of some types, or both numbers when they
+  differ. Nothing is deleted without "Delete them" and Face ID; the phone then signs exactly the count and newest change
+  number it showed, a 409 means they changed, and a retired number other than the one shown is reported. "Keep them"
+  dismisses the group for this key epoch: the records stay on the server under the old keys, which only the phone's kept
+  history keys open (there is no export for a phone-keyed account yet).
+- **What the signature does and does not do.** The upload key's signature stops anyone but the phone's owner from
+  triggering a retirement: not the server's operator, not a copied device token. It does not protect availability against
+  the server: the server holds the database and can delete any record anyway. The count check against this phone's own
+  reseals is a consistency check (a lost reseal count, Health deletions during the re-scan or a confused server all make
+  the phone offer nothing), not a security control.
 - **Residual:** a retirement deletes what the phone no longer has in Health (pruned, or from another phone before the
   move). The restore and the notice are the owner's way back; the phone says so before it signs (S3b, S4).
 

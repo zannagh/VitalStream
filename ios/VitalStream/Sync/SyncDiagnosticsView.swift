@@ -16,6 +16,7 @@ struct SyncDiagnosticsView: View {
                 PhoneMoveSection(record: record)
                 CredentialApprovalSection(record: record)
                 PasskeysSection(record: record)
+                HistoryRetirementSection(record: record)
             }
             lastRun
             Section {

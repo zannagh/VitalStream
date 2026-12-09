@@ -53,7 +53,7 @@ public static class UploadEndpoints
         var result = await uploads.UploadAsync(caller.UserId, caller.DeviceId, body, http.RequestAborted, lifetime.ApplicationStopping);
         return result.Outcome switch
         {
-            UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [])),
+            UploadOutcome.Stored => Results.Ok(new UploadView(result.Accepted, result.Rejected ?? [], result.Resealed)),
             UploadOutcome.ContextOff => Results.StatusCode(StatusCodes.Status423Locked),
             UploadOutcome.SummariesRefused => Results.UnprocessableEntity(),
             UploadOutcome.NotAllowed => Results.StatusCode(StatusCodes.Status403Forbidden),

@@ -18,9 +18,17 @@ struct BatchUploader: Sendable {
     let now: @Sendable () -> Date
 
     /// `mayGo` is asked for every attempt, retries too, when the request's turn came: false drops the batch (the result
-    /// is then false), and it throws when this sync may not send now.
-    func upload(_ batch: UploadBatch, mayGo: @escaping @Sendable () async throws -> Bool) async throws -> Bool {
-        try await post("sync/v1/batches", body: try JSONEncoder().encode(batch), mayGo: mayGo)
+    /// is then nil), and it throws when this sync may not send now. The result is how many of the batch's samples the
+    /// server sealed again in place (the history re-sync under phone keys; 0 otherwise).
+    func upload(_ batch: UploadBatch, mayGo: @escaping @Sendable () async throws -> Bool) async throws -> Int? {
+        guard let answer = try await post("sync/v1/batches", body: try JSONEncoder().encode(batch), mayGo: mayGo) else {
+            return nil
+        }
+        return (try? JSONDecoder().decode(Answer.self, from: answer))?.resealed ?? 0
+    }
+
+    private struct Answer: Decodable {
+        let resealed: Int?
     }
 
     /// Tombstones deleted samples; the server ignores those this phone never uploaded.
@@ -28,7 +36,7 @@ struct BatchUploader: Sendable {
         for start in stride(from: 0, to: uuids.count, by: Self.maxDeletes) {
             let chunk = Array(uuids[start..<min(start + Self.maxDeletes, uuids.count)])
             let body = try JSONEncoder().encode(["uuids": chunk])
-            guard try await post("sync/v1/deletes", body: body, mayGo: mayGo) else {
+            guard try await post("sync/v1/deletes", body: body, mayGo: mayGo) != nil else {
                 return
             }
         }
@@ -36,21 +44,20 @@ struct BatchUploader: Sendable {
 
     private func post(
         _ path: String, body: Data, mayGo: @escaping @Sendable () async throws -> Bool
-    ) async throws -> Bool {
+    ) async throws -> Data? {
         var failures = 0
         var refusals = 0
         var busyWaited = 0
         while true {
             SyncProgress.report()
             do {
-                _ = try await device.send(path, method: "POST", body: body) {
+                return try await device.send(path, method: "POST", body: body) {
                     guard try await mayGo() else {
                         throw DeviceSessionError.withdrawn
                     }
                 }
-                return true
             } catch DeviceSessionError.withdrawn {
-                return false
+                return nil
             } catch {
                 let delay: Int?
                 if case APIError.retryLater(let after) = error {

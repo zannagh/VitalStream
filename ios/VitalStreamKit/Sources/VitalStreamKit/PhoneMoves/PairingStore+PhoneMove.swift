@@ -31,6 +31,12 @@ public extension PairingStore {
         return try gate.pinnedUserId(for: record).map { (PasskeyControl(device: deviceSession), $0) }
     }
 
+    /// The history re-sync's retirement, while this phone holds the account's keys (its user id from the stored pin).
+    func historyControl(record: PairingRecord) throws -> (control: PhoneHistoryControl, userId: UUID)? {
+        let gate = ManifestGate(store: credentials, device: deviceSession)
+        return try gate.pinnedUserId(for: record).map { (PhoneHistoryControl(device: deviceSession), $0) }
+    }
+
     func credentialReapproval(record: PairingRecord) throws -> CredentialReapproval? {
         let gate = ManifestGate(store: credentials, device: deviceSession)
         return try gate.pinnedUserId(for: record).map { CredentialReapproval(device: deviceSession, userId: $0) }
