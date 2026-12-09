@@ -40,6 +40,7 @@ enum NoticeText {
         "PhoneReplaced": "Your keys moved to a new phone. The old phone was unpaired.",
         "PasskeyAdded": "A passkey was added to your account. If that was not you, remove it on the web page (Security, Passkeys).",
         "PasskeyRemoved": "A passkey was removed from your account. If that was not you, remove the passkeys you do not know.",
+        "HistoryResealed": "This iPhone sent a data group's history again under its keys. Nothing of it is left under the keys from before the move.",
         "HistoryRetired": "Records from before the move that this iPhone no longer had were deleted. Bring them back for 7 days on the web: Security, Retired history.",
         "RecoveryDeviceAdded": "A device signed in with your passkey to recover your keys with the recovery code.",
         "RecoveryRequested": "A device asked to recover your keys with your recovery code. It takes over in 24 hours unless it is cancelled.",

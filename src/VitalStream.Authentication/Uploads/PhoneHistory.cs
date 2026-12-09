@@ -92,6 +92,39 @@ public sealed class PhoneHistory(BoundContextFactory contexts, ManifestAnchors a
             r.Id, TypeGroupNames.NameOf(r.Group), r.Retired, r.RetiredAt, r.RetiredAt + DeviceDeletes.UndoWindow, r.RestoredAt))];
     }
 
+    /// <summary>
+    /// For the owner's page: per group with keys, how many live records are under its newest epoch and how many still under
+    /// an older one. Empty unless the account is phone-keyed.
+    /// </summary>
+    public async Task<IReadOnlyList<HistoryProgress>> ProgressAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        if (!await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
+        {
+            return [];
+        }
+
+        var newest = await context.GroupKeys.GroupBy(k => k.Group).Select(g => new { Group = g.Key, Epoch = g.Max(k => k.GroupEpoch) })
+            .ToListAsync(cancellationToken);
+        var progress = new List<HistoryProgress>();
+        foreach (var row in newest.OrderBy(r => TypeGroupNames.NameOf(r.Group), StringComparer.Ordinal))
+        {
+            var older = await Older(context, row.Group, row.Epoch).CountAsync(cancellationToken);
+            var live = await context.Samples.CountAsync(s => s.Group == row.Group && s.DeletedAt == null, cancellationToken);
+            progress.Add(new HistoryProgress(TypeGroupNames.NameOf(row.Group), live - older, older));
+        }
+
+        return progress;
+    }
+
+    /// <summary>The group's live samples under an epoch older than <paramref name="groupEpoch"/>.</summary>
+    internal static IQueryable<Sample> Older(VitalStreamDbContext context, TypeGroup group, long groupEpoch)
+    {
+        var epoch = (int)groupEpoch;
+        var olderKeys = context.DataKeys.Where(k => k.Group == group && k.GroupEpoch < epoch).Select(k => k.Id);
+        return context.Samples.Where(s => s.Group == group && s.DeletedAt == null && olderKeys.Contains(s.DataKeyId));
+    }
+
     private async Task<(HistoryOutcome Outcome, int Retired)> RetireLockedAsync(
         VitalStreamDbContext context, Guid userId, Guid deviceId, HistoryRetireRequest request, CancellationToken cancellationToken)
     {
@@ -180,11 +213,4 @@ public sealed class PhoneHistory(BoundContextFactory contexts, ManifestAnchors a
 
     private static async Task<long> HighWaterAsync(VitalStreamDbContext context, TypeGroup group, CancellationToken cancellationToken) =>
         await context.Samples.Where(s => s.Group == group).MaxAsync(s => (long?)s.ChangeSeq, cancellationToken) ?? 0;
-
-    private static IQueryable<Sample> Older(VitalStreamDbContext context, TypeGroup group, long groupEpoch)
-    {
-        var epoch = (int)groupEpoch;
-        var olderKeys = context.DataKeys.Where(k => k.Group == group && k.GroupEpoch < epoch).Select(k => k.Id);
-        return context.Samples.Where(s => s.Group == group && s.DeletedAt == null && olderKeys.Contains(s.DataKeyId));
-    }
 }
