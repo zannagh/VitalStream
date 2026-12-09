@@ -56,7 +56,7 @@ struct HistoryRetirementSection: View {
         case .stillReading:
             Text("This iPhone is still sending its history again. Nothing is offered before it has read all of it.").font(.caption)
         case .notRead(let types):
-            Text("Health gave this iPhone no records of \(types.joined(separator: ", ")). If VitalStream may not read them, allow it in Health: nothing is offered until it has read them.").font(.caption)
+            Text("Health gave this iPhone no records of \(types.joined(separator: ", ")) from other apps or devices, or none as old as the server's. If VitalStream may not read them, allow it in Health: nothing is offered until it has read them.").font(.caption)
         case .mismatch(let server, let expected):
             Text("The server holds \(server), this iPhone expected \(expected). Nothing is offered while they differ.").font(.caption)
         }

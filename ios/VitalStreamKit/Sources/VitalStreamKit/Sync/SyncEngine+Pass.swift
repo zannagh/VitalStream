@@ -156,10 +156,16 @@ extension SyncEngine {
 
     /// Only called once everything in `pages` is acknowledged.
     private func commit(_ pages: [String: HealthChanges], group: String, recent: Bool, to run: inout SyncRun) throws {
-        // Under a history re-sync: how many records Health gave per type (none may mean reading is not allowed).
+        // Under a history re-sync: what Health gave per type from other sources, and how far back. This app's own samples
+        // do not count: Health gives them back even when reading is not allowed.
         if run.state.historyResyncEpoch == run.manifest.keyEpoch, run.state.resync[group] != nil {
             for (type, page) in pages {
-                run.state.resync[group]?.read[type, default: 0] += page.added.count
+                let others = page.added.filter { $0.payload.sourceBundleId != ownBundleId }
+                run.state.resync[group]?.read[type, default: 0] += others.count
+                if let oldest = others.map(\.startMicros).min() {
+                    let before = run.state.resync[group]?.oldestRead[type] ?? .max
+                    run.state.resync[group]?.oldestRead[type] = min(oldest, before)
+                }
             }
         }
         for (type, page) in pages {

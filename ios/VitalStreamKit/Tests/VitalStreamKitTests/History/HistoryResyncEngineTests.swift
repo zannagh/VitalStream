@@ -73,8 +73,24 @@ struct HistoryResyncEngineTests {
         FakeHealthSource([Self.heart: [(samples, [])]])
     }
 
-    private func group(older: Int) -> PhoneHistoryStatus.Group {
-        .init(group: "vitals", groupEpoch: 1, olderSamples: older, highWaterSeq: 9, olderTypes: [Self.heart])
+    @Test func thisAppsOwnSamplesDoNotCount_AndReadsMustReachTheOldestOldRecord() async throws {
+        try resyncing(["vitals": 2])
+        let own = FakeHealthSource.sample(Self.heart)
+        let engine = fixture.engine(source([own]), ownBundleId: "test.source")
+        _ = try await engine.run()
+        let progress = try #require(engine.historyResync())
+        #expect(progress.groups["vitals"]?.read[Self.heart] == 0)
+        #expect(HistoryOffer.decide(group(older: 2), keyEpoch: progress.keyEpoch, progress: progress) == .notRead(types: [Self.heart]))
+        // Read from another source, but not as far back as the server's oldest old record.
+        var later = progress.groups["vitals"]!
+        (later.read[Self.heart], later.oldestRead[Self.heart]) = (1, 1_000_001)
+        let reachedLater = HistoryResyncProgress(keyEpoch: progress.keyEpoch, groups: ["vitals": later], deferredTypes: [:])
+        #expect(HistoryOffer.decide(group(older: 2, oldest: 1_000_000), keyEpoch: progress.keyEpoch, progress: reachedLater) == .notRead(types: [Self.heart]))
+        #expect(HistoryOffer.decide(group(older: 2, oldest: 1_000_001), keyEpoch: progress.keyEpoch, progress: reachedLater) == .offer)
+    }
+
+    private func group(older: Int, oldest: Int64 = 1_000_001) -> PhoneHistoryStatus.Group {
+        .init(group: "vitals", groupEpoch: 1, olderSamples: older, highWaterSeq: 9, olderTypes: [.init(type: Self.heart, oldestStartUs: oldest)])
     }
 
     // A state that began a re-sync at the manifest's key epoch with the server's counts, before the run.
