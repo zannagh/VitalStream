@@ -30,13 +30,15 @@ public sealed class RecentPassphraseFilter : IEndpointFilter
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var services = context.HttpContext.RequestServices;
-        if (Refusal(services.GetRequiredService<RequestUser>(), services.GetRequiredService<KeyVault>()) is not { } refusal)
+        var user = services.GetRequiredService<RequestUser>();
+        if (Refusal(user, services.GetRequiredService<KeyVault>()) is not { } refusal)
         {
             return await next(context);
         }
 
-        // An account whose phone holds the keys has no passphrase: say so rather than ask for one.
-        return await services.GetRequiredService<PhoneKeyedAccount>().IsAsync(context.HttpContext.RequestAborted)
+        // A signed-in account whose phone holds the keys has no passphrase: say so rather than ask for one.
+        return user.UserId is not null && services.GetService<PhoneKeyedAccount>() is { } phoneKeyed
+            && await phoneKeyed.IsAsync(context.HttpContext.RequestAborted)
             ? PhoneKeysRefusal.Result()
             : refusal;
     }
