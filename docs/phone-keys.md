@@ -787,19 +787,27 @@ new on the phone, with no such pin, does not sync this way yet.
 epochs, which no client grant covers. The phone uploads its history again under each group's current epoch:
 
 - **Sealed again in place.** On a phone-keyed account, a sample the account holds live under an older epoch of the same
-  group is not refused as taken: the upload seals it again (same id, the batch's new data key and ciphertext, this
-  phone as uploader). The change feed moves it, so readers fetch it again. A deleted sample stays refused.
-- **Status.** `GET /sync/v1/history` gives each group the vouched manifest lists, its epoch, and its live samples still
-  under older epochs (`olderSamples`). 404 for an account whose server holds the keys; 503 when unvouched.
-- **Retirement.** Once the phone has uploaded a group's history again, it signs
-  `canon("VS1", "history-retire", 2, user_id, group, group_epoch, at_ms)` with its upload key (vector
-  `vs1/history-retire.json`) and posts `{group, groupEpoch, atMs, signature}` to `POST /sync/v1/history/retire`. Under
-  the account lock the server checks the pinned phone (403), the epoch the manifest lists (409) and the signature within
-  five minutes (422), then deletes the group's live samples still under older epochs as a phone's deletes are deleted:
-  kept for the undo window, then purged. The daily delete cap does not apply, since only the pinned phone's upload key
-  can ask; the owner gets a `HistoryRetired` notice.
+  group, with the same type, start, end and source as uploaded, is not refused as taken: the upload seals it again (same
+  id, the batch's new data key and ciphertext, this phone as uploader). A changed data key gives the row a new change
+  number (the stamping trigger now also restamps on a data key change), so readers fetch it again. A deleted sample, or
+  one whose metadata differs, stays refused. A retried batch answers with the same counts.
+- **Status.** `GET /sync/v1/history`, for the pinned phone only (403 otherwise), gives the key epoch and, per group the
+  vouched manifest lists, its epoch, its live samples still under older epochs (`olderSamples`) and its newest change
+  number (`highWaterSeq`). 404 for an account whose server holds the keys; 503 when unvouched.
+- **Retirement, bound to what the phone saw.** Once the phone has uploaded a group's history again, it reads the status
+  and signs `canon("VS1", "history-retire", 2, user_id, retirement_id, group, group_epoch, key_epoch, count,
+  high_water_seq, at_ms)` with its upload key (vector `vs1/history-retire.json`), posting those fields and the signature
+  to `POST /sync/v1/history/retire`. Under the account lock the server refuses: another device (403); a key or group
+  epoch the manifest does not list (409 `stale_epoch`); a signature that does not verify within five minutes (422); a
+  retirement id seen before (409 `used`); and a count or newest change number that is no longer what was signed (409
+  `changed`), so a sample sealed again, uploaded or deleted since keeps everything. Then it deletes exactly those samples,
+  marking them with the retirement's id instead of a delete request: no phone's delete cap counts them and no device
+  restore revives them. The retirement is recorded (`history_retirements`) and the owner gets a `HistoryRetired` notice.
+- **Restore.** `POST /account/history/retirements/{id}/restore` (the owner; an unlocked session, or a passkey sign-in at
+  most ten minutes old on a phone-keyed account) brings back exactly that retirement's samples still within the undo
+  window. After it, deleted samples are purged as any others.
 - **Residual:** a retirement deletes what the phone no longer has in Health (pruned, or from another phone before the
-  move). The undo window and the notice are the owner's way back; the phone says so before it signs (S3b, S4).
+  move). The restore and the notice are the owner's way back; the phone says so before it signs (S3b, S4).
 
 **The phone and the unvouched 503.** A 503 without `Retry-After` is its own error (`APIError.unvouched`, stop
 `unvouched`, "Needs attention"): not retried by the uploader, not resumed by itself, and counted among the stops that

@@ -15,9 +15,12 @@ namespace VitalStream.Authentication.Uploads;
 /// </summary>
 internal static class HistoryReseal
 {
-    /// <summary>The ids among <paramref name="taken"/> held live under an older epoch of <paramref name="group"/>.</summary>
+    /// <summary>
+    /// The ids among <paramref name="taken"/> held live under an older epoch of <paramref name="group"/> with the same type,
+    /// times and source as uploaded: only the same sample is sealed again, anything else stays refused as taken.
+    /// </summary>
     public static async Task<HashSet<Guid>> OlderAsync(
-        VitalStreamDbContext context, TypeGroup group, int groupEpoch, List<Guid> taken, CancellationToken cancellationToken)
+        VitalStreamDbContext context, TypeGroup group, int groupEpoch, List<SampleUpload> uploads, List<Guid> taken, CancellationToken cancellationToken)
     {
         if (taken.Count == 0)
         {
@@ -25,9 +28,14 @@ internal static class HistoryReseal
         }
 
         var olderKeys = context.DataKeys.Where(k => k.Group == group && k.GroupEpoch < groupEpoch).Select(k => k.Id);
-        return (await context.Samples
+        var rows = await context.Samples
             .Where(s => taken.Contains(s.Uuid) && s.DeletedAt == null && s.Group == group && olderKeys.Contains(s.DataKeyId))
-            .Select(s => s.Uuid).ToListAsync(cancellationToken)).ToHashSet();
+            .Select(s => new { s.Uuid, s.Type, s.StartUs, s.EndUs, s.SourceId })
+            .ToListAsync(cancellationToken);
+        var uploaded = uploads.ToDictionary(u => u.Uuid);
+        return [.. rows
+            .Where(r => uploaded[r.Uuid] is var u && u.Type == r.Type && u.StartUs == r.StartUs && u.EndUs == r.EndUs && u.SourceId == r.SourceId)
+            .Select(r => r.Uuid)];
     }
 
     /// <summary>Seals <paramref name="samples"/> again under <paramref name="dataKeyId"/>; saved with the batch.</summary>
@@ -44,7 +52,9 @@ internal static class HistoryReseal
         foreach (var sample in samples)
         {
             var row = rows[sample.Uuid];
-            (row.Type, row.StartUs, row.EndUs, row.SourceId, row.PayloadVersion) = (sample.Type, sample.StartUs, sample.EndUs, sample.SourceId, sample.PayloadVersion);
+
+            // Type, times and source are the stored ones (OlderAsync); the data key change gives the row a new change number.
+            row.PayloadVersion = sample.PayloadVersion;
             (row.DataKeyId, row.Nonce, row.Ciphertext, row.UploadedByDevice, row.UploadedAt) = (dataKeyId, sample.Nonce, sample.Ciphertext, deviceId, now);
         }
     }

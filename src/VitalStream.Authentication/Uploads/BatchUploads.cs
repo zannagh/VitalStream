@@ -155,7 +155,7 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         var now = time.GetUtcNow();
         var uuids = batch.Samples.Select(s => s.Uuid).ToList();
         var taken = (await context.Samples.Where(s => uuids.Contains(s.Uuid)).Select(s => s.Uuid).ToListAsync(cancellationToken)).ToHashSet();
-        var older = reseal ? await HistoryReseal.OlderAsync(context, group, batch.GroupEpoch, [.. taken], cancellationToken) : [];
+        var older = reseal ? await HistoryReseal.OlderAsync(context, group, batch.GroupEpoch, [.. batch.Samples], [.. taken], cancellationToken) : [];
         var fresh = batch.Samples.Where(s => !taken.Contains(s.Uuid)).ToList();
         var resealed = batch.Samples.Where(s => older.Contains(s.Uuid)).ToList();
         if (await budget.CheckAsync(context, userId, deviceId, batch.Samples, fresh, cancellationToken) is { } refusal)
