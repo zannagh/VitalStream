@@ -13,12 +13,12 @@ extension SyncEngine {
             sent = try await send(samples, group: group, history: history, run: run)
         } catch SyncStop.contextOff {
             // Told now, not at the next run: recording must stop. If the manifest cannot be had, the next run does it.
-            if let fresh = try? await verifiedManifest(for: run.record) {
+            if let fresh = try? await syncKeys(for: run.record).manifest {
                 try await noteContextSwitch(fresh, for: run.record, lease: run.lease)
             }
             throw SyncStop.contextOff
         } catch SyncStop.conflict {
-            let fresh = try await verifiedManifest(for: run.record)
+            let fresh = try await syncKeys(for: run.record).manifest
             if Self.contextGroups.contains(group), fresh.groupKey(for: group) == nil {
                 run.manifest = fresh
                 try await noteContextSwitch(fresh, for: run.record, lease: run.lease)

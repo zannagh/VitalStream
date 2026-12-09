@@ -27,6 +27,8 @@ public struct SyncEngine: SyncRunning {
     let contextWait: Deadline.Wait
     let permission: @Sendable () async -> UploadPermission
     private let writes: (any WriteQueuePolling)?
+    private let phoneKeys: PhoneSyncKeySource?
+    private let device: any DeviceRequesting
     private let breadcrumb: CrashBreadcrumb?
     /// Reads Health for the hourly summaries; nil (no summaries) unless the account's phone holds the keys.
     let summaries: (any QuantityDayReading)?
@@ -44,8 +46,11 @@ public struct SyncEngine: SyncRunning {
         writes: (any WriteQueuePolling)? = nil,
         breadcrumb: CrashBreadcrumb? = nil,
         summaries: (any QuantityDayReading)? = nil,
+        phoneKeys: PhoneSyncKeySource? = nil,
         wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
+        self.phoneKeys = phoneKeys
+        self.device = device
         self.store = store
         self.source = source
         self.states = states
@@ -141,7 +146,8 @@ public struct SyncEngine: SyncRunning {
             throw SyncStop.mobileDataOff
         }
         // Before anything is read, sealed or sent.
-        let manifest = try await step(.manifest, token) { try await verifiedManifest(for: record) }
+        let keys = try await step(.manifest, token) { try await syncKeys(for: record) }
+        let manifest = keys.manifest
         try await noteContextSwitch(manifest, for: record, lease: token)
         // Counted before the state is read, so a "Sync now" in between is not missed.
         let clears = lease.pauseClears
@@ -169,7 +175,8 @@ public struct SyncEngine: SyncRunning {
         // The same serialized run, after the uploads: what this sync just uploaded is what verifies earlier writes.
         try await step(.writes, token) {
             let context = WriteContext(
-                userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey)
+                userId: manifest.userId, deviceId: record.deviceId, queueSigningKey: manifest.queueSigningKey,
+                phoneGrants: keys.phoneGrants)
             await Deadline.atMost(Self.writesLimit) { [writes] in await writes?.poll(context) }
         }
         // Last, and on its own: whatever goes wrong here neither fails the sync nor holds back anything before it.
@@ -195,6 +202,15 @@ public struct SyncEngine: SyncRunning {
             breadcrumb?.end(phase, run: token)
         }
         return try await body()
+    }
+
+    /// Under phone keys, this phone's own confirmed manifest (`PhoneSyncKeySource`); otherwise the server's, verified.
+    func syncKeys(for record: PairingRecord) async throws -> SyncKeys {
+        if let phoneKeys, let userId = try gate.pinnedUserId(for: record),
+           let keys = try await phoneKeys.load(userId: userId, record: record, device: device) {
+            return keys
+        }
+        return SyncKeys(manifest: try await verifiedManifest(for: record), phoneGrants: nil)
     }
 
     func verifiedManifest(for record: PairingRecord) async throws -> KeyManifest {
