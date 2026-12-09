@@ -809,14 +809,21 @@ epochs, which no client grant covers. The phone uploads its history again under 
   minutes old on a phone-keyed account) brings back exactly that retirement's samples, all or none. It refuses with 409
   and a reason, recording nothing: `restored` (done before), `expired` (outside the undo window) or `purged` (any of its
   samples' payload already purged, so no half comes back). After the window, retired samples are purged as any others.
-- **The phone's part** (S3c). A phone-keyed sync starts one re-scan per key epoch (`SyncState.historyResyncEpoch`):
-  every anchor is dropped and the whole history is read and uploaded again under that epoch's keys, so the server seals
-  its older rows again in place. Only once a sync has completed after that re-scan does the phone count the history as
-  sent again (`historyResent`). Then the app's diagnostics show, per group the server still holds older records for, how
-  many there are ("Records Health no longer has"), with a "Delete them" button. Nothing is deleted without that tap and
-  Face ID; the phone then signs the retirement with its upload key over exactly the count and newest change number it
-  showed. A 409 means they changed: nothing was deleted, and the owner is shown them again. The phone's notice text says
-  where the web restores them.
+- **The phone's part** (S3c). Once per key epoch, a phone-keyed sync first reads the server's count of older records
+  per group (`GET /sync/v1/history`; without it the re-sync waits for the next sync), then starts a full re-scan: every
+  anchor goes, and the whole history is uploaded again under that epoch's keys. The server's answer to each batch says
+  how many of its samples it sealed again in place (`resealed`); the phone keeps that per group with how many records
+  Health gave per type (`SyncState.resync`).
+- **What it offers to delete, per group** (`HistoryOffer`). Only a group whose history was read to its end under this
+  epoch in a run that left none of it out (no type timed out, the server refused none of it, its context data not
+  paused), with no series of it waiting to be read again, with records read of every type the server still holds older
+  records of (`olderTypes`: Health answers an empty list when reading is not allowed, so nothing read means nothing
+  offered, and the screen says to check the permission), and whose server count is exactly the start count less this
+  phone's reseals. Otherwise the screen says why: still reading, nothing read of some types, or both numbers when they
+  differ. Nothing is deleted without "Delete them" and Face ID; the phone then signs exactly the count and newest change
+  number it showed, a 409 means they changed, and a retired number other than the one shown is reported. "Keep them"
+  dismisses the group for this key epoch: the records stay on the server under the old keys, which only the phone's kept
+  history keys open (there is no export for a phone-keyed account yet).
 - **Residual:** a retirement deletes what the phone no longer has in Health (pruned, or from another phone before the
   move). The restore and the notice are the owner's way back; the phone says so before it signs (S3b, S4).
 

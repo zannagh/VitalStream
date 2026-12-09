@@ -8,6 +8,8 @@ public struct PhoneHistoryStatus: Decodable, Equatable, Sendable {
         public let groupEpoch: Int64
         public let olderSamples: Int
         public let highWaterSeq: Int64
+        /// The types the server still holds older records of.
+        public let olderTypes: [String]
 
         public var id: String { group }
     }
@@ -15,8 +17,4 @@ public struct PhoneHistoryStatus: Decodable, Equatable, Sendable {
     public let keyEpoch: Int64
     public let groups: [Group]
 
-    /// The groups with records left from before, once this phone has sent its history again under `keyEpoch`.
-    public func retirable(resentEpoch: Int64?) -> [Group] {
-        resentEpoch == keyEpoch ? groups.filter { $0.olderSamples > 0 } : []
-    }
 }

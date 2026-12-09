@@ -14,7 +14,7 @@ public struct SyncEngine: SyncRunning {
 
     private let store: any CredentialStore
     let source: any HealthChangeSource
-    private let states: any SyncStateStore
+    let states: any SyncStateStore
     private let gate: ManifestGate
     let uploader: BatchUploader
     public let activity = SyncActivity()
@@ -28,7 +28,7 @@ public struct SyncEngine: SyncRunning {
     let permission: @Sendable () async -> UploadPermission
     private let writes: (any WriteQueuePolling)?
     private let phoneKeys: PhoneSyncKeySource?
-    private let device: any DeviceRequesting
+    let device: any DeviceRequesting
     private let breadcrumb: CrashBreadcrumb?
     /// Reads Health for the hourly summaries; nil (no summaries) unless the account's phone holds the keys.
     let summaries: (any QuantityDayReading)?
@@ -64,11 +64,6 @@ public struct SyncEngine: SyncRunning {
         self.summaries = summaries
         gate = ManifestGate(store: store, device: device, now: now)
         uploader = BatchUploader(device: device, wait: wait, now: now)
-    }
-
-    /// The key epoch whose history this phone has sent again in full, or nil (`SyncState.historyResent`).
-    public func historyResentEpoch() -> Int64? {
-        (try? states.load()).flatMap { $0 }?.historyResent
     }
 
     /// The stored pairing.
@@ -163,7 +158,7 @@ public struct SyncEngine: SyncRunning {
         }
         run.state.noteTypes(syncableTypes(manifest))
         if keys.phoneGrants != nil {
-            run.state.startHistoryResync(keyEpoch: manifest.keyEpoch, now: now())
+            await beginHistoryResync(&run)
         }
         try save(run)
         do {

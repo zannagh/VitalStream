@@ -76,7 +76,7 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         if (stored is not null)
         {
             return CryptographicOperations.FixedTimeEquals(stored.ContentHash, batch.ContentHash)
-                ? new UploadResult(UploadOutcome.Stored, Accepted(stored), await RejectedAgainAsync(context, deviceId, batch, cancellationToken))
+                ? new UploadResult(UploadOutcome.Stored, Accepted(stored), await RejectedAgainAsync(context, deviceId, batch, cancellationToken), Resealed(stored))
                 : new UploadResult(UploadOutcome.HashMismatch);
         }
 
@@ -134,6 +134,13 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         return counts.RootElement.GetProperty("accepted").GetInt32();
     }
 
+    // Results stored before the re-sync have no count of resealed samples: there were none.
+    private static int Resealed(UploadBatch stored)
+    {
+        using var counts = JsonDocument.Parse(stored.ResultCounts);
+        return counts.RootElement.TryGetProperty("resealed", out var resealed) ? resealed.GetInt32() : 0;
+    }
+
     // A retry carries the same samples (same hash) and data key; the samples stored under that key are the accepted ones.
     private static async Task<Guid[]> RejectedAgainAsync(
         VitalStreamDbContext context, Guid deviceId, BatchUpload batch, CancellationToken cancellationToken)
@@ -178,7 +185,7 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             BatchId = batch.BatchId,
             UserId = userId,
             ContentHash = batch.ContentHash,
-            ResultCounts = JsonSerializer.Serialize(new { accepted = fresh.Count + resealed.Count, rejected = rejected.Length }),
+            ResultCounts = JsonSerializer.Serialize(new { accepted = fresh.Count + resealed.Count, rejected = rejected.Length, resealed = resealed.Count }),
             CreatedAt = now,
         });
         await context.SaveChangesAsync(cancellationToken);
@@ -188,7 +195,7 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             await WriteVerification.MatchCreatesAsync(context, deviceId, now, cancellationToken);
         }
 
-        return new UploadResult(UploadOutcome.Stored, fresh.Count + resealed.Count, rejected);
+        return new UploadResult(UploadOutcome.Stored, fresh.Count + resealed.Count, rejected, resealed.Count);
     }
 
     private static DataKey AddDataKey(VitalStreamDbContext context, Guid userId, TypeGroup group, BatchUpload batch)

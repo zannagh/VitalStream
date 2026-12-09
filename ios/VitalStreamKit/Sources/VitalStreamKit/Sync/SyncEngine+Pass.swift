@@ -41,6 +41,9 @@ extension SyncEngine {
                 }
                 let left = types.filter { pages[$0]?.isEmpty == false && !run.timedOut.contains($0) }
                 open[group] = left.isEmpty ? nil : left
+                if !recent, left.isEmpty {
+                    noteHistoryRead(group, types: types, run: &run)
+                }
             }
         }
     }
@@ -108,6 +111,7 @@ extension SyncEngine {
             }
             return true
         } catch SyncStop.contextOff {
+            run.leftOut.insert(group)
             run.state.contextPausedUntil = now().addingTimeInterval(SyncState.contextPause)
             run.pauseClears = clears
             try save(run)
@@ -133,7 +137,7 @@ extension SyncEngine {
             }
             run.report.deleted += deleted.count
         }
-        try commit(pages, recent: recent, to: &run)
+        try commit(pages, group: group, recent: recent, to: &run)
         run.state.nextGroup = next
         try save(run)
     }
@@ -151,7 +155,13 @@ extension SyncEngine {
     }
 
     /// Only called once everything in `pages` is acknowledged.
-    private func commit(_ pages: [String: HealthChanges], recent: Bool, to run: inout SyncRun) throws {
+    private func commit(_ pages: [String: HealthChanges], group: String, recent: Bool, to run: inout SyncRun) throws {
+        // Under a history re-sync: how many records Health gave per type (none may mean reading is not allowed).
+        if run.state.historyResyncEpoch == run.manifest.keyEpoch, run.state.resync[group] != nil {
+            for (type, page) in pages {
+                run.state.resync[group]?.read[type, default: 0] += page.added.count
+            }
+        }
         for (type, page) in pages {
             run.state.setAnchor(page.anchor, of: type, recent: recent)
             if !recent, page.isEmpty {
@@ -164,5 +174,16 @@ extension SyncEngine {
             seen.record(received, at: now(), for: run.record.deviceId)
             progressLog.acknowledged(pages, recent: recent, for: run.record.deviceId)
         }
+    }
+
+    /// Under a history re-sync, a group's history read to its end counts only when this run left none of it out: no type
+    /// timed out and the server refused none of it. Series still to be read again are checked when offering.
+    private func noteHistoryRead(_ group: String, types: [String], run: inout SyncRun) {
+        guard run.state.historyResyncEpoch == run.manifest.keyEpoch, run.state.resync[group] != nil,
+              !run.leftOut.contains(group), !types.contains(where: run.timedOut.contains)
+        else {
+            return
+        }
+        run.state.resync[group]?.historyRead = true
     }
 }

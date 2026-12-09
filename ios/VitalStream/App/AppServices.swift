@@ -21,8 +21,8 @@ final class AppServices {
     private let health: HealthAccess
     private let engine: SyncEngine
 
-    /// The key epoch whose history this iPhone has sent again in full under phone keys, or nil.
-    var historyResentEpoch: Int64? { engine.historyResentEpoch() }
+    /// Where this iPhone's history re-sync under phone keys stands, or nil.
+    var historyResync: HistoryResyncProgress? { engine.historyResync() }
     private let store: HKHealthStore
     private var diagnosticsModel: SyncDiagnosticsModel?
     let conditions: NetworkConditions
