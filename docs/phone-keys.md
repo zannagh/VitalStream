@@ -509,11 +509,17 @@ so the database alone can neither shorten the wait nor change what is carried ou
     its sign-in (60 minutes idle), so the attacker is out once the stolen passkey no longer signs in.
 
 **A new phone** (the old one still works). The new phone signs in with a passkey and becomes the account's recovery device
-(as above: restricted rights, one at a time, a week). It shows a QR code with its device id, its new upload public key, a
-one-time X25519 key and a secret. The old phone scans it and shows the new phone's device name and a fingerprint of that
-upload key, which the owner compares on both phones; it takes the target only from the QR code, never from the server.
-After Face ID it seals RK, the identity key, its upload key and the history keys to the one-time key, bound to the secret,
-and signs the handoff with its upload key: `canon("VS1", "phone-handoff", 2, account, handoff id, new device id, new
+(as above: restricted rights, one at a time, a week). It shows a QR code (`PhoneHandoffOffer`: `{v, type: "vs-phone-handoff",
+server, account, device, upload, key}`) with its device id, its new upload public key and a one-time X25519 key, and under
+it eight words of a fingerprint over all of it (`SHA-256(canon("VS1", "phone-handoff-words", 2, server, account, device,
+upload key, one-time key))`), so a photographed code copied with another one-time key, or anything else changed, shows
+other words. The old phone (Settings,
+"Move the keys to a new iPhone") scans it and shows the same words, which the owner compares on both phones; it takes
+the target only from the QR code, never from the server. After Face ID it seals **only its upload key** to the one-time
+key (HPKE, info `canon("VS1", "phone-handoff-seal", 2, account, handoff id, new device id, new upload key)`; only the
+holder of the one-time private key, the new phone, opens it, and the handoff id binds it to this handoff):
+the new phone opens the identity key and the group keys itself, with the owner's recovery code, as in a recovery, so no
+other key leaves the old phone. It signs the handoff with its upload key: `canon("VS1", "phone-handoff", 2, account, handoff id, new device id, new
 upload key, SHA-256(canon(enc, ciphertext)), atMs)`, within five minutes of the server's clock (vector
 `vs1/phone-handoff.json`). `POST /sync/v1/handoff` `{handoffId, toDeviceId, toUploadKey, enc, ciphertext, atMs,
 signature}` from the pinned phone keeps it for that recovery device for 15 minutes, in memory, the newest replacing the
@@ -522,7 +528,8 @@ signature; the notice `PhoneKeysHandedOver`, so the web sees it). `GET /sync/v1/
 ciphertext}` to that device only; the server opens nothing.
 
 The new phone makes new keys and signs a change 3 naming itself as the only phone with the upload key from its QR code,
-cross-signed by the old identity key and co-signed with the old upload key it was handed. **The owner confirms the
+cross-signed by the old identity key (opened with the code) and co-signed with the old upload key it was handed, which
+must be the one the pin lists. **The owner confirms the
 change with the recovery kit:** the new phone asks for the current code and both numbers, opens nothing with them, and
 sends a proof of its own kind, bound to the handoff: `HMAC-SHA256(key = verifier, canon("VS1", "phone-change-proof", 2,
 account, recovery id, handoff id, SHA-256(change 3)))` with the verifier derived from the code (vector
@@ -535,8 +542,13 @@ handoff is not taken with a later one), no new kit waits (`kit_pending`), the ch
 handed upload key (`not_handed_phone`), no recovery waits (`recovery_waiting`), the proof matches the verifier of the
 current key epoch (`code`), and the seals fit a new key epoch (`seals`). Only then, in the same transaction, are the seals
 stored, the recovery seals of earlier epochs deleted, the new device made the phone and every other device unpaired,
-with the notice `PhoneReplaced`; the handoff ends once that has committed. The new phone then shows its new kit. The old phone archives its slot
-once it sees the change (the phone screens, 10c). Every device asks the owner to confirm such a change 3.
+with the notice `PhoneReplaced`; the handoff ends once that has committed. The new phone shows its new kit before it sends (code, words and
+both numbers, two groups typed back). Once the server answers that the old phone is unpaired (only that answer counts: a
+404 or a missing head proves nothing, a rolled-back or hostile server gives those too), the old phone archives its slot
+(kept as `.archived`, never read again), on "Check" or whenever the app learns it was unpaired. As it handed its key over
+itself (a marker written after the handoff), it also deletes RK's file, the identity, group and history keys and the
+Secure Enclave key, so a phone passed on with its passcode reads no history. Without that marker (unpaired on the web,
+say) the keys stay and only the slot is archived. Every device asks the owner to confirm such a change 3.
 
 **Passkeys.** The Security page's "Passkeys" lists the account's working passkeys (`GET /account/passkeys`: when each was
 added and the start of its credential id). Adding one (`POST /account/passkeys/start`, then `POST /account/passkeys`; its
