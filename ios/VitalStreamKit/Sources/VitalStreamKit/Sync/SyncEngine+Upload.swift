@@ -8,7 +8,7 @@ extension SyncEngine {
         guard !samples.isEmpty else {
             return
         }
-        let sent: Int
+        let sent: (count: Int, resealed: Int)
         do {
             sent = try await send(samples, group: group, history: history, run: run)
         } catch SyncStop.contextOff {
@@ -32,16 +32,18 @@ extension SyncEngine {
             run.manifest = fresh
             sent = try await send(samples, group: group, history: history, run: run)
         }
-        run.report.uploaded += sent
+        run.report.uploaded += sent.count
+        run.state.resync[group]?.resealed += sent.resealed
     }
 
-    /// Returns how many samples were sent: those dropped because they may no longer go are not counted.
-    private func send(_ samples: [HealthSample], group: String, history: Bool, run: SyncRun) async throws -> Int {
+    /// Returns how many samples were sent (those dropped because they may no longer go are not counted), and how many of
+    /// them the server sealed again in place.
+    private func send(_ samples: [HealthSample], group: String, history: Bool, run: SyncRun) async throws -> (count: Int, resealed: Int) {
         guard let key = run.manifest.groupKey(for: group) else {
             throw SyncStop.conflict
         }
         let sealer = BatchSealer(manifest: run.manifest, groupKey: key, sourceSalt: run.state.sourceSalt)
-        var sent = 0
+        var (sent, resealed) = (0, 0)
         for batch in try sealer.seal(samples) {
             // A sync that was cancelled (a background task out of time) seals and sends nothing more.
             try Task.checkCancellation()
@@ -56,11 +58,12 @@ extension SyncEngine {
                 try requireSamePairing(run)
                 return true
             }
-            if uploaded {
+            if let again = uploaded {
                 sent += batch.samples.count
+                resealed += again
             }
         }
-        return sent
+        return (sent, resealed)
     }
 
     /// Nothing sealed under one pairing goes to another one made while the sync ran, and a run that was given up on

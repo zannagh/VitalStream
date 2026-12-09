@@ -20,6 +20,9 @@ final class AppServices {
     let breadcrumb = CrashBreadcrumb.standard()
     private let health: HealthAccess
     private let engine: SyncEngine
+
+    /// Where this iPhone's history re-sync under phone keys stands, or nil.
+    var historyResync: HistoryResyncProgress? { engine.historyResync() }
     private let store: HKHealthStore
     private var diagnosticsModel: SyncDiagnosticsModel?
     let conditions: NetworkConditions

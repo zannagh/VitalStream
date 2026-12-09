@@ -65,6 +65,8 @@ public enum VS1 {
     public static let recoveryProofLabel = "recovery-proof"
     /// The label of the pinned phone's signed removal of a passkey.
     public static let passkeyRemovalLabel = "passkey-removal"
+    /// The pinned phone's signed retirement of a group's history under older epochs.
+    public static let historyRetireLabel = "history-retire"
     /// A write client's own signature over a write it asks for.
     public static let clientWriteLabel = "client-write"
     /// The label of the pinned phone's signed handoff of its keys to a new phone.
