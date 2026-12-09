@@ -59,6 +59,17 @@ public sealed class ClientWriteVectorTests
     }
 
     [Fact]
+    public void TheSigningKey_HasThePublishedWords_UnderItsOwnRole()
+    {
+        var key = Vectors.Hex("client_public_key");
+        var fingerprint = SigningKeys.Fingerprint(SigningKeys.ApiSignerRole, key);
+
+        Assert.Equal(Vectors.Hex("client_fingerprint"), fingerprint);
+        Assert.Equal(Vectors.GetProperty("client_words").EnumerateArray().Select(w => w.GetString()), FingerprintWords.For(fingerprint));
+        Assert.NotEqual(fingerprint, SigningKeys.Fingerprint(SigningKeys.ApiReceiverRole, key));
+    }
+
+    [Fact]
     public void ASignatureOutsideTheWindow_IsRefused()
     {
         var entry = Entry("accepted", "a weigh-in");

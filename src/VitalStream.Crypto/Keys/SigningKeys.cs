@@ -31,6 +31,12 @@ public static class SigningKeys
     /// </summary>
     public const string ApiReceiverRole = "api-receiver";
 
+    /// <summary>
+    /// The fingerprint role of a write client's Ed25519 signing key: its eight words differ from any receiver key's words,
+    /// so neither kind of key can stand in for the other.
+    /// </summary>
+    public const string ApiSignerRole = "api-signer";
+
     public const int PublicKeySize = 32;
 
     public const int SeedSize = 32;
@@ -74,7 +80,7 @@ public static class SigningKeys
     /// <summary>Computes a key's fingerprint for its role, as shown at pairing and pinned by the phone.</summary>
     public static byte[] Fingerprint(string role, ReadOnlySpan<byte> publicKey)
     {
-        if (role is not (IdentityRole or QueueSigningRole or PhoneIdentityRole or BrowserReaderRole or ApiReceiverRole)
+        if (role is not (IdentityRole or QueueSigningRole or PhoneIdentityRole or BrowserReaderRole or ApiReceiverRole or ApiSignerRole)
             || publicKey.Length != PublicKeySize)
         {
             throw new ArgumentException("Unknown role or wrong key size.", nameof(role));

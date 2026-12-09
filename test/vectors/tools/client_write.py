@@ -5,10 +5,15 @@ the keys (docs/phone-keys.md). All keys and values are made up.
 
 Run from the repository root: uv run --no-project --with cryptography python test/vectors/tools/client_write.py
 """
+import hashlib
+import pathlib
 import struct
 import uuid
 
 from vs1_canon import USER, canon, ed, pub, seed, write
+
+WORDS = (pathlib.Path(__file__).parents[3] / "src/VitalStream.Authentication/Passphrases/eff-large-wordlist.txt").read_text().split()
+assert len(WORDS) == 7776
 
 CLIENT = 0x65
 CREDENTIAL = uuid.UUID("00000000-0000-4000-8000-0000000000e2")
@@ -53,6 +58,9 @@ def refused(name, base, made):
 
 
 BASE = create("a weigh-in")
+# The signing key's eight words, as the phone shows them before approving the writer and the client tool prints them;
+# their role is not api-receiver, so a receiver key's words never match a signing key's.
+FINGERPRINT = hashlib.sha256(canon("VS1", "fingerprint", "api-signer", pub(ed(CLIENT)))).digest()
 write("client-write.json", {
     "description": "A write client's Ed25519 signature over a write it asks for, see docs/phone-keys.md. create: canon(\"VS1\", "
                    "\"client-write\", 1, user_id, credential_id, idempotency_key, \"create\", type, start_us, end_us, "
@@ -62,9 +70,12 @@ write("client-write.json", {
                    "\"false\" or empty. Clients sign; the server checks at intake, within five minutes of its clock, and "
                    "the phone checks against the signing key in the grant it signed for the client. not_signable: values (as text) that "
                    "are never signed and that the server refuses at intake: NaN, whose bits could carry any payload, and the "
-                   "infinities.",
+                   "infinities. client_words: the signing key's eight words, fingerprint = SHA-256(canon(\"VS1\", \"fingerprint\", "
+                   "\"api-signer\", key)), word i from bytes 4i..4i+3 as at pairing.",
     "client_seed": seed(CLIENT).hex(),
     "client_public_key": pub(ed(CLIENT)).hex(),
+    "client_fingerprint": FINGERPRINT.hex(),
+    "client_words": [WORDS[struct.unpack(">I", FINGERPRINT[4 * i:4 * i + 4])[0] % 7776] for i in range(8)],
     "accepted": [
         BASE,
         create("negative zero signs as zero, no unit, a cycle start", value=-0.0, unit=None, cycle=True,
