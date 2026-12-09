@@ -41,6 +41,14 @@ public struct SyncState: Equatable, Sendable, Codable {
     public var summaryNext: [String: Int64]
     /// The server refused a summary batch; none is written before this time, so a refusal is not repeated each sync.
     public var summariesPausedUntil: Date?
+    /// Under phone keys: the key epoch whose history re-sync this state started (docs/phone-keys.md, S3). Local only.
+    public var historyResyncEpoch: Int64?
+
+    /// The key epoch whose history this phone has sent again in full (a re-scan started for it, then a sync completed), or
+    /// nil while it is still being read. Only then may the phone offer to retire what the server still holds from before.
+    public var historyResent: Int64? {
+        rescanPending || lastCompleted == nil ? nil : historyResyncEpoch
+    }
 
     /// How long summaries wait after the server refused a batch of them.
     public static let summaryPause: TimeInterval = 7 * 24 * 3600
@@ -81,6 +89,7 @@ public struct SyncState: Equatable, Sendable, Codable {
         contextPausedUntil = try container.decodeIfPresent(Date.self, forKey: .contextPausedUntil)
         summaryNext = try container.decodeIfPresent([String: Int64].self, forKey: .summaryNext) ?? [:]
         summariesPausedUntil = try container.decodeIfPresent(Date.self, forKey: .summariesPausedUntil)
+        historyResyncEpoch = try container.decodeIfPresent(Int64.self, forKey: .historyResyncEpoch)
     }
 
     /// Whether the anchors belong to an older scan and everything has to be read again.
@@ -97,6 +106,16 @@ public struct SyncState: Equatable, Sendable, Codable {
         lastCompleted = nil
         nextGroup = nil
         rescanPending = true
+    }
+
+    /// Under phone keys, once per key epoch: reads everything again, so the whole history goes up under that epoch's keys
+    /// and the server seals its older rows again in place.
+    public mutating func startHistoryResync(keyEpoch: Int64, now: Date) {
+        guard historyResyncEpoch != keyEpoch else {
+            return
+        }
+        startScan(now: now)
+        historyResyncEpoch = keyEpoch
     }
 
     /// Notes the types that can be synced now. Those not known at the last run are new. A state that never noted any
@@ -146,6 +165,6 @@ public struct SyncState: Equatable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case deviceId, sourceSalt, lastCompleted, scan, windowStart, recentAnchors, historyAnchors, pausedUntil, nextGroup
         case rescanPending, knownTypes, newTypes, deferredSeries, contextPausedUntil, summaryNext
-        case summariesPausedUntil
+        case summariesPausedUntil, historyResyncEpoch
     }
 }

@@ -187,7 +187,8 @@ The pinned phone's word that it uploaded a group's history again under the group
 the retirement's own id (taken once), and exactly what the phone saw (samples left under older epochs, the group's
 newest change number). `accepted` holds the message and a signature; `refused` holds signatures made for another group,
 epoch, retirement, key epoch, count, high-water mark, account, time or key. The server (C#) checks it against the
-pinned upload key and a five-minute window; the phone (Swift) signs it (S3b).
+pinned upload key and a five-minute window; the phone (Swift) builds the same message and checks the published
+signatures (CryptoKit's own signatures differ each time).
 
 ## Phone handoff (`vs1/phone-handoff.json`)
 
