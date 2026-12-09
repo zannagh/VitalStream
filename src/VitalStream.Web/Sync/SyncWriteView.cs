@@ -18,7 +18,10 @@ public sealed record SyncWriteView(
     long ExpiresAtMs,
     byte[] HpkeEnc,
     byte[] Ciphertext,
-    byte[] Signature)
+    byte[] Signature,
+    byte[]? ClientSignature = null,
+    long? ClientSignedAtMs = null,
+    byte[]? ClientGrant = null)
 {
     public override string ToString() => nameof(SyncWriteView);
 }

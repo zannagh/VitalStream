@@ -1,7 +1,9 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Writes;
+using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Writes;
 
@@ -22,7 +24,7 @@ public static class SyncWriteEndpoints
         device.MapDelete("/consumers/{credentialId:guid}/mute", (Guid credentialId, DeviceCaller caller, ConsumerMutes mutes, CancellationToken ct) => MuteAsync(credentialId, false, caller, mutes, ct));
     }
 
-    private static async Task<IResult> FetchAsync(DeviceCaller caller, WriteLeases leases, CancellationToken cancellationToken)
+    private static async Task<IResult> FetchAsync(DeviceCaller caller, WriteLeases leases, BoundContextFactory contexts, CancellationToken cancellationToken)
     {
         if (caller.NeedsReconfirm)
         {
@@ -30,7 +32,17 @@ public static class SyncWriteEndpoints
         }
 
         var writes = await leases.LeaseAsync(caller.UserId, caller.DeviceId, cancellationToken);
-        return writes is null ? Results.StatusCode(StatusCodes.Status403Forbidden) : Results.Ok(new { writes = writes.Select(View).ToList() });
+        if (writes is null)
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        // A signed write goes with its client's write grant as stored now; the phone checks it against its own manifest.
+        var signers = writes.Where(w => w.ClientSignature is not null).Select(w => w.CredentialId).Distinct().ToList();
+        await using var context = contexts.For(caller.UserId);
+        var grants = signers.Count == 0 ? [] : await context.CredentialGrants.AsNoTracking()
+            .Where(g => signers.Contains(g.CredentialId)).ToDictionaryAsync(g => g.CredentialId, g => g.Signed, cancellationToken);
+        return Results.Ok(new { writes = writes.Select(w => View(w, grants.GetValueOrDefault(w.CredentialId))).ToList() });
     }
 
     private static async Task<IResult> AckAsync(Guid id, AckRequest body, DeviceCaller caller, WriteLeases leases, CancellationToken cancellationToken)
@@ -82,7 +94,7 @@ public static class SyncWriteEndpoints
         _ => null,
     };
 
-    private static SyncWriteView View(QueuedWrite write) => new(
+    private static SyncWriteView View(QueuedWrite write, byte[]? grant) => new(
         write.Id,
         write.CredentialId,
         WriteSigning.Operation(write.Operation),
@@ -92,5 +104,8 @@ public static class SyncWriteEndpoints
         write.ExpiresAt.ToUnixTimeMilliseconds(),
         write.HpkeEnc,
         write.PayloadCiphertext,
-        write.Signature);
+        write.Signature,
+        write.ClientSignature,
+        write.ClientSignedAtMs,
+        write.ClientSignature is null ? null : grant);
 }

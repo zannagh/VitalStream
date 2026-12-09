@@ -1289,9 +1289,19 @@
           "cycleStart": {
             "type": "boolean",
             "nullable": true
+          },
+          "signedAtMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "format": "int64",
+            "nullable": true
+          },
+          "signature": {
+            "type": "string",
+            "format": "byte",
+            "nullable": true
           }
         },
-        "description": "A request to write one sample through the owner's phone. Times are microseconds since the Unix epoch, UTC.\n`unit` is the type's one accepted unit (HealthKit syntax) for a quantity and absent for a category, whose\n`value` is its raw value. `cycleStart` says whether a menstrual-flow sample begins a cycle: required for that\ntype, refused for every other. `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`) makes a retry return\nthe same write."
+        "description": "A request to write one sample through the owner's phone. Times are microseconds since the Unix epoch, UTC.\n`unit` is the type's one accepted unit (HealthKit syntax) for a quantity and absent for a category, whose\n`value` is its raw value. `cycleStart` says whether a menstrual-flow sample begins a cycle: required for that\ntype, refused for every other. `idempotencyKey` (1 to 64 of `A-Z a-z 0-9 - _ . :`) makes a retry return\nthe same write. On an account whose phone holds the keys, `signature` is the write client's Ed25519 signature over\nthe write and `signedAtMs` when it signed, in Unix milliseconds (docs/phone-keys.md, vector\n`vs1/client-write.json`); both are required there and come together everywhere."
       },
       "ApiWriteStatus": {
         "enum": [

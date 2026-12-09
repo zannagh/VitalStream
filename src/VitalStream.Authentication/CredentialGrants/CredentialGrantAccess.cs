@@ -18,7 +18,8 @@ namespace VitalStream.Authentication.CredentialGrants;
 /// credential is not paused; the newest manifest the anchor vouches for lists the grant; the grant verifies against it
 /// (so it has not expired), names this credential and its receiver key, and its key epoch and group epochs are that
 /// manifest's. Only this makes the <see cref="SealedReaderKind.CredentialGrant"/> reader that the grant's wraps are served
-/// to, so every read and every delivery, manual ones too, passes this check.
+/// to, so every read and every delivery, manual ones too, passes this check. A read never takes a write grant, and the
+/// write intake (<see cref="WriteGrantAsync"/>) never takes a read grant.
 /// </summary>
 public sealed class CredentialGrantAccess(ManifestAnchors anchors, TimeProvider time)
 {
@@ -30,6 +31,23 @@ public sealed class CredentialGrantAccess(ManifestAnchors anchors, TimeProvider 
     /// <summary>The reader of the grant in force and its groups; null when there is none.</summary>
     public async Task<CredentialGrantInForce?> InForceAsync(
         VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
+    {
+        if (await CheckedAsync(context, credential, write: false, cancellationToken) is not { } grant)
+        {
+            return null;
+        }
+
+        var groups = CredentialGrantChecks.Groups(credential, grant);
+        var reader = SealedReader.CheckedCredentialGrant(credential.Id, credential.UserId, (int)grant.KeyEpoch, grant.GrantId);
+        return new CredentialGrantInForce(reader, groups);
+    }
+
+    /// <summary>The write grant a write client writes under now, checked the same way; null when there is none.</summary>
+    public Task<CredentialGrant?> WriteGrantAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken) =>
+        CheckedAsync(context, credential, write: true, cancellationToken);
+
+    private async Task<CredentialGrant?> CheckedAsync(
+        VitalStreamDbContext context, ApiCredential credential, bool write, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(credential);
@@ -47,14 +65,7 @@ public sealed class CredentialGrantAccess(ManifestAnchors anchors, TimeProvider 
             return null;
         }
 
-        if (Verified(row!, credential, head.Pin) is not { } grant)
-        {
-            return null;
-        }
-
-        var groups = CredentialGrantChecks.Groups(credential, grant);
-        var reader = SealedReader.CheckedCredentialGrant(credential.Id, credential.UserId, (int)grant.KeyEpoch, grant.GrantId);
-        return new CredentialGrantInForce(reader, groups);
+        return Verified(row!, credential, head.Pin) is { } grant && grant.IsWrite == write ? grant : null;
     }
 
     private CredentialGrant? Verified(CredentialGrantRow row, ApiCredential credential, PhoneManifestPin pin)
@@ -62,7 +73,7 @@ public sealed class CredentialGrantAccess(ManifestAnchors anchors, TimeProvider 
         try
         {
             var grant = CredentialGrantVerifier.Verify(row.Signed, credential.UserId, pin.IdentityPublicKey, time.GetUtcNow().ToUnixTimeMilliseconds());
-            return !grant.IsWrite && grant.CredentialId == credential.Id && grant.GrantId == row.Id && grant.KeyEpoch == row.KeyEpoch
+            return grant.CredentialId == credential.Id && grant.GrantId == row.Id && grant.KeyEpoch == row.KeyEpoch
                 && grant.KeyEpoch == pin.KeyEpoch && grant.KeyEpoch <= int.MaxValue
                 && grant.Groups.All(g => pin.Listed.Any(l => l.Group == g.Group && l.GroupEpoch == g.GroupEpoch))
                 && grant.ReceiverPublicKey.AsSpan().SequenceEqual(credential.PublicKey)

@@ -393,10 +393,21 @@ and the phone checks every write against it:
   on any other account is a bad request. The phone's list names it `writer` with its signing key; the phone approves it
   with a write grant of exactly its groups and no wraps (`wraps` otherwise). A write grant for any other credential, or
   a read grant for a writer, is refused (`access`), and reading never serves a write grant.
-- **Until the intake checks signatures, no write is queued** on a phone-keyed account: `POST /api/v1/writes` and
-  deletions answer 403.
-- **Still to come:** the intake of signed writes and handing the signature and grant to the phone (12e), the phone's
-  approval and check (12f), and signing in the client libraries (12g). **Residual:** the server still sees a write's value while it seals it to the
+- **Signed writes at intake** (PR 12e). On a phone-keyed account `POST /api/v1/writes` takes `signedAtMs` and
+  `signature` (base64 of 64 bytes) in the body; a deletion takes them in the headers `VitalStream-Signed-At` and
+  `VitalStream-Signature`. They come together or not at all (422). Under the account lock the write must be from a write
+  client (`IsPhoneWriter`) with a write grant in force (listed in the newest manifest the anchor vouches for, verified,
+  of access `write`) that covers the type's group, and the signature must verify over exactly this write within five
+  minutes of the server's clock. Refusals are 403 problems: no signature, not approved, or a signature that does not
+  verify. The write rules run first, so a NaN or infinite value is refused (422) before any message is built. On such
+  an account the write grant stands in for the server's manifest anchor and key epoch, which no longer exist there.
+- **To the phone.** The queue stores the signature and its time (`write_queue.client_signature`,
+  `client_signed_at_ms`); `GET /sync/v1/writes` gives each signed write `clientSignature`, `clientSignedAtMs` and
+  `clientGrant`, the client's write grant as stored now. The phone checks that grant against its own manifest.
+- **The words for a writer** (for 12f). The phone shows a write client's eight words over its **signing key**, under a
+  fingerprint role of its own (not `api-receiver`), and the client tools print them the same way, so an X25519 receiver
+  key can never stand in for a signing key or the other way round.
+- **Still to come:** the phone's approval and check (12f), and signing in the client libraries (12g). **Residual:** the server still sees a write's value while it seals it to the
   phone; a client that sealed it to the phone itself would need the phone's key, vouched for by the manifest.
 
 **While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is
