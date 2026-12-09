@@ -104,6 +104,9 @@ public struct APIClient: Sendable {
         case 401:
             await onUnauthorized()
             throw APIError.unauthorized
+        case 503 where http.value(forHTTPHeaderField: "Retry-After") == nil:
+            // A busy server always says when to come back; one that does not cannot vouch for the keys.
+            throw APIError.unvouched
         case 429, 503:
             throw APIError.retryLater(after: http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) })
         default:

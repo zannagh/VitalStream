@@ -73,6 +73,18 @@ struct NetworkingTests {
         await #expect(throws: APIError.retryLater(after: 7)) { try await client.send("x", method: "GET") }
     }
 
+    @Test func a503WithoutRetryAfterIsUnvouched_NotBusy_AndNeedsAttention() async throws {
+        let (session, base) = StubURLProtocol.session { _ in (503, [:], Data()) }
+        let client = APIClient(baseURL: base, session: session)
+        await #expect(throws: APIError.unvouched) { try await client.send("x", method: "GET") }
+        let stop = try #require(SyncErrors.stop(for: APIError.unvouched) as? SyncStop)
+        #expect(stop == .unvouched)
+        #expect(stop.concernsKeys)
+        #expect(!stop.isWaiting)
+        #expect(stop.resumeDelay(failures: 1, now: Date()) == nil)
+        #expect(BatchUploader.delay(after: APIError.unvouched, failures: 0) == nil)
+    }
+
     @Test func otherStatusesDoNotReportUnauthorized() async throws {
         let (session, base) = StubURLProtocol.session { _ in (500, [:], Data()) }
         let calls = Locked(0)
