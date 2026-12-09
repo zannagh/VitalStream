@@ -19,7 +19,8 @@ internal sealed record GrantFields(
     IReadOnlyList<GrantGroup> Groups,
     Guid SubjectId,
     long IssuedAtMs,
-    long ExpiresAtMs)
+    long ExpiresAtMs,
+    string Access = BrowserGrant.Access)
 {
     public override string ToString() => nameof(GrantFields);
 
@@ -40,7 +41,7 @@ internal sealed record GrantFields(
             .Add(UserId)
             .Add(GrantId)
             .Add(Kind)
-            .Add(BrowserGrant.Access)
+            .Add(Access)
             .Add(KeyEpoch)
             .Add(ReceiverPublicKey.AsSpan())
             .Add(groups.ToArray())

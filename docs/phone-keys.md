@@ -369,6 +369,25 @@ phone approves them like any paused key:
   management key (it needs the phone's approval of its own kind, D43: one approval, 24 hours by default, 7 days at
   most) and a new secret for an existing webhook answer `409 {"reason":"phone_keys"}`: **PR 12b and 12c**.
 
+**Write clients after the move: the format** (PR 12c). The server holds the queue-signing key, so under phone keys its
+signature on a write proves nothing about who asked for it. A write client therefore gets its own Ed25519 signing key,
+and the phone checks every write against it:
+
+- **The grant.** The phone approves a write client with a credential grant of access `"write"`: the same layout, with
+  the client's signing key in the key field and the groups it may write. No group key is wrapped for it. Only a credential
+  grant may say `"write"`, and its key must be an acceptable Ed25519 key. Vector: `vs1/credential-grant.json`.
+- **The signature.** The client signs each write it asks for (vector `vs1/client-write.json`):
+  `canon("VS1", "client-write", 1, user_id, credential_id, idempotency_key, "create", type, start_us, end_us, value_bits,
+  unit, cycle_start, signed_at_ms)` for a new sample and `canon("VS1", "client-write", 1, user_id, credential_id,
+  idempotency_key, "delete", sample_uuid, signed_at_ms)` for a deletion. `value_bits` are the value's IEEE 754 bits
+  (negative zero as zero), `unit` is empty when none is given, `cycle_start` is `"true"`, `"false"` or empty.
+- **Who checks.** The server at intake, within five minutes of its clock. The phone, before it applies a write: the grant
+  is its own, listed in its manifest, of access `"write"`, covers the write's group and has not expired; the signature
+  verifies with the grant's key over the write as the phone decrypted it; the idempotency key was not applied before.
+- **Still to come:** the server's intake of signed writes and of write grants (12d), the phone's approval and check (12e),
+  and signing in the client libraries (12f). **Residual:** the server still sees a write's value while it seals it to the
+  phone; a client that sealed it to the phone itself would need the phone's key, vouched for by the manifest.
+
 **While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is
 stored meanwhile waits for it; nobody but the phone resumes it (the owner's and a management key's resume answer
 `Refused`). A webhook still paused 7 days after the move is stopped by the webhook worker's hourly sweep, with a

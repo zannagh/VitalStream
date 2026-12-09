@@ -19,13 +19,22 @@ internal static class BrowserGrantRules
             && grant.KeyEpoch is >= 1 and <= BrowserGrant.MaxEpoch
             && grant.IssuedAtMs >= 1
             && !grant.ReceiverPublicKey.IsDefault
-            && PublicKeyRules.IsAcceptableX25519(grant.ReceiverPublicKey.AsSpan())
+            && HasValidKey(grant)
             && HasValidGroups(grant.Groups);
         if (!ok)
         {
             throw new BrowserGrantException(BrowserGrantRefusal.Malformed);
         }
     }
+
+    // A reading grant names an X25519 receiver key. Only a credential grant may give write access, and then names the
+    // write client's Ed25519 signing key instead.
+    private static bool HasValidKey(GrantFields grant) => grant.Access switch
+    {
+        BrowserGrant.Access => PublicKeyRules.IsAcceptableX25519(grant.ReceiverPublicKey.AsSpan()),
+        CredentialGrant.WriteAccess => grant.Kind == CredentialGrant.Kind && PublicKeyRules.IsAcceptableEd25519(grant.ReceiverPublicKey.AsSpan()),
+        _ => false,
+    };
 
     // Known names, strictly ascending (so none twice), each at an epoch from 1 to the largest, and at least one.
     private static bool HasValidGroups(IReadOnlyList<GrantGroup>? groups)
