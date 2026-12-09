@@ -19,7 +19,10 @@ namespace VitalStream.Authentication.Uploads;
 /// </summary>
 internal static class PhoneKeyedUploads
 {
-    /// <summary>The refusal, or null; call under the account lock.</summary>
+    /// <summary>
+    /// The refusal, or null; call under the account lock. An unvouched manifest is refused here (503), which is what
+    /// lets <c>BatchUploads</c> pass a context batch whose switch reads unvouched.
+    /// </summary>
     public static async Task<UploadOutcome?> RefusalAsync(
         VitalStreamDbContext context, ManifestAnchors anchors, Guid userId, Guid deviceId, BatchUpload batch, CancellationToken cancellationToken)
     {

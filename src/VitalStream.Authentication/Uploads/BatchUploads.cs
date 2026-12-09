@@ -91,11 +91,14 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             return new UploadResult(UploadOutcome.SummariesRefused);
         }
 
-        var account = await context.Users.Select(u => new { u.Manifest, u.ContextDataEnabled }).SingleAsync(cancellationToken);
-        if (ContextData.IsContextGroup(batch.Group) && ContextSwitch.Of(anchors, userId, account.ContextDataEnabled, account.Manifest) == ContextSwitchState.Off)
+        // Unvouched lets a context batch through here on purpose: the anchor check below refuses it (503) for an account
+        // whose server holds the keys, and PhoneKeyedUploads does for one whose phone holds them. Change both together.
+        if (ContextData.IsContextGroup(batch.Group) && await ContextSwitch.ReadAsync(context, anchors, userId, cancellationToken) == ContextSwitchState.Off)
         {
             return new UploadResult(UploadOutcome.ContextOff);
         }
+
+        var account = await context.Users.Select(u => new { u.Manifest }).SingleAsync(cancellationToken);
 
         // Under phone keys the phone's own manifest, vouched for by the anchor, takes the place of the server's.
         if (await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))

@@ -58,15 +58,15 @@ internal static class SyntheticBatch
 
     /// <summary>A batch of step counts sealed to the given group key, as a phone that holds the account's keys seals one.</summary>
     public static (BatchUpload Batch, DataKey DataKey) SealTo(
-        Guid userId, int keyEpoch, string group, int groupEpoch, byte[] groupPublicKey, IReadOnlyList<Guid> uuids)
+        Guid userId, int keyEpoch, string group, int groupEpoch, byte[] groupPublicKey, IReadOnlyList<Guid> uuids, string type = StepType)
     {
         var recipient = PublicKey.Import(KeyAgreementAlgorithm.X25519, groupPublicKey, KeyBlobFormat.RawPublicKey);
         var (dataKey, sealedKey) = DataKeySealer.Create(recipient, new DataKeyContext(userId, group, groupEpoch));
         var samples = uuids.Select((uuid, i) =>
         {
-            var aad = new SampleAad(userId, uuid, StepType, 1_000_000L * i, (1_000_000L * i) + 500, Guid.Empty, 1);
+            var aad = new SampleAad(userId, uuid, type, 1_000_000L * i, (1_000_000L * i) + 500, Guid.Empty, 1);
             var box = SamplePayloadCipher.Seal(dataKey, aad, Encoding.UTF8.GetBytes("synthetic" + i));
-            return new SampleUpload(uuid, StepType, aad.StartUs, aad.EndUs, aad.SourceId, 1, box[..SamplePayloadCipher.NonceSize], box[SamplePayloadCipher.NonceSize..]);
+            return new SampleUpload(uuid, type, aad.StartUs, aad.EndUs, aad.SourceId, 1, box[..SamplePayloadCipher.NonceSize], box[SamplePayloadCipher.NonceSize..]);
         }).ToList();
         var batch = new BatchUpload(
             Guid.NewGuid(), [], keyEpoch, group, groupEpoch, new DataKeyUpload(sealedKey.EncapsulatedKey, sealedKey.WrappedKey, sealedKey.CommitTag), samples);

@@ -758,7 +758,20 @@ vouches for, nothing is taken (503). A data key must name a group key row (a for
 left the server's rows with their public keys only, and on the first upload at a phone epoch the server adds the row
 from the vouched manifest's public key, again with no private half. A stored row at that epoch with another public key
 takes nothing (409). The server cannot check what the data key is sealed to; a batch sealed to a wrong
-key is only unreadable, as before. Context groups still need the account's context switch on, as before the move.
+key is only unreadable, as before.
+
+**Context data under phone keys** (S2a). The web's context switch has no say on a phone-keyed account: the newest phone
+manifest the anchor vouches for decides (`ContextSwitch.ReadAsync`), on when it lists both context groups, unvouched when
+there is none. Uploads, API reads and webhooks all ask there, so context data the phone lists stays readable by those it
+was granted to. Unvouched lets a context batch through the switch on purpose: `PhoneKeyedUploads` then refuses it as
+unanchored (503), as the server-manifest anchor check does on other accounts; the two are changed together.
+
+**A freeze does not stop uploads.** The freeze stops key changes; the freeze page tells the owner to unpair a phone they
+think is stolen, and an unpaired device uploads nothing.
+
+**The unvouched 503 carries no `Retry-After`.** It means the stored manifest is not the one the anchor vouches for (a
+restore or a database writer), which waiting does not fix: the phone shows it as needing attention and does not retry it
+on its own (S2b).
 Everything else about a batch (idempotency by device and batch id, refused duplicate samples, budgets) is unchanged.
 Deletes and write polling never depended on the server's manifest and work unchanged. The phone reads its own manifest
 from `GET /sync/v1/phone-manifest`.
