@@ -5,8 +5,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -56,6 +58,61 @@ public sealed class PhoneKeyedUploadTests
         }
 
         await AssertRefusedAsync(moved, keyEpoch, "activity", groupEpoch, activity.PublicKey, HttpStatusCode.ServiceUnavailable);
+    }
+
+    [PostgresFact]
+    public async Task ARecoveryDevice_IsNotThePinnedPhone_AndAMismatchedGroupKeyRowStoresNothing()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var manifest = moved.Change2.Manifest;
+        var activity = manifest.Groups.Single(g => g.Group == "activity");
+        var (keyEpoch, groupEpoch) = ((int)manifest.KeyEpoch, (int)activity.GroupEpoch);
+
+        var recovery = await RecoveryFlows.AddRecoveryDeviceAsync(host, moved);
+        var (fromRecovery, recoveryKey) = SyntheticBatch.SealTo(moved.UserId, keyEpoch, "activity", groupEpoch, activity.PublicKey, [Guid.NewGuid()]);
+        using (recoveryKey)
+        {
+            using var refused = await UploadTests.PostAsync(recovery, fromRecovery);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+
+        // A database writer puts in a row at the phone's epoch with a key the manifest does not list.
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            context.GroupKeys.Add(new GroupKey
+            {
+                UserId = moved.UserId, Group = TypeGroup.Activity, GroupEpoch = groupEpoch, PublicKey = new ReceiverKey().PublicBytes, WrappedPrivateKey = [],
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await AssertRefusedAsync(moved, keyEpoch, "activity", groupEpoch, activity.PublicKey, HttpStatusCode.Conflict);
+        await using var after = host.Contexts.For(moved.UserId);
+        Assert.Equal(0, await after.Samples.CountAsync());
+        Assert.Equal(0, await after.UploadBatches.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task UnderPhoneKeys_TheManifestDecidesContextData_NotTheWebFlag()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var manifest = moved.Change2.Manifest;
+        Assert.DoesNotContain(manifest.Groups, g => g.Group == "location");
+        await using (var context = host.Contexts.For(moved.UserId))
+        {
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
+        }
+
+        var activity = manifest.Groups.Single(g => g.Group == "activity");
+        var (batch, dataKey) = SyntheticBatch.SealTo(
+            moved.UserId, (int)manifest.KeyEpoch, "location", 1, activity.PublicKey, [Guid.NewGuid()], "VitalStreamContextVisit");
+        using (dataKey)
+        {
+            using var response = await UploadTests.PostAsync(moved.Phone, batch);
+            Assert.Equal(HttpStatusCode.Locked, response.StatusCode);
+        }
     }
 
     private static async Task AssertRefusedAsync(MovedWithClients moved, int keyEpoch, string group, int groupEpoch, byte[] key, HttpStatusCode expected)
