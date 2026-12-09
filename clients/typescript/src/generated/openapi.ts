@@ -1542,8 +1542,8 @@ export interface components {
             pausedFor?: string | null;
         };
         /**
-         * @description The calling credential: its id, name, scopes and expiry, and the groups whose current key its secret actually opens
-         *     (normally the same as its `read:` scopes).
+         * @description The calling credential: its id, name, scopes and expiry, the groups whose current key its secret actually opens
+         *     (normally the same as its `read:` scopes), and the account it belongs to, whose id a write client's signature covers.
          */
         WhoAmIView: {
             /** Format: uuid */
@@ -1553,6 +1553,8 @@ export interface components {
             readableGroups: string[];
             /** Format: date-time */
             expiresAt: string;
+            /** Format: uuid */
+            userId: string;
         };
     };
     responses: never;

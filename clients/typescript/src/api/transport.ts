@@ -15,8 +15,8 @@ export class Transport {
     this.#options = options;
   }
 
-  async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const response = await this.#send(method, path, body, signal);
+  async json<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, extra?: Record<string, string>): Promise<T> {
+    const response = await this.#send(method, path, body, signal, extra);
     const text = await response.text();
     try {
       return JSON.parse(text) as T;
@@ -30,8 +30,8 @@ export class Transport {
     await response.body?.cancel();
   }
 
-  async #send(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-    const headers: Record<string, string> = { Authorization: `Bearer ${this.#token}`, Accept: "application/json" };
+  async #send(method: string, path: string, body: unknown, signal?: AbortSignal, extra?: Record<string, string>): Promise<Response> {
+    const headers: Record<string, string> = { ...extra, Authorization: `Bearer ${this.#token}`, Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     for (let attempt = 0; ; attempt++) {
       const init: RequestInit = { method, headers, redirect: "error" };

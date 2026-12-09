@@ -28,9 +28,10 @@ internal sealed class ApiTransport(HttpClient http, Uri baseAddress, string toke
         return await ReadAsync(response, type, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<T> SendEmptyAsync<T>(HttpMethod method, string path, JsonTypeInfo<T> type, CancellationToken cancellationToken)
+    public async Task<T> SendEmptyAsync<T>(
+        HttpMethod method, string path, JsonTypeInfo<T> type, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? headers = null)
     {
-        using var response = await SendAsync(method, path, null, cancellationToken).ConfigureAwait(false);
+        using var response = await SendAsync(method, path, null, cancellationToken, headers).ConfigureAwait(false);
         return await ReadAsync(response, type, cancellationToken).ConfigureAwait(false);
     }
 
@@ -43,13 +44,19 @@ internal sealed class ApiTransport(HttpClient http, Uri baseAddress, string toke
         await response.Content.ReadFromJsonAsync(type, cancellationToken).ConfigureAwait(false)
             ?? throw new VitalStreamApiException(response.StatusCode, "VitalStream answered with an empty body.");
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Func<HttpContent>? content, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method, string path, Func<HttpContent>? content, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? headers = null)
     {
         for (var attempt = 0; ; attempt++)
         {
             using var request = new HttpRequestMessage(method, root + path) { Content = content?.Invoke() };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            foreach (var (name, value) in headers ?? new Dictionary<string, string>())
+            {
+                request.Headers.Add(name, value);
+            }
+
             var response = await SendOnceAsync(request, method, path, cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {

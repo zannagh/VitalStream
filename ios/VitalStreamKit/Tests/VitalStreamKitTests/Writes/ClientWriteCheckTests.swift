@@ -33,6 +33,21 @@ struct ClientWriteCheckTests {
         #expect(throws: WriteRejection.badSignature) { try verify(old, trust: trust) }
     }
 
+    @Test func aPayloadForAnotherCredentialIsRefusedBeforeTheSignature() throws {
+        let (grant, trust) = try grant()
+        let item = try signedItem(grant: grant)
+        var other = spec()
+        other.credential = UUID()
+        let otherItem = try fixture.item(other)
+        let payload = try WritePayload.decode(try PayloadPadding.unpad(try DeviceSeal.open(
+            HPKESealed(encapsulatedKey: otherItem.hpkeEnc, ciphertext: otherItem.ciphertext),
+            deviceKey: fixture.deviceKey, context: DeviceSealContext(userId: fixture.context.userId, deviceId: fixture.context.deviceId, itemId: other.id))))
+        #expect(payload.credentialId != item.credentialId)
+        #expect(throws: WriteRejection.badSignature) {
+            try ClientWriteCheck.check(item, payload: payload, userId: fixture.context.userId, trust: trust, nowMs: Self.nowMs)
+        }
+    }
+
     @Test func aGrantThatIsNotListedReadsOrCoversAnotherGroupIsRefused() throws {
         let (grant, trust) = try grant()
         let unlisted = PhoneWriteTrust(identityKey: trust.identityKey, keyEpoch: trust.keyEpoch, grants: [])

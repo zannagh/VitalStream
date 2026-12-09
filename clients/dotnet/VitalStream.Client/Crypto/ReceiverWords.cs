@@ -17,14 +17,17 @@ internal static class ReceiverWords
 
     private static readonly Lazy<string[]> List = new(Load);
 
-    public static IReadOnlyList<string> Of(ReadOnlySpan<byte> publicKey)
+    public static IReadOnlyList<string> Of(ReadOnlySpan<byte> publicKey) => Of("api-receiver", publicKey);
+
+    /// <summary>The eight words of <paramref name="publicKey"/> under a fingerprint role: <c>api-receiver</c> or <c>api-signer</c>.</summary>
+    public static IReadOnlyList<string> Of(string role, ReadOnlySpan<byte> publicKey)
     {
         if (publicKey.Length != 32)
         {
-            throw new ArgumentException("A receiver key has 32 bytes.", nameof(publicKey));
+            throw new ArgumentException("A key has 32 bytes.", nameof(publicKey));
         }
 
-        var fingerprint = SHA256.HashData(Canon.Encode("VS1", "fingerprint", "api-receiver", publicKey.ToArray()));
+        var fingerprint = SHA256.HashData(Canon.Encode("VS1", "fingerprint", role, publicKey.ToArray()));
         return [.. Enumerable.Range(0, 8).Select(i => List.Value[(int)(BinaryPrimitives.ReadUInt32BigEndian(fingerprint.AsSpan(4 * i)) % ListSize)])];
     }
 

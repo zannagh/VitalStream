@@ -8,6 +8,7 @@ using VitalStream.Client.Api;
 using VitalStream.Client.Http;
 using VitalStream.Client.Json;
 using VitalStream.Client.Records;
+using VitalStream.Client.Writes;
 
 namespace VitalStream.Client;
 
@@ -20,6 +21,8 @@ public sealed class VitalStreamClient
 {
     /// <summary>The largest page the API gives.</summary>
     public const int MaxPageSize = 500;
+
+    private readonly WriteSigner signer;
 
     private readonly ApiTransport transport;
     private readonly SealedRecordOpener opener;
@@ -39,6 +42,7 @@ public sealed class VitalStreamClient
         ArgumentNullException.ThrowIfNull(key);
         transport = new ApiTransport(http, baseAddress, credential.Token, options);
         opener = new SealedRecordOpener(key, credential.Id, userId);
+        signer = new WriteSigner(this, credential.Id, userId, options);
     }
 
     /// <summary>The credential's id, name, scopes, expiry and readable groups; the quickest check that it works.</summary>
@@ -130,11 +134,14 @@ public sealed class VitalStreamClient
     }
 
     /// <summary>Asks the owner's phone to write a sample. Needs a write scope.</summary>
-    public Task<SampleWrite> WriteAsync(WriteRequest request, CancellationToken cancellationToken = default)
+    /// <remarks>With <see cref="VitalStreamClientOptions.SigningKey"/> set, the write is signed first (a value that is not finite throws).</remarks>
+    public async Task<SampleWrite> WriteAsync(WriteRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return transport.SendJsonAsync(
-            HttpMethod.Post, "writes", request, ClientJsonContext.Default.WriteRequest, ClientJsonContext.Default.SampleWrite, cancellationToken);
+        var signed = await signer.SignAsync(request, cancellationToken).ConfigureAwait(false);
+        return await transport.SendJsonAsync(
+            HttpMethod.Post, "writes", signed, ClientJsonContext.Default.WriteRequest, ClientJsonContext.Default.SampleWrite, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>A write or delete and how far it got.</summary>
@@ -142,8 +149,12 @@ public sealed class VitalStreamClient
         transport.GetAsync("writes/" + id.ToString("D"), ClientJsonContext.Default.SampleWrite, cancellationToken);
 
     /// <summary>Asks the owner's phone to delete a sample this credential wrote.</summary>
-    public Task<SampleWrite> DeleteSampleAsync(Guid uuid, CancellationToken cancellationToken = default) =>
-        transport.SendEmptyAsync(HttpMethod.Delete, SamplePath(uuid), ClientJsonContext.Default.SampleWrite, cancellationToken);
+    public async Task<SampleWrite> DeleteSampleAsync(Guid uuid, CancellationToken cancellationToken = default)
+    {
+        var headers = await signer.DeleteHeadersAsync(uuid, cancellationToken).ConfigureAwait(false);
+        return await transport.SendEmptyAsync(HttpMethod.Delete, SamplePath(uuid), ClientJsonContext.Default.SampleWrite, cancellationToken, headers)
+            .ConfigureAwait(false);
+    }
 
     private static string SamplePath(Guid uuid) => "samples/" + uuid.ToString("D");
 

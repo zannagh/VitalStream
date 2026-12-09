@@ -422,7 +422,13 @@ and the phone checks every write against it:
 - **Not wired yet:** the app polls writes only inside the sync, which phone-keyed accounts do not run yet. The checks
   are in place for when that sync passes the phone's own grants as `PhoneWriteTrust`; until then writes queued for a
   phone-keyed account wait and expire after 14 days.
-- **Still to come:** signing in the client libraries (12g). **Residual:** the server still sees a write's value while it seals it to the
+- **The client libraries** (PR 12g). `GET /api/v1/me` gives the account's `userId`, which the signature covers. The .NET
+  client (`ClientSigningKey`, `VitalStreamClientOptions.SigningKey`) and the TypeScript client (`ClientSigningKey`,
+  `signingKey` option) make a signing key, give its public key in base64 for the web form and print its eight words under
+  `api-signer`; with a key set, `WriteAsync`/`write` send `signedAtMs` and `signature`, and `DeleteSampleAsync`/
+  `deleteSample` send the two headers, signed over the idempotency key the server gives a deletion (`delete:<uuid>`). A
+  value that is not finite is refused before anything is sent. Both check `vs1/client-write.json`, signing each accepted
+  entry to the published bytes (Ed25519 signatures are deterministic there). **Residual:** the server still sees a write's value while it seals it to the
   phone; a client that sealed it to the phone itself would need the phone's key, vouched for by the manifest.
 
 **While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is

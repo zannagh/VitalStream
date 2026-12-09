@@ -37,6 +37,15 @@ public sealed class VitalStreamClientOptions
         set => maxRetryDelay = Positive(value);
     }
 
+    /// <summary>
+    /// Gets or sets the write client's signing key. On an account whose keys are on the owner's phone every write must be
+    /// signed with it; the client then signs each write and deletion itself.
+    /// </summary>
+    public Writes.ClientSigningKey? SigningKey { get; set; }
+
+    /// <summary>Gets or sets the clock a signature is dated by; tests replace it.</summary>
+    internal TimeProvider Time { get; set; } = TimeProvider.System;
+
     /// <summary>Gets or sets how the client waits; tests replace it.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Sleep { get; set; } = Task.Delay;
 
