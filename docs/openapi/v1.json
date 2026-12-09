@@ -1307,7 +1307,8 @@
         "required": [
           "id",
           "secret",
-          "expiresAt"
+          "expiresAt",
+          "awaitsPhone"
         ],
         "type": "object",
         "properties": {
@@ -1324,11 +1325,10 @@
             "nullable": true
           },
           "awaitsPhone": {
-            "type": "boolean",
-            "default": false
+            "type": "boolean"
           }
         },
-        "description": "A webhook just made or given a new secret. The secret is in this answer only. When bool CreatedWebhookView.AwaitsPhone is true\nthe account's phone holds the keys: the hook sends nothing until the phone approves it."
+        "description": "A webhook just made or given a new secret. The secret is in this answer only. When `awaitsPhone` is true\nthe account's phone holds the keys: the hook sends nothing until the phone approves it."
       },
       "ProblemDetails": {
         "type": "object",
