@@ -20,6 +20,7 @@ internal static class AccountRows
         Of(c => c.PendingDeletes),
         Of(c => c.WriteQueue),
         Of(c => c.UploadBatches),
+        Of(c => c.HistoryRetirements),
         Of(c => c.Samples),
         Of(c => c.UploadDays),
         Of(c => c.DataKeys),
