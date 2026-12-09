@@ -2,7 +2,7 @@ import Foundation
 
 /// An API reader or webhook key as the server lists it for re-approval (`GET /sync/v1/credential-grants`): its receiver key,
 /// whose eight words the owner compares with the client tool, the groups a grant must cover, and where it stands.
-/// `pausedFor` is `move` or `key-change` while it waits for a grant.
+/// `pausedFor` is `move`, `key-change`, `ended-by-phone` or `new` (made on the web, never approved) while it waits for a grant.
 public struct CredentialForPhone: Decodable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let name: String

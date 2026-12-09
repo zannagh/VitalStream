@@ -21,6 +21,7 @@ struct CredentialApprovalRow: View {
         switch pausedFor {
         case "key-change": "Waiting since this iPhone changed its keys."
         case "ended-by-phone": "Stopped on this iPhone."
+        case "new": "New, made on the web: compare the words, then approve it."
         default: "Waiting since the keys moved to this iPhone."
         }
     }

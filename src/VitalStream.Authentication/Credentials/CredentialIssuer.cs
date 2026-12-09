@@ -50,7 +50,7 @@ public sealed class CredentialIssuer(BoundContextFactory contexts, KeyVault vaul
     {
         Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
         CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac, PublicKey = c.PublicKey, IssuedBy = c.IssuedBy, PublicKeyFrom = c.PublicKeyFrom,
-        WebhookId = c.WebhookId,
+        WebhookId = c.WebhookId, PausedAt = c.PausedAt, PauseReason = c.PauseReason,
     };
 
     internal static KeyWrap Copy(KeyWrap w) => new()
