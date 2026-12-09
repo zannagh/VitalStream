@@ -25,36 +25,42 @@ struct PhoneHistoryTests {
         }
     }
 
-    @Test func aPhoneKeyedSyncReScansOncePerKeyEpoch_AndCountsAsSentOnlyWhenComplete() throws {
+    @Test func aPhoneKeyedSyncReScansOncePerKeyEpoch_FromTheServersCount() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var state = SyncState(deviceId: UUID(), now: now)
         state.lastCompleted = now
         state.historyAnchors = ["HKQuantityTypeIdentifierStepCount": Data([1])]
-        state.startHistoryResync(keyEpoch: 4, now: now)
+        state.startHistoryResync(keyEpoch: 4, now: now, baseline: ["activity": 5])
         #expect(state.historyAnchors.isEmpty)
-        #expect(state.historyResent == nil)
+        #expect(state.resync["activity"] == GroupResync(baseline: 5))
         state.historyAnchors = ["HKQuantityTypeIdentifierStepCount": Data([2])]
-        state.startHistoryResync(keyEpoch: 4, now: now)
+        state.resync["activity"]?.resealed = 2
+        state.startHistoryResync(keyEpoch: 4, now: now, baseline: ["activity": 9])
         #expect(!state.historyAnchors.isEmpty)
-        (state.rescanPending, state.lastCompleted) = (false, now)
-        #expect(state.historyResent == 4)
+        #expect(state.resync["activity"]?.expectedOlder == 3)
         let older = try JSONDecoder().decode(SyncState.self, from: try JSONEncoder().encode(SyncState(deviceId: UUID(), now: now)))
-        #expect(older.historyResyncEpoch == nil)
+        #expect(older.historyResyncEpoch == nil && older.resync.isEmpty)
     }
 
-    @Test func onlyGroupsLeftAfterAFullResendAreOffered() {
-        let status = PhoneHistoryStatus(keyEpoch: 4, groups: [
-            .init(group: "activity", groupEpoch: 2, olderSamples: 3, highWaterSeq: 9), .init(group: "sleep", groupEpoch: 2, olderSamples: 0, highWaterSeq: 5),
-        ])
-        #expect(status.retirable(resentEpoch: nil).isEmpty)
-        #expect(status.retirable(resentEpoch: 3).isEmpty)
-        #expect(status.retirable(resentEpoch: 4).map(\.group) == ["activity"])
+    @Test func nothingIsOfferedBeforeTheGroupIsReadUnderThisEpoch_OrWhenNothingIsLeft() {
+        var resync = GroupResync(baseline: 3)
+        resync.read = ["HKQuantityTypeIdentifierStepCount": 4]
+        let group = PhoneHistoryStatus.Group(group: "activity", groupEpoch: 2, olderSamples: 3, highWaterSeq: 9, olderTypes: ["HKQuantityTypeIdentifierStepCount"])
+        let reading = HistoryResyncProgress(keyEpoch: 4, groups: ["activity": resync], deferredTypes: [:])
+        #expect(HistoryOffer.decide(group, keyEpoch: 4, progress: nil) == .stillReading)
+        #expect(HistoryOffer.decide(group, keyEpoch: 4, progress: reading) == .stillReading)
+        resync.historyRead = true
+        let read = HistoryResyncProgress(keyEpoch: 4, groups: ["activity": resync], deferredTypes: [:])
+        #expect(HistoryOffer.decide(group, keyEpoch: 5, progress: read) == .stillReading)
+        #expect(HistoryOffer.decide(group, keyEpoch: 4, progress: read) == .offer)
+        let none = PhoneHistoryStatus.Group(group: "activity", groupEpoch: 2, olderSamples: 0, highWaterSeq: 9, olderTypes: [])
+        #expect(HistoryOffer.decide(none, keyEpoch: 4, progress: read) == .nothingLeft)
     }
 
     @Test func theRetirementSignsWhatWasShown_AndAConflictMeansItChanged() async throws {
         let upload = Curve25519.Signing.PrivateKey()
         let user = UUID()
-        let group = PhoneHistoryStatus.Group(group: "activity", groupEpoch: 2, olderSamples: 3, highWaterSeq: 9)
+        let group = PhoneHistoryStatus.Group(group: "activity", groupEpoch: 2, olderSamples: 3, highWaterSeq: 9, olderTypes: [])
         let device = RetireDevice(status: 200)
         let retired = try await PhoneHistoryControl(device: device).retire(group, keyEpoch: 4, userId: user, uploadKey: upload, now: Date(timeIntervalSince1970: 1_800_000_000))
         #expect(retired == 3)

@@ -10,6 +10,8 @@ struct SyncRun {
     var pauseClears: Int
     /// Types Health did not answer for in time; the rest of this sync leaves them out.
     var timedOut: Set<String> = []
+    /// Groups this run left out (the server refused them, context data off): their history re-sync is not complete.
+    var leftOut: Set<String> = []
     /// Health did not answer for so many types that it is not asked for more in this sync.
     var healthIsSilent: Bool {
         timedOut.count >= HealthLimits.timeoutsPerSync
