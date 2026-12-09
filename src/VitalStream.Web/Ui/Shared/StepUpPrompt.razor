@@ -1,5 +1,15 @@
-@* Shown after an action was refused because the passphrase was not typed recently. *@
-@if (Needed)
+@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
+
+@* Shown after an action was refused because the passphrase was not typed recently, or, on an account whose phone holds
+   the keys, because the passkey sign-in is older than 10 minutes. *@
+@if (Needed && phoneKeyed)
+{
+    <p class="alert" role="alert">
+        This needs a passkey sign-in from the last 10 minutes. Nothing was changed. Sign out, sign in with a passkey
+        again, then try again.
+    </p>
+}
+else if (Needed)
 {
     <p class="alert" role="alert">
         This needs your passphrase typed within the last 10 minutes. Nothing was changed.
@@ -8,9 +18,13 @@
 }
 
 @code {
+    private bool phoneKeyed;
+
     [Parameter]
     public bool Needed { get; set; }
 
     [Parameter, EditorRequired]
     public string Next { get; set; } = string.Empty;
+
+    protected override async Task OnParametersSetAsync() => phoneKeyed = Needed && await PhoneKeyed.IsAsync();
 }

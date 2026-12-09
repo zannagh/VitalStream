@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Web.Identity;
@@ -14,7 +15,7 @@ namespace VitalStream.Web.Ui;
 /// (<see cref="ClientBudgetFilter"/>); <see cref="StepUpAsync"/> adds the recent-passphrase check
 /// (<see cref="RecentPassphraseFilter"/>). Everything else (limits, queue, validation) is inside the handler.
 /// </summary>
-public sealed class PageActions(RequestUser user, KeyVault vault, IdentityLimiters limiters)
+public sealed class PageActions(RequestUser user, KeyVault vault, IdentityLimiters limiters, PhoneKeyedAccount phoneKeyed, TimeProvider time)
 {
     public async Task<PageOutcome> PostAsync(HttpContext http, Func<Task<IResult>> handler)
     {
@@ -25,20 +26,27 @@ public sealed class PageActions(RequestUser user, KeyVault vault, IdentityLimite
             : new PageOutcome(StatusCodes.Status429TooManyRequests, null);
     }
 
-    public async Task<PageOutcome> StepUpAsync(HttpContext http, Func<Task<IResult>> handler)
+    public Task<PageOutcome> StepUpAsync(HttpContext http, Func<Task<IResult>> handler) =>
+        GuardedAsync(http, handler, () => Task.FromResult(RecentPassphraseFilter.Refusal(user, vault)));
+
+    /// <summary>Behind <see cref="OwnerStepUpFilter"/>: the passphrase, or a fresh passkey on a phone-keyed account.</summary>
+    public Task<PageOutcome> OwnerStepUpAsync(HttpContext http, Func<Task<IResult>> handler) =>
+        GuardedAsync(http, handler, () => OwnerStepUpFilter.RefusalAsync(user, vault, phoneKeyed, time));
+
+    private async Task<PageOutcome> GuardedAsync(HttpContext http, Func<Task<IResult>> handler, Func<Task<IResult?>> stepUp)
     {
         var refusedByStepUp = false;
         var outcome = await PostAsync(
             http,
-            () =>
+            async () =>
             {
-                if (RecentPassphraseFilter.Refusal(user, vault) is not { } refusal)
+                if (await stepUp() is not { } refusal)
                 {
-                    return handler();
+                    return await handler();
                 }
 
                 refusedByStepUp = true;
-                return Task.FromResult(refusal);
+                return refusal;
             });
         return outcome with { StepUpRequired = refusedByStepUp && outcome.Status == StatusCodes.Status403Forbidden };
     }

@@ -16,4 +16,7 @@ public interface IWebhookKeySource
 
     /// <summary>The group wraps for <paramref name="credential"/>; null when there are no current keys for the groups.</summary>
     List<KeyWrap>? Wraps(ApiCredential credential, User user, IReadOnlyList<TypeGroup> groups);
+
+    /// <summary>Gets whether the hook is made with no keys, paused until the account's phone approves it.</summary>
+    bool AwaitsPhone => false;
 }

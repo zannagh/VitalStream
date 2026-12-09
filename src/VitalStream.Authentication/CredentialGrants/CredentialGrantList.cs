@@ -54,6 +54,7 @@ public sealed class CredentialGrantList(BoundContextFactory contexts, Credential
         CredentialPause.Move => "move",
         CredentialPause.KeyChange => "key-change",
         CredentialPause.EndedByPhone => "ended-by-phone",
+        CredentialPause.New => "new",
         _ => null,
     };
 }

@@ -26,6 +26,10 @@ public static class UnlockEndpoints
     public static RouteHandlerBuilder RequireRecentPassphrase(this RouteHandlerBuilder endpoint) =>
         endpoint.AddEndpointFilter(new RecentPassphraseFilter());
 
+    /// <summary>Puts an endpoint behind the owner's step-up (see <see cref="OwnerStepUpFilter"/>).</summary>
+    public static RouteHandlerBuilder RequireOwnerStepUp(this RouteHandlerBuilder endpoint) =>
+        endpoint.AddEndpointFilter(new OwnerStepUpFilter());
+
     internal static IResult Lock(RequestUser user, KeyVault vault)
     {
         if (user.SessionId is not { } sessionId)
