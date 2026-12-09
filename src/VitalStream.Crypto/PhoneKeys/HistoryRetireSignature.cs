@@ -8,32 +8,41 @@ namespace VitalStream.Crypto.PhoneKeys;
 
 /// <summary>
 /// The pinned phone's word that it uploaded a group's history again under the group's current epoch: an Ed25519
-/// signature with its upload key over <c>canon("VS1", "history-retire", 2, account, group, group_epoch, atMs)</c> (vector
-/// <c>vs1/history-retire.json</c>). The server then retires that group's rows under older epochs.
+/// signature with its upload key over <c>canon("VS1", "history-retire", 2, account, retirement, group, group_epoch,
+/// key_epoch, count, high_water_seq, atMs)</c> (vector <c>vs1/history-retire.json</c>). It binds exactly what the phone
+/// saw: how many samples are left under older epochs and the group's newest change number. The server retires them only
+/// while both still hold, and takes each retirement id once.
 /// </summary>
 public static class HistoryRetireSignature
 {
     /// <summary>How far the signing time may be from the server's clock.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
 
-    public static byte[] Message(Guid userId, string group, long groupEpoch, long atMs) =>
-        new CanonicalWriter()
+    public static byte[] Message(Guid userId, HistoryRetirementTerms terms)
+    {
+        ArgumentNullException.ThrowIfNull(terms);
+        return new CanonicalWriter()
             .Add(Vs1Suite.Name)
             .Add(Vs1Suite.HistoryRetireLabel)
             .Add(PhoneManifest.Version)
             .Add(userId)
-            .AddAscii(group)
-            .Add(groupEpoch)
-            .Add(atMs)
+            .Add(terms.RetirementId)
+            .AddAscii(terms.Group)
+            .Add(terms.GroupEpoch)
+            .Add(terms.KeyEpoch)
+            .Add(terms.Count)
+            .Add(terms.HighWaterSeq)
+            .Add(terms.AtMs)
             .ToArray();
+    }
 
-    /// <summary>Whether <paramref name="signature"/> is the upload key's over this retirement, signed within <see cref="Window"/> of now.</summary>
-    public static bool IsValid(byte[] uploadPublicKey, Guid userId, string group, long groupEpoch, long atMs, byte[]? signature, DateTimeOffset now)
+    /// <summary>Whether <paramref name="signature"/> is the upload key's over these terms, signed within <see cref="Window"/> of now.</summary>
+    public static bool IsValid(byte[] uploadPublicKey, Guid userId, HistoryRetirementTerms terms, byte[]? signature, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(uploadPublicKey);
-        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(terms);
         return signature is { Length: 64 }
-            && Math.Abs(now.ToUnixTimeMilliseconds() - atMs) <= (long)Window.TotalMilliseconds
-            && SigningKeys.Verify(uploadPublicKey, Message(userId, group, groupEpoch, atMs), signature);
+            && Math.Abs(now.ToUnixTimeMilliseconds() - terms.AtMs) <= (long)Window.TotalMilliseconds
+            && SigningKeys.Verify(uploadPublicKey, Message(userId, terms), signature);
     }
 }

@@ -3,8 +3,11 @@
 
 namespace VitalStream.Authentication.Uploads;
 
-/// <summary>A group of a phone-keyed account: its current epoch, and its live samples still under older epochs.</summary>
-public sealed record HistoryGroup(string Group, long GroupEpoch, int OlderSamples)
+/// <summary>
+/// A group of a phone-keyed account: its current epoch, its live samples still under older epochs, and its newest change
+/// number, which a retirement signs.
+/// </summary>
+public sealed record HistoryGroup(string Group, long GroupEpoch, int OlderSamples, long HighWaterSeq)
 {
     public override string ToString() => nameof(HistoryGroup);
 }
