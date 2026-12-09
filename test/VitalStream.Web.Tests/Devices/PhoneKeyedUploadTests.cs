@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
@@ -28,7 +30,11 @@ public sealed class PhoneKeyedUploadTests
         var (good, goodKey) = SyntheticBatch.SealTo(moved.UserId, keyEpoch, "activity", groupEpoch, activity.PublicKey, [Guid.NewGuid(), Guid.NewGuid()]);
         using (goodKey)
         {
-            var stored = await UploadTests.UploadAsync(moved.Phone, good);
+            using var response = await UploadTests.PostAsync(moved.Phone, good);
+
+            // On a failure the server's own last lines say why; the status alone does not.
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {string.Join('\n', host.Logs.Text.Split('\n').TakeLast(40))}");
+            var stored = await response.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal(2, stored.GetProperty("accepted").GetInt32());
         }
 
