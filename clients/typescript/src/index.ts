@@ -4,6 +4,7 @@ export { FormatError } from "./crypto/bytes.js";
 export { WrongPrivateKeyError } from "./crypto/keyRing.js";
 export { SealedRecordOpener } from "./records/opener.js";
 export { ReceiverKey } from "./records/receiverKey.js";
+export { ClientSigningKey } from "./writes/signingKey.js";
 export type { OpenedRecord, RecordStatus, SealedGroupKey, SealedKeys, SealedRecord, SealedRecordKey } from "./records/types.js";
 export {
   MAX_AGE_SECONDS,
