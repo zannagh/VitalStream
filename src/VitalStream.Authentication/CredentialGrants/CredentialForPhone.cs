@@ -8,8 +8,8 @@ namespace VitalStream.Authentication.CredentialGrants;
 /// with the client tool), the groups a grant must cover (all of them for a webhook), and where it stands: <c>pausedFor</c>
 /// is <c>move</c>, <c>key-change</c> or <c>ended-by-phone</c> while it waits for a grant. <c>grant</c> is the signed grant
 /// stored for it, if any: the phone checks it against its own manifest before it lets a new grant read more or longer.
-/// <c>madeBy</c> names the management key that made a webhook (an agent, not the owner), and <c>madeByRevoked</c> says
-/// that key was revoked since: the phone says both before the owner approves.
+/// <c>madeBy</c> names the management key that made a webhook (an agent, not the owner); the phone says so before the
+/// owner approves. A webhook never approved whose management key was revoked or ran out is not listed.
 /// </summary>
 public sealed record CredentialForPhone(
     Guid Id,
@@ -23,8 +23,7 @@ public sealed record CredentialForPhone(
     DateTimeOffset? ApprovedAt,
     byte[]? Grant,
     DateTimeOffset ExpiresAt,
-    string? MadeBy = null,
-    bool MadeByRevoked = false)
+    string? MadeBy = null)
 {
     public override string ToString() => nameof(CredentialForPhone);
 }

@@ -55,7 +55,8 @@ public sealed class CredentialGrantIntake(BoundContextFactory contexts, Manifest
         var now = time.GetUtcNow();
         var credential = await context.ApiCredentials.SingleOrDefaultAsync(c => c.Id == upload.CredentialId, cancellationToken);
         var webhook = credential?.WebhookId is { } hookId ? await context.Webhooks.SingleOrDefaultAsync(h => h.Id == hookId, cancellationToken) : null;
-        var refused = head is null ? "no_manifest" : Refusal(credential, webhook, now);
+        var refused = head is null ? "no_manifest" : Refusal(credential, webhook, now)
+            ?? (await MakerEndedAsync(context, credential!, webhook, now, cancellationToken) ? "stopped" : null);
         if (refused is not null)
         {
             return BrowserGrantResult.Refused(refused);
@@ -108,6 +109,12 @@ public sealed class CredentialGrantIntake(BoundContextFactory contexts, Manifest
 
         return null;
     }
+
+    // A webhook an agent made and the phone never approved ends with the management key that made it.
+    private static async Task<bool> MakerEndedAsync(
+        VitalStreamDbContext context, ApiCredential credential, Webhook? webhook, DateTimeOffset now, CancellationToken cancellationToken) =>
+        webhook?.CreatedBy is { } maker && credential.PauseReason == CredentialPause.New
+        && !await context.ApiCredentials.AnyAsync(c => c.Id == maker && c.RevokedAt == null && c.ExpiresAt > now, cancellationToken);
 
     // A write grant carries no wraps: a write client is given no group key.
     private static bool WrapsMatch(CredentialGrant grant, CredentialGrantUpload upload) =>

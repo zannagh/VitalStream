@@ -100,6 +100,8 @@ public static class CredentialEndpoints
         RequestUser user,
         KeyVault vault,
         CredentialRevocation revocation,
+        PhoneKeyedAccount phoneKeyed,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
@@ -113,18 +115,28 @@ public static class CredentialEndpoints
             return Results.BadRequest();
         }
 
+        // On a phone-keyed account a leaked management key ends with every webhook it made, after the owner's step-up; a
+        // leak that needs the groups rotated, which takes the passphrase, is the phone's (409 phone_keys).
+        if (leaked && await phoneKeyed.IsAsync(cancellationToken))
+        {
+            return await OwnerStepUpFilter.RefusalAsync(user, vault, phoneKeyed, time) ?? Answer(await revocation.RevokeLeakedManagerAsync(userId, id, cancellationToken));
+        }
+
         if (leaked && !vault.HasRecentPassphrase(sessionId, userId))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        return await revocation.RevokeAsync(userId, sessionId, id, leaked, cancellationToken) switch
-        {
-            RevokeOutcome.Revoked => Results.NoContent(),
-            RevokeOutcome.NotFound => Results.NotFound(),
-            _ => Results.Conflict(),
-        };
+        return Answer(await revocation.RevokeAsync(userId, sessionId, id, leaked, cancellationToken));
     }
+
+    private static IResult Answer(RevokeOutcome outcome) => outcome switch
+    {
+        RevokeOutcome.Revoked => Results.NoContent(),
+        RevokeOutcome.NotFound => Results.NotFound(),
+        RevokeOutcome.PhoneKeys => PhoneKeysRefusal.Result(),
+        _ => Results.Conflict(),
+    };
 
     // Reading needs a public key to seal to. A key that only writes has nothing to seal, but on a phone-keyed account it
     // brings the signing key it signs each write with.
