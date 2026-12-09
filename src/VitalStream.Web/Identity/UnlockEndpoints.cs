@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Sessions;
@@ -43,9 +44,15 @@ public static class UnlockEndpoints
         IdentityLimiters limiters,
         PassphraseUnlock unlock,
         KdfQueue queue,
+        PhoneKeyedAccount phoneKeyed,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
+        if (await phoneKeyed.IsAsync(cancellationToken))
+        {
+            return PhoneKeysRefusal.Result();
+        }
+
         if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
             return Results.Unauthorized();

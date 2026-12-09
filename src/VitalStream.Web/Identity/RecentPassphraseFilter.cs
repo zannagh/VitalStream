@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 
@@ -29,8 +30,16 @@ public sealed class RecentPassphraseFilter : IEndpointFilter
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var services = context.HttpContext.RequestServices;
-        return Refusal(services.GetRequiredService<RequestUser>(), services.GetRequiredService<KeyVault>()) is { } refusal
-            ? refusal
-            : await next(context);
+        var user = services.GetRequiredService<RequestUser>();
+        if (Refusal(user, services.GetRequiredService<KeyVault>()) is not { } refusal)
+        {
+            return await next(context);
+        }
+
+        // A signed-in account whose phone holds the keys has no passphrase: say so rather than ask for one.
+        return user.UserId is not null && services.GetService<PhoneKeyedAccount>() is { } phoneKeyed
+            && await phoneKeyed.IsAsync(context.HttpContext.RequestAborted)
+            ? PhoneKeysRefusal.Result()
+            : refusal;
     }
 }

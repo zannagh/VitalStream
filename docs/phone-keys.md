@@ -550,6 +550,25 @@ itself (a marker written after the handoff), it also deletes RK's file, the iden
 Secure Enclave key, so a phone passed on with its passcode reads no history. Without that marker (unpaired on the web,
 say) the keys stay and only the slot is archived. Every device asks the owner to confirm such a change 3.
 
+**The web after the move** (D43). The server holds no passphrase and no key of a phone-keyed account: the move deletes
+every wrap. So everything that needs them answers `409 {"reason":"phone_keys"}` instead of asking for a passphrase:
+`POST /account/unlock`, and every action behind the passphrase step-up (changing the passphrase, replacing keys,
+location and device data, the export, creating webhooks and management keys, linking an Apple account). Their pages
+(Unlock, Replace keys, Use the recovery code, Export, Location and device data) say the keys are on the phone. The
+web keeps status, devices, notices, deliveries, requests, passkeys and deleting the account; marking a notice read and
+cancelling a reset or a deletion, which ask for an unlocked session on other accounts, ask for a passkey sign-in at most
+ten minutes old instead. Data is read only through a browser the phone approved. The server's own last manifest is kept
+14 days after the move (`SupersededManifest`), then deleted by the hourly purge; the wraps already went at the move, so a
+way back within those 14 days is only the backup restore (`docs/restore.md`). Still open: an export for a phone-keyed
+account (the recovery kit would open it), and re-syncing the history under the new keys, which needs sync with keys on
+the phone.
+
+**After a handoff, an unpairing deletes the old phone's keys.** Once the old phone handed its key to a new phone (the
+marker), any "unpaired" answer the app sees deletes its keys, also if the move then failed (the new phone never sent its
+change, or the server refused it) and the phone was unpaired for another reason, on the web say. Then no phone holds the
+keys, and the recovery kit is the backstop: a recovery to any phone, or the new phone finishing the move with the kit's
+proof while the handoff lasts.
+
 **Passkeys.** The Security page's "Passkeys" lists the account's working passkeys (`GET /account/passkeys`: when each was
 added and the start of its credential id). Adding one (`POST /account/passkeys/start`, then `POST /account/passkeys`; its
 ceremony is of its own kind, so it never creates an account and a sign-up ceremony never adds a passkey) and removing one

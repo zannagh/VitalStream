@@ -8,6 +8,7 @@
 <PageTitle>Location and device data · VitalStream</PageTitle>
 
 <h1>Location and device data</h1>
+<PhoneKeyedGate>
 <Alert Text="@error" />
 <StepUpPrompt Needed="stepUpNeeded" Next="security-context" />
 <Alert Text="@(Done switch { "on" => "Location and device data is on.", "off" => "Location and device data is off. This server refuses new uploads of it.", "deleted" => "The stored location points and device events were deleted.", _ => null })" Success="true" />
@@ -47,6 +48,8 @@ else
 }
 
 <p><a href="/context">See the points and events by day</a></p>
+
+</PhoneKeyedGate>
 
 @code {
     private ContextDataState? state;
