@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Wraps;
@@ -16,16 +17,19 @@ namespace VitalStream.Authentication.Credentials;
 /// Makes an API reader for an account whose phone holds the keys (docs/phone-keys.md): the id, secret and verifier as
 /// <see cref="CredentialIssuer"/> makes them, but no wraps, since the server holds no key. It starts paused as
 /// <see cref="CredentialPause.New"/> and reads nothing until the phone approves it with a credential grant, comparing the
-/// receiver key's eight words. Only a reader with a receiver key may be made this way: a write client needs a signing
-/// key, and a management key the phone's approval of its own kind.
+/// receiver key's eight words. A reader with a receiver key, or a write client of whole groups with its Ed25519 signing key
+/// (kept in <see cref="ApiCredential.PublicKey"/>; the phone approves it with a write grant), may be made this way; a
+/// management key needs the phone's approval of its own kind.
 /// </summary>
-public sealed class PhoneCredentialIssuer(BoundContextFactory contexts, CredentialIntegrity integrity, CredentialGuard guard, TimeProvider time)
+public sealed class PhoneCredentialIssuer(
+    BoundContextFactory contexts, CredentialIntegrity integrity, CredentialGuard guard, WriteGrants grants, TimeProvider time)
 {
     public async Task<(CreateOutcome Outcome, IssuedCredential? Issued)> CreateAsync(
         Guid userId, string name, string[] scopes, byte[] publicKey, int lifetimeDays, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(scopes);
-        if (!CredentialScopes.IsReapprovable(scopes, publicKey) || CredentialScopes.HookGroups(scopes).Count > 0)
+        var reader = CredentialScopes.IsReapprovable(scopes, publicKey) && CredentialScopes.HookGroups(scopes).Count == 0;
+        if (!reader && !CredentialScopes.IsPhoneWriter(scopes, publicKey))
         {
             return (CreateOutcome.NotForPhone, null);
         }
@@ -71,6 +75,12 @@ public sealed class PhoneCredentialIssuer(BoundContextFactory contexts, Credenti
             if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id, cancellationToken))
             {
                 return true;
+            }
+
+            // Recorded outside Postgres before the commit, as for any credential that may write.
+            if (CredentialScopes.WritableTypes(credential.Scopes).Count > 0)
+            {
+                grants.Grant(credential.Id, credential.UserId);
             }
 
             var row = CredentialIssuer.Copy(credential);

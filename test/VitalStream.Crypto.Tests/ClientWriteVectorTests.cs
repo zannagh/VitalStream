@@ -46,6 +46,18 @@ public sealed class ClientWriteVectorTests
         Assert.False(ClientWriteSignature.IsValid(Vectors.Hex("client_public_key"), Message(entry), SignedAt(entry), entry.Hex("signature"), At(entry)));
     }
 
+    [Theory]
+    [MemberData(nameof(Entries), "not_signable")]
+    public void ANonFiniteValue_IsNeverSigned(string name)
+    {
+        var entry = Entry("not_signable", name);
+        var value = double.Parse(entry.Text("value"), CultureInfo.InvariantCulture);
+        var write = new ClientWrite(Guid.NewGuid(), Guid.NewGuid(), "k", "HKQuantityTypeIdentifierBodyMass", 1, 1, value, "kg", null, 1);
+
+        Assert.False(double.IsFinite(value));
+        Assert.Throws<ArgumentException>(() => ClientWriteSignature.CreateMessage(write));
+    }
+
     [Fact]
     public void ASignatureOutsideTheWindow_IsRefused()
     {

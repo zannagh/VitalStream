@@ -384,8 +384,19 @@ and the phone checks every write against it:
 - **Who checks.** The server at intake, within five minutes of its clock. The phone, before it applies a write: the grant
   is its own, listed in its manifest, of access `"write"`, covers the write's group and has not expired; the signature
   verifies with the grant's key over the write as the phone decrypted it; the idempotency key was not applied before.
-- **Still to come:** the server's intake of signed writes and of write grants (12d), the phone's approval and check (12e),
-  and signing in the client libraries (12f). **Residual:** the server still sees a write's value while it seals it to the
+- **Never signed:** a NaN or infinite value. Clients refuse to sign one (its bits could carry any NaN payload), and the
+  server's write rules refuse it at intake.
+- **Making and approving a write client** (PR 12d). On a phone-keyed account, `POST /account/credentials` takes a write
+  client of whole groups (`writes` naming groups only, no reads, no `readsOwnWrites`) with `signingKey`, its Ed25519
+  public key (base64). It is made like a reader there (no wraps, paused as new, `awaitsPhone`), its signing key kept in
+  the credential's public key. A single restricted type, reads or `writes:read` answer `409 phone_keys`; a `signingKey`
+  on any other account is a bad request. The phone's list names it `writer` with its signing key; the phone approves it
+  with a write grant of exactly its groups and no wraps (`wraps` otherwise). A write grant for any other credential, or
+  a read grant for a writer, is refused (`access`), and reading never serves a write grant.
+- **Until the intake checks signatures, no write is queued** on a phone-keyed account: `POST /api/v1/writes` and
+  deletions answer 403.
+- **Still to come:** the intake of signed writes and handing the signature and grant to the phone (12e), the phone's
+  approval and check (12f), and signing in the client libraries (12g). **Residual:** the server still sees a write's value while it seals it to the
   phone; a client that sealed it to the phone itself would need the phone's key, vouched for by the manifest.
 
 **While paused.** A reader reads nothing (no group in force). A webhook sends nothing and keeps its cursor, so what is
