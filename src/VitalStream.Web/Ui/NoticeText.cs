@@ -24,6 +24,7 @@ public static class NoticeText
         [NoticeKind.DeviceSecretReused] = "A phone used a replaced secret. A copy of it may be in other hands.",
         [NoticeKind.DeviceSecretConflict] = "A phone proposed a second new secret. The request was refused.",
         [NoticeKind.DeviceConfirmed] = "A phone was confirmed again after a reset.",
+        [NoticeKind.HistoryResealed] = "Your phone sent a data group's history again under its keys. Nothing of that group is left under the keys from before the move.",
         [NoticeKind.HistoryRetired] = "Your phone sent a data group's history again under its keys. Records from before the move that it no longer had were deleted. Bring them back for 7 days under Security, Retired history.",
         [NoticeKind.DeletesPending] = "A phone wants to delete more samples than its daily limit. They wait for your decision.",
         [NoticeKind.ManyDeletes] = "A phone deleted many samples today.",
