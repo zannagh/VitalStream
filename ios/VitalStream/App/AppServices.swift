@@ -12,6 +12,8 @@ final class AppServices {
     let pairing: PairingStore
     let coordinator: SyncCoordinator
     let background: BackgroundSync
+    /// Background wakes (Health updates, background tasks, unlocks) and their log.
+    let wakes: SyncWakes
     let consent: SyncConsent
     let writes: WriteQueue
     let lock: AppLock
@@ -108,7 +110,11 @@ final class AppServices {
         coordinator = SyncCoordinator(
             engine: engine, owner: owner, notifier: notifier, defaults: .standard,
             isEnabled: { consent.isGiven })
-        background = BackgroundSync(coordinator: coordinator, scheduler: SystemBackgroundScheduler())
+        let wakes = SyncWakes(
+            coordinator: coordinator, log: WakeLog(defaults: .standard),
+            protectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable }, holdTime: BackgroundTimeHold.hold)
+        self.wakes = wakes
+        background = BackgroundSync(coordinator: coordinator, wakes: wakes, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)
         // A sync that waited for Wi-Fi or power goes on when either arrives.
         conditions.whenImproved { Task { @MainActor in await AppServices.shared.coordinator.sync() } }
@@ -159,18 +165,30 @@ final class AppServices {
         coordinator.loadSaved()
         context.apply()
         // Also without consent: an observer with nothing to do completes at once.
-        health.observe(coordinator)
+        health.observe(wakes)
         if consent.isGiven {
             background.scheduleAll()
+            // At every launch: the system may have dropped it (an update, a restore), and nothing else turns it on again.
+            Task { await enableBackgroundDelivery() }
         }
+        // A wake that found the iPhone locked syncs once it is unlocked.
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in await AppServices.shared.wakes.protectedDataBecameAvailable() }
+        }
+    }
+
+    private func enableBackgroundDelivery() async {
+        wakes.log.noteDelivery(refused: await health.enableBackgroundDelivery())
     }
 
     /// Asks again for read access, for types that came with an update and were never asked for (the system sheet lists
     /// only those), then observes them too and syncs. Types already answered are not asked again.
     func allowNewTypes() async throws {
         try await requestReadAccess()
-        health.observe(coordinator)
-        await health.enableBackgroundDelivery()
+        health.observe(wakes)
+        await enableBackgroundDelivery()
         await coordinator.sync()
     }
 
@@ -178,8 +196,8 @@ final class AppServices {
     func startSyncing() async throws {
         try await requestReadAccess()
         consent.give()
-        health.observe(coordinator)
-        await health.enableBackgroundDelivery()
+        health.observe(wakes)
+        await enableBackgroundDelivery()
         background.scheduleAll()
         await coordinator.sync()
     }
