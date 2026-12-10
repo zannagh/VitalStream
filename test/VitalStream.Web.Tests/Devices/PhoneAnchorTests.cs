@@ -61,15 +61,15 @@ public sealed class PhoneAnchorTests : IDisposable
     }
 
     [Fact]
-    public void GenesisAfterAReset_NeedsAnOptInRecordedAfterIt()
+    public void ResetOfAnAccountThatNeverUsedItsOptIn_KeepsIt_SoTheGenesisCanStillCome()
     {
         var anchors = Open();
         var userId = Guid.NewGuid();
         Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
         Reset(anchors, userId);
-        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhone(userId, Head(1), null));
 
-        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
+        // The account still waits for its first phone (a used opt-in goes with a reset: see the tests below).
+        Assert.True(anchors.HoldsPhoneOptInWithoutManifest(userId));
         anchors.ProposePhone(userId, Head(1), null);
 
         Assert.False(anchors.HoldsNoManifest(userId));

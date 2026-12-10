@@ -48,9 +48,15 @@ public sealed class DeviceAuthenticator(
         for (var round = 0; round < MaxRounds; round++)
         {
             Device? device;
+            var ready = false;
             await using (var lookup = contexts.For(null))
             {
                 device = await lookup.Devices.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
+
+                // An account whose setup has not finished (or whose row says so) lets its devices do nothing but the setup,
+                // whatever the grant file says: it fails closed if the file lost the setup mark or a row was inserted.
+                ready = device is not null && await lookup.Users.IgnoreQueryFilters()
+                    .AnyAsync(u => u.Id == device.UserId && u.AccountState == AccountState.Ready, cancellationToken);
             }
 
             if (device is null)
@@ -81,7 +87,7 @@ public sealed class DeviceAuthenticator(
             var next = proposed is null ? null : tokens.Stored(device.Id, device.UserId, proposed);
             if (await StepAsync(device, hash, next, cancellationToken) is { } result)
             {
-                return result;
+                return result.Outcome == DeviceAuthOutcome.Accepted && !ready ? result with { SetupPhone = true } : result;
             }
         }
 

@@ -29,7 +29,9 @@ public sealed class PairingCodes(BoundContextFactory contexts, ManifestAnchors a
             .CountAsync(t => t.Purpose == TokenPurpose.Pairing && t.UsedAt == null && t.ExpiresAt > now, cancellationToken);
 
         // The phone pins the identity key handed out here: it must be the anchored one, not one planted in the database.
-        if (identity is null || live >= DevicePolicy.MaxLivePairingCodes || anchors.IsLost || !anchors.VouchesFor(user))
+        // An account still in setup pairs its first phone with a setup code only, never with a pairing code.
+        if (identity is null || user.AccountState != AccountState.Ready || live >= DevicePolicy.MaxLivePairingCodes
+            || anchors.IsLost || !anchors.VouchesFor(user))
         {
             return null;
         }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
 using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
@@ -65,6 +66,43 @@ public sealed class OptInAnchorTests : IDisposable
         Assert.False(Open().HoldsPhoneOptInWithoutManifest(Guid.NewGuid()));
     }
 
+    [Fact]
+    public void ResetCarriedOut_KeepsAnOptInNeverUsed_AndTheAccountStillTakesNoServerManifest()
+    {
+        var anchors = Open();
+        var userId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(anchors.RecordPhoneOptIn(userId, now));
+        anchors.IntendResetRequest(userId, now - TimeSpan.FromHours(72));
+        anchors.ConfirmResetRequest(userId, now - TimeSpan.FromHours(72));
+        anchors.BeginReset(userId);
+        anchors.FinishReset(userId, now);
+
+        var restarted = Open();
+        Assert.True(restarted.HoldsPhoneOptInWithoutManifest(userId));
+        Assert.Null(restarted.Check(userId, Signed(userId, 1)));
+        Assert.Throws<InvalidOperationException>(() => restarted.Propose(userId, Signed(userId, 1)));
+    }
+
+    [Fact]
+    public void AfterAResetRecordedHere_AManifestFoundInTheRowIsNotAdopted()
+    {
+        var anchors = Open();
+        var userId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(anchors.RecordPhoneOptIn(userId, now));
+        anchors.ProposePhone(userId, Head(1), null);
+        anchors.ConfirmPhone(userId, Head(1));
+        anchors.IntendResetRequest(userId, now - TimeSpan.FromHours(72));
+        anchors.ConfirmResetRequest(userId, now - TimeSpan.FromHours(72));
+        anchors.BeginReset(userId);
+        anchors.FinishReset(userId, now);
+
+        // The used opt-in went with the reset (a new genesis needs a new one), but a planted server manifest is not taken.
+        Assert.False(anchors.HoldsPhoneOptInWithoutManifest(userId));
+        Assert.Null(anchors.Check(userId, Signed(userId, 1)));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(directory))
@@ -72,6 +110,9 @@ public sealed class OptInAnchorTests : IDisposable
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    private static PhoneAnchor Head(long counter) =>
+        new(counter, SHA256.HashData(BitConverter.GetBytes(counter)), SHA256.HashData(BitConverter.GetBytes(counter + 1000)));
 
     private ManifestAnchors Open()
     {

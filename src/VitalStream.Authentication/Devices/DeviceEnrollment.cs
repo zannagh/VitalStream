@@ -95,9 +95,10 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
             return EnrollmentResult.Refused;
         }
 
-        // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database.
+        // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database, and
+        // never into an account still in setup: its first phone enrols with a setup code, and nothing may take its place.
         var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
-        if (user.IdentityPublicKey is null || anchors.IsLost || !anchors.VouchesFor(user))
+        if (user.IdentityPublicKey is null || user.AccountState != AccountState.Ready || anchors.IsLost || !anchors.VouchesFor(user))
         {
             return EnrollmentResult.Refused;
         }

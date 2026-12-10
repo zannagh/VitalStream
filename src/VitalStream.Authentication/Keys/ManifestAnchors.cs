@@ -121,6 +121,12 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
                 return null;
             }
 
+            // A reset recorded here means the anchor knew the account; a manifest found in its row since was never proposed.
+            if (held is { Committed: null, Pending.Count: 0, KeysGoneAtCounter: not null })
+            {
+                return null;
+            }
+
             if (!Load().TryGetValue(userId, out var entry) || entry is { Committed: null, Pending.Count: 0 })
             {
                 // Nothing anchored yet (an entry may hold only a deletion request): the stored manifest is adopted once.
@@ -224,7 +230,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
     }
 
     // An account that opted in to phone keys never takes a server manifest: not proposed, and not adopted from the
-    // database either, so a database writer cannot plant server keys for it. Only a reset carried out clears the opt-in.
+    // database either, so a database writer cannot plant server keys for it. Only a reset carried out clears it, and only once it was used.
     private static bool OptedIn(AnchorEntry? entry) => entry?.PhoneOptInAt is not null;
 
     private static bool Same(ManifestAnchor? a, ManifestAnchor b) =>
