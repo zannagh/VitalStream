@@ -1,14 +1,14 @@
 import Foundation
 
-/// Forwards the Apple button's tap.
+/// The target of the Apple button's touch event; it calls whatever action the SwiftUI view currently has.
 final class AppleButtonCoordinator: NSObject {
-    var action: () -> Void
+    var onTap: () -> Void
 
-    init(action: @escaping () -> Void) {
-        self.action = action
+    init(onTap: @escaping () -> Void) {
+        self.onTap = onTap
     }
 
-    @objc func tapped() {
-        action()
+    @objc func buttonTapped() {
+        onTap()
     }
 }

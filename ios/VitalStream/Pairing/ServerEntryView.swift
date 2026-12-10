@@ -1,14 +1,14 @@
 import SwiftUI
 import VitalStreamKit
 
-/// The start: scan the pairing QR code, or type the server's address.
+/// The first screen: scan the pairing code from the server's web page, type the server's address, or try the demo.
 struct ServerEntryView: View {
     @Environment(PairingStore.self) private var pairing
-    /// Opens the demo, which runs on made-up data.
+    /// Opens the demo on made-up data.
     let onDemo: () -> Void
 
     @State private var address = ""
-    @State private var isScanning = false
+    @State private var showsScanner = false
 
     var body: some View {
         Form {
@@ -18,40 +18,48 @@ struct ServerEntryView: View {
                     symbol: "server.rack", title: "Connect to your server",
                     message: "VitalStream sends your health data, encrypted, to a server you run.")
             }
-            Section {
-                Button("Scan pairing QR code", systemImage: "qrcode.viewfinder") {
-                    isScanning = true
-                }
-            } footer: {
-                Text("On your server's web page, open Phones and show a pairing code.")
-            }
-            Section {
-                TextField("https://health.example.org", text: $address)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { pairing.enterServer(address) }
-                Button("Continue") {
-                    pairing.enterServer(address)
-                }
-                .disabled(address.isEmpty)
-            } header: {
-                Text("Without a camera")
-            } footer: {
-                Text("The address of your own VitalStream server. You then sign in and enter your passphrase.")
-            }
+            scanSection
+            typedSection
             Section {
                 Button("Try the demo", systemImage: "play.circle", action: onDemo)
             } footer: {
                 Text("Explore the app with made-up data. No server or Health access is used.")
             }
         }
-        .sheet(isPresented: $isScanning) {
+        .sheet(isPresented: $showsScanner) {
             ScannerSheet { code in
-                isScanning = false
+                showsScanner = false
                 pairing.scanned(code)
             }
         }
+    }
+
+    private var scanSection: some View {
+        Section {
+            Button("Scan pairing QR code", systemImage: "qrcode.viewfinder") { showsScanner = true }
+        } footer: {
+            Text("On your server's web page, open Phones and show a pairing code.")
+        }
+    }
+
+    private var typedSection: some View {
+        Section {
+            TextField("https://health.example.org", text: $address)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit(submit)
+            Button("Continue", action: submit)
+                .disabled(address.isEmpty)
+        } header: {
+            Text("Without a camera")
+        } footer: {
+            Text("The address of your own VitalStream server. You then sign in and enter your passphrase.")
+        }
+    }
+
+    private func submit() {
+        pairing.enterServer(address)
     }
 }
