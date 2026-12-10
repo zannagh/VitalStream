@@ -1,7 +1,7 @@
-/// Asks the system for an Apple identity token that carries `nonce` exactly as given (the server compares it as it
-/// is). The real one shows Apple's sheet; tests use a stub.
+/// Gets an Apple identity token for a nonce the server handed out. The app's version shows Apple's sheet; tests stub it.
 @MainActor
 public protocol AppleAuthorizing: AnyObject, Sendable {
-    /// The identity token (a JWT), or `LoginError.cancelled` when the person closed the sheet.
+    /// A JWT whose nonce is exactly `nonce` (the server compares it unchanged). Throws `LoginError.cancelled` when the
+    /// person closes the sheet.
     func identityToken(nonce: String) async throws -> String
 }

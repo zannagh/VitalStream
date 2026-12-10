@@ -11,6 +11,8 @@ final class StubURLProtocol: URLProtocol {
     private struct Host {
         var handler: Handler?
         var seen: [URLRequest] = []
+        /// Answered on a queue of its own, so a handler that holds its answer blocks no other test.
+        var offThread = false
     }
 
     private static let hosts = Locked<[String: Host]>([:])
@@ -27,6 +29,11 @@ final class StubURLProtocol: URLProtocol {
     /// Answers `host` with `handler` too, for a redirect's target.
     static func answer(host: String, with handler: @escaping Handler) {
         hosts.withLock { $0[host, default: Host()].handler = handler }
+    }
+
+    /// Answers `base`'s host on a queue of its own from now on: for handlers that wait.
+    static func answerOffThread(_ base: URL) {
+        hosts.withLock { $0[base.host() ?? "", default: Host()].offThread = true }
     }
 
     static func recorded(host: String) -> [URLRequest] {
@@ -47,11 +54,23 @@ final class StubURLProtocol: URLProtocol {
             return
         }
         let name = url.host() ?? ""
-        let handler = Self.hosts.withLock { hosts -> Handler? in
+        let (handler, offThread) = Self.hosts.withLock { hosts -> (Handler?, Bool) in
             hosts[name, default: Host()].seen.append(request)
-            return hosts[name]?.handler
+            return (hosts[name]?.handler, hosts[name]?.offThread ?? false)
         }
-        let (status, headers, body) = handler?(request) ?? (404, [:], Data())
+        guard offThread else {
+            deliver(url, handler?(request) ?? (404, [:], Data()))
+            return
+        }
+        let request = request
+        nonisolated(unsafe) let loader = self
+        DispatchQueue.global().async {
+            loader.deliver(url, handler?(request) ?? (404, [:], Data()))
+        }
+    }
+
+    private func deliver(_ url: URL, _ answer: (Int, [String: String], Data)) {
+        let (status, headers, body) = answer
         guard let answer = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return

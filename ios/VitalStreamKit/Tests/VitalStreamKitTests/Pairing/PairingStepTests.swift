@@ -38,6 +38,29 @@ struct PairingStepTests {
         #expect(StubURLProtocol.recorded(for: base).compactMap { $0.url?.path() }.last == "/auth/logout")
     }
 
+    @Test func aRecoveryDeviceAddedAfterTheCancelIsNotKeptOnThePhone() async throws {
+        let (entered, release) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        server.hold.withLock { $0 = ("/account/recovery-device", entered, release) }
+        StubURLProtocol.answerOffThread(base)
+        store.enterServer(base.absoluteString)
+        store.confirmServer()
+        await store.signInWithPasskey()
+        let adding = Task { await store.becomeRecoveryDevice() }
+        // The server's handler now holds the answer.
+        await withCheckedContinuation { reached in
+            DispatchQueue.global().async {
+                entered.wait()
+                reached.resume()
+            }
+        }
+        await store.cancel()
+        release.signal()
+        await adding.value
+        #expect(store.state == .enterServer)
+        #expect(try credentials.read(.pairing) == nil)
+        #expect(try credentials.read(.deviceSecret) == nil)
+    }
+
     @Test func eachEnrollmentFailureSaysWhatToDo() {
         let cases: [(EnrollmentError, Bool, Bool)] = [
             (.codeRefused, true, false), (.tooManyDevices, true, false), (.storage, false, false),
