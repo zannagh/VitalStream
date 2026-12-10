@@ -1,16 +1,18 @@
 import SwiftUI
 
-/// The App Lock switch, on the settings screen.
+/// The App Lock switch in Settings.
 struct AppLockSection: View {
     let lock: AppLock
 
+    private var isOn: Binding<Bool> {
+        Binding(get: { lock.isArmed }, set: { on in Task { await lock.setEnabled(on) } })
+    }
+
     var body: some View {
         Section {
-            Toggle("App Lock", isOn: Binding(
-                get: { lock.isArmed },
-                set: { on in Task { await lock.setEnabled(on) } }))
-                .disabled(lock.isChecking)
-            if let failure = lock.failure, !lock.isLocked {
+            Toggle("App Lock", isOn: isOn).disabled(lock.isChecking)
+            // While locked, the cover says it.
+            if !lock.isLocked, let failure = lock.failure {
                 Text(failure).font(.footnote).foregroundStyle(.red)
             }
         } footer: {

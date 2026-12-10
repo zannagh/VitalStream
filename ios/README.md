@@ -186,18 +186,6 @@ waits in App Store Connect until the question is answered again and never reache
 The app icon is `VitalStream/Assets.xcassets/AppIcon.appiconset` (one 1024x1024 PNG); redraw it from the repository
 root with `swift ios/scripts/make-icon.swift`.
 
-## Adapted from our existing iOS app
-
-The project layout (a hand-written project with synchronized folders), its build settings, the shared scheme, the
-`Info.plist` and entitlements structure, the privacy manifest, the build script, and the networking pieces in the kit
-(`APIClient`, `SameOriginRedirects`, the authorizers, `ServerURL`, the test URL stub) are adapted from our existing iOS
-app, renamed and trimmed to what VitalStream needs. So are the Keychain store with its add-then-swap replacement, the
-credential store protocol and its in-memory test double, the device description, base64url, the pairing state machine
-(from its sign-in state machine, with device linking replaced by pairing), and the Sign in with Apple error handling.
-In the app: the system Apple authorizer, the Apple button and the server address entry. For sync: the app delegate
-(there for background relaunches), the connectivity monitor, the status model with its summary and pill (its upload
-queues became batches), the server reachability check (against `/alive`) and the two TestFlight scripts.
-
 ## What later steps add
 
 - **I4 write queue:** expiry, replay, payload-field and tier checks on top of `WriteItemSignature`, on-device
