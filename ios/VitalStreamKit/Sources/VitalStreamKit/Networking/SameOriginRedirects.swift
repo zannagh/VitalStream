@@ -1,64 +1,52 @@
 import Foundation
 
-/// Follows a redirect only to the same scheme, host and port, and only to a path under the base URL's path. Anything
-/// else (another host, HTTPS to HTTP, another app on the same host) is refused, so a credential never travels anywhere
-/// but the server it was meant for; the client then sees the redirect as an error status.
+/// The per-request delegate that decides redirects. One is followed only when it keeps the scheme, host and port of the
+/// base URL and stays at or under its path, so a credential is never sent anywhere else; a refused redirect reaches the
+/// client as its 3xx status. It also reports each part of a request body that went out.
 public final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     private let base: URL
-
     private let onSent: @Sendable () -> Void
 
-    /// `onSent` is called each time a part of the request body went out.
     public init(base: URL, onSent: @escaping @Sendable () -> Void = {}) {
         self.base = base
         self.onSent = onSent
     }
 
     public func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        didSendBodyData bytesSent: Int64,
-        totalBytesSent: Int64,
+        _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
         totalBytesExpectedToSend: Int64
     ) {
         onSent()
     }
 
     public func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         completionHandler(Self.allows(from: base, to: request.url) ? request : nil)
     }
 
-    /// Whether `target` has the scheme, host and port of `base` and a path at or below `base`'s path (after resolving
-    /// `.` and `..` segments).
+    /// Whether a redirect from under `base` to `target` may be followed.
     public static func allows(from base: URL?, to target: URL?) -> Bool {
-        guard let base, let target else {
+        guard let base, let target, origin(of: base) == origin(of: target) else {
             return false
         }
-        guard base.scheme?.lowercased() == target.scheme?.lowercased(),
-              base.host()?.lowercased() == target.host()?.lowercased(),
-              base.port == target.port
-        else {
+        // A server may decode %2e and %2f after this check and climb out of the base path, so they are never allowed.
+        let raw = target.path(percentEncoded: true).lowercased()
+        if raw.contains("%2e") || raw.contains("%2f") {
             return false
         }
-        // Encoded dots and slashes could climb out of the base path after a server decodes them: refuse them outright.
-        let encoded = target.path(percentEncoded: true).lowercased()
-        guard !encoded.contains("%2e"), !encoded.contains("%2f") else {
-            return false
-        }
-        return isUnder(target.standardized.path(), base: base.standardized.path())
+        let root = segments(of: base)
+        let path = segments(of: target)
+        return path.count >= root.count && Array(path.prefix(root.count)) == root
     }
 
-    private static func isUnder(_ path: String, base: String) -> Bool {
-        var root = base
-        while root.hasSuffix("/") {
-            root.removeLast()
-        }
-        return root.isEmpty || path == root || path.hasPrefix(root + "/")
+    private static func origin(of url: URL) -> [String?] {
+        [url.scheme?.lowercased(), url.host()?.lowercased(), url.port.map(String.init)]
+    }
+
+    // The path's segments after `.` and `..` are resolved, without empty ones.
+    private static func segments(of url: URL) -> [String] {
+        url.standardized.path().split(separator: "/").map(String.init)
     }
 }

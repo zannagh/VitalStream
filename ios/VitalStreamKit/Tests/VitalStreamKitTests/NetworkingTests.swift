@@ -8,6 +8,8 @@ struct NetworkingTests {
         ("https://health.example", "https://health.example"),
         ("  health.example/ ", "https://health.example"),
         ("HTTPS://Health.Example:8443/vs/", "https://health.example:8443/vs"),
+        ("health.example//", "https://health.example"),
+        ("health.example:8443/a/b", "https://health.example:8443/a/b"),
     ])
     func normalisesServerAddresses(input: String, expected: String) {
         #expect(ServerURL.parse(input)?.absoluteString == expected)
@@ -15,7 +17,8 @@ struct NetworkingTests {
 
     @Test(arguments: [
         "", "   ", "http://health.example", "ftp://health.example", "https://user:pw@health.example",
-        "https://health.example?x=1", "https://health.example#f", "https://", "two words",
+        "https://health.example?x=1", "https://health.example#f", "https://", "two words", "health.example/a b",
+        "https://health.example\tx",
     ])
     func refusesUnusableAddresses(input: String) {
         #expect(ServerURL.parse(input) == nil)
@@ -34,6 +37,10 @@ struct NetworkingTests {
         ("https://health.example/vs", "https://health.example/vs/%2e%2e/admin", false),
         ("https://health.example/vs", "https://health.example/vs/%2E%2E/admin", false),
         ("https://health.example/vs", "https://health.example/vs/a%2Fb", false),
+        ("https://health.example/vs/", "https://health.example/vs/x", true),
+        ("https://health.example/vs", "https://health.example", false),
+        ("https://HEALTH.example/vs", "HTTPS://health.EXAMPLE/vs/x", true),
+        ("https://health.example/vs", "https://health.example/vs/./x/../y", true),
     ])
     func followsOnlyTheSameOrigin(from: String, to: String, allowed: Bool) {
         #expect(SameOriginRedirects.allows(from: URL(string: from), to: URL(string: to)) == allowed)
@@ -112,9 +119,34 @@ struct NetworkingTests {
         let base = try #require(URL(string: "https://health.example"))
         #expect(APIClient.url(for: "/a?q=a%20b&x=1", on: base).query() == "q=a%20b&x=1")
         #expect(APIClient.url(for: "/a?x=%zz", on: base).query() == "x=%25zz")
-        #expect(APIClient.isPercentEncoded("a=%2F"))
-        #expect(!APIClient.isPercentEncoded("a=%2"))
-        #expect(!APIClient.isPercentEncoded("a b"))
+        #expect(QueryText.isEncoded("a=%2F"))
+        #expect(!QueryText.isEncoded("a=%2"))
+        #expect(!QueryText.isEncoded("a=%"))
+        #expect(!QueryText.isEncoded("a b"))
+        #expect(QueryText.isEncoded(""))
+    }
+
+    @Test(arguments: [
+        (200, nil, nil), (204, nil, nil), (299, nil, nil), (401, nil, APIError.unauthorized),
+        (429, nil, APIError.retryLater(after: nil)), (429, "30", APIError.retryLater(after: 30)),
+        (503, "5", APIError.retryLater(after: 5)), (503, nil, APIError.unvouched), (503, "soon", APIError.retryLater(after: nil)),
+        (404, nil, APIError.status(404)), (302, nil, APIError.status(302)),
+    ] as [(Int, String?, APIError?)])
+    func eachStatusMeansOneThing(status: Int, retryAfter: String?, expected: APIError?) throws {
+        let url = try #require(URL(string: "https://health.example"))
+        let answer = try #require(HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: nil, headerFields: retryAfter.map { ["Retry-After": $0] }))
+        #expect(APIStatus.error(for: answer) == expected)
+    }
+
+    @Test func aCallersHeaderWinsOverTheDefaults_AndJSONIsAsked() async throws {
+        let (session, base) = StubURLProtocol.session { _ in (204, [:], Data()) }
+        let client = APIClient(baseURL: base, session: session)
+        try await client.send("x", method: "POST", body: Data("{}".utf8), headers: ["content-type": "application/x-synthetic"])
+        let request = try #require(StubURLProtocol.recorded(for: base).first)
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-synthetic")
+        #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+        #expect(request.httpMethod == "POST")
     }
 
     /// A 302 to another host is not followed: the client sees the 302, and the other host gets no request (so it never
