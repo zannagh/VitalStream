@@ -11,8 +11,9 @@ public sealed partial class ManifestAnchors
 {
     /// <summary>
     /// Records that the account opted in to phone-held keys. Only while nothing is anchored for it in either format, or a
-    /// reset took its keys at the committed manifest; a reset carried out later clears the opt-in, so a genesis after a
-    /// reset needs one recorded after it. The caller must also have seen no manifest in the database, in the same
+    /// reset took its keys at the committed manifest; a reset carried out later clears an opt-in that was used (some
+    /// manifest was anchored), so a genesis after such a reset needs one recorded after it, and keeps one never used (the
+    /// account still waits for its first phone). The caller must also have seen no manifest in the database, in the same
     /// transaction that sets the opt-in there. True when recorded (or recorded before).
     /// </summary>
     public bool RecordPhoneOptIn(Guid userId, DateTimeOffset now)

@@ -1068,8 +1068,8 @@ A first request whose commit failed after the anchor recorded its genesis as pro
 bytes: the same genesis (the same counter, hash and pin hash) is taken, any other one is not. **For the phone:** a genesis
 retry must resend the genesis alone, byte-identical, never with manifests signed after it; a run that started with a
 genesis and ended with a correction is resent as the same run, byte-identical. Anything else names another head than the
-one the anchor holds, and gets 503 until the recovery path. A reset clears the opt-in,
-so a genesis after a reset needs an opt-in recorded after it. Only the newest stored manifest is served, since only it
+one the anchor holds, and gets 503 until the recovery path. A reset clears an opt-in that was used (a manifest was
+anchored), so a genesis after such a reset needs an opt-in recorded after it; an opt-in never used stays. Only the newest stored manifest is served, since only it
 is vouched for by the anchor; older ones only through the chain below.
 
 ### `GET /chain?after=N`: older manifests
@@ -1090,7 +1090,9 @@ phone can cancel it within the 72 hours). The reset's transaction also deletes t
 pin and its browser readers (requests, grants and their wraps); the account stays one whose phone holds the keys. Once it
 committed, the anchor forgets the phone chain and its proposals and records the keys as gone, as for server-made keys. So
 a chain put back into the database is never vouched for again (503), and `GET` gives the signed "no manifest". The reset
-also clears the opt-in: a new genesis needs an opt-in recorded after it. A due time set in the database alone never resets
+also clears the opt-in: a new genesis needs an opt-in recorded after it. An account that opted in at creation and never
+anchored a manifest keeps its opt-in through a reset, so it can still enrol its first phone and never takes a server
+manifest. A due time set in the database alone never resets
 an account whose anchor holds a phone chain; that needs a request anchored through this server, as for server-made keys.
 
 **Correction runs.** The server splits the manifests it does not store yet exactly as the phone splits its waiting list

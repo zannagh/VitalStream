@@ -43,7 +43,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
             // never showed: the database still holds server keys) and goes.
             var moving = current is { MovedAtCounter: not null }
                 || (current?.PhoneMove is { Proposed: not null } m && now <= m.Until);
-            if (Tombstoned(userId) || moving || !AnchorRules.MayAnchor(current, userId, signedManifest, now))
+            if (Tombstoned(userId) || moving || OptedIn(current) || !AnchorRules.MayAnchor(current, userId, signedManifest, now))
             {
                 throw new InvalidOperationException("The manifest does not follow the anchored one.");
             }
@@ -114,8 +114,15 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         lock (gate)
         {
             // A deleted account (its rows put back from an older backup, say) is never vouched for again, and neither is
-            // a server manifest of an account that moved to phone keys.
-            if (Tombstoned(userId) || Load().GetValueOrDefault(userId) is { MovedAtCounter: not null })
+            // a server manifest of an account that moved to phone keys or opted in to them.
+            var held = Load().GetValueOrDefault(userId);
+            if (Tombstoned(userId) || held is { MovedAtCounter: not null } || OptedIn(held))
+            {
+                return null;
+            }
+
+            // A reset recorded here means the anchor knew the account; a manifest found in its row since was never proposed.
+            if (held is { Committed: null, Pending.Count: 0, KeysGoneAtCounter: not null })
             {
                 return null;
             }
@@ -221,6 +228,10 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
 
         return entry;
     }
+
+    // An account that opted in to phone keys never takes a server manifest: not proposed, and not adopted from the
+    // database either, so a database writer cannot plant server keys for it. Only a reset carried out clears it, and only once it was used.
+    private static bool OptedIn(AnchorEntry? entry) => entry?.PhoneOptInAt is not null;
 
     private static bool Same(ManifestAnchor? a, ManifestAnchor b) =>
         a is not null && a.Counter == b.Counter && a.Hash.AsSpan().SequenceEqual(b.Hash);

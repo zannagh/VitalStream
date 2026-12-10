@@ -15,6 +15,7 @@ using VitalStream.Web.Hosting;
 using VitalStream.Web.Limits;
 using VitalStream.Web.PhoneMoves;
 using VitalStream.Web.PhoneRecovery;
+using VitalStream.Web.PhoneSetup;
 using VitalStream.Web.Reader;
 using VitalStream.Web.Sealed;
 using VitalStream.Web.Series;
@@ -117,6 +118,7 @@ public static class IdentitySetup
         account.MapManagementKeys();
         account.MapPhoneMove();
         account.MapPhoneRecovery();
+        account.MapPhoneSetup();
         app.MapSeries(limiters);
     }
 }

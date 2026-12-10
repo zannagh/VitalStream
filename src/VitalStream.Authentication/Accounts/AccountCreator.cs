@@ -2,8 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
+using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -12,9 +15,17 @@ namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// Creates an account from a finished passkey registration: redeems the setup token or invite (if any), then saves the
-/// account, its first passkey and its first session in one transaction.
+/// account, its first passkey and its first session in one transaction. With phone setup on
+/// (<see cref="PhoneSetupOptions.Enabled"/>) the account is made for phone keys, awaiting its phone, and the anchor
+/// records its opt-in before the transaction commits; an account the anchor did not take is not made.
 /// </summary>
-public sealed class AccountCreator(BoundContextFactory contexts, SessionStore sessions, OneTimeTokenIntegrity tokenRows, TimeProvider time)
+public sealed class AccountCreator(
+    BoundContextFactory contexts,
+    SessionStore sessions,
+    OneTimeTokenIntegrity tokenRows,
+    ManifestAnchors anchors,
+    IOptions<PhoneSetupOptions> phoneSetup,
+    TimeProvider time)
 {
     /// <summary>
     /// Whether a setup token or invite can be redeemed right now. Checked when a ceremony starts; the redemption itself
@@ -112,13 +123,24 @@ public sealed class AccountCreator(BoundContextFactory contexts, SessionStore se
             return null;
         }
 
+        var phoneKeys = phoneSetup.Value.Enabled;
         context.Users.Add(new User
         {
             Id = ceremony.UserId,
             Name = ceremony.Name,
             IsOwner = ceremony.Grant == TokenPurpose.Setup,
             CreatedAt = now,
+            KeyAuthority = phoneKeys ? KeyAuthority.Phone : KeyAuthority.Server,
+            AccountState = phoneKeys ? AccountState.AwaitingPhone : AccountState.Ready,
         });
+
+        // Before the user row commits: a new account under phone keys never has a moment without its opt-in anchored, so
+        // no server manifest is ever taken for it (a lost or unchecked anchor file takes nothing, and no account is made).
+        if (phoneKeys && (anchors.IsLost || !anchors.StartCheck.IsCompleted || !anchors.RecordPhoneOptIn(ceremony.UserId, now)))
+        {
+            return null;
+        }
+
         context.Passkeys.Add(passkey);
         context.Sessions.Add(issued.Session);
         await context.SaveChangesAsync(cancellationToken);

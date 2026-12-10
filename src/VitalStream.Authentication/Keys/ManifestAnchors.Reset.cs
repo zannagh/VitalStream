@@ -172,13 +172,17 @@ public sealed partial class ManifestAnchors
 
     // A carried-out reset: the keys are gone at the committed server manifest's counter (0 when none), and the phone chain,
     // whose rows and pin the same transaction deleted, is forgotten with its proposals, so a chain put back into the database
-    // is never vouched for again. The opt-in goes too: a genesis after the reset needs one recorded after it.
+    // is never vouched for again. An opt-in that was used (a manifest in either format was anchored) goes too: a genesis
+    // after the reset needs one recorded after it. One never used stays: the account still waits for its first phone, and
+    // without it the anchor would take a server manifest for it.
     private static void KeysGone(AnchorEntry entry)
     {
+        var unusedOptIn = entry.Committed is null && entry.Pending.Count == 0 && entry.PhoneCommitted is null
+            && entry.PhonePending.Count == 0 && entry.MovedAtCounter is null;
         entry.KeysGoneAtCounter = entry.Committed?.Counter ?? 0;
         entry.PhoneCommitted = null;
         entry.PhonePending.Clear();
-        entry.PhoneOptInAt = null;
+        entry.PhoneOptInAt = unusedOptIn ? entry.PhoneOptInAt : null;
         (entry.PhoneMove, entry.MovedAtCounter, entry.MovedAt) = (null, null, null);
     }
 

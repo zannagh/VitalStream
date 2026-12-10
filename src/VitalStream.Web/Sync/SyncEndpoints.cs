@@ -15,6 +15,7 @@ using VitalStream.Web.Identity;
 using VitalStream.Web.Limits;
 using VitalStream.Web.PhoneMoves;
 using VitalStream.Web.PhoneRecovery;
+using VitalStream.Web.PhoneSetup;
 
 namespace VitalStream.Web.Sync;
 
@@ -30,6 +31,8 @@ public static class SyncEndpoints
         var limiters = app.Services.GetRequiredService<IdentityLimiters>();
         var sync = app.MapGroup(SyncPaths.Version);
         sync.MapPost("/devices", EnrollAsync).AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
+        sync.MapPost("/setup/enrol", PhoneSetupEndpoints.EnrolAsync)
+            .AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
 
         // Authenticated by DeviceAuthMiddleware before anything here runs.
         var device = sync.MapGroup(string.Empty);

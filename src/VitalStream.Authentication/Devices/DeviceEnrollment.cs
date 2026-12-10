@@ -55,6 +55,20 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         }
     }
 
+    /// <summary>
+    /// The account's active phone whose stored secret is this one, if any. The stored value is bound to its device id,
+    /// so each of the account's few phones is checked.
+    /// </summary>
+    internal static async Task<Device?> HoldingSecretAsync(
+        VitalStreamDbContext context,
+        DeviceTokenKeys tokens,
+        byte[] secretHash,
+        CancellationToken cancellationToken)
+    {
+        var devices = await context.Devices.AsNoTracking().Where(d => d.RevokedAt == null).ToListAsync(cancellationToken);
+        return devices.FirstOrDefault(d => DeviceCredential.Matches(tokens.Stored(d.Id, d.UserId, secretHash), d.TokenHash));
+    }
+
     private async Task<EnrollmentResult> AttemptAsync(Guid userId, OneTimeToken code, Enrollment request, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
@@ -71,19 +85,20 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         if (claimed == 0)
         {
             // Spent already: by this phone (a retry, maybe after a lost commit reply) or by another one.
-            var earlier = await HoldingSecretAsync(context, request.SecretHash, cancellationToken);
+            var earlier = await HoldingSecretAsync(context, tokens, request.SecretHash, cancellationToken);
             return earlier is null ? EnrollmentResult.Refused : new EnrollmentResult(EnrollmentOutcome.Enrolled, earlier.Id, earlier.ExpiresAt);
         }
 
         // A secret one of the account's phones already holds is not a fresh random one.
-        if (await HoldingSecretAsync(context, request.SecretHash, cancellationToken) is not null)
+        if (await HoldingSecretAsync(context, tokens, request.SecretHash, cancellationToken) is not null)
         {
             return EnrollmentResult.Refused;
         }
 
-        // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database.
+        // A phone enrolls only into keys the anchor vouches for, never into an identity key planted in the database, and
+        // never into an account still in setup: its first phone enrols with a setup code, and nothing may take its place.
         var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
-        if (user.IdentityPublicKey is null || anchors.IsLost || !anchors.VouchesFor(user))
+        if (user.IdentityPublicKey is null || user.AccountState != AccountState.Ready || anchors.IsLost || !anchors.VouchesFor(user))
         {
             return EnrollmentResult.Refused;
         }
@@ -113,13 +128,5 @@ public sealed class DeviceEnrollment(BoundContextFactory contexts, ManifestAncho
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new EnrollmentResult(EnrollmentOutcome.Enrolled, device.Id, device.ExpiresAt);
-    }
-
-    // The account's active phone whose stored secret is this one, if any. The stored value is bound to its device id,
-    // so each of the account's few phones is checked.
-    private async Task<Device?> HoldingSecretAsync(VitalStreamDbContext context, byte[] secretHash, CancellationToken cancellationToken)
-    {
-        var devices = await context.Devices.AsNoTracking().Where(d => d.RevokedAt == null).ToListAsync(cancellationToken);
-        return devices.FirstOrDefault(d => DeviceCredential.Matches(tokens.Stored(d.Id, d.UserId, secretHash), d.TokenHash));
     }
 }

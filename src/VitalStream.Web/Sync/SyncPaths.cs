@@ -17,6 +17,9 @@ public static class SyncPaths
 
     public const string Enrollment = Version + "/devices";
 
+    /// <summary>Where the phone enrols with a setup code; like <see cref="Enrollment"/>, without a device credential.</summary>
+    public const string SetupEnrollment = Version + "/setup/enrol";
+
     public const string NextSecretHeader = "VitalStream-Next-Secret-Hash";
 
     /// <summary>The body limit of requests without a larger one of their own.</summary>
@@ -42,6 +45,11 @@ public static class SyncPaths
     private static readonly string[] RecoveryReads =
         [Version + "/phone-manifest", Version + "/phone-manifest/chain", Version + "/recovery", Version + "/notices", Version + "/handoff"];
 
+    private static readonly string[] SetupPhoneReads = [Version + "/phone-manifest", Version + "/notices"];
+
+    // Named one by one, so an endpoint added under setup later is not open to the setup phone by accident.
+    private static readonly string[] SetupPhoneWrites = [Version + "/setup/complete"];
+
     public static bool IsSync(PathString path) => path.StartsWithSegments(Prefix, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A path that cancels a pending reset or account deletion (with <c>DELETE</c>), ignoring case like routing.</summary>
@@ -60,8 +68,19 @@ public static class SyncPaths
                 && string.Equals(path, Version + "/recovery", StringComparison.OrdinalIgnoreCase))
             || (HttpMethods.IsPost(request.Method) && string.Equals(path, Version + "/handoff/change", StringComparison.OrdinalIgnoreCase)));
 
+    /// <summary>
+    /// What the phone that enrolled with a setup code may do until its first manifest is stored: finish the setup
+    /// (<c>POST /sync/v1/setup/complete</c>), and read the phone manifest (its signed "no manifest") and notices.
+    /// </summary>
+    public static bool IsSetupPhoneAllowed(HttpRequest request) =>
+        request.Path.Value?.TrimEnd('/') is { } path
+        && ((HttpMethods.IsPost(request.Method) && SetupPhoneWrites.Contains(path, StringComparer.OrdinalIgnoreCase))
+            || (HttpMethods.IsGet(request.Method) && SetupPhoneReads.Contains(path, StringComparer.OrdinalIgnoreCase)));
+
     public static bool IsEnrollment(HttpRequest request) =>
-        HttpMethods.IsPost(request.Method) && string.Equals(request.Path.Value?.TrimEnd('/'), Enrollment, StringComparison.OrdinalIgnoreCase);
+        HttpMethods.IsPost(request.Method) && request.Path.Value?.TrimEnd('/') is { } path
+        && (string.Equals(path, Enrollment, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(path, SetupEnrollment, StringComparison.OrdinalIgnoreCase));
 
     public static long BodyLimit(HttpRequest request) =>
         request.Path.Value is { } path && BodyLimits.TryGetValue(path.TrimEnd('/'), out var limit) ? limit : DefaultBodyLimit;
