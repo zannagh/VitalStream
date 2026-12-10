@@ -85,6 +85,7 @@ struct PhoneSetupPairingTests {
         await store.confirmSetup()
         store.abandonSetup()
         #expect(store.state == .enterServer)
+        #expect(store.notice == PairingTexts.setupAbandoned)
         #expect(credentials.slots.isEmpty)
     }
 

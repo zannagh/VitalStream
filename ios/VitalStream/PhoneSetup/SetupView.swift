@@ -49,7 +49,8 @@ struct SetupView: View {
                 }
                 .disabled(isWorking)
             } footer: {
-                Text("Show a new code on your server's setup page and scan it.")
+                Text("This removes the setup from this iPhone only. The server keeps this iPhone until its setup page "
+                    + "shows a new code at least an hour after this iPhone connected to it; scan that code then.")
             }
         }
     }

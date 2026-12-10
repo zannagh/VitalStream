@@ -41,8 +41,9 @@ extension PairingStore {
         show(.paired(done), notice: PairingTexts.setupDone)
     }
 
-    /// The person gives up a setup before its first manifest was stored: the pairing is deleted here, and a new setup QR
-    /// from the web page starts again (the server drops the unfinished phone then).
+    /// The person gives up a setup before its first manifest was stored: the pairing is deleted on this iPhone only. The
+    /// server is not told and keeps the enrolled phone; it unpairs it only when the setup page shows a new setup QR an
+    /// hour or more after that phone enrolled, so a new code scanned sooner is refused.
     public func abandonSetup() {
         guard case .settingUp = state, !isWorking else {
             return
@@ -52,7 +53,7 @@ extension PairingStore {
             return
         }
         startNewStep()
-        show(.enterServer)
+        show(.enterServer, notice: PairingTexts.setupAbandoned)
     }
 
     private func handleSetup(_ error: EnrollmentError, of proposal: PhoneSetupProposal) {
