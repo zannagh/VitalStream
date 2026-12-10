@@ -37,6 +37,31 @@ public sealed partial class ManifestAnchors
         }
     }
 
+    /// <summary>
+    /// Whether the account's opt-in to phone keys is recorded here (and not cleared by a reset since), and the anchor
+    /// still holds that it has no manifest (<see cref="HoldsNoManifest"/>): what an account waiting for its first phone
+    /// needs, since a reset alone also leaves "no manifest". Changes nothing.
+    /// </summary>
+    public bool HoldsPhoneOptInWithoutManifest(Guid userId)
+    {
+        if (!HoldsNoManifest(userId))
+        {
+            return false;
+        }
+
+        lock (gate)
+        {
+            try
+            {
+                return Load().GetValueOrDefault(userId)?.PhoneOptInAt is not null;
+            }
+            catch (Exception exception) when (exception is InvalidDataException or JsonException)
+            {
+                return false;
+            }
+        }
+    }
+
     // Under the lock. A phone genesis proposed before as retry, whose commit never showed, is not counted.
     private static bool NoManifest(AnchorEntry? entry, PhoneAnchor? retry = null)
     {

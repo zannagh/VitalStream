@@ -77,6 +77,18 @@ internal sealed class SyntheticPhone : IDisposable
     public Task<HttpResponseMessage> EnrollAsync(string code, object? body = null) =>
         client.PostAsJsonAsync("/sync/v1/devices", body ?? EnrollBody(code, Secret));
 
+    /// <summary>Enrols with a setup code; on success the phone takes the device id it was given.</summary>
+    public async Task<HttpResponseMessage> EnrolForSetupAsync(string code)
+    {
+        var response = await client.PostAsJsonAsync("/sync/v1/setup/enrol", EnrollBody(code, Secret));
+        if (response.IsSuccessStatusCode)
+        {
+            DeviceId = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid();
+        }
+
+        return response;
+    }
+
     /// <summary>Sends with <paramref name="credential"/> (default: the current one) and, if given, a proposed next secret.</summary>
     public async Task<HttpResponseMessage> SendAsync(
         HttpMethod method,

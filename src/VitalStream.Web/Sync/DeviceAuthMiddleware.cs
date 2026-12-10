@@ -60,6 +60,13 @@ public sealed class DeviceAuthMiddleware(RequestDelegate next, IdentityLimiters 
             return;
         }
 
+        // The phone that enrolled with a setup code may only finish the setup, read the phone manifest and notices.
+        if (result.SetupPhone && !SyncPaths.IsSetupPhoneAllowed(http.Request))
+        {
+            http.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         caller.Set(result);
         await next(http);
     }

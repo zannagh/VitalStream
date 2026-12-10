@@ -1390,6 +1390,13 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AccountState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Ready")
+                        .HasColumnName("account_state");
+
                     b.Property<string>("ConsentVersion")
                         .HasColumnType("text")
                         .HasColumnName("consent_version");

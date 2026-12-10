@@ -43,6 +43,25 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
+    /// <summary>Records the phone enrolling with a setup code. Call before its row commits; a failure stops the commit.</summary>
+    public void GrantSetupPhone(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
+    {
+        var grant = new DeviceGrant { UserId = userId, KeyHash = SHA256.HashData(publicKey), GrantedAt = time.GetUtcNow(), SetupPhone = true };
+        lock (gate)
+        {
+            Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = grant });
+        }
+    }
+
+    /// <summary>Whether the device is recorded for this account as the phone that enrolled with a setup code.</summary>
+    public bool IsSetupPhone(Guid deviceId, Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && grant.SetupPhone;
+        }
+    }
+
     /// <summary>Whether the device is recorded for this account as a recovery device.</summary>
     public bool IsRecovery(Guid deviceId, Guid userId)
     {
@@ -208,13 +227,16 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         }
     }
 
-    /// <summary>Whether the phone is recorded for this account with exactly this key, not suspended, and no recovery device.</summary>
+    /// <summary>
+    /// Whether the phone is recorded for this account with exactly this key, not suspended, no recovery device and not a
+    /// setup phone.
+    /// </summary>
     public bool Allows(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
     {
         lock (gate)
         {
             return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && !grant.Suspended && !grant.Recovery
-                && Matches(grant, publicKey);
+                && !grant.SetupPhone && Matches(grant, publicKey);
         }
     }
 
@@ -238,6 +260,7 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         GrantedAt = grant.GrantedAt,
         UnpairPending = grant.UnpairPending,
         Recovery = grant.Recovery,
+        SetupPhone = grant.SetupPhone,
         PushTokenHash = replaceToken ? pushTokenHash : grant.PushTokenHash,
     };
 

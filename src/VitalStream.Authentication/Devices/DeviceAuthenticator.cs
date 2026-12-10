@@ -94,7 +94,14 @@ public sealed class DeviceAuthenticator(
         var recovery = grants.IsRecovery(device.Id, device.UserId);
         return recovery && time.GetUtcNow() > device.CreatedAt + RecoveryDevicePolicy.Lifetime
             ? DeviceAuthResult.Refused(device.Id)
-            : new(DeviceAuthOutcome.Accepted, device.Id, device.UserId, device.NeedsReconfirm, grants.IsUnpairPending(device.Id, device.UserId), recovery);
+            : new(
+                DeviceAuthOutcome.Accepted,
+                device.Id,
+                device.UserId,
+                device.NeedsReconfirm,
+                grants.IsUnpairPending(device.Id, device.UserId),
+                recovery,
+                grants.IsSetupPhone(device.Id, device.UserId));
     }
 
     // Null when a conditional update found the row changed meanwhile; the caller reads it again.

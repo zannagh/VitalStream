@@ -69,6 +69,12 @@ Swift opens it and refuses each refused entry for its reason.
 The QR the web page shows to move an account to phone keys, written by `test/vectors/tools/move_qr.py`. The C# builder
 writes the first accepted payload byte for byte; Swift reads every accepted one and refuses every refused one.
 
+## Setup QR (`vs1/setup-qr.json`)
+
+The QR the web page shows at setup to enrol the account's first phone, written by `test/vectors/tools/setup_qr.py`. The
+C# builder writes the first accepted payload byte for byte, and also the one with a port; the phone's reader must read
+every accepted one and refuse every refused one.
+
 ## Move test read (`vs1/move-samples.json`)
 
 The answer of the test read at the move, written by `test/vectors/tools/move_samples.py` from `data-key.json` and

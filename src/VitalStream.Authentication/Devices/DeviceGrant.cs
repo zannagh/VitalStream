@@ -29,6 +29,13 @@ public sealed class DeviceGrant
     /// </summary>
     public bool Recovery { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether this is the phone that enrolled with a setup code (docs/phone-keys.md,
+    /// setup): until its first manifest is stored it may use <c>/sync/v1/setup/*</c>, read the phone manifest and notices,
+    /// and nothing else, and nothing is sealed to it.
+    /// </summary>
+    public bool SetupPhone { get; set; }
+
     /// <summary>Gets or sets the SHA-256 of the APNs token the phone itself registered; null when it registered none.</summary>
     public byte[]? PushTokenHash { get; set; }
 }

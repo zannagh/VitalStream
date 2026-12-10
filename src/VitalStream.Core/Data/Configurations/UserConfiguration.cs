@@ -15,5 +15,6 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasKey(e => e.Id);
         builder.Property(e => e.ContextDataEnabled).HasDefaultValue(false);
         builder.Property(e => e.KeyAuthority).HasDefaultValue(KeyAuthority.Server);
+        builder.Property(e => e.AccountState).HasDefaultValue(AccountState.Ready);
     }
 }

@@ -128,6 +128,7 @@ public partial class VitalStreamDbContext : DbContext
         configurationBuilder.Properties<WebhookEvent>().HaveConversion<string>();
         configurationBuilder.Properties<WebhookMeter>().HaveConversion<string>();
         configurationBuilder.Properties<KeyAuthority>().HaveConversion<string>();
+        configurationBuilder.Properties<AccountState>().HaveConversion<string>();
         configurationBuilder.Properties<CredentialPause>().HaveConversion<string>();
 
         // Groups are the exception: their stored names come from the crypto suite.

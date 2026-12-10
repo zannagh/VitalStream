@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 using VitalStream.Web.Limits;
 
 namespace VitalStream.Web.Identity;
@@ -47,8 +48,9 @@ public sealed class SetupStartChecks(
             pending.DropSession(holder);
         }
 
+        // An account made for phone keys never gets server-made keys: the anchor would refuse their manifest anyway.
         var account = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
-        if (account.IdentityPublicKey is not null)
+        if (account.IdentityPublicKey is not null || account.KeyAuthority == KeyAuthority.Phone)
         {
             return (Results.Conflict(), 0);
         }

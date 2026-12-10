@@ -9,4 +9,7 @@ public enum TokenPurpose
     Setup,
     Invite,
     Pairing,
+
+    /// <summary>The code of a setup QR: enrols the first phone of an account that waits for one.</summary>
+    PhoneSetup,
 }

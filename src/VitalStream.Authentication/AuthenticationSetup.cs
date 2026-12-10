@@ -21,6 +21,7 @@ using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Authentication.PhoneRecovery;
+using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
@@ -58,6 +59,9 @@ public static class AuthenticationSetup
         services.AddScoped<PasskeyCeremonies>();
 
         services.AddScoped<AccountCreator>();
+        services.AddOptions<PhoneSetupOptions>().BindConfiguration(PhoneSetupOptions.SectionName);
+        services.AddScoped<PhoneSetupCodes>();
+        services.AddScoped<PhoneSetupEnrollment>();
         services.AddScoped<Invites>();
         services.AddScoped<SetupTokens>();
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);
