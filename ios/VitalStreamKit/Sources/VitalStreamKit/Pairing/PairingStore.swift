@@ -1,14 +1,14 @@
 import Foundation
 import Observation
 
-/// The pairing state machine: QR code or typed URL, sign-in and passphrase, "Is this your server?", enrollment, and
-/// changing the server. Every step starts only from the state it belongs to, and an answer that arrives after the
-/// person moved on is dropped.
+/// Drives pairing from the first screen to a paired phone: a QR code or a typed address, sign-in and passphrase, "Is
+/// this your server?", enrollment, and later changing the server. Each action does something only in the state it
+/// belongs to. Leaving a step starts a new one (`step`), and an answer for a step the person already left is dropped.
 @MainActor
 @Observable
 public final class PairingStore {
     public internal(set) var state = PairingState.loading
-    /// Shown on the current screen after something failed.
+    /// Shown on the current screen after something did not work.
     public internal(set) var notice: String?
     public internal(set) var isWorking = false
 
@@ -19,12 +19,13 @@ public final class PairingStore {
     @ObservationIgnored let session: URLSession
     @ObservationIgnored let device: DeviceDescription
     @ObservationIgnored let now: @Sendable () -> Date
-    /// The one object through which the device credential is used, so rotation never runs twice at once.
+    /// Every use of the device credential goes through it, so a rotation never runs twice at the same time.
     @ObservationIgnored public let deviceSession: DeviceSession
+    /// The web session of a sign-in in progress.
     @ObservationIgnored var login: AccountLogin?
-    /// Grows whenever the person leaves a step.
-    @ObservationIgnored var generation = 0
-    /// An enrollment was sent, or may have been, and its outcome never arrived.
+    /// The step the person is on.
+    @ObservationIgnored var step = UUID()
+    /// An enrollment went out, or may have, and how it ended never arrived.
     @ObservationIgnored var mayBeEnrolled = false
 
     public init(
@@ -46,44 +47,38 @@ public final class PairingStore {
         deviceSession = DeviceSession(store: credentials, session: session)
     }
 
-    /// Reads the stored pairing; call again after `.unavailable`.
+    /// Reads what is stored; again after `.unavailable`.
     public func load() {
         guard state == .loading || state == .unavailable else {
             return
         }
         do {
-            guard let stored = try credentials.read(.pairing),
-                  try credentials.read(.deviceKey) != nil,
-                  try credentials.read(.deviceSecret) != nil
-            else {
-                // An enrollment the app was closed during.
+            if let record = try storedRecord() {
+                // A notice from an earlier failed read stays, as before.
+                state = record.isRecoveryDevice ? .recovering(record) : .paired(record)
+            } else {
+                // A code kept from an enrollment the app was closed during.
                 mayBeEnrolled = try credentials.read(.enrollment) != nil
-                notice = mayBeEnrolled ? Self.unknownPhoneHint : nil
-                state = .enterServer
-                return
+                show(.enterServer, notice: mayBeEnrolled ? PairingTexts.unknownPhone : nil)
             }
-            let record = try JSONDecoder().decode(PairingRecord.self, from: stored)
-            state = record.isRecoveryDevice ? .recovering(record) : .paired(record)
         } catch {
-            state = .unavailable
-            notice = "The pairing could not be read. Unlock the iPhone and try again."
+            show(.unavailable, notice: PairingTexts.unreadable)
         }
     }
 
-    /// A QR code was read. Nothing is sent anywhere before the person confirms.
+    /// A QR code was read. It is only shown for confirmation: nothing goes to the server it names yet.
     public func scanned(_ text: String) {
         guard state == .enterServer else {
             return
         }
         do {
-            state = .confirmPairing(try PairingProposal(offer: PairingOffer.parse(text, now: now())))
-            notice = nil
+            show(.confirmPairing(try PairingProposal(offer: PairingOffer.parse(text, now: now()))))
         } catch PairingOfferError.expired {
-            notice = "This pairing code has expired. Show a new one on the server's web page."
+            notice = PairingTexts.codeExpired
         } catch PairingOfferError.unusableServer {
-            notice = "This code names a server the app does not connect to. The server must use HTTPS."
+            notice = PairingTexts.serverNotHTTPS
         } catch {
-            notice = "This is not a VitalStream pairing code."
+            notice = PairingTexts.notACode
         }
     }
 
@@ -91,15 +86,14 @@ public final class PairingStore {
         guard state == .enterServer else {
             return
         }
-        guard let server = ServerAddress(text) else {
-            notice = "Enter the server's HTTPS address without a path, for example https://health.example.org."
-            return
+        if let server = ServerAddress(text) {
+            show(.confirmServer(server))
+        } else {
+            notice = PairingTexts.addressFormat
         }
-        notice = nil
-        state = .confirmServer(server)
     }
 
-    /// The person confirmed the typed address.
+    /// The person said the typed address is theirs.
     public func confirmServer() {
         guard case .confirmServer(let server) = state else {
             return
@@ -108,24 +102,51 @@ public final class PairingStore {
         state = .signIn(server)
     }
 
-    /// Back to the start from any step before enrollment.
+    /// Back to the first screen, from any step before enrollment starts.
     public func cancel() async {
         switch state {
         case .confirmServer, .signIn, .passphrase:
             break
         case .confirmPairing:
-            // Whatever an unfinished enrollment stored is of no use any more.
+            // What an enrollment left behind is of no use without its code.
             try? credentials.wipe()
         default:
             return
         }
-        generation += 1
-        let ended = login
+        let unfinished = login
         login = nil
         isWorking = false
-        notice = mayBeEnrolled ? Self.unknownPhoneHint : nil
+        startNewStep()
+        show(.enterServer, notice: mayBeEnrolled ? PairingTexts.unknownPhone : nil)
         mayBeEnrolled = false
-        state = .enterServer
-        await ended?.end()
+        await unfinished?.end()
+    }
+
+    /// Moves to `next` with `notice` (none by default).
+    func show(_ next: PairingState, notice text: String? = nil) {
+        state = next
+        notice = text
+    }
+
+    /// The person left the step they were on: whatever answer it still gets is not used.
+    func startNewStep() {
+        step = UUID()
+    }
+
+    /// Marks work under way and returns the step it belongs to.
+    func begin() -> UUID {
+        isWorking = true
+        notice = nil
+        return step
+    }
+
+    // The record, when the pairing and both device keys are there.
+    private func storedRecord() throws -> PairingRecord? {
+        guard let data = try credentials.read(.pairing), try credentials.read(.deviceKey) != nil,
+              try credentials.read(.deviceSecret) != nil
+        else {
+            return nil
+        }
+        return try JSONDecoder().decode(PairingRecord.self, from: data)
     }
 }

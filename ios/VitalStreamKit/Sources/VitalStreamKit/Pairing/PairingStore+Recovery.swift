@@ -1,43 +1,44 @@
 import Foundation
 
 extension PairingStore {
-    /// The person lost the phone that holds the account's keys: after the passkey sign-in (at most ten minutes old), this
-    /// app becomes the account's recovery device. The web and the old phone are told (`RecoveryDeviceAdded`).
+    /// For an owner whose phone with the keys is lost: right after the passkey sign-in (at most ten minutes old), this app
+    /// becomes the account's recovery device. The server tells the web and the old phone (`RecoveryDeviceAdded`).
     public func becomeRecoveryDevice() async {
         guard case .passphrase = state, !isWorking, let login else {
             return
         }
         let started = begin()
+        let record: PairingRecord
         do {
-            let record = try await login.addRecoveryDevice(store: credentials, as: device, now: now())
-            guard started == generation else {
-                return
-            }
-            await login.end()
-            self.login = nil
-            state = .recovering(record)
+            record = try await login.addRecoveryDevice(store: credentials, as: device, now: now())
         } catch {
-            guard started == generation else {
-                return
+            if started == step {
+                notice = (error as? LoginError)?.message ?? PairingTexts.recoveryDeviceFailed
+                isWorking = false
             }
-            notice = (error as? LoginError)?.message ?? "This iPhone could not be made the recovery device. Try again."
+            return
         }
+        guard started == step else {
+            return
+        }
+        await login.end()
+        self.login = nil
+        state = .recovering(record)
         isWorking = false
     }
 
-    /// The flow the recovery screens drive.
+    /// The flow behind the recovery screens.
     public func phoneRecoveryFlow() -> PhoneRecoveryFlow {
         PhoneRecoveryFlow(device: deviceSession)
     }
 
-    /// Forgets this recovery device here (after a cancel, or when the server no longer knows it). The server ends it
-    /// itself a week after it was added, or the owner removes it on the web.
+    /// Forgets this recovery device on the phone (after a cancel, or when the server no longer knows it). The server
+    /// ends it on its own a week after it was added, or when the owner removes it on the web.
     public func endRecovery(notice text: String? = nil) {
         guard case .recovering = state else {
             return
         }
         try? credentials.wipe()
-        notice = text
-        state = .enterServer
+        show(.enterServer, notice: text)
     }
 }
