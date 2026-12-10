@@ -17,11 +17,11 @@ permissions:
   contents: read
 
 # RUNS_ON is a repository variable that maps job ids to runner labels. A job without an entry, and any pull request
-# from a fork, runs on ubuntu-latest.
+# whose head is not in this repository (a fork), runs on ubuntu-latest.
 jobs:
   build:
     name: Build & Test
-    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').build) || 'ubuntu-latest' }}
+    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').build) || 'ubuntu-latest' }}
     # 25 minutes: the tests grew, and the job took up to 11 of the 15 minutes it had.
     timeout-minutes: 25
     services:
@@ -105,7 +105,7 @@ jobs:
 
   typescript-client:
     name: TypeScript client (Node ${{ matrix.node }})
-    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').typescript-client) || 'ubuntu-latest' }}
+    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').typescript-client) || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -152,7 +152,7 @@ jobs:
   openapi:
     name: OpenAPI breaking changes
     if: github.event_name == 'pull_request'
-    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').openapi) || 'ubuntu-latest' }}
+    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').openapi) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -209,7 +209,7 @@ jobs:
   image:
     name: Container image
     needs: build
-    runs-on: ${{ (!github.event.pull_request.head.repo.fork && fromJSON(vars.RUNS_ON || '{}').image) || 'ubuntu-latest' }}
+    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').image) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

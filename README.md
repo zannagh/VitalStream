@@ -286,9 +286,12 @@ signs in nowhere, and nothing is created for it. Each link carries an integrity 
 link someone added to the database, or moved to another account there, signs nobody in (see Passkeys for the
 upgrade).
 
-**Apple setup.** Team `5MAFJY995R`. The web uses the Services ID `me.zannagh.vitalstream.web`, grouped under the App ID
-`me.zannagh.vitalstream`, with the return URL `https://vitalstream.zannagh.me/auth/apple/callback` (the public origin
-and `/auth/apple/callback`) and the server-to-server notification URL `https://vitalstream.zannagh.me/auth/apple/notifications`.
+**Apple setup.** Team `TEAMID` (your Apple Developer team id). The web uses the Services ID
+`me.zannagh.vitalstream.web`, grouped under the App ID `me.zannagh.vitalstream`, with the return URL
+`https://health.example.org/auth/apple/callback` (your server's public origin and `/auth/apple/callback`) and the
+server-to-server notification URL `https://health.example.org/auth/apple/notifications`. `TEAMID` and
+`health.example.org` are placeholders: put in your own team id and host in the Apple Developer portal; the server
+itself reads the team id from `APPLE_SIGNIN_TEAM_ID` and its origin from its own configuration.
 In Kubernetes the four secrets come from the Secret `vitalstream-apple-signin` through `envFrom`; the host reads exactly
 `APPLE_SIGNIN_PRIVATE_KEY`, `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_TEAM_ID` and `APPLE_SIGNIN_SERVICES_ID`, checks them
 at start (the key must be a P-256 key, the ids ten letters or digits) and names a bad one without its value.

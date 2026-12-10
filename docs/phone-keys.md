@@ -368,7 +368,7 @@ phone approves them like any paused key:
 - Only a reader with a receiver key, or a webhook, is made this way. A write client (it needs its own signing key) and
   a new secret for an existing webhook answer `409 {"reason":"phone_keys"}`; write clients came with PR 12c and 12d.
 
-**Management keys after the move** (PR 12b; Patrick's decision: one tap per webhook). The server holds no group key, so
+**Management keys after the move** (PR 12b; the owner's decision: one tap per webhook). The server holds no group key, so
 a management key cannot hand any out; instead every webhook it makes waits for the phone:
 
 - **The key.** `POST /account/management-keys` sits behind the owner's step-up (`OwnerStepUpFilter`, as above).

@@ -170,11 +170,13 @@ Not run by CI. Both scripts need Xcode 27; the second needs an App Store Connect
 
 ```sh
 BUILD_NUMBER=2 ios/scripts/archive.sh      # unsigned archive, then an ad-hoc signature so the entitlements survive
-ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=/absolute/path/AuthKey.p8 ios/scripts/upload-testflight.sh
+ASC_TEAM_ID=… ASC_KEY_ID=… ASC_ISSUER_ID=… ASC_KEY_PATH=/absolute/path/AuthKey.p8 ios/scripts/upload-testflight.sh
 ```
 
-The upload exports with `ExportOptions.plist` (team `5MAFJY995R`, profile "VitalStream iOS Provisioning", cloud signing
-through the key) and sends the build to App Store Connect. The key path is only handed to `xcodebuild`. Check the
+The upload exports with `ExportOptions.plist` (profile "VitalStream iOS Provisioning", cloud signing through the key).
+Its `teamID` is the placeholder `TEAMID`: the script puts in `ASC_TEAM_ID` (your Apple Developer team id) in its own
+copy under `build/export`, and refuses to upload while the placeholder is left, so the team id never has to be
+committed. Then it sends the build to App Store Connect. The key path is only handed to `xcodebuild`. Check the
 exported app's entitlements before relying on a first build (`codesign -d --entitlements -`).
 
 The Info.plist sets `ITSAppUsesNonExemptEncryption` to false, matching the export compliance answer given in App Store
