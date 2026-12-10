@@ -44,7 +44,7 @@ struct PhoneMoveView: View {
     @ViewBuilder
     private var kit: some View {
         Section {
-            Text("Test accounts only. If this iPhone is lost, reset or replaced, another iPhone can recover the keys with the recovery kit below (the code, the words and both numbers); without the kit the account's data is lost. After the move this app stops syncing until sync works with keys on the phone.")
+            Text("Write the recovery kit below down (the code, the words and both numbers). If this iPhone is lost, reset or replaced, another iPhone recovers the keys with it after a 24-hour wait. The account's data is lost only if both this iPhone and the kit are gone. Syncing goes on under this iPhone's keys after the move.")
                 .foregroundStyle(.orange)
         }
         RecoveryKitSection(

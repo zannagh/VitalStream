@@ -5,8 +5,9 @@ namespace VitalStream.Authentication.PhoneMoves;
 
 /// <summary>
 /// Which accounts may move to phone keys (<c>VitalStream:PhoneMoves:AllowedAccounts</c>, account ids). Empty by default:
-/// moves are off. Only synthetic test accounts belong here until the recovery flow exists: a phone whose Secure Enclave
-/// key is lost loses the account's data (docs/phone-keys.md).
+/// moves are off. A moved account keeps syncing under its phone's keys; a lost phone is replaced by recovering the keys
+/// with the recovery kit on another phone after a 24-hour wait. The data is lost only if both the phone and the kit are
+/// gone (docs/phone-keys.md).
 /// </summary>
 public sealed class PhoneMoveOptions
 {

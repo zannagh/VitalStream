@@ -24,9 +24,10 @@
 
 <Alert Text="@error" />
 <p class="warning">
-    <strong>For synthetic test accounts only.</strong> If this phone's Secure Enclave key is ever lost (a reset phone, a
-    restore to another phone), the account's data is lost: the way to recover it is not built yet. After the move the app
-    also stops syncing until sync works with keys on the phone.
+    <strong>Write the recovery kit down.</strong> The phone shows it during the move: a code, eight words and two numbers.
+    If the phone is lost, reset or replaced, another iPhone recovers the keys with the kit after a 24-hour wait, which the
+    old phone or this page can cancel. The account's data is lost only if both the phone and the kit are gone. Syncing
+    goes on under the phone's keys after the move.
 </p>
 <StepUpPrompt Needed="stepUpNeeded" Next="security/move" />
 <p>
