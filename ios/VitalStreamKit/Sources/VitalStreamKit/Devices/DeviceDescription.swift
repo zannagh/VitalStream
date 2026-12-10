@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the phone tells the server about itself: model and OS version as short printable ASCII (the server refuses
-/// anything else).
+/// The phone as the server is told about it: its model and OS version, each as at most 64 printable ASCII characters
+/// (the server refuses anything else), with a plain fallback when nothing usable is left.
 public struct DeviceDescription: Equatable, Sendable {
     static let maxLength = 64
 
@@ -13,10 +13,10 @@ public struct DeviceDescription: Equatable, Sendable {
         self.osVersion = Self.clean(osVersion, fallback: "iOS")
     }
 
+    /// Only characters from space to tilde, without spaces at either end, cut to `maxLength`.
     static func clean(_ text: String, fallback: String) -> String {
-        let printable = text.unicodeScalars.filter { (0x20...0x7E).contains($0.value) }
-        let trimmed = String(String.UnicodeScalarView(printable)).trimmingCharacters(in: .whitespaces)
-        let short = String(trimmed.prefix(maxLength))
-        return short.isEmpty ? fallback : short
+        let ascii = text.unicodeScalars.filter { $0.isASCII && $0.value >= 0x20 && $0.value != 0x7F }
+        let cleaned = String(String(String.UnicodeScalarView(ascii)).trimmingCharacters(in: .whitespaces).prefix(maxLength))
+        return cleaned.isEmpty ? fallback : cleaned
     }
 }

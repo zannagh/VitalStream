@@ -1,87 +1,91 @@
 import Foundation
 import Security
 
-/// Keeps the pairing in the Keychain as generic passwords, one item per slot. Items are readable after the first
-/// unlock (for background sync) and never leave this device (no backup, no iCloud Keychain).
+/// The pairing's items as generic passwords in the Keychain, one per slot under one service. They can be read after the
+/// first unlock (background sync needs them) and stay on this device: no backup, no iCloud Keychain.
+///
+/// A value is never replaced in place. The new one is stored next to the old one first (under the slot's staging
+/// account), so there is always one of them to read, whatever step fails (`KeychainCredentialStore+Swap`).
 public struct KeychainCredentialStore: CredentialStore {
     private let service: String
     private let onWipe: @Sendable () -> Void
+    let calls: any KeychainCalls
 
-    public init(
-        service: String = "me.zannagh.vitalstream.pairing",
-        onWipe: @escaping @Sendable () -> Void = {}
-    ) {
+    public init(service: String = "me.zannagh.vitalstream.pairing", onWipe: @escaping @Sendable () -> Void = {}) {
+        self.init(service: service, onWipe: onWipe, calls: SystemKeychain())
+    }
+
+    init(service: String, onWipe: @escaping @Sendable () -> Void, calls: any KeychainCalls) {
         self.service = service
         self.onWipe = onWipe
+        self.calls = calls
     }
 
     public func didWipe() {
         onWipe()
     }
 
-    /// Falls back to the scratch item, which holds the value if a replacement stopped between its two last steps.
+    /// The slot's value; a staged one when a swap stopped after the old value was deleted.
     public func read(_ slot: CredentialSlot) throws -> Data? {
-        try read(account: slot.rawValue) ?? read(account: scratchAccount(slot))
+        try value(at: slot.account) ?? value(at: slot.stagingAccount)
     }
 
     public func save(_ value: Data, in slot: CredentialSlot) throws {
-        let item = newItem(account: slot.rawValue, value: value)
-        // Add first: an item is replaced only once the new one is stored, so a failed write never loses the value.
-        let status = SecItemAdd(item as CFDictionary, nil)
+        let status = calls.add(item(slot.account, value: value))
         switch status {
         case errSecSuccess:
-            // A leftover scratch item is older than this value now.
-            try delete(account: scratchAccount(slot))
+            // Anything still staged is older than what was just stored.
+            try remove(slot.stagingAccount)
         case errSecDuplicateItem:
-            try replace(item, in: slot)
+            try swap(in: value, for: slot)
         default:
             throw CredentialStoreError(status: status)
         }
     }
 
     public func delete(_ slot: CredentialSlot) throws {
-        try delete(account: scratchAccount(slot))
-        try delete(account: slot.rawValue)
+        try remove(slot.stagingAccount)
+        try remove(slot.account)
     }
 
-    func delete(account: String) throws {
-        let status = SecItemDelete(query(account: account) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
+    /// The query that finds one account's item.
+    func match(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+
+    /// A new item for `account`, with the device-only access class.
+    func item(_ account: String, value: Data) -> [String: Any] {
+        match(account).merging([
+            kSecValueData as String: value,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]) { _, new in new }
+    }
+
+    /// Deletes `account`'s item; one that is not there is fine.
+    func remove(_ account: String) throws {
+        let status = calls.delete(match(account))
+        if status != errSecSuccess && status != errSecItemNotFound {
             throw CredentialStoreError(status: status)
         }
     }
 
-    func newItem(account: String, value: Data) -> [String: Any] {
-        var item = query(account: account)
-        item[kSecValueData as String] = value
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return item
-    }
-
-    func query(account: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-    }
-
-    func scratchAccount(_ slot: CredentialSlot) -> String {
-        slot.rawValue + "#new"
-    }
-
-    private func read(account: String) throws -> Data? {
-        var request = query(account: account)
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(request as CFDictionary, &result)
-        if status == errSecItemNotFound {
+    private func value(at account: String) throws -> Data? {
+        let query = match(account).merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { _, new in new }
+        switch calls.copyData(query) {
+        case (errSecItemNotFound, _):
             return nil
-        }
-        guard status == errSecSuccess, let data = result as? Data else {
+        case (errSecSuccess, let data?):
+            return data
+        case (let status, _):
             throw CredentialStoreError(status: status)
         }
-        return data
     }
+}
+
+extension CredentialSlot {
+    /// The Keychain account of the slot's value.
+    var account: String { rawValue }
+    /// Where a new value waits while it replaces the old one. The name is kept stable: a phone may hold one from an
+    /// earlier version.
+    var stagingAccount: String { rawValue + "#new" }
 }
