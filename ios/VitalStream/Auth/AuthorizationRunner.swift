@@ -1,54 +1,49 @@
 import AuthenticationServices
 import VitalStreamKit
 
-/// Runs one `ASAuthorizationController` request and hands back its credential. One sheet at a time.
+/// Shows one `ASAuthorizationController` sheet and returns the credential it produced. While a sheet is up, another
+/// request is refused rather than queued.
 @MainActor
-final class AuthorizationRunner: NSObject, ASAuthorizationControllerDelegate,
-    ASAuthorizationControllerPresentationContextProviding
-{
-    private var continuation: CheckedContinuation<any ASAuthorizationCredential, any Error>?
-    private var controller: ASAuthorizationController?
+final class AuthorizationRunner: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private struct Pending {
+        let controller: ASAuthorizationController
+        let reply: CheckedContinuation<any ASAuthorizationCredential, any Error>
+    }
+
+    private var pending: Pending?
 
     func run(_ request: ASAuthorizationRequest) async throws -> any ASAuthorizationCredential {
-        guard continuation == nil else {
+        if pending != nil {
             throw LoginError.authorizationFailed
         }
-        return try await withCheckedThrowingContinuation { continuation in
-            self.continuation = continuation
+        return try await withCheckedThrowingContinuation { reply in
             let controller = ASAuthorizationController(authorizationRequests: [request])
             controller.delegate = self
             controller.presentationContextProvider = self
-            self.controller = controller
+            pending = Pending(controller: controller, reply: reply)
             controller.performRequests()
         }
     }
 
-    func authorizationController(
-        controller: ASAuthorizationController,
-        didCompleteWithAuthorization authorization: ASAuthorization
-    ) {
-        finish(.success(authorization.credential))
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        guard let reply = takePending() else {
+            return
+        }
+        // The framework's credential goes to the one caller waiting on the main actor.
+        nonisolated(unsafe) let credential = authorization.credential
+        reply.resume(returning: credential)
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
-        finish(.failure(error))
+        takePending()?.resume(throwing: error)
     }
 
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
         PresentationAnchor.current
     }
 
-    private func finish(_ result: Result<any ASAuthorizationCredential, any Error>) {
-        controller = nil
-        let waiting = continuation
-        continuation = nil
-        switch result {
-        case .success(let credential):
-            // The framework's object is handed on once, from the main actor to the waiting main-actor caller.
-            nonisolated(unsafe) let handed = credential
-            waiting?.resume(returning: handed)
-        case .failure(let error):
-            waiting?.resume(throwing: error)
-        }
+    private func takePending() -> CheckedContinuation<any ASAuthorizationCredential, any Error>? {
+        defer { pending = nil }
+        return pending?.reply
     }
 }

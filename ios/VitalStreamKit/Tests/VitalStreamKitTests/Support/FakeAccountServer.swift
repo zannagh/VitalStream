@@ -7,10 +7,16 @@ final class FakeAccountServer: Sendable {
     let offeredServer = Locked<String?>(nil)
     let relyingParty = Locked<String?>(nil)
     let deviceId = UUID()
+    /// Holds the answer for one path until the test signals `release`, after signalling `entered`.
+    let hold = Locked<(path: String, entered: DispatchSemaphore, release: DispatchSemaphore)?>(nil)
 
     func answer(_ request: URLRequest) -> (Int, [String: String], Data) {
         let path = request.url?.path() ?? ""
         let host = request.url?.host() ?? ""
+        if let held = hold.withLock({ $0 }), held.path == path {
+            held.entered.signal()
+            held.release.wait()
+        }
         let override = answers.withLock { $0[path] }
         if let override {
             return (override, [:], Data())

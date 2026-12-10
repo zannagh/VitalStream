@@ -19,12 +19,27 @@ extension PairingStore {
             return
         }
         guard started == step else {
+            // The person left meanwhile: what this answer stored on the phone is not wanted. The server ends the recovery
+            // device on its own after a week, or the owner removes it on the web.
+            forgetRecoveryDevice(record)
+            await login.end()
             return
         }
         await login.end()
         self.login = nil
         state = .recovering(record)
         isWorking = false
+    }
+
+    // Wipes the stored pairing only while it is still this recovery device's, never one stored after it.
+    private func forgetRecoveryDevice(_ record: PairingRecord) {
+        guard let data = try? credentials.read(.pairing),
+              let stored = try? JSONDecoder().decode(PairingRecord.self, from: data),
+              stored.deviceId == record.deviceId, stored.isRecoveryDevice
+        else {
+            return
+        }
+        try? credentials.wipe()
     }
 
     /// The flow behind the recovery screens.
