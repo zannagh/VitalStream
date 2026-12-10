@@ -1,3 +1,5 @@
+import Foundation
+
 extension PairingStore {
     public func signInWithApple() async {
         let apple = apple
@@ -9,29 +11,30 @@ extension PairingStore {
         await signIn { try await $0.signInWithPasskey(passkeys) }
     }
 
-    /// Sends the passphrase to the unlock endpoint and receives the pairing offer. The passphrase is not kept.
+    /// Unlocks with the passphrase and gets the pairing offer back. The passphrase is used for this request only.
     public func submit(passphrase: String) async {
         guard case .passphrase(let server) = state, !isWorking, !passphrase.isEmpty, let login else {
             return
         }
         let started = begin()
+        defer { finish(started) }
         do {
             let offer = try await login.pairingOffer(passphrase: passphrase, now: now())
-            guard started == generation else {
+            guard started == step else {
                 return
             }
-            state = .confirmPairing(try PairingProposal(offer: offer))
+            let proposal = try PairingProposal(offer: offer)
             self.login = nil
+            state = .confirmPairing(proposal)
         } catch {
-            guard started == generation else {
+            guard started == step else {
                 return
             }
-            if error as? LoginError == .sessionEnded {
+            if (error as? LoginError) == .sessionEnded {
                 state = .signIn(server)
             }
-            show(error)
+            notice = Self.text(for: error)
         }
-        isWorking = false
     }
 
     private func signIn(_ attempt: (AccountLogin) async throws -> Void) async {
@@ -39,30 +42,32 @@ extension PairingStore {
             return
         }
         let started = begin()
+        defer { finish(started) }
         do {
             try await attempt(login)
-            guard started == generation else {
-                // The person left while the sheet was open: the session that just began is not wanted.
-                await login.end()
-                return
-            }
-            state = .passphrase(server)
         } catch {
-            guard started == generation else {
-                return
+            if started == step {
+                notice = Self.text(for: error)
             }
-            show(error)
+            return
         }
-        isWorking = false
+        guard started == step else {
+            // The person left while the system sheet was up: the session it opened is not wanted.
+            await login.end()
+            return
+        }
+        state = .passphrase(server)
     }
 
-    func begin() -> Int {
-        isWorking = true
-        notice = nil
-        return generation
+    // Work of a step the person left is not theirs to end: a later step may be working already.
+    private func finish(_ started: UUID) {
+        if started == step {
+            isWorking = false
+        }
     }
 
-    private func show(_ error: any Error) {
-        notice = ((error as? LoginError) ?? .authorizationFailed).message
+    // Nil for a sign-in the person cancelled.
+    private static func text(for error: any Error) -> String? {
+        ((error as? LoginError) ?? .authorizationFailed).message
     }
 }

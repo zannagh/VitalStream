@@ -76,15 +76,15 @@ struct PairingStoreTests {
         setup.server.answers.withLock { $0["/sync/v1/devices"] = 500 }
         setup.store.scanned(setup.qr)
         await setup.store.confirmPairing()
-        #expect(setup.store.notice?.contains(PairingStore.unknownPhoneHint) == true)
+        #expect(setup.store.notice?.contains(PairingTexts.unknownPhone) == true)
         let reopened = PairingStore(
             credentials: setup.credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
             device: DeviceDescription(model: "m", osVersion: "o")
         )
         reopened.load()
-        #expect(reopened.notice == PairingStore.unknownPhoneHint)
+        #expect(reopened.notice == PairingTexts.unknownPhone)
         await setup.store.cancel()
-        #expect(setup.store.notice == PairingStore.unknownPhoneHint)
+        #expect(setup.store.notice == PairingTexts.unknownPhone)
     }
 
     @Test(arguments: [403, 409])
