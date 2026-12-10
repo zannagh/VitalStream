@@ -26,8 +26,8 @@ public sealed class SetupPhoneScopeTests
         Assert.Contains("\"manifest\":null", await manifest.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, notices.StatusCode);
 
-        // Let through, but not there yet: the setup's completion comes later.
-        Assert.Equal(HttpStatusCode.NotFound, setup.StatusCode);
+        // Let through to the setup's completion, which refuses a body without a manifest.
+        Assert.Equal(HttpStatusCode.BadRequest, setup.StatusCode);
     }
 
     [PostgresTheory]

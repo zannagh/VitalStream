@@ -13,9 +13,9 @@ namespace VitalStream.Authentication.PhoneSetup;
 
 /// <summary>
 /// Setup codes: 128 random bits, single use, valid for <see cref="PhoneSetupPolicy.CodeLifetime"/>, stored as a hash and
-/// owned by the account. Each new code ends the account's older unused ones, so only the QR shown last works. Only a
-/// session with a passkey sign-in at most 10 minutes old may ask for one (the endpoint checks that), and only for an
-/// account that waits for its first phone (<see cref="PhoneSetupAccount"/>).
+/// owned by the account, which must have given its consent first. Each new code ends the older unused ones, so only the
+/// QR shown last works. Only a session with a passkey sign-in at most 10 minutes old may ask for one (the endpoint checks
+/// that), and only for an account that waits for its first phone (<see cref="PhoneSetupAccount"/>).
 /// </summary>
 public sealed class PhoneSetupCodes(BoundContextFactory contexts, ManifestAnchors anchors, TokenHashes hashes, OneTimeTokenIntegrity tokenRows, TimeProvider time)
 {
@@ -36,7 +36,7 @@ public sealed class PhoneSetupCodes(BoundContextFactory contexts, ManifestAnchor
         // Held until the commit, so a phone enrolling meanwhile sees either the old codes or the new one, never both live.
         await AccountLock.TakeAsync(context, userId, cancellationToken);
         var user = await context.Users.AsNoTracking().SingleAsync(cancellationToken);
-        if (!PhoneSetupAccount.Waits(user, anchors))
+        if (!PhoneSetupAccount.Waits(user, anchors) || user.ConsentVersion is null)
         {
             return null;
         }

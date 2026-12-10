@@ -8,10 +8,17 @@
 @inject PendingSetups Pending
 @inject SetupStartChecks Checks
 @inject PageActions Actions
+@inject Microsoft.Extensions.Options.IOptions<VitalStream.Authentication.PhoneSetup.PhoneSetupOptions> PhoneSetup
 
 <PageTitle>Account setup · VitalStream</PageTitle>
 
 <h1>Set up your account</h1>
+@if (phoneSetup)
+{
+    <PhoneSetupSteps />
+    return;
+}
+
 <Alert Text="@error" />
 @if (recoveryCode is not null)
 {
@@ -44,6 +51,7 @@ else
 
 @code {
     private SetupView? view;
+    private bool phoneSetup;
     private string? recoveryCode;
     private string? error;
 
@@ -64,6 +72,17 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // With phone setup on, an account under phone keys never gets a passphrase (nor ConfirmSetup): its phone makes the keys.
+        if (PhoneSetup.Value.Enabled)
+        {
+            await using var context = await Contexts.CreateDbContextAsync(Http.RequestAborted);
+            phoneSetup = await VitalStream.Web.PhoneSetup.PhoneSetupEndpoints.IsPhoneSetupAsync(context, Http.RequestAborted);
+            if (phoneSetup)
+            {
+                return;
+            }
+        }
+
         var result = await AccountSetupEndpoints.ViewAsync(Http, Viewer, Contexts, Offers, Http.RequestAborted);
         view = PageOutcome.From(result).Value as SetupView;
     }

@@ -29,7 +29,7 @@ public sealed class PhoneSetupResetTests
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ResetDueAt, host.Clock.GetUtcNow()));
         }
 
-        await host.Factory.Services.GetServices<IHostedService>().OfType<ResetWorker>().Single().RunOnceAsync(CancellationToken.None);
+        await RunResetsAsync(host);
 
         await using (var context = host.Contexts.For(userId))
         {
@@ -47,4 +47,7 @@ public sealed class PhoneSetupResetTests
         Assert.Equal(HttpStatusCode.Forbidden, stale.StatusCode);
         Assert.Equal(HttpStatusCode.OK, enrolled.StatusCode);
     }
+
+    internal static Task RunResetsAsync(IdentityHost host) =>
+        host.Factory.Services.GetServices<IHostedService>().OfType<ResetWorker>().Single().RunOnceAsync(CancellationToken.None);
 }

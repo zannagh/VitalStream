@@ -3,11 +3,14 @@
 
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passphrases;
+using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
+using VitalStream.Web.PhoneSetup;
 
 namespace VitalStream.Web.Identity;
 
@@ -21,7 +24,7 @@ public static class AccountSetupEndpoints
 {
     public static void MapAccountSetup(this RouteGroupBuilder account)
     {
-        account.MapGet("/setup", ViewAsync);
+        account.MapGet("/setup", ViewOrStateAsync);
         account.MapPost("/setup", StartAsync);
         account.MapPost("/setup/confirm", ConfirmAsync);
     }
@@ -36,6 +39,26 @@ public static class AccountSetupEndpoints
 
         http.Response.Headers.RetryAfter = ((int)queue.WaitBudget.TotalSeconds).ToString(CultureInfo.InvariantCulture);
         return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    /// <summary>With phone setup on, an account set up under phone keys gets its state (for polling); any other the view.</summary>
+    internal static async Task<IResult> ViewOrStateAsync(
+        HttpContext http,
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        PassphraseOffers offers,
+        IOptions<PhoneSetupOptions> phoneSetup,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is null || !phoneSetup.Value.Enabled)
+        {
+            return await ViewAsync(http, user, contexts, offers, cancellationToken);
+        }
+
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        return await PhoneSetupEndpoints.IsPhoneSetupAsync(context, cancellationToken)
+            ? await PhoneSetupEndpoints.StateAsync(http, contexts, cancellationToken)
+            : await ViewAsync(http, user, contexts, offers, cancellationToken);
     }
 
     internal static async Task<IResult> ViewAsync(

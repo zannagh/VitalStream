@@ -1,29 +1,90 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
 using VitalStream.Web.Hosting;
-using VitalStream.Web.Sync;
+using VitalStream.Web.Identity;
 
 namespace VitalStream.Web.PhoneSetup;
 
 /// <summary>
-/// Setup under phone keys (docs/phone-keys.md): <c>POST /account/setup/qr</c> mints a setup code for the QR, for a session
-/// with a passkey sign-in at most 10 minutes old on an account that waits for its phone, and
-/// <c>POST /sync/v1/setup/enrol</c> enrols the phone with it. Both answer 404 while <see cref="PhoneSetupOptions.Enabled"/>
-/// is off.
+/// Setup under phone keys on the web (docs/phone-keys.md): <c>POST /account/setup/consent</c> records the health-data
+/// consent, <c>POST /account/setup/qr</c> mints a setup code for the QR (a passkey sign-in at most 10 minutes old, an
+/// account that waits for its phone and has consented), and <c>GET /account/setup</c> answers with
+/// <see cref="StateAsync"/> for the page to poll. All answer 404 while <see cref="PhoneSetupOptions.Enabled"/> is off.
 /// </summary>
 public static class PhoneSetupEndpoints
 {
     public static void MapPhoneSetup(this RouteGroupBuilder account)
     {
         account.MapPost("/setup/qr", QrAsync);
+        account.MapPost("/setup/consent", ConsentAsync);
+    }
+
+    /// <summary>Whether the signed-in account is one setup under phone keys is for: phone keys, and no server-made keys.</summary>
+    public static Task<bool> IsPhoneSetupAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
+        context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone && u.IdentityPublicKey == null, cancellationToken);
+
+    /// <summary>The account's setup state, the consent to give, and the phone that enrolled (model and time), if any.</summary>
+    internal static async Task<IResult> StateAsync(
+        HttpContext http,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var account = await context.Users.AsNoTracking().Select(u => new { u.AccountState, u.ConsentVersion }).SingleAsync(cancellationToken);
+        var phone = await context.Devices.AsNoTracking()
+            .Where(d => d.RevokedAt == null)
+            .OrderByDescending(d => d.CreatedAt)
+            .Select(d => new { d.Model, d.CreatedAt })
+            .FirstOrDefaultAsync(cancellationToken);
+        return Results.Ok(new PhoneSetupStateView(
+            StateName(account.AccountState),
+            account.ConsentVersion == ConsentText.Version,
+            ConsentText.Version,
+            ConsentText.Text,
+            phone?.Model,
+            phone?.CreatedAt));
+    }
+
+    internal static async Task<IResult> ConsentAsync(
+        SetupConsent body,
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        IOptions<PhoneSetupOptions> options,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (!options.Value.Enabled)
+        {
+            return Results.NotFound();
+        }
+
+        if (user.UserId is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!body.Consent || body.ConsentVersion != ConsentText.Version)
+        {
+            return Results.BadRequest();
+        }
+
+        var now = time.GetUtcNow();
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var recorded = await context.Users
+            .Where(u => u.KeyAuthority == KeyAuthority.Phone && u.AccountState != AccountState.Ready)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.ConsentVersion, ConsentText.Version).SetProperty(x => x.ConsentedAt, now), cancellationToken);
+        return recorded == 1 ? Results.NoContent() : Results.Conflict();
     }
 
     internal static async Task<IResult> QrAsync(
@@ -62,30 +123,10 @@ public static class PhoneSetupEndpoints
         return Results.Ok(new SetupQrView(SetupQr.Text(server, userId, issued.Code, fingerprint), issued.ExpiresAt));
     }
 
-    internal static async Task<IResult> EnrolAsync(
-        EnrollRequest body,
-        PhoneSetupEnrollment enrollment,
-        IOptions<PhoneSetupOptions> options,
-        HttpContext http,
-        CancellationToken cancellationToken)
+    private static string StateName(AccountState state) => state switch
     {
-        http.Response.Headers.CacheControl = "no-store";
-        if (!options.Value.Enabled)
-        {
-            return Results.NotFound();
-        }
-
-        if (body.Code is null || body.PublicKey is null || body.SecretHash is null
-            || !DevicePolicy.IsDeviceText(body.Model) || !DevicePolicy.IsDeviceText(body.OsVersion))
-        {
-            return Results.BadRequest();
-        }
-
-        var result = await enrollment.EnrolAsync(
-            new Enrollment(body.Code, body.Model!, body.OsVersion!, body.PublicKey, body.SecretHash),
-            cancellationToken);
-        return result.Outcome == EnrollmentOutcome.Enrolled
-            ? Results.Ok(new EnrollView(result.DeviceId, result.ExpiresAt))
-            : Results.StatusCode(StatusCodes.Status403Forbidden);
-    }
+        AccountState.AwaitingPhone => "awaiting_phone",
+        AccountState.PhonePaired => "phone_paired",
+        _ => "ready",
+    };
 }
