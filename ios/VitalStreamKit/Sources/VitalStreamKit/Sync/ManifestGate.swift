@@ -64,7 +64,7 @@ public struct ManifestGate: Sendable {
     }
 
     private func fetch(for record: PairingRecord) async throws -> (ManifestCheck, ManifestPin?, ManifestEnvelope) {
-        let data = try await SyncErrors.mapping {
+        let data = try await SyncErrors.mappingKeyList {
             try await device.send("sync/v1/manifest", method: "GET", body: nil)
         }
         guard let envelope = try? JSONDecoder().decode(ManifestEnvelope.self, from: data) else {

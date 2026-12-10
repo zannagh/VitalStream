@@ -10,6 +10,15 @@ enum SyncErrors {
         }
     }
 
+    /// As `mapping`, for the request of the account's key list: a 4xx there is no refused upload.
+    static func mappingKeyList<Value>(_ body: () async throws -> Value) async throws -> Value {
+        do {
+            return try await mapping(body)
+        } catch SyncStop.batchRefused(let status) {
+            throw SyncStop.keyListRefused(status)
+        }
+    }
+
     static func stop(for error: any Error) -> any Error {
         switch error {
         case DeviceSessionError.notPaired: SyncStop.notPaired

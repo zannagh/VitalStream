@@ -35,7 +35,7 @@ public struct PhoneSyncKeySource: Sendable {
         }
         let manifest = KeyManifest(
             userId: pin.userId, keyEpoch: pin.keyEpoch, counter: pin.counter, identityKey: pin.identityKey,
-            queueSigningKey: try await queueSigningKey(record: record, device: device), groups: pin.listed)
+            queueSigningKey: try await queueSigningKey(userId: userId, record: record, device: device), groups: pin.listed)
         return SyncKeys(manifest: manifest, phoneGrants: PhoneWriteTrust(pin: pin))
     }
 
@@ -56,15 +56,28 @@ public struct PhoneSyncKeySource: Sendable {
     }
 
     private struct View: Decodable {
+        let manifest: Data?
         let queueSigningKey: Data
     }
 
-    private func queueSigningKey(record: PairingRecord, device: any DeviceRequesting) async throws -> Data {
-        let data = try await SyncErrors.mapping {
-            try await device.send("sync/v1/phone-manifest", method: "GET", body: nil)
+    // Every request carries a fresh challenge (32 random bytes, base64url without padding), which the server's signed
+    // "no manifest" answer signs; without one the server answers 400.
+    private func queueSigningKey(userId: UUID, record: PairingRecord, device: any DeviceRequesting) async throws -> Data {
+        let challenge = NoServerManifest.challenge()
+        let path = "sync/v1/phone-manifest?challenge=" + Base64URL.encode(challenge)
+        let data = try await SyncErrors.mappingKeyList {
+            try await device.send(path, method: "GET", body: nil)
         }
         guard let view = try? JSONDecoder().decode(View.self, from: data) else {
             throw SyncStop.manifestRefused(.malformed)
+        }
+        guard view.manifest != nil else {
+            // The server says it holds no manifest, though this phone holds a confirmed one: only its signed statement for
+            // this account and this challenge counts, checked as for a new account.
+            guard (try? NoServerManifest(answer: data, challenge: challenge, userId: userId, pairing: record, now: Date())) != nil else {
+                throw SyncStop.manifestRefused(.badSignature)
+            }
+            throw SyncStop.serverHasNoKeyList
         }
         let fingerprint = try Fingerprint.of(view.queueSigningKey, role: .queueSigning)
         guard ConstantTime.equals(fingerprint, record.queueSigningKeyFingerprint) else {
