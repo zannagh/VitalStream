@@ -1,48 +1,54 @@
 import Foundation
 @testable import VitalStreamKit
 
-/// The Keychain's test double. It can be told to fail, and records the order of saves.
+/// A credential store in memory for tests: it records the slots saved, in order, and can be made to fail every call as a
+/// locked Keychain does.
 final class InMemoryCredentialStore: CredentialStore {
-    private let items = Locked<[CredentialSlot: Data]>([:])
-    private let failing = Locked(false)
-    private let log = Locked<[CredentialSlot]>([])
+    private struct State {
+        var values: [CredentialSlot: Data] = [:]
+        var saved: [CredentialSlot] = []
+        var failing = false
+    }
 
+    private let state = Locked(State())
     let onWipe = Locked<@Sendable () -> Void>({})
+
+    var slots: Set<CredentialSlot> { state.withLock { Set($0.values.keys) } }
+    var saves: [CredentialSlot] { state.withLock { $0.saved } }
+
+    func fail(_ value: Bool) {
+        state.withLock { $0.failing = value }
+    }
 
     func didWipe() {
         onWipe.withLock { $0 }()
     }
 
-    var slots: Set<CredentialSlot> {
-        items.withLock { Set($0.keys) }
-    }
-
-    var saves: [CredentialSlot] {
-        log.withLock { $0 }
-    }
-
-    func fail(_ value: Bool) {
-        failing.withLock { $0 = value }
-    }
-
     func read(_ slot: CredentialSlot) throws -> Data? {
-        try check()
-        return items.withLock { $0[slot] }
+        try state.withLock { state in
+            try Self.refuseIfFailing(state)
+            return state.values[slot]
+        }
     }
 
     func save(_ value: Data, in slot: CredentialSlot) throws {
-        try check()
-        items.withLock { $0[slot] = value }
-        log.withLock { $0.append(slot) }
+        try state.withLock { state in
+            try Self.refuseIfFailing(state)
+            state.values[slot] = value
+            state.saved.append(slot)
+        }
     }
 
     func delete(_ slot: CredentialSlot) throws {
-        try check()
-        _ = items.withLock { $0.removeValue(forKey: slot) }
+        try state.withLock { state in
+            try Self.refuseIfFailing(state)
+            state.values[slot] = nil
+        }
     }
 
-    private func check() throws {
-        if failing.withLock({ $0 }) {
+    // errSecInteractionNotAllowed: what the Keychain answers before the first unlock.
+    private static func refuseIfFailing(_ state: State) throws {
+        if state.failing {
             throw CredentialStoreError(status: -25308)
         }
     }

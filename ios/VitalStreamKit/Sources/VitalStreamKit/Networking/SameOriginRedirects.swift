@@ -36,7 +36,11 @@ public final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendab
         if raw.contains("%2e") || raw.contains("%2f") {
             return false
         }
-        let root = segments(of: base)
+        // Empty segments count: `//vs/x` is not under `/vs`. Only the base's trailing slashes are dropped.
+        var root = segments(of: base)
+        while root.last == "" {
+            root.removeLast()
+        }
         let path = segments(of: target)
         return path.count >= root.count && Array(path.prefix(root.count)) == root
     }
@@ -45,8 +49,8 @@ public final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendab
         [url.scheme?.lowercased(), url.host()?.lowercased(), url.port.map(String.init)]
     }
 
-    // The path's segments after `.` and `..` are resolved, without empty ones.
+    // The path's segments after `.` and `..` are resolved, empty ones included.
     private static func segments(of url: URL) -> [String] {
-        url.standardized.path().split(separator: "/").map(String.init)
+        url.standardized.path().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
     }
 }
