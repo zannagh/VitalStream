@@ -1,16 +1,16 @@
 import Foundation
 
-/// Sends a credential the way the server expects it: `Authorization: Bearer <credential>`.
+/// Puts a credential in the `Authorization` header as a bearer token, the only form the server reads.
 public struct BearerAuthorizer: RequestAuthorizing {
-    private let credential: String
+    private let header: String
 
     public init(credential: String) {
-        self.credential = credential
+        header = "Bearer " + credential
     }
 
     public func authorize(_ request: URLRequest) async throws -> URLRequest {
-        var request = request
-        request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
-        return request
+        var authorized = request
+        authorized.setValue(header, forHTTPHeaderField: "Authorization")
+        return authorized
     }
 }

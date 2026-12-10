@@ -1,39 +1,35 @@
 import Foundation
 
-/// Normalises what the user types or the pairing QR code carries into an HTTPS base URL. A missing scheme means
-/// HTTPS. Plain HTTP (except to this Mac in debug builds), embedded credentials, queries and fragments are refused.
-/// There is no default server: the app talks only to the server its owner names.
+/// Turns a server address, as typed or as a pairing QR code carries it, into the HTTPS base URL the app talks to. No
+/// scheme means HTTPS; anything with credentials, a query or a fragment is refused, as is plain HTTP except to this Mac
+/// in a debug build. The app has no server of its own: it only ever uses the one its owner gives.
 public enum ServerURL {
     public static func parse(_ text: String) -> URL? {
-        var candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if candidate.isEmpty || candidate.contains(where: \.isWhitespace) {
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !address.isEmpty, address.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
             return nil
         }
-        if !candidate.contains("://") {
-            candidate = "https://" + candidate
-        }
-        guard var parts = URLComponents(string: candidate),
-              parts.scheme?.lowercased() == "https" || isLocalDebugServer(parts),
-              let host = parts.host, !host.isEmpty,
-              parts.user == nil, parts.password == nil,
-              parts.query == nil, parts.fragment == nil
+        guard var components = URLComponents(string: address.contains("://") ? address : "https://" + address),
+              let scheme = components.scheme?.lowercased(), let host = components.host?.lowercased(), !host.isEmpty,
+              isAllowed(scheme: scheme, host: host),
+              components.user == nil, components.password == nil, components.query == nil, components.fragment == nil
         else {
             return nil
         }
-        parts.scheme = parts.scheme?.lowercased()
-        parts.host = host.lowercased()
-        while parts.path.hasSuffix("/") {
-            parts.path.removeLast()
-        }
-        return parts.url
+        components.scheme = scheme
+        components.host = host
+        components.path = String(components.path.reversed().drop { $0 == "/" }.reversed())
+        return components.url
     }
 
-    /// Debug builds only: `http://localhost` or `http://127.0.0.1`, for a server on this Mac.
-    private static func isLocalDebugServer(_ parts: URLComponents) -> Bool {
+    private static func isAllowed(scheme: String, host: String) -> Bool {
+        if scheme == "https" {
+            return true
+        }
         #if DEBUG
-        parts.scheme?.lowercased() == "http" && ["localhost", "127.0.0.1"].contains(parts.host?.lowercased())
+        return scheme == "http" && (host == "localhost" || host == "127.0.0.1")
         #else
-        false
+        return false
         #endif
     }
 }
