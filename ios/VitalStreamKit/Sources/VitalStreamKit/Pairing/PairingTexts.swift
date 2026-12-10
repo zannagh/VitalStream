@@ -1,0 +1,39 @@
+/// What the pairing screens say when something did not work.
+enum PairingTexts {
+    /// Whenever an enrollment may have reached the server without the phone learning how it ended.
+    static let unknownPhone = "The server may already have added this iPhone. If you do not finish pairing "
+        + "with this code, open Phones on the server's web page and unpair the phone you do not recognise."
+    static let unreadable = "The pairing could not be read. Unlock the iPhone and try again."
+    static let codeExpired = "This pairing code has expired. Show a new one on the server's web page."
+    static let serverNotHTTPS = "This code names a server the app does not connect to. The server must use HTTPS."
+    static let notACode = "This is not a VitalStream pairing code."
+    static let addressFormat = "Enter the server's HTTPS address without a path, for example https://health.example.org."
+    static let ownerReason = "Unpair this iPhone to pair it with another server."
+    static let unpairRefused = "The server refused to unpair this iPhone (it may be the last one able to cancel a pending "
+        + "reset). Check the server's web page and unpair it there, then try again."
+    static let oldServerNotTold = "The old server could not be told. Unpair this iPhone on its web page."
+    static let notDeleted = "The pairing could not be deleted from this iPhone. Try again."
+    static let serverUnpaired = "The server unpaired this iPhone. Pair it again from the start."
+    static let serverUnpairedNotDeleted = "The server unpaired this iPhone, but its pairing could not be deleted here. "
+        + "Try unpairing again."
+    static let recoveryDeviceFailed = "This iPhone could not be made the recovery device. Try again."
+
+    /// What an enrollment failure means for the person: start over with a new code, or try the same one again; and
+    /// whether the server may have added the phone anyway.
+    static func enrollment(_ error: EnrollmentError) -> (startOver: Bool, mayBeEnrolled: Bool, text: String) {
+        switch error {
+        case .codeRefused:
+            (true, false, "The pairing code was not accepted. It works once, for 10 minutes. Get a new one.")
+        case .tooManyDevices:
+            (true, false, "The account has the most phones it may have. Unpair one on the server's web page.")
+        case .storage:
+            (false, false, "The keys could not be stored on this iPhone.")
+        case .rateLimited:
+            (false, false, "The server asks to wait. Try again in a moment.")
+        case .answerNotStored:
+            (false, true, "The keys could not be stored on this iPhone.")
+        case .unreachable:
+            (false, true, "No usable answer from the server. Try again; the same code is used.")
+        }
+    }
+}
