@@ -1,29 +1,36 @@
 #!/usr/bin/env bash
-# Compile check of the app without signing. Usage: scripts/build.sh [simulator|device|all] (default: simulator)
+# Builds the app without signing, to check that it compiles.
+#   scripts/build.sh [simulator|device|all]     (simulator when no argument is given)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-what="${1:-simulator}"
+target="${1:-simulator}"
+case "$target" in
+  simulator) destinations=('generic/platform=iOS Simulator') ;;
+  device) destinations=('generic/platform=iOS') ;;
+  all) destinations=('generic/platform=iOS Simulator' 'generic/platform=iOS') ;;
+  *)
+    echo "usage: $0 [simulator|device|all]" >&2
+    exit 64
+    ;;
+esac
 
-# A self-hosted runner runs each job in its own sandbox, which refuses SwiftPM's nested one for package manifests. There
-# only, that sandbox is turned off (Xcode's own setting; the packages use no plugins, so there is no plugin sandbox to
-# turn off); locally and on hosted runners it stays on.
-sandbox=()
+# Self-hosted runners put each job in a sandbox of their own, and SwiftPM's sandbox for package manifests cannot run
+# inside it. Only there is SwiftPM's sandbox turned off (an Xcode default; the packages have no plugins, so no plugin
+# sandbox is involved). Everywhere else it stays on.
+extra=()
 if [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
-  sandbox=(-IDEPackageSupportDisableManifestSandbox=YES)
+  extra+=(-IDEPackageSupportDisableManifestSandbox=YES)
 fi
 
-build() {
+for destination in "${destinations[@]}"; do
   xcodebuild build -quiet \
-    -project VitalStream.xcodeproj -scheme VitalStream \
-    -destination "$1" -derivedDataPath build/DerivedData \
-    ${sandbox[@]+"${sandbox[@]}"} CODE_SIGNING_ALLOWED=NO
-}
+    -project VitalStream.xcodeproj \
+    -scheme VitalStream \
+    -destination "$destination" \
+    -derivedDataPath build/DerivedData \
+    ${extra[@]+"${extra[@]}"} \
+    CODE_SIGNING_ALLOWED=NO
+done
 
-case "$what" in
-  simulator) build 'generic/platform=iOS Simulator' ;;
-  device) build 'generic/platform=iOS' ;;
-  all) build 'generic/platform=iOS Simulator'; build 'generic/platform=iOS' ;;
-  *) echo "usage: $0 [simulator|device|all]" >&2; exit 64 ;;
-esac
-echo "Build succeeded ($what)."
+echo "Build succeeded ($target)."

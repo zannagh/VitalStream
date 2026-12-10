@@ -14,30 +14,25 @@ extension AccountLogin {
     }
 
     /// Makes this app the recovery device of a phone-keyed account, within ten minutes of a passkey sign-in
-    /// (`POST /account/recovery-device`). The device key and secret are stored first, as at pairing. A recovery device
-    /// pins no server key: the recovery seal and the kit vouch for what it reads, so the record's fingerprints stay empty.
-    public func addRecoveryDevice(
-        store: any CredentialStore, as device: DeviceDescription, now: Date = Date()
-    ) async throws -> PairingRecord {
-        try store.wipe()
+    /// (`POST /account/recovery-device`). Nothing is stored here: the caller stores the answer
+    /// (`RecoveryDeviceEnrolment.store(in:)`) only if it still wants it, so a pairing made meanwhile is never overwritten.
+    /// A recovery device pins no server key: the recovery seal and the kit vouch for what it reads, so the record's
+    /// fingerprints stay empty.
+    public func addRecoveryDevice(as device: DeviceDescription, now: Date = Date()) async throws -> RecoveryDeviceEnrolment {
         let key = Curve25519.KeyAgreement.PrivateKey()
         let secret = DeviceSecret.random()
-        try store.save(key.rawRepresentation, in: .deviceKey)
-        try store.save(secret.bytes, in: .deviceSecret)
         let (data, answer) = try await post(
             "account/recovery-device",
             body: RecoveryDeviceRequest(
                 publicKey: key.publicKey.rawRepresentation, secretHash: secret.hash, model: device.model,
                 osVersion: device.osVersion))
         guard answer.statusCode == 200, let added = try? JSONDecoder().decode(RecoveryDeviceAnswer.self, from: data) else {
-            try? store.wipe()
             throw Self.recoveryDeviceRefusal(answer.statusCode)
         }
         let record = PairingRecord(
             server: server, deviceId: added.deviceId, identityKeyFingerprint: Data(), queueSigningKeyFingerprint: Data(),
             pairedAt: now)
-        try store.save(try JSONEncoder().encode(record), in: .pairing)
-        return record
+        return RecoveryDeviceEnrolment(record: record, deviceKey: key.rawRepresentation, secret: secret)
     }
 
     static func recoveryDeviceRefusal(_ status: Int) -> LoginError {

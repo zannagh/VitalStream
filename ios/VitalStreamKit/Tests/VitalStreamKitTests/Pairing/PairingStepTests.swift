@@ -61,6 +61,38 @@ struct PairingStepTests {
         #expect(try credentials.read(.deviceSecret) == nil)
     }
 
+    @Test func aPairingMadeWhileTheRecoveryDeviceWasBeingAddedIsKept() async throws {
+        let (entered, release) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        server.hold.withLock { $0 = ("/account/recovery-device", entered, release) }
+        StubURLProtocol.answerOffThread(base)
+        store.enterServer(base.absoluteString)
+        store.confirmServer()
+        await store.signInWithPasskey()
+        let adding = Task { await store.becomeRecoveryDevice() }
+        await withCheckedContinuation { reached in
+            DispatchQueue.global().async {
+                entered.wait()
+                reached.resume()
+            }
+        }
+        await store.cancel()
+        store.scanned(PairingFixtures.offerJSON(server: base.absoluteString))
+        await store.confirmPairing()
+        guard case .paired(let paired) = store.state else {
+            Issue.record("not paired: \(store.state)")
+            release.signal()
+            return
+        }
+        let secret = try credentials.read(.deviceSecret)
+        release.signal()
+        await adding.value
+        #expect(store.state == .paired(paired))
+        let stored = try #require(try credentials.read(.pairing))
+        #expect(try JSONDecoder().decode(PairingRecord.self, from: stored) == paired)
+        #expect(!paired.isRecoveryDevice)
+        #expect(try credentials.read(.deviceSecret) == secret)
+    }
+
     @Test func eachEnrollmentFailureSaysWhatToDo() {
         let cases: [(EnrollmentError, Bool, Bool)] = [
             (.codeRefused, true, false), (.tooManyDevices, true, false), (.storage, false, false),

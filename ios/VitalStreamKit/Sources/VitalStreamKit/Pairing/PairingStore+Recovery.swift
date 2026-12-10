@@ -8,9 +8,9 @@ extension PairingStore {
             return
         }
         let started = begin()
-        let record: PairingRecord
+        let enrolment: RecoveryDeviceEnrolment
         do {
-            record = try await login.addRecoveryDevice(store: credentials, as: device, now: now())
+            enrolment = try await login.addRecoveryDevice(as: device, now: now())
         } catch {
             if started == step {
                 notice = (error as? LoginError)?.message ?? PairingTexts.recoveryDeviceFailed
@@ -19,27 +19,22 @@ extension PairingStore {
             return
         }
         guard started == step else {
-            // The person left meanwhile: what this answer stored on the phone is not wanted. The server ends the recovery
-            // device on its own after a week, or the owner removes it on the web.
-            forgetRecoveryDevice(record)
+            // The person left meanwhile, and may have paired since: nothing of this answer is stored. The server ends the
+            // recovery device on its own after a week, or the owner removes it on the web.
             await login.end()
+            return
+        }
+        do {
+            try enrolment.store(in: credentials)
+        } catch {
+            notice = PairingTexts.recoveryDeviceFailed
+            isWorking = false
             return
         }
         await login.end()
         self.login = nil
-        state = .recovering(record)
+        state = .recovering(enrolment.record)
         isWorking = false
-    }
-
-    // Wipes the stored pairing only while it is still this recovery device's, never one stored after it.
-    private func forgetRecoveryDevice(_ record: PairingRecord) {
-        guard let data = try? credentials.read(.pairing),
-              let stored = try? JSONDecoder().decode(PairingRecord.self, from: data),
-              stored.deviceId == record.deviceId, stored.isRecoveryDevice
-        else {
-            return
-        }
-        try? credentials.wipe()
     }
 
     /// The flow behind the recovery screens.
