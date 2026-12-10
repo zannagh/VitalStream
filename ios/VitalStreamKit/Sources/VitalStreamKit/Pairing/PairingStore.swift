@@ -55,7 +55,7 @@ public final class PairingStore {
         do {
             if let record = try storedRecord() {
                 // A notice from an earlier failed read stays, as before.
-                state = record.isRecoveryDevice ? .recovering(record) : .paired(record)
+                state = record.isRecoveryDevice ? .recovering(record) : record.isSettingUp ? .settingUp(record) : .paired(record)
             } else {
                 // A code kept from an enrollment the app was closed during.
                 mayBeEnrolled = try credentials.read(.enrollment) != nil
@@ -66,9 +66,14 @@ public final class PairingStore {
         }
     }
 
-    /// A QR code was read. It is only shown for confirmation: nothing goes to the server it names yet.
-    public func scanned(_ text: String) {
+    /// A QR code was read: a pairing code, or a setup code from the web page of a new account (`chosen`: the server the
+    /// person typed or picked before, if any). It is only shown for confirmation: nothing goes to the server it names yet.
+    public func scanned(_ text: String, chosen: ServerAddress? = nil) {
         guard state == .enterServer else {
+            return
+        }
+        if let setup = try? PhoneSetupOffer(parsing: text), let proposal = try? PhoneSetupProposal(offer: setup, chosenServer: chosen) {
+            show(.confirmSetup(proposal))
             return
         }
         do {
@@ -107,7 +112,7 @@ public final class PairingStore {
         switch state {
         case .confirmServer, .signIn, .passphrase:
             break
-        case .confirmPairing:
+        case .confirmPairing, .confirmSetup:
             // What an enrollment left behind is of no use without its code.
             try? credentials.wipe()
         default:

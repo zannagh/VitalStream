@@ -61,6 +61,10 @@ struct RootView: View {
             PassphraseView(server: server)
         case .confirmPairing(let proposal), .enrolling(let proposal):
             ConfirmPairingView(proposal: proposal)
+        case .confirmSetup(let proposal), .enrollingSetup(let proposal):
+            ConfirmSetupView(proposal: proposal)
+        case .settingUp(let record):
+            SetupView(record: record)
         case .paired(let record):
             PairedView(record: record)
         case .recovering(let record):

@@ -56,7 +56,7 @@ write("setup-qr.json", {
         bad("no code", payload(code=None)),
         bad("no qsk", payload(qsk=None)),
         bad("no account", payload(account=None)),
-        bad("an account in upper case", payload(account=str(USER).upper())),
+        bad("an account in upper case", payload(account="00000000-0000-4000-8000-0000000000AB")),
         bad("an account that is not a UUID", payload(account="me")),
         bad("a code with padding", payload(code=b64u(CODE) + "==")),
         bad("a code in standard base64", payload(code=base64.b64encode(bytes([0xFB] * 16)).decode().rstrip("="))),

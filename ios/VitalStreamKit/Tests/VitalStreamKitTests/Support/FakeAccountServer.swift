@@ -35,7 +35,7 @@ final class FakeAccountServer: Sendable {
         case "/account/devices/pairing":
             let server = offeredServer.withLock { $0 } ?? "https://\(host)"
             return json(PairingFixtures.offerJSON(server: server))
-        case "/sync/v1/devices", "/account/recovery-device":
+        case "/sync/v1/devices", "/account/recovery-device", "/sync/v1/setup/enrol":
             return json(#"{"deviceId":"\#(deviceId.uuidString)","expiresAt":"2027-02-14T08:00:00+00:00"}"#)
         default:
             return (204, [:], Data())
