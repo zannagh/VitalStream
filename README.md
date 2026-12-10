@@ -233,6 +233,11 @@ the process, into a handle the page holds, and bound to a random value in the co
 Secure, SameSite=Strict, 2 minutes). A ceremony is accepted once, within 2 minutes, from the browser that started it; a
 restart only drops ceremonies in progress.
 
+**Instance info.** `GET /auth/instance` needs no sign-in and may be cached for 5 minutes. It answers
+`{"v":1,"signUp":"invite","claimable":false,"source":"https://github.com/zannagh/VitalStream","minApp":"0.1.0"}`:
+`signUp` is `open` or `invite`, `claimable` is true while nobody owns the instance (claiming still takes the setup token),
+and `minApp` is the oldest app version that works with this server.
+
 **New accounts.** With `VitalStream:SignUp:PublicEnabled` off (the default), an account needs an invite code from the
 owner: 128 random bits, valid for 7 days, usable once, stored only as a hash and shown to the owner once. With it on,
 anyone can create an account without a code: at most 10 uninvited sign-up starts per client and hour, and 50 finished

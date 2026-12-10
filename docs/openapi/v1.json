@@ -2,10 +2,33 @@
   "openapi": "3.0.4",
   "info": {
     "title": "VitalStream API",
-    "description": "Read access to health samples for an API credential `vs_<id>_<secret>`. Records come sealed, with keys that only the private key of the credential's public key opens. The paths under `/api/v1/webhooks` manage webhooks and take a management key `vsm_<id>_<secret>` instead, and seal group keys on the client; neither key works for the other. Times are microseconds since the Unix epoch, UTC.",
+    "description": "Read access to health samples for an API credential `vs_<id>_<secret>`. Records come sealed, with keys that only the private key of the credential's public key opens. The paths under `/api/v1/webhooks` manage webhooks and take a management key `vsm_<id>_<secret>` instead, and seal group keys on the client; neither key works for the other. Times are microseconds since the Unix epoch, UTC. `/auth/instance` takes no credential.",
     "version": "v1"
   },
   "paths": {
+    "/auth/instance": {
+      "get": {
+        "tags": [
+          "Instance"
+        ],
+        "summary": "What this server offers before sign-in. Takes no credential.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceView"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          { }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -1344,6 +1367,39 @@
         },
         "description": "A webhook just made or given a new secret. The secret is in this answer only. When `awaitsPhone` is true\nthe account's phone holds the keys: the hook sends nothing until the phone approves it."
       },
+      "InstanceView": {
+        "required": [
+          "v",
+          "signUp",
+          "claimable",
+          "source",
+          "minApp"
+        ],
+        "type": "object",
+        "properties": {
+          "v": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "description": "The version of this answer's format.",
+            "format": "int32"
+          },
+          "signUp": {
+            "$ref": "#/components/schemas/SignUpMode"
+          },
+          "claimable": {
+            "type": "boolean",
+            "description": "Whether nobody owns the instance yet. Claiming it still takes the setup token."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the server's source code is, for running one's own."
+          },
+          "minApp": {
+            "type": "string",
+            "description": "The oldest app version that works with this server."
+          }
+        },
+        "description": "What anyone may know about this instance before having an account."
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -1540,6 +1596,13 @@
           }
         },
         "description": "A data key, sealed to a group key; records name it."
+      },
+      "SignUpMode": {
+        "enum": [
+          "open",
+          "invite"
+        ],
+        "description": "How a person without an account gets one on this instance."
       },
       "WebhookDeliveryView": {
         "required": [
@@ -1744,6 +1807,9 @@
     }
   ],
   "tags": [
+    {
+      "name": "Instance"
+    },
     {
       "name": "v1"
     },

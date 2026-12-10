@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.OpenApi;
@@ -53,6 +54,18 @@ public sealed class OpenApiDocumentTests
 
         Assert.DoesNotContain("/account/", generated, StringComparison.Ordinal);
         Assert.DoesNotContain("/sync/", generated, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Document_ListsTheInstanceInfo_AsTheOnlyPathWithoutACredential()
+    {
+        using var document = JsonDocument.Parse(await GenerateAsync());
+        var paths = document.RootElement.GetProperty("paths").EnumerateObject().ToList();
+
+        var open = paths.Where(p => p.Value.EnumerateObject().Any(o => o.Value.TryGetProperty("security", out _)));
+
+        Assert.Equal("/auth/instance", Assert.Single(open).Name);
+        Assert.All(paths, p => Assert.True(p.Name == "/auth/instance" || p.Name.StartsWith("/api/v1/", StringComparison.Ordinal)));
     }
 
     private static int Count(string text, string part) => (text.Length - text.Replace(part, string.Empty, StringComparison.Ordinal).Length) / part.Length;

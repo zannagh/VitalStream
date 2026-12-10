@@ -10,4 +10,7 @@ public sealed class SignUpOptions
 
     /// <summary>Whether people the owner did not invite may create an account. Off unless the operator turns it on.</summary>
     public bool PublicEnabled { get; set; }
+
+    /// <summary>What the sign-in page and <c>/auth/instance</c> tell people about getting an account.</summary>
+    public SignUpMode Mode => PublicEnabled ? SignUpMode.Open : SignUpMode.Invite;
 }

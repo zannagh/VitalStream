@@ -20,7 +20,7 @@ internal static partial class MarkupAssert
 
     /// <summary>
     /// No base element, and every address in the page and every redirect starts at the root. The only ones elsewhere are
-    /// the credits the map's tile policy asks for.
+    /// the credits the map's tile policy asks for and the source repository the invite-only message points to.
     /// </summary>
     public static void AddressesFromRoot(string? location, string html)
     {
@@ -28,7 +28,9 @@ internal static partial class MarkupAssert
         Assert.DoesNotContain("<base", html, StringComparison.OrdinalIgnoreCase);
         Assert.All(
             Address().Matches(html),
-            address => Assert.Matches("^(?:[/#]|https://www\\.openstreetmap\\.org/(?:copyright|fixthemap)$)", address.Groups[1].Value));
+            address => Assert.Matches(
+                "^(?:[/#]|(?:https://www\\.openstreetmap\\.org/(?:copyright|fixthemap)|https://github\\.com/zannagh/VitalStream)$)",
+                address.Groups[1].Value));
     }
 
     [GeneratedRegex("<(?:a|form|link|script|img)\\b[^>]*?\\s(?:href|action|src)=\"([^\"]*)\"", RegexOptions.IgnoreCase)]
