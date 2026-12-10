@@ -1,4 +1,4 @@
-/// A Keychain call failed with this `OSStatus`.
+/// A Keychain call answered this `OSStatus` instead of success.
 public struct CredentialStoreError: Error, Equatable, Sendable {
     public let status: Int32
 
