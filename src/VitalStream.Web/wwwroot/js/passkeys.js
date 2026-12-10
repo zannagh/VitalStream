@@ -83,7 +83,20 @@
     }
   };
 
+  // A button with data-needs stays disabled while the field it names is blank.
+  const waitFor = (button) => {
+    const field = button && $(button.getAttribute("data-needs"));
+    if (!field) {
+      return;
+    }
+    const update = () => { button.disabled = field.value.trim() === ""; };
+    field.addEventListener("input", update);
+    // The browser may have filled the field before this script ran, such as after going back.
+    update();
+  };
+
   document.addEventListener("DOMContentLoaded", () => {
+    waitFor($("signup"));
     $("login")?.addEventListener("click", run(login));
     $("claim")?.addEventListener("click", run(() => register("/auth/claim", {
       setupToken: $("setup-token").value.trim(),

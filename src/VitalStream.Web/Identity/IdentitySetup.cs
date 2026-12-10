@@ -88,6 +88,7 @@ public static class IdentitySetup
     {
         var limiters = app.Services.GetRequiredService<IdentityLimiters>();
         var auth = app.MapGroup("/auth").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
+        auth.MapInstance();
         auth.MapRegistration();
         auth.MapLogin();
         auth.MapSignUp();

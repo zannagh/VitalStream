@@ -2,13 +2,14 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.OpenApi;
+using VitalStream.Web.Identity;
 
 namespace VitalStream.Web.Api;
 
 /// <summary>
-/// The OpenAPI document of <c>/api/v1</c>, generated from the endpoints. It is not served: it is checked into the
-/// repository (<see cref="RepositoryPath"/>), a test fails when it no longer matches the endpoints, and CI compares it
-/// with the target branch's copy to catch breaking changes.
+/// The OpenAPI document of <c>/api/v1</c> and the anonymous <c>/auth/instance</c>, generated from the endpoints. It is
+/// not served: it is checked into the repository (<see cref="RepositoryPath"/>), a test fails when it no longer matches
+/// the endpoints, and CI compares it with the target branch's copy to catch breaking changes.
 /// </summary>
 public static class ApiDocument
 {
@@ -23,7 +24,8 @@ public static class ApiDocument
         services.AddOpenApi(Name, options =>
         {
             options.OpenApiVersion = SpecVersion;
-            options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1/", StringComparison.Ordinal) == true;
+            options.ShouldInclude = description => description.RelativePath is { } path &&
+                (path.StartsWith("api/v1/", StringComparison.Ordinal) || path == InstanceEndpoints.RelativePath);
             options.AddDocumentTransformer<ApiDocumentTransformer>();
         });
 }

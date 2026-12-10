@@ -18,7 +18,7 @@ public sealed class ApiDocumentTransformer : IOpenApiDocumentTransformer
         {
             Title = "VitalStream API",
             Version = "v1",
-            Description = "Read access to health samples for an API credential `vs_<id>_<secret>`. Records come sealed, with keys that only the private key of the credential's public key opens. The paths under `/api/v1/webhooks` manage webhooks and take a management key `vsm_<id>_<secret>` instead, and seal group keys on the client; neither key works for the other. Times are microseconds since the Unix epoch, UTC.",
+            Description = "Read access to health samples for an API credential `vs_<id>_<secret>`. Records come sealed, with keys that only the private key of the credential's public key opens. The paths under `/api/v1/webhooks` manage webhooks and take a management key `vsm_<id>_<secret>` instead, and seal group keys on the client; neither key works for the other. Times are microseconds since the Unix epoch, UTC. `/auth/instance` takes no credential.",
         };
         document.Servers = [];
         document.Components ??= new OpenApiComponents();

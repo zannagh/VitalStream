@@ -1,6 +1,9 @@
 @page "/signin"
 @attribute [PublicPage]
+@using Microsoft.Extensions.Options
+@using VitalStream.Web.Configuration
 @inject RequestUser Viewer
+@inject IOptions<SignUpOptions> SignUp
 @inject NavigationManager Navigation
 
 <PageTitle>Sign in · VitalStream</PageTitle>
@@ -14,15 +17,7 @@
 <p id="status" class="alert" role="alert"></p>
 <button type="button" id="login" class="primary">Sign in with a passkey</button>
 
-<details>
-    <summary>Create an account</summary>
-    <p>With an invite code from the owner. Without one, this works only where public sign-up is on.</p>
-    <label for="invite-code">Invite code</label>
-    <input id="invite-code" autocomplete="off" spellcheck="false" />
-    <label for="signup-name">Your name</label>
-    <input id="signup-name" autocomplete="name" maxlength="64" />
-    <button type="button" id="signup">Create account with a passkey</button>
-</details>
+<SignUpSection Mode="SignUp.Value.Mode" />
 
 <details>
     <summary>Claim a new server</summary>

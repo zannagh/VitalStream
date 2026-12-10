@@ -1,0 +1,31 @@
+@using VitalStream.Web.Configuration
+
+<details>
+    <summary>Create an account</summary>
+    @if (InviteOnly)
+    {
+        <p>
+            This server is invite-only. Ask its owner for an invite code, or run your own VitalStream server:
+            <a href="@InstanceEndpoints.SourceUrl" rel="noreferrer">github.com/zannagh/VitalStream</a>.
+        </p>
+    }
+    else
+    {
+        <p>Anyone can create an account on this server. An invite code is not needed.</p>
+    }
+    <label for="invite-code">@(InviteOnly ? "Invite code" : "Invite code (optional)")</label>
+    <input id="invite-code" autocomplete="off" spellcheck="false" />
+    <label for="signup-name">Your name</label>
+    <input id="signup-name" autocomplete="name" maxlength="64" />
+    @* passkeys.js enables the button once the field it names has text. *@
+    <button type="button" id="signup" disabled="@InviteOnly" data-needs="@(InviteOnly ? "invite-code" : null)">
+        Create account with a passkey
+    </button>
+</details>
+
+@code {
+    [Parameter, EditorRequired]
+    public SignUpMode Mode { get; set; }
+
+    private bool InviteOnly => Mode == SignUpMode.Invite;
+}
