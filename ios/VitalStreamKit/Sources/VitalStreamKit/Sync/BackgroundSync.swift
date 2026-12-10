@@ -8,15 +8,20 @@ public struct BackgroundSync {
     static let idleProcessingDelay: TimeInterval = 12 * 3600
 
     private let coordinator: SyncCoordinator
+    /// Where a task's run goes: a refresh joins the wakes' recent-only pass, and each run is logged. Without it, every
+    /// task runs a full sync unlogged.
+    private let wakes: SyncWakes?
     private let scheduler: any BackgroundTaskSubmitting
     private let now: @Sendable () -> Date
 
     public init(
         coordinator: SyncCoordinator,
+        wakes: SyncWakes? = nil,
         scheduler: any BackgroundTaskSubmitting,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.coordinator = coordinator
+        self.wakes = wakes
         self.scheduler = scheduler
         self.now = now
     }
@@ -35,7 +40,10 @@ public struct BackgroundSync {
     /// the system. The caller forwards the task's expiry to `expire()`.
     public func run(_ kind: BackgroundSyncKind) async -> Bool {
         schedule(kind)
-        return await coordinator.sync()
+        guard let wakes else {
+            return await coordinator.sync()
+        }
+        return await wakes.wake(kind == .refresh ? .refresh : .processing).completed
     }
 
     /// Unpairing: no run is left scheduled, and one that is running ends.

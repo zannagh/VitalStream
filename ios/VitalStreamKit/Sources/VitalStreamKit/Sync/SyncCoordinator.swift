@@ -16,6 +16,8 @@ public final class SyncCoordinator {
     /// Why the last sync stopped; nil after a complete one.
     public private(set) var stop: SyncStop?
     public private(set) var report: SyncReport?
+    /// What the last sync did over all its runs, including the ones that triggers arriving meanwhile added.
+    public private(set) var settledReport = SyncReport()
     public private(set) var lastCompleted: Date?
     /// When each type last sent something.
     public private(set) var lastSeen: [String: Date] = [:]
@@ -25,7 +27,8 @@ public final class SyncCoordinator {
     @ObservationIgnored private let notifier: (any SyncNotifying)?
     @ObservationIgnored private let isEnabled: @MainActor () -> Bool
     @ObservationIgnored private var current: Task<Bool, Never>?
-    @ObservationIgnored private var again = false
+    /// What a trigger that joined the running sync asks for once it ends; nil when none joined.
+    @ObservationIgnored private var again: SyncScope?
     /// Watchdog ticks since the running sync last got anywhere.
     @ObservationIgnored private(set) var idleTicks = 0
     @ObservationIgnored private let watchdog: SyncWatchdog
@@ -59,6 +62,11 @@ public final class SyncCoordinator {
         }
     }
 
+    /// Whether the owner has turned syncing on for the current pairing.
+    public var isOn: Bool {
+        isEnabled()
+    }
+
     /// Shows what earlier runs left behind.
     public func loadSaved() {
         let state = engine.savedState()
@@ -68,24 +76,24 @@ public final class SyncCoordinator {
     }
 
     /// Starts a sync, or joins the running one and has it run once more, since there may be newer data. Returns whether
-    /// the sync completed.
+    /// the sync completed. Triggers joining one run add one more run, as wide as the widest of them asked for.
     @discardableResult
-    public func sync() async -> Bool {
+    public func sync(_ scope: SyncScope = .full) async -> Bool {
         // Nothing to do yet is not a failure.
         guard isEnabled() else {
             return true
         }
         if let running = current {
             guard running.isCancelled else {
-                again = true
+                again = max(again ?? scope, scope)
                 return await running.value
             }
             // A sync that was cancelled (a background task out of time) will not run again: a trigger that arrives
             // meanwhile waits for it to end and then starts its own, unless it was cancelled itself.
             _ = await running.value
-            return Task.isCancelled ? false : await sync()
+            return Task.isCancelled ? false : await sync(scope)
         }
-        let task = Task { await runUntilSettled() }
+        let task = Task { await runUntilSettled(scope) }
         current = task
         return await task.value
     }
@@ -104,7 +112,7 @@ public final class SyncCoordinator {
     /// Ends the running sync at its next step, for a background task that ran out of time. Anchors already
     /// acknowledged stay saved.
     public func cancel() {
-        again = false
+        again = nil
         current?.cancel()
     }
 
@@ -169,24 +177,33 @@ public final class SyncCoordinator {
         await sync()
     }
 
-    private func runUntilSettled() async -> Bool {
+    private func runUntilSettled(_ scope: SyncScope) async -> Bool {
         isSyncing = true
+        settledReport = SyncReport()
         var completed = false
+        var scope = scope
         defer {
             isSyncing = false
             current = nil
             scheduleResume(completed: completed)
         }
-        repeat {
-            again = false
-            completed = await runOnce()
-        } while again && !Task.isCancelled
+        while true {
+            again = nil
+            completed = await runOnce(scope)
+            guard let more = again, !Task.isCancelled else {
+                break
+            }
+            scope = more
+        }
         return completed
     }
 
-    private func runOnce() async -> Bool {
+    private func runOnce(_ scope: SyncScope) async -> Bool {
         do {
-            report = try await watchedRun()
+            let done = try await watchedRun(scope)
+            report = done
+            settledReport.uploaded += done.uploaded
+            settledReport.deleted += done.deleted
             stop = nil
             LastSyncError.forget(defaults)
             loadSaved()
@@ -212,13 +229,13 @@ public final class SyncCoordinator {
 
     /// One run of the engine. It ends when the engine does, when the watchdog sees no progress, or shortly after a
     /// cancellation, even if the engine never returns. A run given up on can no longer save (`RunLease`).
-    private func watchedRun() async throws -> SyncReport {
+    private func watchedRun(_ scope: SyncScope) async throws -> SyncReport {
         let reply = OneReply<SyncReport>()
         let (engine, watchdog) = (engine, watchdog)
         idleTicks = 0
         let work = Task {
             do {
-                reply.finish(.success(try await engine.run()))
+                reply.finish(.success(try await engine.run(scope)))
             } catch {
                 reply.finish(.failure(error))
             }

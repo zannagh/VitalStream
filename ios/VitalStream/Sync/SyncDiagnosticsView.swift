@@ -20,6 +20,7 @@ struct SyncDiagnosticsView: View {
                 HistoryRetirementSection(record: record)
             }
             lastRun
+            WakeLogSection(log: AppServices.shared.wakes.log)
             Section {
                 Button("Count samples in Health", systemImage: "number") {
                     Task { await model.countAll() }

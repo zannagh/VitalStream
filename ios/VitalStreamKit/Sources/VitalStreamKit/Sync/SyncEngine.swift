@@ -131,7 +131,7 @@ public struct SyncEngine: SyncRunning {
         try await gate.confirm(change, for: try pairing())
     }
 
-    public func run() async throws -> SyncReport {
+    public func run(_ scope: SyncScope) async throws -> SyncReport {
         let token = lease.begin()
         lease.ifHolding(token) { breadcrumb?.endRuns() }
         defer {
@@ -140,10 +140,10 @@ public struct SyncEngine: SyncRunning {
         let report: @Sendable () -> Void = { [lease, activity] in
             lease.ifHolding(token) { activity.step() }
         }
-        return try await SyncProgress.$report.withValue(report) { try await run(token) }
+        return try await SyncProgress.$report.withValue(report) { try await run(token, scope: scope) }
     }
 
-    private func run(_ token: UUID) async throws -> SyncReport {
+    private func run(_ token: UUID, scope: SyncScope) async throws -> SyncReport {
         let record = try pairing()
         // On a metered network with mobile data off, nothing goes out, not even the manifest request.
         guard await permission().recent else {
@@ -161,19 +161,15 @@ public struct SyncEngine: SyncRunning {
             throw SyncStop.limitReached(until: until)
         }
         run.state.noteTypes(syncableTypes(manifest))
-        if keys.phoneGrants != nil {
+        if scope == .full, keys.phoneGrants != nil {
             await beginHistoryResync(&run)
         }
         try save(run)
-        do {
-            try await step(.deferredSeries, token) { try await retryDeferred(&run) }
-            try await step(.recent, token) { try await pass(recent: true, run: &run) }
-            try await step(.history, token) { try await pass(recent: false, run: &run) }
-        } catch let stop as SyncStop {
-            try pause(after: stop, run: &run)
-            throw stop
-        }
+        try await passes(scope, run: &run)
         run.state.pausedUntil = nil
+        guard scope == .full else {
+            return try finishRecentOnly(run)
+        }
         if run.timedOut.isEmpty {
             run.state.rescanPending = false
             run.state.lastCompleted = now()
@@ -198,7 +194,7 @@ public struct SyncEngine: SyncRunning {
 
     /// Runs `body` with a note on disk that it runs, taken back when it returns or throws. A run that a newer one
     /// replaced begins no step.
-    private func step<Value>(
+    func step<Value>(
         _ phase: CrashPhase, _ token: UUID, _ body: () async throws -> Value
     ) async throws -> Value {
         try lease.holding(token) {
@@ -253,19 +249,6 @@ public struct SyncEngine: SyncRunning {
         // Saved at once, so the source salt stays the same if this sync stops early.
         try lease.holding(token) { try persist(fresh, for: record) }
         return fresh
-    }
-
-    /// A refusal that asks to wait is remembered, so later triggers do not ask the server again before then.
-    func pause(after stop: SyncStop, run: inout SyncRun) throws {
-        switch stop {
-        case .limitReached(let until):
-            run.state.pausedUntil = until
-        case .storageFull:
-            run.state.pausedUntil = now().addingTimeInterval(Self.storageFullPause)
-        default:
-            return
-        }
-        try save(run)
     }
 
     /// Saves unless a newer run began.

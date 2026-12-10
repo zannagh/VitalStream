@@ -120,6 +120,16 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   app coming to the foreground, every 5 minutes while it stays open, and "Sync now". iOS decides when background work
   really runs. HealthKit cannot be read while the iPhone is locked, some types are delivered hourly at most, and after
   a force quit nothing runs until the app is opened. A refused read permission is invisible to the app.
+- **Background wakes** (`SyncWakes`). Background delivery is turned on at every launch (asking again is harmless;
+  refused types are logged and shown in Sync diagnostics). A HealthKit update, the refresh task and an unlock run a
+  short recent-only pass (`SyncScope.recentOnly`: the recent window only, no history, no history re-sync, deferred
+  series, write queue or summaries, and it does not count as a complete sync); only the processing task runs a full
+  sync. Updates that arrive within a second of each other (one per type at a launch) join one pass, and those that
+  arrive while it runs add one more. An update or unlock holds `beginBackgroundTask` while its pass runs; HealthKit gets
+  its answer when the pass ends, or at 25 seconds, and a pass still running when the time runs out is cut short. A wake
+  that finds the iPhone locked skips the pass, and the next unlock (`protectedDataDidBecomeAvailable`) runs one. The
+  last 50 wakes (time, trigger, how many updates, outcome: uploaded N, locked, no network, cut short) are kept in the
+  app's settings and shown in Sync diagnostics; no health values.
 - **Nothing waits forever.** Every HealthKit read and every request has a limit (`Deadline`, `HealthLimits`,
   `APISession`; an upload's limit grows with its size); at the limit it is stopped and a late answer is ignored. The
   limits count the time the app runs, not the time iOS suspends it. A type whose read times out is left out of that

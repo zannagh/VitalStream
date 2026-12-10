@@ -27,7 +27,7 @@ final class HangingSync: SyncRunning {
         }
     }
 
-    func run() async throws -> SyncReport {
+    func run(_ scope: SyncScope) async throws -> SyncReport {
         let reply: OneReply<Void>? = state.withLock { state in
             state.runs += 1
             guard state.hangs else {

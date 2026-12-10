@@ -167,3 +167,27 @@ struct SyncCoordinatorTests {
         #expect(after.requiresNetwork && !after.requiresPower)
     }
 }
+
+@MainActor
+struct SyncCoordinatorScopeTests {
+    let engine = StubSync()
+
+    @Test func aWiderTriggerThatJoinsARecentOnlySyncRunsItAgainInFull() async {
+        let coordinator = SyncCoordinator(engine: engine, owner: StubOwner())
+        engine.upload(2)
+        engine.hold()
+        let first = Task { await coordinator.sync(.recentOnly) }
+        await engine.waitForRuns(1)
+        let others = [SyncScope.recentOnly, .full, .recentOnly].map { scope in Task { await coordinator.sync(scope) } }
+        for _ in 0..<50 {
+            await Task.yield()
+        }
+        engine.release()
+        #expect(await first.value)
+        for task in others {
+            #expect(await task.value)
+        }
+        #expect(engine.scopes == [.recentOnly, .full])
+        #expect(coordinator.settledReport.uploaded == 4)
+    }
+}
