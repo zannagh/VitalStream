@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// What the phone makes for a move (docs/phone-keys.md, §1 steps 4 to 6), from the server's last manifest and the keys it
+/// What the phone makes for a move (docs/phone-keys.md, §1 steps 4 to 6), or for a new account's first manifest (`genesis`), from the server's last manifest and the keys it
 /// handed over, which the test read checked: new keys, the change 2 (not signed yet: `PhoneManifestSigner` signs it on a
 /// slot whose base is the server's last manifest, with the old identity key's `key-change`), the identity key and every
 /// new group key sealed under the new root key, every old group key sealed under it as a history key, and the root key
@@ -22,7 +22,17 @@ struct PhoneMovePlan: Sendable {
         }
         return try make(
             userId: userId, phoneId: phoneId, previousHash: Data(SHA256.hash(data: oldSigned)),
-            old: (old.keyEpoch, old.counter, old.groups), handoff: handoff, change: .handover)
+            old: (old.keyEpoch, old.counter, old.groups), history: handoff.groups, change: .handover)
+    }
+
+    /// A new account's first manifest, at setup: a change 1 with key epoch 1 and counter 1 and no previous manifest, a
+    /// first key (epoch 1) for every group but the context ones (listed once the owner turns context on), and no history.
+    static func genesis(userId: UUID, phoneId: UUID) throws -> PhoneMovePlan {
+        let groups = VS1TypeGroups.groups.subtracting(SyncEngine.contextGroups).sorted().map {
+            ManifestGroupKey(group: $0, groupEpoch: 0, publicKey: Data())
+        }
+        return try make(
+            userId: userId, phoneId: phoneId, previousHash: Data(), old: (0, 0, groups), history: [], change: .genesis)
     }
 
     /// A recovery's change 4 after the phone-signed `oldSigned`, whose keys the recovery code opened (`handoff`: the old
@@ -34,7 +44,7 @@ struct PhoneMovePlan: Sendable {
         }
         return try make(
             userId: userId, phoneId: phoneId, previousHash: Data(SHA256.hash(data: oldSigned)),
-            old: (old.keyEpoch, old.counter, old.groups), handoff: handoff, change: .rotationForCause)
+            old: (old.keyEpoch, old.counter, old.groups), history: handoff.groups, change: .rotationForCause)
     }
 
     /// A new kit on the phone itself: a change 4 after its confirmed `pin` (same phone), with the keys it holds (`handoff`:
@@ -45,7 +55,7 @@ struct PhoneMovePlan: Sendable {
         }
         return try make(
             userId: pin.userId, phoneId: pin.phone.phoneId, previousHash: pin.manifestHash,
-            old: (pin.keyEpoch, pin.counter, pin.listed), handoff: handoff, change: .rotationForCause)
+            old: (pin.keyEpoch, pin.counter, pin.listed), history: handoff.groups, change: .rotationForCause)
     }
 
     /// A move between phones: a change 3 after the phone-signed `oldSigned` (its `pin`), naming the new phone with the
@@ -58,12 +68,12 @@ struct PhoneMovePlan: Sendable {
         }
         return try make(
             userId: pin.userId, phoneId: phoneId, previousHash: Data(SHA256.hash(data: oldSigned)),
-            old: (pin.keyEpoch, pin.counter, pin.listed), handoff: handoff, change: .rotation, upload: upload)
+            old: (pin.keyEpoch, pin.counter, pin.listed), history: handoff.groups, change: .rotation, upload: upload)
     }
 
     private static func make(
         userId: UUID, phoneId: UUID, previousHash: Data, old: (keyEpoch: Int64, counter: Int64, groups: [ManifestGroupKey]),
-        handoff: KeyHandoffKeys, change: KeyChangeKind, upload: Curve25519.Signing.PrivateKey = .init()
+        history: [HandoffGroupKey], change: KeyChangeKind, upload: Curve25519.Signing.PrivateKey = .init()
     ) throws -> PhoneMovePlan {
         let keys = try PhoneMoveKeys.make(groups: old.groups, upload: upload)
         let keyEpoch = old.keyEpoch + 1
@@ -78,7 +88,7 @@ struct PhoneMovePlan: Sendable {
                 ManifestGroupKey(group: $0.group, groupEpoch: $0.groupEpoch, publicKey: $0.privateKey.publicKey.rawRepresentation)
             },
             grants: [])
-        let seals = try sealed(userId, keyEpoch, keys, history: handoff.groups)
+        let seals = try sealed(userId, keyEpoch, keys, history: history)
         let recovery = try recovery(userId, keyEpoch, keys)
         let challenge = Array((0..<recoveryGroups).shuffled().prefix(2)).sorted()
         return PhoneMovePlan(

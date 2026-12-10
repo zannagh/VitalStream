@@ -54,26 +54,15 @@ struct PhoneMoveView: View {
 
     @ViewBuilder
     private var confirmation: some View {
-        Section("Type back from what you wrote down") {
-            ForEach(prepared.groupsToTypeBack, id: \.self) { number in
-                TextField("Group \(number) of 8", text: binding(number))
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .font(.body.monospaced())
-            }
-        }
+        RecoveryTypeBackSection(groups: prepared.groupsToTypeBack, typed: $typed)
         if let failure {
             Section { Text(failure).foregroundStyle(.red) }
         }
         Section {
             Button("Move the keys to this phone") { Task { await finish(nil) } }
-                .disabled(isWorking || typed.values.filter { !$0.isEmpty }.count < prepared.groupsToTypeBack.count)
+                .disabled(isWorking || !RecoveryTypeBackSection.isFilled(typed, groups: prepared.groupsToTypeBack))
             Button("Not now", role: .cancel) { dismiss() }
         }
-    }
-
-    private func binding(_ number: Int) -> Binding<String> {
-        Binding(get: { typed[number] ?? "" }, set: { typed[number] = $0 })
     }
 
     private func answer() {

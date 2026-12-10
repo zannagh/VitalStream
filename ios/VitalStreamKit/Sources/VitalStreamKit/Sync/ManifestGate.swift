@@ -58,9 +58,10 @@ public struct ManifestGate: Sendable {
             moveAllowed: envelope.phoneMoveAllowed ?? false)
     }
 
-    /// The account the stored pin names, without asking the server: after a move the server serves no manifest.
+    /// The account the stored pin names, without asking the server: after a move the server serves no manifest. A phone
+    /// set up with phone keys pins no server manifest: its account is the one its setup named.
     func pinnedUserId(for record: PairingRecord) throws -> UUID? {
-        try storedPin(for: record)?.userId
+        try storedPin(for: record)?.userId ?? record.accountId
     }
 
     private func fetch(for record: PairingRecord) async throws -> (ManifestCheck, ManifestPin?, ManifestEnvelope) {

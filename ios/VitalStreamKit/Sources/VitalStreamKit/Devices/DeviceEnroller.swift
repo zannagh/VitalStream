@@ -28,14 +28,34 @@ public struct DeviceEnroller: Sendable {
 
     public func enroll(_ offer: PairingOffer, as device: DeviceDescription) async throws(EnrollmentError) -> PairingRecord {
         let request = try prepare(offer.code, device: device)
-        let answer = try await send(request, to: offer.server)
-        let record = PairingRecord(
+        let answer = try await send(request, to: offer.server, path: "sync/v1/devices")
+        return try keep(PairingRecord(
             server: offer.server,
             deviceId: answer,
             identityKeyFingerprint: offer.identityKeyFingerprint,
             queueSigningKeyFingerprint: offer.queueSigningKeyFingerprint,
             pairedAt: now()
-        )
+        ))
+    }
+
+    /// `POST /sync/v1/setup/enrol`: the account's first phone, with the setup QR's code. The same body and the same
+    /// retry as a pairing; the phone pins only the queue-signing key, and the record names the account and waits for
+    /// the setup (`PhoneSetupFlow`).
+    public func enroll(_ offer: PhoneSetupOffer, as device: DeviceDescription) async throws(EnrollmentError) -> PairingRecord {
+        let request = try prepare(offer.codeText, device: device)
+        let answer = try await send(request, to: offer.server, path: PhoneSetupPaths.enrol)
+        return try keep(PairingRecord(
+            server: offer.server,
+            deviceId: answer,
+            identityKeyFingerprint: Data(),
+            queueSigningKeyFingerprint: offer.queueSigningKeyFingerprint,
+            pairedAt: now(),
+            accountId: offer.accountId,
+            awaitsSetup: true
+        ))
+    }
+
+    private func keep(_ record: PairingRecord) throws(EnrollmentError) -> PairingRecord {
         do {
             try store.save(try JSONEncoder().encode(record), in: .pairing)
         } catch {
@@ -81,10 +101,10 @@ public struct DeviceEnroller: Sendable {
         return (key, secret)
     }
 
-    private func send(_ request: Request, to server: ServerAddress) async throws(EnrollmentError) -> UUID {
+    private func send(_ request: Request, to server: ServerAddress, path: String) async throws(EnrollmentError) -> UUID {
         let client = APIClient(baseURL: server.url, session: session)
         do {
-            let answer: Answer = try await client.post("sync/v1/devices", body: request)
+            let answer: Answer = try await client.post(path, body: request)
             return answer.deviceId
         } catch APIError.status(403) {
             try? store.wipe()

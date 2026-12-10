@@ -31,9 +31,12 @@ struct NoServerManifest: Equatable, Sendable {
     }
 
     let userId: UUID
+    /// The server's time when it signed the answer, for the signing time of the genesis.
+    let serverTime: Date?
 
-    private init(userId: UUID) {
+    private init(userId: UUID, serverTime: Date?) {
         self.userId = userId
+        self.serverTime = serverTime
     }
 
     /// A fresh challenge to send as `?challenge=` (base64url, no padding), kept until the answer is checked.
@@ -56,13 +59,13 @@ struct NoServerManifest: Equatable, Sendable {
         else {
             throw PhoneManifestSigningError.newAccountUnproven
         }
-        self.init(userId: userId)
+        self.init(userId: userId, serverTime: Date(timeIntervalSince1970: Double(wire.issuedAtMs) / 1000))
     }
 
     #if DEBUG
     /// For tests only; not built into a release app.
     init(testingOnly userId: UUID) {
-        self.init(userId: userId)
+        self.init(userId: userId, serverTime: nil)
     }
     #endif
 }

@@ -70,13 +70,18 @@ public struct SyncEngine: SyncRunning {
         uploader = BatchUploader(device: device, wait: wait, now: now)
     }
 
-    /// The stored pairing.
+    /// The stored pairing. A phone whose setup has not stored its first manifest yet syncs nothing: it holds no keys the
+    /// server knows.
     public func pairing() throws -> PairingRecord {
         do {
             guard let data = try store.read(.pairing) else {
                 throw SyncStop.notPaired
             }
-            return try JSONDecoder().decode(PairingRecord.self, from: data)
+            let record = try JSONDecoder().decode(PairingRecord.self, from: data)
+            guard !record.isSettingUp else {
+                throw SyncStop.notPaired
+            }
+            return record
         } catch let stop as SyncStop {
             throw stop
         } catch {
