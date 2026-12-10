@@ -13,6 +13,11 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// The server cannot vouch for the account's keys (503 without `Retry-After`): it needs its operator, not a retry.
     case unvouched
     case confirmationRequired(KeyChange)
+    /// A 4xx to the request for the account's key list (`GET sync/v1/manifest` or `sync/v1/phone-manifest`).
+    case keyListRefused(Int)
+    /// The server answered with its signed statement that it holds no key list for this account, while this iPhone
+    /// holds the account's keys (a server reset or restore). It needs the server's operator, not a retry.
+    case serverHasNoKeyList
     /// 403: unpaired, or waiting for the owner's confirmation after a reset.
     case notAllowed
     case storageFull
@@ -49,7 +54,7 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// Stops that concern the server's keys: nothing is sealed or uploaded until they are resolved.
     public var concernsKeys: Bool {
         switch self {
-        case .manifestRefused, .queueSigningKeyChanged, .confirmationRequired, .unvouched: true
+        case .manifestRefused, .queueSigningKeyChanged, .confirmationRequired, .unvouched, .keyListRefused, .serverHasNoKeyList: true
         default: false
         }
     }
@@ -76,6 +81,10 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .unvouched:
             "The server cannot vouch for this account's keys: what it stores is not what it last confirmed (a restore or a change to its database). Nothing is sent until its operator has looked at it."
         case .confirmationRequired: "The server's keys were replaced because one may have leaked. Confirm that it was you."
+        case .keyListRefused(let status):
+            "The server refused to give this iPhone the account's key list (HTTP \(status)). Nothing is uploaded. Update the app, or check the server."
+        case .serverHasNoKeyList:
+            "The server says it holds no key list for this account, although this iPhone holds the account's keys (after a reset or restore of the server). Nothing is uploaded until its operator has looked at it."
         case .notAllowed: "The server does not accept uploads from this iPhone. Check its web page."
         case .storageFull: "The server's storage limit for this account is reached."
         case .waitingForWiFiOrPower:
@@ -117,7 +126,7 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .serverTimedOut: "Server did not answer"
         case .interrupted: "Interrupted"
         case .stalled: "Sync got stuck"
-        case .unvouched: "Needs attention"
+        case .unvouched, .serverHasNoKeyList: "Needs attention"
         default: isWaiting ? "Waiting" : "Sync stopped"
         }
     }
