@@ -72,5 +72,8 @@ struct PairingOfferTests {
         let id = try #require(UUID(uuidString: "00112233-4455-6677-8899-AABBCCDDEEFF"))
         #expect(secret.credential(deviceId: id) == "vsd_00112233445566778899aabbccddeeff_" + String(repeating: "_", count: 42) + "8")
         #expect(DeviceDescription(model: "iPhone18,1\n📱", osVersion: "") == DeviceDescription(model: "iPhone18,1", osVersion: "iOS"))
+        #expect(DeviceDescription(model: "  iPhone18,1 \u{7F}", osVersion: "27.0").model == "iPhone18,1")
+        #expect(DeviceDescription(model: String(repeating: "x", count: 80), osVersion: "\t").model.count == 64)
+        #expect(DeviceDescription(model: "📱", osVersion: "\t").osVersion == "iOS")
     }
 }
