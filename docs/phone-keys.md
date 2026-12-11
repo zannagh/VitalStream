@@ -1102,8 +1102,8 @@ committed, the anchor forgets the phone chain and its proposals and records the 
 a chain put back into the database is never vouched for again (503), and `GET` gives the signed "no manifest". The reset
 also clears the opt-in: a new genesis needs an opt-in recorded after it. With phone setup on
 (`VitalStream:PhoneSetup:Enabled`), a ready account goes back to `awaiting_phone` instead (phone and kit lost), its state
-time set to the reset, so the 7-day sweep counts from there. Its phones are unpaired and their grants withdrawn in the
-same step, and the anchor keeps its opt-in (or records one at the reset), so no server manifest is ever taken for it.
+time set to the reset. It was ready once (`first_ready_at`), so the 7-day sweep of unfinished setups never deletes it.
+Its phones are unpaired in the same step and their grants withdrawn right after, and the anchor keeps its opt-in (or records one at the reset), so no server manifest is ever taken for it.
 `/setup` then shows a new setup QR, and the phone that scans it makes a new genesis as at first setup. An account that opted in at creation and never
 anchored a manifest keeps its opt-in through a reset, so it can still enrol its first phone and never takes a server
 manifest. A due time set in the database alone never resets

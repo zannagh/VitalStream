@@ -7,9 +7,11 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
@@ -62,21 +64,52 @@ public sealed class PhoneSetupReadyResetTests
     }
 
     [PostgresFact]
-    public async Task SweeperAge_CountsFromTheReset()
+    public async Task ResetOwner_WasReadyOnce_IsNeverSwept_EvenThirtyDaysLater()
     {
         await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
         var (userId, _, _) = await ReadyAsync(host);
-        host.Clock.Advance(TimeSpan.FromDays(30));
         await ResetAsync(host, userId);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
 
-        host.Clock.Advance(UnfinishedAccountSweeper.Lifetime - TimeSpan.FromSeconds(1));
+        host.Clock.Advance(TimeSpan.FromDays(30));
         await SweepAsync(host);
-        Assert.False(anchors.HasDeleteRequest(userId));
 
-        host.Clock.Advance(TimeSpan.FromSeconds(1));
-        await SweepAsync(host);
-        Assert.True(anchors.HasDeleteRequest(userId));
+        Assert.False(anchors.HasDeleteRequest(userId));
+        await using var context = host.Contexts.For(userId);
+        var user = await context.Users.AsNoTracking().SingleAsync();
+        Assert.True(user.IsOwner);
+        Assert.Equal(AccountState.AwaitingPhone, user.AccountState);
+        Assert.NotNull(user.FirstReadyAt);
+        Assert.Null(user.DeleteDueAt);
+    }
+
+    [PostgresFact]
+    public async Task MovedAccount_ResetWithPhoneSetupOn_RefusesServerManifests_AndTakesANewGenesis()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await CredentialGrantFlows.MovedWithClientsAsync(host);
+        var userId = moved.UserId;
+        var (counter, epoch) = await ServerHeadAsync(host, userId);
+
+        // The operator turns phone setup on after the move, as for an account moved before it existed.
+        host.Factory.Services.GetRequiredService<IOptions<PhoneSetupOptions>>().Value.Enabled = true;
+        await ResetAsync(host, userId);
+
+        Assert.Equal(AccountState.AwaitingPhone, (await PhoneSetupAccountTests.UserAsync(host, userId)).AccountState);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        Assert.True(anchors.HoldsPhoneOptInWithoutManifest(userId));
+        Assert.Null(anchors.Check(userId, Signed(userId, counter + 1)));
+        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, counter + 1, epoch + 1)));
+
+        using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
+        await PhoneSetupFlows.ConsentAsync(signedIn);
+        using var next = await PhoneSetupFlows.EnrolledAsync(host, signedIn);
+        using var chain = new SyntheticPhoneChain(userId, next.DeviceId);
+        using var completed = await PhoneSetupFlows.CompleteAsync(next, PhoneSetupFlows.CompleteBody(chain, chain.Genesis(Start(host))));
+
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.Equal(AccountState.Ready, (await PhoneSetupAccountTests.UserAsync(host, userId)).AccountState);
+        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, counter + 1, epoch + 1)));
     }
 
     /// <summary>A ready account made by phone setup: owner, setup phone and its genesis.</summary>
@@ -112,6 +145,13 @@ public sealed class PhoneSetupReadyResetTests
         using var response = await browser.GetAsync("/account/setup");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<(long Counter, int Epoch)> ServerHeadAsync(IdentityHost host, Guid userId)
+    {
+        await using var context = host.Contexts.For(userId);
+        var user = await context.Users.AsNoTracking().SingleAsync();
+        return (user.ManifestCounter, user.KeyEpoch);
     }
 
     private static Task SweepAsync(IdentityHost host) =>

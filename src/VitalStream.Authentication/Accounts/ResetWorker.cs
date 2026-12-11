@@ -127,17 +127,19 @@ public sealed partial class ResetWorker(
             // The credentials go with the data; their write grants (outside Postgres) go first.
             grants.WithdrawAccount(userId);
             await DeleteDataAsync(context, cancellationToken);
-            var backToSetup = await context.Users.AnyAsync(AwaitsPhone, cancellationToken);
-            if (setupOn && backToSetup)
-            {
-                await UnpairAllAsync(context, userId, now, cancellationToken);
-            }
+            var backToSetup = setupOn && await context.Users.AnyAsync(AwaitsPhone, cancellationToken);
+            var unpaired = backToSetup ? await UnpairAllAsync(context, userId, now, cancellationToken) : [];
 
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             anchors.FinishReset(userId, now, keepPhoneOptIn: backToSetup);
             unpairings.Finish(userId, held);
+            foreach (var phone in unpaired)
+            {
+                deviceGrants.Withdraw(phone, userId);
+            }
+
             return true;
         });
     }
@@ -157,6 +159,7 @@ public sealed partial class ResetWorker(
                     .SetProperty(x => x.SupersededManifest, (byte[]?)null)
                     .SetProperty(x => x.SupersededAt, (DateTimeOffset?)null)
                     .SetProperty(x => x.ContextDataEnabled, false)
+                    .SetProperty(x => x.FirstReadyAt, x => x.AccountState == AccountState.Ready ? x.FirstReadyAt ?? now : x.FirstReadyAt)
                     .SetProperty(
                         x => x.AccountState,
                         x => x.AccountState == AccountState.PhonePaired
@@ -193,19 +196,22 @@ public sealed partial class ResetWorker(
         foreach (var userId in pending)
         {
             var row = rows.GetValueOrDefault(userId);
-            anchors.ReconcileReset(userId, row?.ResetDueAt, row?.KeysGone ?? false, AccountReset.Delay, now, keepPhoneOptIn: row?.Setup ?? false);
+            var keep = phoneSetup.Value.Enabled && (row?.Setup ?? false);
+            anchors.ReconcileReset(userId, row?.ResetDueAt, row?.KeysGone ?? false, AccountReset.Delay, now, keepPhoneOptIn: keep);
         }
     }
 
-    // An account sent back to setup keeps no phone: each live one is unpaired with a notice, and every grant of the account
-    // goes before the commit, so a phone whose unpairing does not commit has no grant left. The next setup QR enrols anew.
-    private async Task UnpairAllAsync(VitalStreamDbContext context, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    // An account sent back to setup keeps no phone: each live one is unpaired with a notice, inside the reset's transaction.
+    // Their grants are withdrawn after the commit (they are suspended already); after a lost commit reply the grant sweep
+    // removes those of unpaired phones, and the authenticator refuses an unpaired phone whatever its grant. The next setup
+    // QR enrols anew.
+    private static async Task<List<Guid>> UnpairAllAsync(VitalStreamDbContext context, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var phones = await context.Devices.Where(d => d.RevokedAt == null).Select(d => d.Id).ToListAsync(cancellationToken);
-        deviceGrants.WithdrawAccount(userId);
         context.Notices.AddRange(phones.Select(id => NoticeRows.New(userId, NoticeKind.DeviceUnpaired, now, deviceId: id)));
         await context.Devices.Where(d => d.RevokedAt == null)
             .ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, now).SetProperty(d => d.PendingTokenHash, (byte[]?)null), cancellationToken);
+        return phones;
     }
 
     // In foreign-key order; the context's filter binds every statement to the one account.

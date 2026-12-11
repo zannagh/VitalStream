@@ -142,6 +142,7 @@ public sealed class PhoneSetupCompletion(PhoneManifestIntake intake, DeviceGrant
         context.GroupKeys.AddRange(groups);
         user.AccountState = AccountState.Ready;
         user.AccountStateSince = time.GetUtcNow();
+        user.FirstReadyAt ??= user.AccountStateSince;
         return true;
     }
 }

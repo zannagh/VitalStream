@@ -59,6 +59,12 @@ public sealed class User
     public DateTimeOffset AccountStateSince { get; set; }
 
     /// <summary>
+    /// When the account first became <see cref="AccountState.Ready"/>, set once and never cleared; null for an account
+    /// whose setup never finished. Only such an account is swept as unfinished, so a reset never deletes one.
+    /// </summary>
+    public DateTimeOffset? FirstReadyAt { get; set; }
+
+    /// <summary>
     /// The pin of the newest phone-signed manifest (<c>PhoneManifestPinCodec</c>), for accounts whose phone holds the keys;
     /// null before the first one. The next manifest is checked against it. Opaque here.
     /// </summary>
