@@ -11,7 +11,8 @@ namespace VitalStream.Authentication.Webhooks;
 
 /// <summary>
 /// Whether a webhook may deliver: both its rows pass their integrity tags, its key material is live and of the account's
-/// key epoch (the stored and the anchored one), and the anchor outside Postgres neither lists it as revoked nor the
+/// key epoch (the stored and the anchored one; for an account set up with phone keys, the anchor vouches for it through its
+/// phone chain, see <see cref="ManifestAnchors.AnchoredKeyEpoch"/>), and the anchor outside Postgres neither lists it as revoked nor the
 /// account as deleted. The same conditions as for an API credential (<see cref="CredentialAuthenticator"/>), so rows put
 /// back from a backup deliver nothing.
 /// </summary>

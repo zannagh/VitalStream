@@ -118,7 +118,7 @@ public sealed class PhoneSetupReadyResetTests
     }
 
     // Asked from a fresh sign-in and carried out once the delay has run.
-    private static async Task ResetAsync(IdentityHost host, Guid userId)
+    internal static async Task ResetAsync(IdentityHost host, Guid userId)
     {
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         using var asked = await browser.PostAsync("/account/reset", new { confirm = "erase" });
