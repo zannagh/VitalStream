@@ -4,6 +4,7 @@
 using System.Net;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Security;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Ui;
@@ -68,7 +69,7 @@ public sealed class MapPageTests
         var (_, other, _) = await PairedAsync(host);
 
         var foreign = await ShowAsync(other);
-        await browser.SubmitAsync("/unlock", "lock");
+        AccountSetupFlows.Lock(host, userId);
         var locked = await browser.OpenAsync("/context");
 
         Assert.Contains("Nothing was recorded", foreign.Text, StringComparison.Ordinal);

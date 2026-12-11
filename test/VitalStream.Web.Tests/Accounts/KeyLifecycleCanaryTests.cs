@@ -10,7 +10,7 @@ using VitalStream.Core.Tests;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.UnlockTests;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 
 namespace VitalStream.Web.Tests.Accounts;
 
@@ -30,7 +30,7 @@ public sealed class KeyLifecycleCanaryTests
         await SyntheticKeys.SeedAsync(host.Contexts, userId, Passphrase, KdfParameters.Floor, instance.QueueSigningPublicKey);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         var responses = new StringBuilder();
-        await UnlockAsync(browser, Passphrase);
+        await UnlockAsync(host, userId, browser);
         var offerText = await (await browser.GetAsync("/account/passphrase/offer")).Content.ReadAsStringAsync();
         var offer = JsonSerializer.Deserialize<JsonElement>(offerText);
         responses.Append(await (await browser.PostAsync("/account/groups/vitals/rotate")).Content.ReadAsStringAsync());

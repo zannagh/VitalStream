@@ -23,7 +23,7 @@ internal static class CredentialFlows
     public static async Task<(Guid UserId, Browser Browser, string Passphrase)> UnlockedAccountAsync(IdentityHost host)
     {
         var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
-        (await UnlockTests.UnlockAsync(browser, passphrase)).EnsureSuccessStatusCode();
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         return (userId, browser, passphrase);
     }
 

@@ -169,7 +169,7 @@ public sealed class WebhookKeyTests
         Assert.False(await MayDeliverAsync(host, userId, id));
         Assert.Equal("stopped", await StateAsync(browser, id));
         Assert.Empty(await CredentialFlows.WrapsAsync(host, userId, (await RowsAsync(host, userId, id)).Credential.Id));
-        (await UnlockTests.UnlockAsync(browser, KeyLifecycleTests.NewPassphrase)).EnsureSuccessStatusCode();
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, KeyLifecycleTests.NewPassphrase);
         await RotatedAsync(browser, id);
 
         Assert.True(await MayDeliverAsync(host, userId, id));

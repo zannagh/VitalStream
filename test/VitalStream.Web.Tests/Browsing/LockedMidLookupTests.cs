@@ -63,7 +63,7 @@ public sealed class LockedMidLookupTests
         var page = await browser.OpenAsync("/context");
 
         Assert.True(interceptor.Ran);
-        Assert.Contains("The session is locked", page.Text, StringComparison.Ordinal);
+        Assert.Contains("This server cannot open your data", page.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Nothing recorded", page.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("1970-01-01", page.Html, StringComparison.Ordinal);
         Assert.DoesNotContain(Latitude, page.Html, StringComparison.Ordinal);
@@ -86,7 +86,7 @@ public sealed class LockedMidLookupTests
         var page = await browser.OpenAsync("/data");
 
         Assert.True(interceptor.Ran);
-        Assert.Contains("The session is locked", page.Text, StringComparison.Ordinal);
+        Assert.Contains("This server cannot open your data", page.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal);
         Assert.DoesNotContain(Unit, page.Html, StringComparison.Ordinal);
         Assert.DoesNotContain(Unit, host.Logs.Text, StringComparison.Ordinal);
@@ -110,7 +110,7 @@ public sealed class LockedMidLookupTests
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.True(interceptor.Ran);
-        Assert.Contains("The session is locked", html, StringComparison.Ordinal);
+        Assert.Contains("This server cannot open your data", html, StringComparison.Ordinal);
         Assert.DoesNotContain(SyntheticBatch.StepType, html, StringComparison.Ordinal);
         Assert.DoesNotContain(Unit, html, StringComparison.Ordinal);
     }

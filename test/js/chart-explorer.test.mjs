@@ -72,7 +72,7 @@ test("a first load that fails says why and hides the empty chart", async () => {
   const { root, parts } = await started(async () => { throw new SourceError(403); });
   assert.equal(root.hidden, false);
   assert.equal(parts.chart.hidden, true);
-  assert.match(parts.status.textContent, /locked/);
+  assert.match(parts.status.textContent, /cannot open your data/);
 });
 
 test("axis drags scale, a double click on the value axis fits again", async () => {

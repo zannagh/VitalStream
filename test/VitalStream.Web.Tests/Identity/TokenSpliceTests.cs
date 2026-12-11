@@ -54,7 +54,7 @@ public sealed class TokenSpliceTests
         await using var host = IdentityHost.Start();
         var (attackerId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
         var (victimId, _, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, attackerId, browser, passphrase);
         var code = (await browser.PostForJsonAsync("/account/devices/pairing")).GetProperty("code").GetString()!;
         await MoveTokenAsync(host, attackerId, row => row.UserId = victimId);
 

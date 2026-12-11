@@ -216,7 +216,7 @@ class Explorer {
 /**
  * Starts an explorer in root, whose children carry data-part names. source(range, signal) returns a series answer;
  * range is { fromUs, beforeUs }, either null for open. loaded() runs after the first answer, refused() when the source
- * refuses for want of a session or an unlock.
+ * refuses for want of a session or of keys it can open.
  */
 export function createExplorer(root, source, { range, type, loaded, refused }) {
   const find = (name) => root.querySelector(`[data-part="${name}"]`);

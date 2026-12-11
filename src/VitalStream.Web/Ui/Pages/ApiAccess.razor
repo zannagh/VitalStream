@@ -301,7 +301,7 @@
         {
             StatusCodes.Status400BadRequest => "Give it a name without control characters, and choose at least one group.",
             StatusCodes.Status409Conflict when outcome.Value is null && phoneKeyedAccount => PhoneOnlyReaders,
-            StatusCodes.Status409Conflict => "Your keys changed meanwhile, or this session is locked. Unlock again and retry.",
+            StatusCodes.Status409Conflict => "Your keys changed meanwhile, or this server cannot use them. Sign in with your passkey again and retry.",
             var status => CommonMessages.For(status),
         });
         return false;
@@ -323,7 +323,7 @@
         Refuse(outcome, outcome.Status switch
         {
             StatusCodes.Status404NotFound => "That credential does not exist.",
-            StatusCodes.Status409Conflict => "It was revoked, but a data group could not get a new key. Unlock again and revoke it again.",
+            StatusCodes.Status409Conflict => "It was revoked, but a data group could not get a new key. Sign in with your passkey again and revoke it again.",
             var status => CommonMessages.For(status),
         });
     }

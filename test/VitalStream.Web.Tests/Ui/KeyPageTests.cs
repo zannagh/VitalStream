@@ -26,7 +26,7 @@ public sealed class KeyPageTests
 
         var groupRefused = await apple.SubmitAsync("/security/keys", "rotate-group", ("Group", "activity"));
         var allRefused = await ChooseSuggestedAsync(apple, "/security/keys", "rotate-all");
-        await browser.UnlockThroughPageAsync(passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var group = await browser.SubmitAsync("/security/keys", "rotate-group", ("Group", "activity"));
         var all = await ChooseSuggestedAsync(browser, "/security/keys", "rotate-all");
         var code = PageForms.Secret(all.Answer.Html);
@@ -53,13 +53,12 @@ public sealed class KeyPageTests
         var wrong = await ChooseSuggestedAsync(browser, "/security/recover", "recover", ("RecoveryCode", wrongCode));
         var right = await ChooseSuggestedAsync(browser, "/security/recover", "recover", ("RecoveryCode", recovery));
         var confirmed = await ConfirmAsync(browser, PageForms.Secret(right.Answer.Html));
-        var unlocked = await browser.UnlockThroughPageAsync(right.Passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, right.Passphrase);
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         var late = await ChooseSuggestedAsync(browser, "/security/recover", "recover", ("RecoveryCode", recovery));
 
         Assert.Contains("recovery code is not right", wrong.Answer.Text, StringComparison.Ordinal);
         Assert.Equal("security?done=keys", confirmed.Location?.TrimStart('/'));
-        Assert.Equal("unlock?done=unlocked", unlocked.Location?.TrimStart('/'));
         Assert.Contains("sign-in from the last 10 minutes", late.Answer.Text, StringComparison.Ordinal);
     }
 

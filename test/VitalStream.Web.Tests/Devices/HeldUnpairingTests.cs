@@ -29,7 +29,7 @@ public sealed class HeldUnpairingTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _, phone) = await HeldBackAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
 
         var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
@@ -258,7 +258,7 @@ public sealed class HeldUnpairingTests
     private static async Task<(Guid UserId, Browser Browser, string Passphrase, string RecoveryCode, SyntheticPhone Phone)> HeldBackAsync(IdentityHost host)
     {
         var (userId, browser, passphrase, recoveryCode) = await SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var phone = await SyntheticPhone.PairAsync(host, browser);
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);

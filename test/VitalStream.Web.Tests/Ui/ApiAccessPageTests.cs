@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
@@ -29,7 +30,7 @@ public sealed class ApiAccessPageTests
         Assert.Empty((await ListedAsync(browser)).EnumerateArray());
 
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         using var response = await SendAsync(browser, Path, (await browser.OpenAsync(Path)).Html, "create", [("Name", "Nightly export"), ("PublicKey", ReceiverKey.PublicText), ("Groups", "sleep"), ("Groups", "vitals"), ("Days", "30")]);
         var html = await response.Content.ReadAsStringAsync();
         var secret = PageForms.Secret(html);
@@ -178,7 +179,7 @@ public sealed class ApiAccessPageTests
         Assert.Null((await RowAsync(host, userId, second)).RevokedAt);
 
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var leaked = await Post(browser, Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
         Assert.Equal("api-access?done=leaked", leaked.Location?.TrimStart('/'));
         Assert.True((await RowAsync(host, userId, second)).RevokedForCause);
@@ -199,7 +200,7 @@ public sealed class ApiAccessPageTests
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, oldSecret));
 
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var replaced = await Post(browser, url, "replace", ("Credential", oldId.ToString()));
 
         var secret = PageForms.Secret(replaced.Html);

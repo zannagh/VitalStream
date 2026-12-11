@@ -188,7 +188,6 @@ redirect starts at the root.
 | `/signin` | Passkey sign-in, account creation and claiming a new server |
 | `/` | Overview: security notices and cancelling a pending reset or account deletion |
 | `/setup` | Account setup: consent and the setup QR for the app |
-| `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
 | `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type picker shows the unit each type's newest sample is stored in, when it carries a number with one: the phone's upload unit, which is not always the [write catalogue's](test/vectors/upload-units.json). The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large. With JavaScript the chart is [interactive](docs/data-chart.md): drag to select a range or to scale an axis, covering every sample of the range |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
 | `/context` | Location and device events of one day (in the browser's time zone, which a script names in the cookie `__Host-vs_zone`, over plain HTTP `vs_zone`; else UTC) as a list and, with JavaScript, the locations on a map. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Needs an unlocked session; the day is sent as a form |
@@ -374,7 +373,7 @@ next to the manifest anchor file, so a restart does not forget them. Events abou
   consent), the refresh token is forgotten, and the account is signed out everywhere (sessions end, keys are dropped),
   with a notice. Nothing is deleted; the account's data, phones and API credentials stay.
 * `account-delete` (and `account-deleted`): the account's deletion is requested exactly as if the owner had asked
-  (see Account deletion), with its 7-day grace, a notice naming Apple, and cancelling by an unlocked session or a
+  (see Account deletion), with its 7-day grace, a notice naming Apple, and cancelling by a fresh passkey sign-in or a
   phone. Never at once.
 * Anything else is only logged by type.
 
@@ -421,19 +420,9 @@ The consent wording is a placeholder until the final text is written.
 
 ## Unlock
 
-Reading or changing anything encrypted needs an unlocked session. `POST /account/unlock` with the passphrase opens the
-root key, then the identity key and every group key, each checked against the public key stored beside it, and holds
-them in this process for that session only: they end after 15 minutes without use, 8 hours after the unlock, on
-`POST /account/lock`, on sign-out, and within 30 seconds of the session ending any other way. They are never written
-anywhere and a restart drops them. A passphrase wrap made with weaker Argon2id parameters than the current ones is
-replaced at unlock. `GET /account/unlock` says whether the session is unlocked and whether its passphrase was typed
-within the last 10 minutes, which sensitive actions will require (typing it again is another unlock).
-
-Each client may try 20 unlocks per 15 minutes, and each account may get the passphrase wrong 5 times per 15 minutes;
-then unlocking waits for the window to end, even with the right passphrase. Only a passphrase that fails the wrap's
-authentication counts as wrong; the client is charged after the account check. Answers: 204 unlocked, 403 wrong
-passphrase, 429 limited or the account's previous attempt still running, 503 busy, 409 no usable keys (also a wrap
-with KDF parameters out of range, or a lock or sign-out while the unlock ran).
+There is no unlock any more: `POST /account/unlock`, `POST /account/lock` and the `/unlock` page are gone, and no
+session holds an account's keys. What still reads the session's keys (the server-keyed data pages, rotation) finds
+none.
 
 ## Key changes
 
@@ -468,8 +457,8 @@ then holds the new keys; the account's other sessions are locked). The old recov
 **Reset.** With both the passphrase and the recovery code lost, the account can be reset. Asking needs **no passphrase**
 (that is the point), only a session whose passkey sign-in is at most 10 minutes old and the word typed out:
 `POST /account/reset` with `{"confirm":"erase"}` answers 202 with the due time, 72 hours later. Until then any session of
-the account that is unlocked (and, with pairing, any enrolled device) can cancel it with `DELETE /account/reset`; a
-session that only signed in cannot. A full rotation or recovery also cancels it. `GET /account/reset` and the notice
+the account with a passkey sign-in at most 10 minutes old (and, with pairing, any enrolled device) can cancel it with
+`DELETE /account/reset`; an older session or an Apple sign-in cannot. A full rotation or recovery also cancels it. `GET /account/reset` and the notice
 feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
 (tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, pairing codes, key
 wraps, group keys, identity key and manifest, and its sessions are locked. The account, its passkeys, sessions, devices
@@ -481,10 +470,9 @@ upload the same sample UUIDs and batch ids again; they are new data.
 
 **Account deletion.** `POST /account/deletion` with `{"confirm":"delete"}` asks for the whole account to be deleted
 after **7 days**. It needs a sign-in from the last 10 minutes (as for a reset), and answers 202 with the due time; asking
-again returns the same time. Until then the account works as before, and any unlocked session (`DELETE
-/account/deletion`) or enrolled phone (`DELETE /sync/v1/deletion`) can cancel it; a session that only signed in cannot,
-so someone holding just a passkey cannot keep the owner's deletion from happening. An account without keys, which
-cannot be unlocked, cancels with a passkey sign-in at most 10 minutes old. A key rotation or recovery does not cancel
+again returns the same time. Until then the account works as before, and a session with a
+passkey sign-in at most 10 minutes old (`DELETE /account/deletion`) or an enrolled phone (`DELETE /sync/v1/deletion`)
+can cancel it. A key rotation or recovery does not cancel
 it. `GET /account/deletion` and the notice feed (`deletionDueAt`, also on the phones' `GET /sync/v1/notices`) show the
 due time, every page shows a banner, and each step leaves a notice. As for a reset, the request is recorded in the
 manifest anchor as an intent before its transaction commits and confirmed after. **The anchor alone says whether and
@@ -548,8 +536,8 @@ items signed with the old key are refused once phones have the new manifest.
 
 **Notices.** Key changes, recovery and resets add a notice to the account's feed, `GET /account/notices` (newest first,
 100 at most, with the due time of a pending reset, which a page shows as a banner whatever was read).
-`POST /account/notices/{id}/read` marks one as read; it needs an unlocked session, so a session that only signed in
-cannot hide notices from the owner. There is no email in v1.
+`POST /account/notices/{id}/read` marks one as read; it needs a passkey sign-in at most 10 minutes old, so an older
+session cannot hide notices from the owner. There is no email in v1.
 
 Every key change, and a reset, locks the account's other sessions and refuses unlocks of the account that were still
 running when it happened, and the keys a session holds are checked against the account's current key epoch and identity
@@ -561,8 +549,7 @@ key before they change anything, so keys read before a change can never be store
 keyed hash (see Token hashes). `POST /account/devices/pairing` hands one out to a session with a passkey sign-in at most 10 minutes old,
 with the server URL and the fingerprints (SHA-256, lowercase hex) of the account's identity key and the instance's
 queue-signing key, which the phone pins; the web page shows this JSON as a QR code. A phone without a QR code signs in
-with a passkey, unlocks on the same `POST /account/unlock` as the web (same queue, limits and lockout), and asks for a
-code with `{"endSession":true}`: the session ends with the answer (the client asks for that; it is a courtesy, not a
+with a passkey and asks for a code with `{"endSession":true}`: the session ends with the answer (the client asks for that; it is a courtesy, not a
 control). An account holds at most 5 unused codes and 10
 devices. The phone enrolls with `POST /sync/v1/devices` (code, model, OS version, its X25519 key and the SHA-256 of its
 first secret); a retry with the same code and secret gets the same device, any other use of a spent code is refused.

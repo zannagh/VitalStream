@@ -260,7 +260,7 @@ public sealed class ContextDataTests
         }
 
         // Unlocked afresh: such an account's session never held keys for the two groups.
-        (await UnlockTests.UnlockAsync(browser, passphrase)).EnsureSuccessStatusCode();
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
 
         await using var read = host.Contexts.For(userId);

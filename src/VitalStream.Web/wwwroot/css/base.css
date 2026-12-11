@@ -129,21 +129,6 @@ body {
   letter-spacing: -0.01em;
 }
 
-.lockstate {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  font-weight: 600;
-  text-decoration: none;
-  color: var(--idle-ink);
-  background: var(--idle-bg);
-  border-radius: 2rem;
-}
-
-.is-unlocked .lockstate { background: var(--accent); color: var(--accent-ink); }
-
 .banner {
   background: var(--warn-bg);
   color: var(--warn-ink);

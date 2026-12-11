@@ -3,7 +3,6 @@
 @inject RequestUser Viewer
 @inject PhoneKeyedAccount PhoneKeys
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
-@inject KeyVault Vault
 @inject AccountReset Reset
 @inject AccountDeletion Deletion
 @inject BoundContextFactory BoundContexts
@@ -28,10 +27,6 @@ else
         <li><a href="/data"><strong>Data</strong><span class="meta">@DataTile</span></a></li>
         <li><a href="/context"><strong>Location</strong><span class="meta">Where you were, day by day</span></a></li>
         <li><a href="/devices"><strong>Phones</strong><span class="meta">@(phones switch { 0 => "None paired yet", 1 => "1 paired", _ => phones + " paired" })</span></a></li>
-        @if (!unlocked && !phoneKeyed)
-        {
-            <li class="tile-action"><a href="/unlock"><strong>Unlock your data</strong><span class="meta">With your passphrase, for this session</span></a></li>
-        }
     </ul>
 }
 
@@ -41,7 +36,7 @@ else
         @if (feed?.ResetDueAt is { } due)
         {
             <h2>A reset is pending</h2>
-            <p>Everything stored will be erased after <Moment At="due" />. Cancelling needs @if (phoneKeyed) { <text>a fresh passkey sign-in</text> } else { <text>an <a href="/unlock">unlocked session</a></text> }.</p>
+            <p>Everything stored will be erased after <Moment At="due" />. Cancelling needs a fresh passkey sign-in.</p>
             <button type="submit" class="primary">Cancel the reset</button>
         }
     </form>
@@ -53,7 +48,7 @@ else
         @if (feed?.DeletionDueAt is { } deletionDue)
         {
             <h2>The account will be deleted</h2>
-            <p>The account and everything stored for it will be deleted after <Moment At="deletionDue" />. Cancelling needs @if (phoneKeyed) { <text>a fresh passkey sign-in</text> } else { <text>an <a href="/unlock">unlocked session</a></text> }.</p>
+            <p>The account and everything stored for it will be deleted after <Moment At="deletionDue" />. Cancelling needs a fresh passkey sign-in.</p>
             <button type="submit" class="primary">Cancel the deletion</button>
         }
     </form>
@@ -73,7 +68,6 @@ else
     private bool needsSetup;
     private const string FreshPasskey = "This needs a passkey sign-in from the last 10 minutes. Sign out under Sessions, then sign in with a passkey again.";
 
-    private bool unlocked;
     private bool phoneKeyed;
     private int phones;
     private string? error;
@@ -91,32 +85,29 @@ else
         (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
         phoneKeyed = await PhoneKeys.IsAsync();
         needsSetup &= !phoneKeyed;
-        unlocked = Viewer is { UserId: { } userId, SessionId: { } sessionId } && Vault.IsUnlocked(sessionId, userId);
         phones = await context.Devices.CountAsync(d => d.RevokedAt == null);
         feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);
     }
 
-    // An account whose phone holds the keys has no passphrase to unlock with: a browser the phone approved reads it.
-    private string DataTile => phoneKeyed ? "Read in a browser your phone approved"
-        : unlocked ? "Charts of what your phones uploaded"
-        : "Encrypted until you unlock it";
+    // An account whose phone holds the keys: a browser the phone approved reads it.
+    private string DataTile => phoneKeyed ? "Read in a browser your phone approved" : "Encrypted on this server";
 
     private async Task MarkReadAsync()
     {
-        var outcome = await Actions.PostAsync(Http, () => NoticeEndpoints.MarkReadAsync(Notice, Viewer, Contexts, Vault, PhoneKeys, Time, Http.RequestAborted));
-        Finish(outcome, phoneKeyed ? FreshPasskey : "Unlock first to mark notices as read.");
+        var outcome = await Actions.PostAsync(Http, () => NoticeEndpoints.MarkReadAsync(Notice, Viewer, Contexts, Time, Http.RequestAborted));
+        Finish(outcome, FreshPasskey);
     }
 
     private async Task CancelResetAsync()
     {
-        var outcome = await Actions.PostAsync(Http, () => ResetEndpoints.CancelAsync(Viewer, Reset, Vault, PhoneKeys, Time, Http.RequestAborted));
-        Finish(outcome, phoneKeyed ? FreshPasskey : "Unlock first to cancel the reset.");
+        var outcome = await Actions.PostAsync(Http, () => ResetEndpoints.CancelAsync(Viewer, Reset, Time, Http.RequestAborted));
+        Finish(outcome, FreshPasskey);
     }
 
     private async Task CancelDeletionAsync()
     {
-        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.CancelAsync(Viewer, Deletion, Vault, PhoneKeys, Anchors, BoundContexts, Time, Http.RequestAborted));
-        Finish(outcome, phoneKeyed ? FreshPasskey : "Unlock first to cancel the deletion.");
+        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.CancelAsync(Viewer, Deletion, Anchors, BoundContexts, Time, Http.RequestAborted));
+        Finish(outcome, FreshPasskey);
     }
 
     private void Finish(PageOutcome outcome, string locked)

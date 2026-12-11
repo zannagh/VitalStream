@@ -95,6 +95,6 @@ test("type and range go in the body of a POST with the page's token", async () =
 test("a refusal carries its status, and each has words", async () => {
   const source = serverSource({ url: "/x", type: "t", token: "t", fetch: async () => ({ ok: false, status: 403 }) });
   await assert.rejects(source({ fromUs: null, beforeUs: null }), (error) => error.status === 403);
-  assert.match(errorText(403), /locked/);
+  assert.match(errorText(403), /cannot open your data/);
   assert.match(errorText(undefined), /did not work/);
 });

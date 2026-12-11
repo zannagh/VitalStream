@@ -146,7 +146,7 @@ public sealed class CredentialRotationTests
     internal static async Task<(Guid UserId, Browser Browser, string Passphrase, SyntheticPhone Phone)> PairedWithPassphraseAsync(IdentityHost host)
     {
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         return (userId, browser, passphrase, await SyntheticPhone.PairAsync(host, browser));
     }
 

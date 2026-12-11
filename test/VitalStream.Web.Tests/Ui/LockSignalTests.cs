@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
@@ -19,12 +20,12 @@ public sealed class LockSignalTests
     public async Task APageSaysWhetherTheDataIsOpen_AndTheOneAfterALockSaysClosed()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await PairedAsync(host);
+        var (userId, browser, _) = await PairedAsync(host);
         using var stranger = host.NewBrowser();
         var open = await browser.OpenAsync("/data");
 
-        var locking = await browser.SubmitAsync("/unlock", "lock");
-        var locked = await browser.OpenAsync(locking.Location!);
+        AccountSetupFlows.Lock(host, userId);
+        var locked = await browser.OpenAsync("/data");
         var signedOut = await stranger.OpenAsync("/signin");
 
         Assert.Contains(Open, open.Html, StringComparison.Ordinal);

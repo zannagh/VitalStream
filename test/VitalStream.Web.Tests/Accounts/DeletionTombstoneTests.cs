@@ -92,7 +92,7 @@ public sealed class DeletionTombstoneTests
         host.Clock.Advance(AccountDeletion.Delay);
         await RunWorkerAsync(host);
         using var owner = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(owner, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, owner, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync("/account/deletion")).StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Get, "/sync/v1/notices")).StatusCode);

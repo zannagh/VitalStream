@@ -26,7 +26,7 @@ public sealed class CredentialManagementTests
         Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(stale)).StatusCode);
 
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var (id, credential) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"], days: 30));
 
         Assert.Matches("^vs_[0-9a-f]{32}_[A-Za-z0-9_-]{43}$", credential);

@@ -3,7 +3,6 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
-using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -56,8 +55,6 @@ public static class NoticeEndpoints
         Guid id,
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
-        KeyVault vault,
-        PhoneKeyedAccount phoneKeyed,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -66,7 +63,7 @@ public static class NoticeEndpoints
             return Results.Unauthorized();
         }
 
-        if (!await StatusStepUp.AllowsAsync(user, vault, phoneKeyed, time))
+        if (!StatusStepUp.Allows(user, time))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

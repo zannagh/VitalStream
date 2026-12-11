@@ -3,7 +3,6 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
-using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -58,8 +57,6 @@ public static class DeletionEndpoints
     internal static async Task<IResult> CancelAsync(
         RequestUser user,
         AccountDeletion deletion,
-        KeyVault vault,
-        PhoneKeyedAccount phoneKeyed,
         ManifestAnchors anchors,
         BoundContextFactory contexts,
         TimeProvider time,
@@ -70,7 +67,7 @@ public static class DeletionEndpoints
             return Results.Unauthorized();
         }
 
-        if (!await StatusStepUp.AllowsAsync(user, vault, phoneKeyed, time)
+        if (!StatusStepUp.Allows(user, time)
             && !(await HasNoKeysAsync(anchors, contexts, userId, cancellationToken) && time.GetUtcNow() - signedInAt < RecentSignIn.Window))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);

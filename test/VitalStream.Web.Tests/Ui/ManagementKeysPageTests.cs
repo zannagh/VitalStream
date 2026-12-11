@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
@@ -21,7 +22,7 @@ public sealed class ManagementKeysPageTests
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Contains("from the last 10 minutes", (await CreateAsync(browser, "sleep")).Text, StringComparison.Ordinal);
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
 
         Assert.Contains("Confirm that its webhooks may send", (await CreateAsync(browser, "symptoms")).Text, StringComparison.Ordinal);
         var made = await CreateAsync(browser, "sleep");

@@ -146,7 +146,7 @@ public sealed class AppleRevokeRetryTests
 
         var first = Payload(apple, subject);
         Assert.Equal(HttpStatusCode.OK, (await PostAsync(apple, first)).StatusCode);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(apple.Host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/deletion")).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await PostAsync(apple, first)).StatusCode);
