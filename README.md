@@ -576,8 +576,8 @@ middleware: a cookie sent there is ignored. Its own middleware checks the creden
 larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET manifest` returns the signed key manifest with the queue-signing key's statement that it is current
 (`Ed25519(qsk, canon("VS1","sync-fresh",user_id,SHA-256(manifest),issued_at_ms))`), so someone who can write the
 database but lacks that key cannot serve a phone an old manifest as current; the phone checks it against its pinned
-key and its own clock. `POST phone-move/handoff` and `POST phone-move/complete` are the phone's side of the move to phone keys the owner starts
-with `POST /account/phone-move`. `GET phone-manifest`, `GET phone-manifest/chain` and `POST phone-manifest` answer only accounts whose phone holds the keys
+key and its own clock. No new move from server keys to phone keys starts; `GET phone-move/head` still gives the phone
+that holds the keys the account's newest phone manifest. `GET phone-manifest`, `GET phone-manifest/chain` and `POST phone-manifest` answer only accounts whose phone holds the keys
 (none so far; every other account gets 404): the newest phone-signed manifest or a signed "no manifest" statement, the
 older ones on the anchored chain, and taking new phone-signed manifests (see docs/phone-keys.md). `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
 `DELETE device` unpairs the device itself. After a reset a device may not upload until `POST device/confirm` records its
@@ -652,10 +652,8 @@ errors that only report that cancellation are left out of the log. All six numbe
 
 **Device deletes.** `POST /sync/v1/deletes` with up to 500 UUIDs tombstones samples the device uploaded itself (others
 are ignored), at most 2 % of its uploads a day, but at least 20 and at most 500. Above 50 in a day the owner gets one
-notice for that day. The rest wait in `pending_deletes` with a notice, until the owner confirms (`POST /account/devices/{id}/pending-deletes/confirm`, passphrase within 10 minutes)
-or drops them (`DELETE …/pending-deletes`, unlocked session). A tombstone reaches the change feed at once and keeps its
-ciphertext for 7 days: `POST /account/devices/{id}/restore` with `{"since":…}` (unlocked session) restores what the
-device deleted since then. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)
+notice for that day. The rest wait in `pending_deletes` with a notice, until the owner confirms them on the Phones page (`POST /account/devices/{id}/pending-deletes/confirm`, a passkey sign-in at most 10 minutes old, also when the phone holds the keys).
+A tombstone reaches the change feed at once and keeps its ciphertext for 7 days. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)
 tombstones everything the device uploaded since then. An hourly job drops the ciphertext of tombstones older than 7 days
 and the tombstones after 30, one account per transaction.
 

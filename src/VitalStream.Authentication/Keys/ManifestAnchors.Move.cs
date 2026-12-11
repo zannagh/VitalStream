@@ -4,73 +4,13 @@
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
-/// The move from server keys to phone keys as the anchor records it (docs/phone-keys.md): noted when the owner starts it,
+/// The move from server keys to phone keys as the anchor records it (docs/phone-keys.md): noted when the owner started it,
 /// bound to the committed server manifest; the phone's change 2 proposed only for that move; moved for good once that
-/// change 2 is committed (<see cref="AnchorEntry.MovedAtCounter"/>). A database writer cannot invent a move: the anchor
-/// never saw one.
+/// change 2 is committed (<see cref="AnchorEntry.MovedAtCounter"/>). No new move is noted any more; moves recorded
+/// before are still read. A database writer cannot invent a move: the anchor never saw one.
 /// </summary>
 public sealed partial class ManifestAnchors
 {
-    /// <summary>
-    /// Notes a move the owner started, bound to the committed server manifest, until <paramref name="until"/>. Only while
-    /// that manifest is committed with nothing proposed in either format, no phone chain or opt-in exists, and the account
-    /// has not moved; a move noted before is replaced. Returns the bound counter and hash, or null when refused.
-    /// </summary>
-    public (long Counter, byte[] Hash)? RecordPhoneMove(Guid userId, Guid moveId, DateTimeOffset until)
-    {
-        if (IsLost)
-        {
-            return null;
-        }
-
-        lock (gate)
-        {
-            var current = Load().GetValueOrDefault(userId);
-            if (Tombstoned(userId) || current is not { Committed: { } committed, Pending.Count: 0 }
-                || current.PhoneCommitted is not null || current.PhonePending.Count > 0 || current.PhoneOptInAt is not null
-                || current.MovedAtCounter is not null || current.PhoneMove?.Proposed is not null
-                || current.KeysGoneAtCounter == committed.Counter)
-            {
-                return null;
-            }
-
-            var entry = Copy(current);
-            entry.PhoneMove = new PhoneMoveAnchor
-            {
-                MoveId = moveId,
-                Counter = committed.Counter,
-                Hash = committed.Hash,
-                Until = until,
-            };
-            Store(userId, entry);
-            return (committed.Counter, committed.Hash);
-        }
-    }
-
-    /// <summary>
-    /// Forgets a noted move that has no change 2 proposed. True when there is none left for <paramref name="moveId"/>.
-    /// </summary>
-    public bool CancelPhoneMove(Guid userId, Guid moveId)
-    {
-        lock (gate)
-        {
-            if (Load().GetValueOrDefault(userId) is not { PhoneMove: { } move } current || move.MoveId != moveId)
-            {
-                return true;
-            }
-
-            if (move.Proposed is not null)
-            {
-                return false;
-            }
-
-            var entry = Copy(current);
-            entry.PhoneMove = null;
-            Store(userId, entry);
-            return true;
-        }
-    }
-
     /// <summary>
     /// Records the move's change 2 about to be committed as the account's first phone head: only for the noted move, before
     /// its end, while the committed server manifest is still the one the move is bound to and nothing else is proposed.

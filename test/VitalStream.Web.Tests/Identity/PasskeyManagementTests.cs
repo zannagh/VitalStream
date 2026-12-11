@@ -106,14 +106,7 @@ public sealed class PasskeyManagementTests
     public async Task WhileThePhoneHoldsTheKeys_OnlyThePhoneRemovesPasskeys_AndEndsTheirSessions()
     {
         await using var host = IdentityHost.Start();
-        Browser? apple = null;
-        var moved = await Devices.CredentialGrantFlows.MovedWithClientsAsync(host, async (userId, _, _) => apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple));
-
-        // The move ended the session that recorded no passkey; the passkey one goes on.
-        using (apple)
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, (await apple!.GetAsync("/account/passkeys")).StatusCode);
-        }
+        var moved = await Devices.CredentialGrantFlows.MovedWithClientsAsync(host);
 
         Assert.Equal(HttpStatusCode.OK, (await moved.Browser.GetAsync("/account/passkeys")).StatusCode);
         using var mine = new SoftwareAuthenticator();

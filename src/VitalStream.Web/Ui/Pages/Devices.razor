@@ -14,6 +14,7 @@
 @inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject IOptions<HostingOptions> Hosting
 @inject DeviceUnpairing Unpairing
+@inject VitalStream.Authentication.Uploads.OwnerDeletes Deletes
 @inject PageActions Actions
 @inject NavigationManager Navigation
 
@@ -22,12 +23,32 @@
 <h1>Phones</h1>
 <Alert Text="@error" />
 <StepUpPrompt Needed="stepUpNeeded" />
-<Alert Text="@(Done == "unpaired" ? "The phone was unpaired." : null)" Success="true" />
+<Alert Text="@DoneText" Success="true" />
 
 <form method="post" @formname="unpair" @onsubmit="UnpairAsync">
     <AntiforgeryToken />
     <DeviceList Devices="devices" />
 </form>
+
+@if (pending.Count > 0)
+{
+    <section aria-labelledby="pending-title">
+        <h2 id="pending-title">Deletes waiting for you</h2>
+        <p>These phones asked to delete more samples than their daily limit. Deleting them needs a passkey sign-in at most 10 minutes old.</p>
+        <form method="post" @formname="confirm-deletes" @onsubmit="ConfirmDeletesAsync">
+            <AntiforgeryToken />
+            <ul class="rows" role="list">
+                @foreach (var (device, count) in pending)
+                {
+                    <li>
+                        <p><strong><bdi>@device.Model</bdi></strong>: @(count == 1 ? "1 sample" : count + " samples")</p>
+                        <button type="submit" name="PendingDevice" value="@device.Id">Delete them</button>
+                    </li>
+                }
+            </ul>
+        </form>
+    </section>
+}
 
 <section aria-labelledby="pair-title">
     <h2 id="pair-title">Pair a phone</h2>
@@ -52,6 +73,7 @@
 
 @code {
     private IReadOnlyList<DeviceView> devices = [];
+    private List<(DeviceView Device, int Count)> pending = [];
     private PairingQrCode? qr;
     private string identityWords = string.Empty;
     private DateTimeOffset validUntil;
@@ -67,10 +89,45 @@
     [SupplyParameterFromForm(Name = "Device", FormName = "unpair")]
     private Guid Device { get; set; }
 
+    [SupplyParameterFromForm(Name = "PendingDevice", FormName = "confirm-deletes")]
+    private Guid PendingDevice { get; set; }
+
+    private string? DoneText => Done switch
+    {
+        "unpaired" => "The phone was unpaired.",
+        "deleted" => "The waiting samples were deleted.",
+        _ => null,
+    };
+
     protected override async Task OnInitializedAsync()
     {
         var listed = await DeviceEndpoints.ListAsync(Viewer, Contexts, Http.RequestAborted);
         devices = PageOutcome.From(listed).Value as IReadOnlyList<DeviceView> ?? [];
+        if (Viewer.UserId is not { } userId)
+        {
+            return;
+        }
+
+        foreach (var device in devices)
+        {
+            if (await Deletes.PendingCountAsync(userId, device.Id, Http.RequestAborted) is > 0 and var count)
+            {
+                pending.Add((device, count));
+            }
+        }
+    }
+
+    private async Task ConfirmDeletesAsync()
+    {
+        var outcome = await Actions.StepUpAsync(
+            Http, () => DeviceDataEndpoints.ConfirmAsync(PendingDevice, Viewer, Deletes, Http.RequestAborted));
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo("/devices?done=deleted");
+            return;
+        }
+
+        Refuse(outcome, CommonMessages.For(outcome.Status));
     }
 
     private async Task PairAsync()

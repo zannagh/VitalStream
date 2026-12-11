@@ -13,7 +13,7 @@ using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
-using static VitalStream.Web.Tests.Devices.PhoneMoveFlows;
+using static VitalStream.Web.Tests.Devices.PhoneKeyFlows;
 using static VitalStream.Web.Tests.Devices.RecoveryFlows;
 
 namespace VitalStream.Web.Tests.Devices;

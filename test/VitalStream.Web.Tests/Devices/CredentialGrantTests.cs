@@ -18,7 +18,7 @@ using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
-using static VitalStream.Web.Tests.Devices.PhoneMoveFlows;
+using static VitalStream.Web.Tests.Devices.PhoneKeyFlows;
 
 namespace VitalStream.Web.Tests.Devices;
 

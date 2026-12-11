@@ -11,7 +11,8 @@ namespace VitalStream.Web.PhoneMoves;
 /// <summary>
 /// <c>/sync/v1/phone-move</c>: the phone's side of the move. <c>handoff</c> takes the code from the QR and the phone's
 /// one-time X25519 key and gives the server's keys sealed to it; <c>complete</c> takes the change 2 manifest with its
-/// seals and switches the account to phone keys. See docs/phone-keys.md.
+/// seals and switches the account to phone keys. No new move starts any more, so only <c>head</c> answers anything but
+/// 404; the rest goes next. See docs/phone-keys.md.
 /// </summary>
 public static class PhoneMoveDeviceEndpoints
 {
@@ -101,6 +102,6 @@ public static class PhoneMoveDeviceEndpoints
         PhoneMoveOutcome.BadCode => Results.StatusCode(StatusCodes.Status403Forbidden),
         PhoneMoveOutcome.Unavailable => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
         PhoneMoveOutcome.Refused => Results.Json(new PhoneMoveRefused(result.Reason!), statusCode: StatusCodes.Status409Conflict),
-        _ => PhoneMoveEndpoints.Refused(result.Outcome),
+        _ => Results.Json(new PhoneMoveRefused(result.Outcome.ToString()), statusCode: StatusCodes.Status409Conflict),
     };
 }

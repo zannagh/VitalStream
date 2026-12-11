@@ -17,7 +17,7 @@ using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
-/// The history re-sync under phone keys: samples stored before the move are sealed again in place when the phone uploads
+/// The history re-sync under phone keys: samples stored before a key change are sealed again in place when the phone uploads
 /// the same sample under its epoch (a deleted one, or one with other metadata, stays refused); the phone's signed word,
 /// bound to what it saw and taken once, retires the rest without touching its delete cap; and the owner can restore
 /// exactly that retirement.
@@ -32,16 +32,15 @@ public sealed class PhoneHistoryTests
         await using var host = IdentityHost.Start();
         var (kept, spare, gone, odd) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var dropped = Enumerable.Range(0, Dropped).Select(_ => Guid.NewGuid()).ToList();
-        var moved = await MovedWithClientsAsync(host, async (userId, phone, _) =>
+        var moved = await MovedWithClientsAsync(host);
+        var (old, oldKey) = SealedToManifest(moved, [kept, spare, gone, odd, .. dropped]);
+        using (oldKey)
         {
-            var (old, oldKey) = await SyntheticBatch.SealAsync(host, userId, [kept, spare, gone, odd, .. dropped]);
-            using (oldKey)
-            {
-                await UploadTests.UploadAsync(phone, old);
-            }
+            await UploadTests.UploadAsync(moved.Phone, old);
+        }
 
-            (await phone.SendAsync(HttpMethod.Post, "/sync/v1/deletes", body: new { uuids = new[] { gone } })).EnsureSuccessStatusCode();
-        });
+        (await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/deletes", body: new { uuids = new[] { gone } })).EnsureSuccessStatusCode();
+        moved = await RotatedAsync(host, moved);
         var (keyEpoch, activity) = (moved.Change2.Manifest.KeyEpoch, moved.Change2.Manifest.Groups.Single(g => g.Group == "activity"));
         var keptSeq = await SeqAsync(host, moved, kept);
 
@@ -68,7 +67,7 @@ public sealed class PhoneHistoryTests
         var olderType = Assert.Single(group.GetProperty("olderTypes").EnumerateArray());
         Assert.Equal(SyntheticBatch.StepType, olderType.GetProperty("type").GetString());
 
-        // spare is the oldest left under the old epoch: index 1 of the batch made before the move.
+        // spare is the oldest left under the old epoch: index 1 of the batch made before the rotation.
         Assert.Equal(1_000_000, olderType.GetProperty("oldestStartUs").GetInt64());
         var highWater = group.GetProperty("highWaterSeq").GetInt64();
         var recovery = await RecoveryFlows.AddRecoveryDeviceAsync(host, moved);
@@ -112,14 +111,14 @@ public sealed class PhoneHistoryTests
     {
         await using var host = IdentityHost.Start();
         var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
-        var moved = await MovedWithClientsAsync(host, async (userId, phone, _) =>
+        var moved = await MovedWithClientsAsync(host);
+        var (old, oldKey) = SealedToManifest(moved, [first, second]);
+        using (oldKey)
         {
-            var (old, oldKey) = await SyntheticBatch.SealAsync(host, userId, [first, second]);
-            using (oldKey)
-            {
-                await UploadTests.UploadAsync(phone, old);
-            }
-        });
+            await UploadTests.UploadAsync(moved.Phone, old);
+        }
+
+        moved = await RotatedAsync(host, moved);
         var (keyEpoch, activity) = (moved.Change2.Manifest.KeyEpoch, moved.Change2.Manifest.Groups.Single(g => g.Group == "activity"));
 
         var done = await RetireAllAsync(host, moved, keyEpoch, activity.GroupEpoch);
