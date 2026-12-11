@@ -1,14 +1,18 @@
 import SwiftUI
 import VitalStreamKit
 
-/// The first screen: scan the pairing code from the server's web page, type the server's address, or try the demo.
+/// The first screen: the server (the default one, or the person's own), creating an account there, scanning the setup or
+/// pairing code from its web page, recovering a lost phone's account, or the demo.
 struct ServerEntryView: View {
     @Environment(PairingStore.self) private var pairing
     /// Opens the demo on made-up data.
     let onDemo: () -> Void
 
-    @State private var address = ""
     @State private var showsScanner = false
+
+    private var choice: ServerChoice {
+        AppServices.shared.serverChoice
+    }
 
     var body: some View {
         Form {
@@ -16,10 +20,12 @@ struct ServerEntryView: View {
             Section {
                 ScreenHeader(
                     symbol: "server.rack", title: "Connect to your server",
-                    message: "VitalStream sends your health data, encrypted, to a server you run.")
+                    message: "VitalStream sends your health data, encrypted, to a VitalStream server.")
             }
+            ServerChoiceSection(choice: choice)
             scanSection
-            typedSection
+            CreateAccountSection(choice: choice)
+            recoverySection
             Section {
                 Button("Try the demo", systemImage: "play.circle", action: onDemo)
             } footer: {
@@ -29,8 +35,8 @@ struct ServerEntryView: View {
         .sheet(isPresented: $showsScanner) {
             ScannerSheet { code in
                 showsScanner = false
-                // A setup code names its own server; the typed address, if any, is only compared with it.
-                pairing.scanned(code, chosen: ServerAddress(address))
+                // A code names its own server; the chosen one is only compared with it.
+                pairing.scanned(code, chosen: choice.server)
             }
         }
     }
@@ -44,24 +50,15 @@ struct ServerEntryView: View {
         }
     }
 
-    private var typedSection: some View {
+    private var recoverySection: some View {
         Section {
-            TextField("https://health.example.org", text: $address)
-                .keyboardType(.URL)
-                .textContentType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .onSubmit(submit)
-            Button("Continue", action: submit)
-                .disabled(address.isEmpty)
+            Button("Recover with my recovery kit", systemImage: "arrow.triangle.2.circlepath") {
+                pairing.enterServer(choice.server.url.absoluteString)
+            }
         } header: {
-            Text("Without a camera")
+            Text("Lost the iPhone that holds your keys?")
         } footer: {
-            Text("The address of your own VitalStream server. You then sign in and enter your passphrase.")
+            Text("You sign in to \(choice.server.host), and this iPhone becomes the account's recovery device.")
         }
-    }
-
-    private func submit() {
-        pairing.enterServer(address)
     }
 }

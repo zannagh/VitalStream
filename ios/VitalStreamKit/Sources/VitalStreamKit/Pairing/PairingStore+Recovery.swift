@@ -1,20 +1,16 @@
 import Foundation
 
 extension PairingStore {
-    /// For an owner whose phone with the keys is lost: right after the passkey sign-in (at most ten minutes old), this app
+    /// For an owner whose phone with the keys is lost: right after the sign-in (at most ten minutes old), this app
     /// becomes the account's recovery device. The server tells the web and the old phone (`RecoveryDeviceAdded`).
-    public func becomeRecoveryDevice() async {
-        guard case .passphrase = state, !isWorking, let login else {
-            return
-        }
-        let started = begin()
+    /// `started` is the sign-in's step, which ends the work.
+    func becomeRecoveryDevice(_ login: AccountLogin, started: UUID) async {
         let enrolment: RecoveryDeviceEnrolment
         do {
             enrolment = try await login.addRecoveryDevice(as: device, now: now())
         } catch {
             if started == step {
                 notice = (error as? LoginError)?.message ?? PairingTexts.recoveryDeviceFailed
-                isWorking = false
             }
             return
         }
@@ -28,13 +24,11 @@ extension PairingStore {
             try enrolment.store(in: credentials)
         } catch {
             notice = PairingTexts.recoveryDeviceFailed
-            isWorking = false
             return
         }
         await login.end()
         self.login = nil
         state = .recovering(enrolment.record)
-        isWorking = false
     }
 
     /// The flow behind the recovery screens.

@@ -47,8 +47,8 @@ which the tests read from the repository (never copied).
 | `Manifest` | Parsing, signature and cross-signature checks, pin rules (rotation, for-cause, rollback) | `vs1/manifest.json` |
 | `Wraps` | Wrap AAD, root-seal AAD, KEK and verifier derivations, KDF floor, recovery-code parsing | `vs1/wraps.json` |
 | `Networking` | Server URL parsing, a JSON client with same-origin redirects and Bearer credentials | – |
-| `Pairing` | Pairing offers (QR JSON), server addresses, fingerprint words, the pairing state machine | `vs1/fingerprint-words.json` |
-| `Auth` | The short sign-in for passphrase pairing (passkey or Apple), then unlock and pairing code | – |
+| `Pairing` | Pairing offers (QR JSON), server addresses, the server choice and `/auth/instance`, fingerprint words, the pairing state machine | `vs1/fingerprint-words.json` |
+| `Auth` | The short sign-in (passkey or Apple) that makes the app a recovery device | – |
 | `Credentials` | The Keychain store (this device only, after first unlock), device secrets, the pairing record | – |
 | `Devices` | Also enrollment and the device session with two-phase secret rotation | – |
 
@@ -58,11 +58,23 @@ cases that need those primitives (wrong passphrase, flipped ciphertext) are coun
 
 ## Pairing
 
-A phone enrolls only with a single-use pairing code, from the web page's QR code or after signing in and entering the
-passphrase on the phone (sent to the same unlock endpoint as the web; signing in alone enrolls and creates nothing).
+A phone enrolls only with a single-use code from a QR code on the server's web page: a setup code for a new account,
+a pairing code for one that is set up. There is no pairing by passphrase or by signing in on the phone.
 Before anything is enrolled the person sees the host, the full URL and the identity key fingerprint as words and is
 asked "Is this your server?". First pairing is trust on first use. The identity and queue-signing fingerprints are
 pinned. A server must be a bare HTTPS origin with an ASCII host (type non-ASCII names in punycode).
+
+**Server choice:** the first screen preselects `https://vitalstream.zannagh.me` (`ServerChoice.defaultText`); a build
+names another default with `VS_DEFAULT_SERVER` in `VitalStream.xcconfig`, a host name such as `health.example.org`.
+"Use my own server" takes `host`, `host:port` or `https://host:port`, and keeps the address only once
+`GET /auth/instance` answers there as a VitalStream server. Release builds use HTTPS only and App Transport Security
+keeps its defaults; debug builds also allow `http://localhost`. The choice is a hint: a scanned code names its own
+server, which wins after the confirm screen, and that screen says when it is not the chosen one. "Create an account"
+asks the chosen server's `/auth/instance`: an invite-only server is explained, with a link to the source, and the
+sign-up page (`/signin#signup`) opens in Safari, because passkeys are made on the web; then the app scans the setup
+code. An app older than `minApp` is told to update. Settings, "Change server", needs Face ID or the passcode, tells the
+old server, archives this account's phone-key slot (never deleted, so the account can still be recovered with its
+kit) and deletes the pairing's Keychain items and caches.
 
 **Fingerprint words:** word `i` of eight is number `UInt32(big-endian bytes 4i..<4i+4) mod 7776` of the 32-byte
 fingerprint in the EFF large wordlist (CC BY 3.0 US), the copy the server embeds. The web page shows the same words

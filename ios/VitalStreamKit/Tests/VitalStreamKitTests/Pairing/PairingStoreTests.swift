@@ -98,21 +98,22 @@ struct PairingStoreTests {
         #expect(setup.credentials.slots.isEmpty)
     }
 
-    @Test func aTypedURLIsShownBackAndPassphrasePairingEndsInTheSameQuestion() async {
+    @Test func aPairingCodeForAnotherServerThanTheChosenOneSaysSo_AndTheCodeWins() async throws {
         let setup = Setup()
-        setup.store.enterServer(setup.base.absoluteString)
-        #expect(setup.store.state == .confirmServer(ServerAddress(setup.base.absoluteString)!))
-        await setup.store.signInWithApple()
-        #expect(setup.paths.isEmpty)
-        setup.store.confirmServer()
-        await setup.store.signInWithApple()
-        await setup.store.submit(passphrase: "six words here")
-        #expect(isConfirming(setup.store.state))
-        // Signing in and unlocking never enroll by themselves.
-        #expect(!setup.paths.contains("/sync/v1/devices"))
-        #expect(setup.credentials.slots.isEmpty)
+        let chosen = try #require(ServerAddress("https://vitalstream.example"))
+        setup.store.scanned(setup.qr, chosen: chosen)
+        guard case .confirmPairing(let proposal) = setup.store.state else {
+            Issue.record("not confirming: \(setup.store.state)")
+            return
+        }
+        #expect(proposal.mismatch?.code == setup.base.host())
+        #expect(proposal.mismatch?.chosen == "vitalstream.example")
         await setup.store.confirmPairing()
-        #expect(isPaired(setup.store.state))
+        guard case .paired(let record) = setup.store.state else {
+            Issue.record("not paired")
+            return
+        }
+        #expect(record.server == ServerAddress(setup.base.absoluteString))
     }
 
     @Test func failuresStayOnTheirScreen() async {
@@ -121,28 +122,30 @@ struct PairingStoreTests {
         setup.store.enterServer("http://a.test")
         #expect(setup.store.state == .enterServer)
         setup.store.enterServer(setup.base.absoluteString)
+        #expect(setup.store.state == .confirmServer(address))
+        await setup.store.signInWithApple()
+        #expect(setup.paths.isEmpty)
         setup.store.confirmServer()
         setup.stubs.appleError = .cancelled
         await setup.store.signInWithApple()
         #expect(setup.store.state == .signIn(address))
         #expect(setup.store.notice == nil)
         setup.stubs.appleError = nil
+        setup.server.answers.withLock { $0["/account/recovery-device"] = 404 }
         await setup.store.signInWithPasskey()
-        setup.server.answers.withLock { $0["/account/unlock"] = 403 }
-        await setup.store.submit(passphrase: "wrong")
-        #expect(setup.store.state == .passphrase(address))
-        #expect(setup.store.notice == LoginError.wrongPassphrase.message)
+        #expect(setup.store.state == .signIn(address))
+        #expect(setup.store.notice == LoginError.keysNotOnAPhone.message)
+        #expect(!setup.paths.contains("/sync/v1/devices"))
         await setup.store.cancel()
         #expect(setup.store.state == .enterServer)
         #expect(setup.paths.last == "/auth/logout")
     }
 
-    @Test func afterThePasskeySignInThisPhoneBecomesTheRecoveryDevice_AndStaysOneAfterARestart() async throws {
+    @Test func thePasskeySignInMakesThisPhoneTheRecoveryDevice_AndItStaysOneAfterARestart() async throws {
         let setup = Setup()
         setup.store.enterServer(setup.base.absoluteString)
         setup.store.confirmServer()
         await setup.store.signInWithPasskey()
-        await setup.store.becomeRecoveryDevice()
         guard case .recovering(let record) = setup.store.state else {
             Issue.record("not recovering: \(setup.store.state)")
             return
@@ -167,7 +170,6 @@ struct PairingStoreTests {
         setup.store.enterServer(setup.base.absoluteString)
         setup.store.confirmServer()
         await setup.store.signInWithPasskey()
-        await setup.store.becomeRecoveryDevice()
         #expect(setup.store.notice == LoginError.recoveryDeviceInUse.message)
         #expect(try setup.credentials.read(.pairing) == nil)
     }

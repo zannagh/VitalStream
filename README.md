@@ -935,6 +935,22 @@ dumps. It listens on 8080 (public) and 8081 (health), and declares only 8080; ne
 `HEALTHCHECK`: let your platform probe `/alive` and `/health` on 8081. Also give the container no swap and no core
 dumps where your platform allows it.
 
+### On a tailnet
+
+The server needs HTTPS with a certificate the phone trusts, even when only your own devices reach it: passkeys need a
+secure context and a host name (not an IP address) as relying party, and the iOS app connects over HTTPS only. Plain
+`http://100.x.y.z:port` therefore cannot work. On a [Tailscale](https://tailscale.com) tailnet with MagicDNS and HTTPS
+certificates turned on, either:
+
+- run `tailscale serve --bg --https=443 http://127.0.0.1:8080` on the host, which serves the container at
+  `https://<machine>.<tailnet>.ts.net` with a valid certificate (another `--https` port works too), or
+- fetch a certificate with `tailscale cert <machine>.<tailnet>.ts.net` and terminate TLS in your own reverse proxy.
+
+Either way the proxy terminates TLS: set `VitalStream__Hosting__PublicOrigin` to that `https://…ts.net` address (with
+its port, if not 443) and `VitalStream__Hosting__TrustedProxies__0` to the address the server sees the proxy's
+connections come from (for a container, usually the Docker network's gateway, as above). The phone needs the Tailscale app connected. In the VitalStream app, choose
+"Use my own server" and type the host name, or `host:port` for another port.
+
 ## Deployment
 
 The Helm chart is in [`deploy/chart`](deploy/chart/README.md). Publishing a release `vX.Y.Z` pushes the image

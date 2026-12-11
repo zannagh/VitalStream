@@ -44,8 +44,7 @@ struct PairingStepTests {
         StubURLProtocol.answerOffThread(base)
         store.enterServer(base.absoluteString)
         store.confirmServer()
-        await store.signInWithPasskey()
-        let adding = Task { await store.becomeRecoveryDevice() }
+        let adding = Task { await store.signInWithPasskey() }
         // The server's handler now holds the answer.
         await withCheckedContinuation { reached in
             DispatchQueue.global().async {
@@ -67,8 +66,7 @@ struct PairingStepTests {
         StubURLProtocol.answerOffThread(base)
         store.enterServer(base.absoluteString)
         store.confirmServer()
-        await store.signInWithPasskey()
-        let adding = Task { await store.becomeRecoveryDevice() }
+        let adding = Task { await store.signInWithPasskey() }
         await withCheckedContinuation { reached in
             DispatchQueue.global().async {
                 entered.wait()

@@ -15,14 +15,15 @@ enum PairingFixtures {
     }
 
     /// A paired store with a known secret.
-    static func paired(_ server: URL, secret: DeviceSecret) throws -> InMemoryCredentialStore {
+    static func paired(_ server: URL, secret: DeviceSecret, accountId: UUID? = nil) throws -> InMemoryCredentialStore {
         let store = InMemoryCredentialStore()
         let record = PairingRecord(
             server: ServerAddress(server.absoluteString)!,
             deviceId: UUID(),
             identityKeyFingerprint: Data(repeating: 1, count: 32),
             queueSigningKeyFingerprint: Data(repeating: 2, count: 32),
-            pairedAt: now
+            pairedAt: now,
+            accountId: accountId
         )
         try store.save(Data(repeating: 9, count: 32), in: .deviceKey)
         try store.save(secret.bytes, in: .deviceSecret)

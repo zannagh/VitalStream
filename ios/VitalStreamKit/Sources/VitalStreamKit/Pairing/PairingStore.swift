@@ -1,9 +1,9 @@
 import Foundation
 import Observation
 
-/// Drives pairing from the first screen to a paired phone: a QR code or a typed address, sign-in and passphrase, "Is
-/// this your server?", enrollment, and later changing the server. Each action does something only in the state it
-/// belongs to. Leaving a step starts a new one (`step`), and an answer for a step the person already left is dropped.
+/// Drives pairing from the first screen to a paired phone: a QR code, "Is this your server?", enrollment, and later
+/// changing the server; and, for an owner who lost the phone with the keys, sign-in to make this app the recovery
+/// device. Each action does something only in the state it belongs to. Leaving a step starts a new one (`step`), and an answer for a step the person already left is dropped.
 @MainActor
 @Observable
 public final class PairingStore {
@@ -67,7 +67,8 @@ public final class PairingStore {
     }
 
     /// A QR code was read: a pairing code, or a setup code from the web page of a new account (`chosen`: the server the
-    /// person typed or picked before, if any). It is only shown for confirmation: nothing goes to the server it names yet.
+    /// person picked on the first screen, if any). It is only shown for confirmation: nothing goes to the server it names
+    /// yet. The code's server wins once confirmed; the confirm screen says when it is not the chosen one.
     public func scanned(_ text: String, chosen: ServerAddress? = nil) {
         guard state == .enterServer else {
             return
@@ -77,7 +78,7 @@ public final class PairingStore {
             return
         }
         do {
-            show(.confirmPairing(try PairingProposal(offer: PairingOffer.parse(text, now: now()))))
+            show(.confirmPairing(try PairingProposal(offer: PairingOffer.parse(text, now: now()), chosenServer: chosen)))
         } catch PairingOfferError.expired {
             notice = PairingTexts.codeExpired
         } catch PairingOfferError.unusableServer {
@@ -110,7 +111,7 @@ public final class PairingStore {
     /// Back to the first screen, from any step before enrollment starts.
     public func cancel() async {
         switch state {
-        case .confirmServer, .signIn, .passphrase:
+        case .confirmServer, .signIn:
             break
         case .confirmPairing, .confirmSetup:
             // What an enrollment left behind is of no use without its code.
