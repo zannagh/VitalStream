@@ -26,7 +26,8 @@ jobs:
     # product; anywhere else the upload fails. The job is skipped until the repository is public, or until the
     # repository variable CODEQL_ENABLED is set to "true".
     if: github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true'
-    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').analyze) || 'ubuntu-latest' }}
+    # GitHub-hosted: free for a public repository, and the C# database needs more memory than our runners give a job.
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       actions: read

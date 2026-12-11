@@ -21,7 +21,7 @@ permissions:
 jobs:
   build:
     name: Build & Test
-    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').build) || 'ubuntu-latest' }}
+    runs-on: ${{ ((contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.RUNS_ON || '{}').build) || 'ubuntu-latest' }}
     # 25 minutes: the tests grew, and the job took up to 11 of the 15 minutes it had.
     # The tests alone take about 22 minutes.
     timeout-minutes: 40
@@ -106,7 +106,7 @@ jobs:
 
   typescript-client:
     name: TypeScript client (Node ${{ matrix.node }})
-    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').typescript-client) || 'ubuntu-latest' }}
+    runs-on: ${{ ((contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.RUNS_ON || '{}').typescript-client) || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -153,7 +153,7 @@ jobs:
   openapi:
     name: OpenAPI breaking changes
     if: github.event_name == 'pull_request'
-    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').openapi) || 'ubuntu-latest' }}
+    runs-on: ${{ ((contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.RUNS_ON || '{}').openapi) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -210,7 +210,7 @@ jobs:
   image:
     name: Container image
     needs: build
-    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').image) || 'ubuntu-latest' }}
+    runs-on: ${{ ((contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.RUNS_ON || '{}').image) || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
