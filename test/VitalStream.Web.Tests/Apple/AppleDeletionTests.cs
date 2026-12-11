@@ -126,7 +126,7 @@ public sealed class AppleDeletionTests
 
         // Never at once: the worker leaves it until the grace has run, and the owner can cancel it.
         await RunWorkerAsync(apple);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(apple.Host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/deletion")).StatusCode);
 
         // The same notification again, or the same event signed anew, does not ask again.

@@ -43,7 +43,7 @@ public sealed class AnchorFileTests
         await using var host = IdentityHost.Start();
         using var instance = InstanceKeys.Load(TestKeyFile.Path);
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        await SyntheticKeys.SeedAsync(host.Contexts, userId, UnlockTests.Passphrase, Crypto.Wraps.KdfParameters.Floor, instance.QueueSigningPublicKey);
+        await SyntheticKeys.SeedAsync(host.Contexts, userId, AccountSetupFlows.Passphrase, Crypto.Wraps.KdfParameters.Floor, instance.QueueSigningPublicKey);
         var check = host.Factory.Services.GetServices<IHostedService>().OfType<AnchorFileCheck>().Single();
 
         Assert.True(await check.IsMissingAsync(CancellationToken.None));

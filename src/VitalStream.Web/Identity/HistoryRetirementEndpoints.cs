@@ -1,8 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using VitalStream.Authentication.BrowserReaders;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Web.Sync;
@@ -27,14 +25,14 @@ public static class HistoryRetirementEndpoints
         user.UserId is { } userId ? Results.Ok(new { retirements = await history.RecentAsync(userId, cancellationToken) }) : Results.Unauthorized();
 
     internal static async Task<IResult> RestoreAsync(
-        Guid id, RequestUser user, KeyVault vault, PhoneKeyedAccount phoneKeyed, PhoneHistory history, TimeProvider time, CancellationToken cancellationToken)
+        Guid id, RequestUser user, PhoneHistory history, TimeProvider time, CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId)
         {
             return Results.Unauthorized();
         }
 
-        if (!await StatusStepUp.AllowsAsync(user, vault, phoneKeyed, time))
+        if (!StatusStepUp.Allows(user, time))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

@@ -715,13 +715,10 @@ Secure Enclave key, so a phone passed on with its passcode reads no history. Wit
 say) the keys stay and only the slot is archived. Every device asks the owner to confirm such a change 3.
 
 **The web after the move** (D43). The server holds no passphrase and no key of a phone-keyed account: the move deletes
-every wrap. So everything that needs them answers `409 {"reason":"phone_keys"}` instead of asking for a passphrase:
-`POST /account/unlock`, and every action behind the passphrase step-up (changing the passphrase, replacing keys,
-location and device data, the export, creating webhooks and management keys, linking an Apple account). Their pages
-(Unlock, Replace keys, Use the recovery code, Export, Location and device data) say the keys are on the phone. The
-web keeps status, devices, notices, deliveries, requests, passkeys and deleting the account; marking a notice read and
-cancelling a reset or a deletion, which ask for an unlocked session on other accounts, ask for a passkey sign-in at most
-ten minutes old instead. Data is read only through a browser the phone approved. The server's own last manifest is kept
+every wrap, and there is no unlock any more. What needs the server's keys answers `409 {"reason":"phone_keys"}` or
+refuses, and the pages that offered it (Replace keys, Use the recovery code, Export, Location and device data) say the
+keys are on the phone. Every step-up is a passkey sign-in at most ten minutes old: marking a notice read, cancelling a
+reset or a deletion, and every sensitive action the web still offers. Data is read only through a browser the phone approved. The server's own last manifest is kept
 14 days after the move (`SupersededManifest`), then deleted by the hourly purge; the wraps already went at the move, so a
 way back within those 14 days is only the backup restore (`docs/restore.md`). Still open: an export for a phone-keyed
 account (the recovery kit would open it), and re-syncing the history under the new keys, which needs sync with keys on

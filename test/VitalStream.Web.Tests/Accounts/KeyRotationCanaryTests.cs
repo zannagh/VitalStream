@@ -30,7 +30,7 @@ public sealed class KeyRotationCanaryTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, code) = await SetUpAccountAsync(host);
         var refusals = new StringBuilder();
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         refusals.Append(await (await browser.PostAsync("/account/keys/rotate", new { passphrase = Marker })).Content.ReadAsStringAsync());
         var rotated = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
         refusals.Append(await (await browser.PostAsync("/account/keys/confirm", new { lastGroup = Marker })).Content.ReadAsStringAsync());

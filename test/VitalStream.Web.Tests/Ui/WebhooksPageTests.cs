@@ -5,6 +5,7 @@ using System.Net;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
@@ -28,7 +29,7 @@ public sealed class WebhooksPageTests
         Assert.Empty((await WebhookFlows.ListedAsync(browser)).EnumerateArray());
 
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var made = await CreateAsync(browser, ["sleep", "vitals"]);
 
         var secret = PageForms.Secret(made.Html);

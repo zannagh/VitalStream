@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Globalization;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
@@ -145,8 +146,20 @@ public static class KeyRotationEndpoints
         RotationOutcome.TooWeak => Results.UnprocessableEntity(),
         RotationOutcome.WrongCode => Results.StatusCode(StatusCodes.Status403Forbidden),
         RotationOutcome.AccountLimited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
-        RotationOutcome.AccountBusy => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
-        RotationOutcome.TimedOut => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
+        RotationOutcome.AccountBusy => QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
+        RotationOutcome.TimedOut => QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
         _ => Results.Conflict(),
     };
+
+    // The account already has a job (429), or the server is busy (503).
+    private static IResult QueueRefusal(HttpContext http, KdfQueueStatus status, KdfQueue queue)
+    {
+        if (status == KdfQueueStatus.AccountBusy)
+        {
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        http.Response.Headers.RetryAfter = ((int)queue.WaitBudget.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
 }

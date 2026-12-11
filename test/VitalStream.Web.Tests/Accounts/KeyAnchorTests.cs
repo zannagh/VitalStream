@@ -79,19 +79,17 @@ public sealed class KeyAnchorTests
     }
 
     [PostgresFact]
-    public async Task PlantedKeysAndRecoveryWrap_NeitherUnlockNorRecover_NorLetAPhonePair()
+    public async Task PlantedKeysAndRecoveryWrap_NeitherRecoverNorLetAPhonePair()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(browser, passphrase)).StatusCode);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var code = await PlantAsync(host, userId, plantManifest: false);
         using var attacker = await IdentityFlows.SignedInAsync(host, userId);
 
-        using var unlock = await UnlockTests.UnlockAsync(attacker, AttackerPassphrase);
         using var recover = await RecoverAsync(attacker, code, AttackerPassphrase);
         using var pairing = await browser.PostAsync("/account/devices/pairing");
 
-        Assert.False(unlock.IsSuccessStatusCode);
         Assert.False(recover.IsSuccessStatusCode);
         Assert.False(pairing.IsSuccessStatusCode);
         await AssertNoDeviceAsync(host, userId);
@@ -105,10 +103,8 @@ public sealed class KeyAnchorTests
         var code = await PlantAsync(host, userId, plantManifest: true);
         using var attacker = await IdentityFlows.SignedInAsync(host, userId);
 
-        using var unlock = await UnlockTests.UnlockAsync(attacker, AttackerPassphrase);
         using var recover = await RecoverAsync(attacker, code, AttackerPassphrase);
 
-        Assert.False(unlock.IsSuccessStatusCode);
         Assert.False(recover.IsSuccessStatusCode);
         await AssertNoDeviceAsync(host, userId);
     }

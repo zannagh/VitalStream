@@ -158,7 +158,6 @@ public static class AuthenticationSetup
         services.AddSingleton<ManifestAnchors>();
         services.AddHostedService<AnchorFileCheck>();
         services.AddHostedService<KeyVaultSweeper>();
-        services.AddScoped<PassphraseUnlock>();
         services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<RotationWriter>();
         services.AddScoped<PhoneManifestIntake>();

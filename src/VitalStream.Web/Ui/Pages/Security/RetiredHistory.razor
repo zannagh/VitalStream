@@ -92,7 +92,7 @@
 
     private async Task RestoreAsync(Guid id)
     {
-        var outcome = await Actions.PostAsync(Http, () => HistoryRetirementEndpoints.RestoreAsync(id, Viewer, Vault, PhoneKeyed, History, Time, Http.RequestAborted));
+        var outcome = await Actions.PostAsync(Http, () => HistoryRetirementEndpoints.RestoreAsync(id, Viewer, History, Time, Http.RequestAborted));
         done = outcome.Succeeded ? "The records are back." : null;
         error = outcome.Succeeded ? null : outcome.Status switch
         {

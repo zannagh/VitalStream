@@ -24,7 +24,7 @@ public sealed class KeyRotationTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, code) = await SetUpAccountAsync(host);
         using var other = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var before = await UserAsync(host, userId);
 
         var newCode = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
@@ -38,8 +38,7 @@ public sealed class KeyRotationTests
         Assert.Equal(ManifestOutcome.NeedsConfirmation, Check(before, after, host).Outcome);
         Assert.Equal(2 * Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length, await GroupKeyCountAsync(host, userId));
         Assert.Equal(2 * Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length, HeldGroupKeys(host, userId));
-        Assert.Equal(HttpStatusCode.Forbidden, (await UnlockTests.UnlockAsync(other, passphrase)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(other, NewPassphrase)).StatusCode);
+        await AccountSetupFlows.UnlockAsync(host, userId, other, NewPassphrase);
         Assert.Contains("KeysRotated", await NoticeKindsAsync(browser));
         Assert.NotEqual(newCode, code);
     }
@@ -60,7 +59,7 @@ public sealed class KeyRotationTests
         Assert.Equal(2 * Enum.GetValues<VitalStream.Core.Entities.TypeGroup>().Length, HeldGroupKeys(host, userId));
         Assert.Contains("RecoveryUsed", await NoticeKindsAsync(fresh));
         using var later = await IdentityFlows.SignedInAsync(host, userId);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(later, NewPassphrase)).StatusCode);
+        await AccountSetupFlows.UnlockAsync(host, userId, later, NewPassphrase);
         Assert.Equal(HttpStatusCode.Forbidden, (await RecoverAsync(later, code, NewPassphrase)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await RecoverAsync(later, newCode, NewPassphrase + " again")).StatusCode);
     }
@@ -94,14 +93,14 @@ public sealed class KeyRotationTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, code) = await SetUpAccountAsync(host);
         using var other = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var newCode = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
 
         Assert.Equal(HttpStatusCode.Conflict, (await RecoverAsync(other, code, NewPassphrase)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/sleep/rotate")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = LastGroup(newCode) })).StatusCode);
         Assert.Equal(1, (await UserAsync(host, userId)).KeyEpoch);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(other, passphrase)).StatusCode);
+        await AccountSetupFlows.UnlockAsync(host, userId, other, passphrase);
     }
 
     internal static async Task<(Guid UserId, Browser Browser, string Passphrase, string RecoveryCode)> SetUpAccountAsync(IdentityHost host)

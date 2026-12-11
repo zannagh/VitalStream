@@ -26,11 +26,12 @@ namespace VitalStream.Web.Tests.Accounts;
 public sealed class DeletionRequestTests
 {
     [PostgresFact]
-    public async Task Request_NeedsTheWordAndARecentSignIn_OnlyAnUnlockedSessionCancels()
+    public async Task Request_NeedsTheWordAndARecentSignIn_OnlyAFreshPasskeyCancels()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
+        var (userId, browser, _, _) = await SetUpAccountAsync(host);
         using var other = await IdentityFlows.SignedInAsync(host, userId);
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/deletion", new { confirm = "Delete" })).StatusCode);
         var requests = await Task.WhenAll(RequestAsync(browser), RequestAsync(other));
@@ -42,8 +43,7 @@ public sealed class DeletionRequestTests
         Assert.Equal(due, (await FeedAsync(browser)).GetProperty("deletionDueAt").GetDateTimeOffset());
         Assert.True(Anchors(host).IsDeleteDue(userId, host.Clock.GetUtcNow() + AccountDeletion.Delay, AccountDeletion.Delay));
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await other.DeleteAsync("/account/deletion")).StatusCode);
-        await UnlockTests.UnlockAsync(other, passphrase);
+        Assert.Equal(HttpStatusCode.Forbidden, (await apple.DeleteAsync("/account/deletion")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync("/account/deletion")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync("/account/deletion")).StatusCode);
         var view = await (await browser.GetAsync("/account/deletion")).Content.ReadFromJsonAsync<JsonElement>();
@@ -138,7 +138,7 @@ public sealed class DeletionRequestTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         var due = await RequestAsync(browser);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
 

@@ -12,7 +12,6 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Manifest;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.PhoneAccounts;
@@ -73,7 +72,6 @@ public sealed class PhoneMoveApiTests
         Assert.True(anchors.IsMoved(userId));
         Assert.Equal(HttpStatusCode.Gone, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync(ManifestRead)).StatusCode);
-        Assert.NotEqual(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(browser, passphrase)).StatusCode);
 
         // A database writer puts the server keys back: the anchor knows the move.
         await using (var context = host.Contexts.For(userId))

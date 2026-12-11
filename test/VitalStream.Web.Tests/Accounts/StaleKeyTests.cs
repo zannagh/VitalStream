@@ -37,7 +37,7 @@ public sealed class StaleKeyTests
         Assert.False(vault.Store(otherSession, userId, stale, ticket));
         vault.EndUnlock(ticket);
         Assert.False(vault.IsUnlocked(otherSession, userId));
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(other, NewPassphrase)).StatusCode);
+        await AccountSetupFlows.UnlockAsync(host, userId, other, NewPassphrase);
         Assert.NotEmpty(newCode);
     }
 
@@ -58,7 +58,7 @@ public sealed class StaleKeyTests
         Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsync("/account/keys/rotate", new { passphrase = NewPassphrase + " attacker" })).StatusCode);
 
         using var later = await IdentityFlows.SignedInAsync(host, userId);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(later, NewPassphrase)).StatusCode);
+        await AccountSetupFlows.UnlockAsync(host, userId, later, NewPassphrase);
         using var recovering = await IdentityFlows.SignedInAsync(host, userId);
         Assert.Equal(HttpStatusCode.OK, (await RecoverAsync(recovering, newCode, NewPassphrase + " again")).StatusCode);
     }
@@ -95,9 +95,9 @@ public sealed class StaleKeyTests
     {
         var vault = host.Factory.Services.GetRequiredService<KeyVault>();
         var other = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var mine = vault.Sessions().ToHashSet();
-        await UnlockTests.UnlockAsync(other, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, other, passphrase);
         var session = vault.Sessions().Single(s => !mine.Contains(s));
         vault.Lock(session);
         return (other, session);

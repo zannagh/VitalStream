@@ -21,23 +21,6 @@ public sealed class SeriesReviewTests
     private const string Sleep = "HKCategoryTypeIdentifierSleepAnalysis";
 
     [PostgresFact]
-    public async Task ManyCharts_NeverStandInTheWayOfLocking()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, browser, _) = await PairedAsync(host);
-        await browser.UseTokenAsync();
-
-        for (var call = 0; call < IdentityLimiters.AuthRequestsPerMinute; call++)
-        {
-            using var series = await browser.SeriesAsync();
-        }
-
-        using var locking = await browser.PostAsync("/account/lock");
-
-        Assert.Equal(HttpStatusCode.NoContent, locking.StatusCode);
-    }
-
-    [PostgresFact]
     public async Task AnAccountsChartReads_HaveALimitOfTheirOwn()
     {
         await using var host = IdentityHost.Start();

@@ -42,7 +42,7 @@ public sealed class DeleteTests
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync(pendingPath + "/confirm")).StatusCode);
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(5, (await browser.PostForJsonAsync(pendingPath + "/confirm")).GetProperty("deleted").GetInt32());
         Assert.Equal(25, await DeletedCountAsync(host, userId));
 
@@ -116,7 +116,7 @@ public sealed class DeleteTests
         await DeleteAsync(phone, uuids[..2]);
         host.Clock.Advance(DeviceDeletes.UndoWindow + TimeSpan.FromMinutes(1));
         using var later = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(later, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, later, passphrase);
         Assert.Equal(0, (await later.PostForJsonAsync(restorePath, new { since })).GetProperty("restored").GetInt32());
         await PurgeAsync(host);
         await using (var context = host.Contexts.For(userId))

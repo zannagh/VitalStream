@@ -35,7 +35,7 @@ public sealed class ExportTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, recoveryCode) = await KeyRotationTests.SetUpAccountAsync(host);
         using var stale = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         using var phone = await SyntheticPhone.PairAsync(host, browser);
         var uuid = Guid.NewGuid();
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [uuid], payload: _ => "synthetic-export-value");
@@ -69,8 +69,8 @@ public sealed class ExportTests
     public async Task AccountWithoutData_ExportsItsAccountFileOnly()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
 
         using var answer = await browser.PostAsync("/account/export");
 
@@ -103,8 +103,8 @@ public sealed class ExportTests
             services => services.ConfigureDbContext<VitalStreamDbContext>(options => options.AddInterceptors(new HeldSnapshots())),
             ("VitalStream:Export:Deadline", "00:00:00"),
             ("VitalStream:Export:DailyExports", "3"));
-        var (_, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
 
         // A deadline already passed ends each export before its first byte; each still counts against the day.
         for (var i = 0; i < 3; i++)

@@ -18,7 +18,7 @@ public sealed class MovePageTests
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
-        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=security/move");
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var closed = await browser.OpenAsync("/security/move");
         var security = await browser.OpenAsync("/security");
         Assert.Contains("not available for this account", closed.Text, StringComparison.Ordinal);

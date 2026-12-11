@@ -13,7 +13,7 @@ using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.UnlockTests;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 
 namespace VitalStream.Web.Tests.Accounts;
 
@@ -29,7 +29,7 @@ public sealed class KeyLifecycleTests
         var (userId, browser) = await AccountWithKeysAsync(host);
         using var anonymous = host.NewBrowser();
         using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
-        await UnlockAsync(browser, Passphrase);
+        await UnlockAsync(host, userId, browser);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync("/account/groups/vitals/rotate")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await apple.PostAsync("/account/groups/vitals/rotate")).StatusCode);
@@ -47,8 +47,8 @@ public sealed class KeyLifecycleTests
         await SyntheticKeys.SeedAsync(host.Contexts, userId, Passphrase, KdfParameters.Floor, instance.QueueSigningPublicKey);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         using var other = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockAsync(other, Passphrase);
-        await UnlockAsync(browser, Passphrase);
+        await UnlockAsync(host, userId, other);
+        await UnlockAsync(host, userId, browser);
         var before = await ManifestAsync(host, userId);
 
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
@@ -63,44 +63,24 @@ public sealed class KeyLifecycleTests
         Assert.True(vault.TryUse(session, userId, k => k.AllGroupKeys.Keys.Where(g => g.Group == TypeGroup.Vitals).Count(), out var vitals));
         Assert.Equal(2, vitals);
         Assert.Contains("GroupRotated", await NoticeKindsAsync(browser));
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockAsync(other, Passphrase)).StatusCode);
     }
 
     [PostgresFact]
-    public async Task Unlock_PublishesTheNewQueueSigningKey_AfterTheOperatorReplacedIt()
+    public async Task Notices_OfAnotherAccount_CannotBeSeenOrMarked_AndMarkingNeedsAFreshPasskeySignIn()
     {
         await using var host = IdentityHost.Start();
-        using var instance = InstanceKeys.Load(TestKeyFile.Path);
-        using var oldQueueKey = SigningKeys.Create();
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        await SyntheticKeys.SeedAsync(host.Contexts, userId, Passphrase, KdfParameters.Floor, SigningKeys.PublicKeyBytes(oldQueueKey));
-        using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var before = await ManifestAsync(host, userId);
-
-        await UnlockAsync(browser, Passphrase);
-        await UnlockAsync(browser, Passphrase);
-
-        var after = ManifestSigner.Decode(await ManifestAsync(host, userId));
-        Assert.Equal(instance.QueueSigningPublicKey, after.QueueSigningPublicKey);
-        Assert.True(after.Counter > ManifestSigner.Decode(before).Counter);
-        Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "QueueSigningKeyChanged"));
-    }
-
-    [PostgresFact]
-    public async Task Notices_OfAnotherAccount_CannotBeSeenOrMarked_AndMarkingNeedsAnUnlockedSession()
-    {
-        await using var host = IdentityHost.Start();
-        var (aliceId, alice) = await AccountWithKeysAsync(host);
-        var (_, bob) = await AccountWithKeysAsync(host);
-        await UnlockAsync(alice, Passphrase);
+        var aliceId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        var bobId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var alice = await IdentityFlows.SignedInAsync(host, aliceId);
+        using var bob = await IdentityFlows.SignedInAsync(host, bobId);
+        using var bobByApple = await IdentityFlows.SignedInAsync(host, bobId, SignInMethod.Apple);
         await AddNoticeAsync(host, aliceId);
         var notice = (await FeedAsync(alice)).GetProperty("notices")[0].GetProperty("id").GetGuid();
 
         Assert.Empty(await NoticeKindsAsync(bob));
-        Assert.Equal(HttpStatusCode.Forbidden, (await bob.PostAsync($"/account/notices/{notice}/read")).StatusCode);
-        await UnlockAsync(bob, Passphrase);
+        Assert.Equal(HttpStatusCode.Forbidden, (await bobByApple.PostAsync($"/account/notices/{notice}/read")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsync($"/account/notices/{notice}/read")).StatusCode);
-        using var signedInOnly = await IdentityFlows.SignedInAsync(host, aliceId);
+        using var signedInOnly = await IdentityFlows.SignedInAsync(host, aliceId, SignInMethod.Apple);
         Assert.Equal(HttpStatusCode.Forbidden, (await signedInOnly.PostAsync($"/account/notices/{notice}/read")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await alice.PostAsync($"/account/notices/{notice}/read")).StatusCode);
         var listed = await FeedAsync(alice);
@@ -125,6 +105,13 @@ public sealed class KeyLifecycleTests
     {
         await using var context = host.Contexts.For(userId);
         return (await context.Users.AsNoTracking().SingleAsync()).Manifest!;
+    }
+
+    private static async Task<(Guid UserId, Browser Browser)> AccountWithKeysAsync(IdentityHost host)
+    {
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        await SyntheticKeys.SeedAsync(host.Contexts, userId, Passphrase, KdfParameters.Floor);
+        return (userId, await IdentityFlows.SignedInAsync(host, userId));
     }
 
     private static async Task AddNoticeAsync(IdentityHost host, Guid userId)

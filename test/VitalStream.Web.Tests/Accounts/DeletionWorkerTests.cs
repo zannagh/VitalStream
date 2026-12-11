@@ -92,7 +92,7 @@ public sealed class DeletionWorkerTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
         await DeletionRequestTests.RequestAsync(browser);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/deletion")).StatusCode);
 
         host.Clock.Advance(AccountDeletion.Delay);

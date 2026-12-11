@@ -4,6 +4,7 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
@@ -27,7 +28,7 @@ public sealed class DataPageTests
 
         var listed = await browser.OpenAsync("/data");
         var shown = await ShowAsync(browser);
-        await browser.SubmitAsync("/unlock", "lock");
+        AccountSetupFlows.Lock(host, userId);
         var locked = await browser.OpenAsync("/data");
         var posted = await browser.SubmitAsync("/data", "show", ("Type", SyntheticBatch.StepType));
 

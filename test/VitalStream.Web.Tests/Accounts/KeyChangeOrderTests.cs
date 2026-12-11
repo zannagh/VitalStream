@@ -15,7 +15,7 @@ using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
 
 namespace VitalStream.Web.Tests.Accounts;
 
-/// <summary>The order of locking and storing around key changes: unlocks that started before a change, and sign-outs during one.</summary>
+/// <summary>The order of locking and storing around key changes: keys read before a change, and sign-outs during one.</summary>
 [Trait("Db", "Postgres")]
 public sealed class KeyChangeOrderTests
 {
@@ -24,10 +24,10 @@ public sealed class KeyChangeOrderTests
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        await SyntheticKeys.SeedAsync(host.Contexts, userId, UnlockTests.Passphrase, KdfParameters.Floor);
+        await SyntheticKeys.SeedAsync(host.Contexts, userId, AccountSetupFlows.Passphrase, KdfParameters.Floor);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockTests.UnlockAsync(browser, UnlockTests.Passphrase);
-        var (stale, ticket) = await StaleKeyTests.ReadOldKeysAsync(host, userId, UnlockTests.Passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, AccountSetupFlows.Passphrase);
+        var (stale, ticket) = await StaleKeyTests.ReadOldKeysAsync(host, userId, AccountSetupFlows.Passphrase);
 
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
 
@@ -47,33 +47,13 @@ public sealed class KeyChangeOrderTests
         for (var round = 0; round < 4; round++)
         {
             var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-            await UnlockTests.UnlockAsync(browser, passphrase);
+            await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
             var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
             var session = await SessionIdAsync(host, userId, browser);
 
             var confirm = browser.PostAsync("/account/keys/confirm", new { lastGroup = LastGroup(code) });
             var signOut = browser.PostAsync("/auth/logout");
             await Task.WhenAll(confirm, signOut);
-
-            Assert.False(vault.IsUnlocked(session, userId), $"round {round}: the signed-out session holds keys");
-        }
-    }
-
-    [PostgresFact]
-    public async Task SignOutDuringAnUnlock_NeverLeavesTheSessionHoldingKeys()
-    {
-        await using var host = IdentityHost.Start();
-        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        await SyntheticKeys.SeedAsync(host.Contexts, userId, UnlockTests.Passphrase, KdfParameters.Floor);
-        for (var round = 0; round < 6; round++)
-        {
-            using var browser = await IdentityFlows.SignedInAsync(host, userId);
-            var session = await SessionIdAsync(host, userId, browser);
-
-            var unlock = UnlockTests.UnlockAsync(browser, UnlockTests.Passphrase);
-            var signOut = browser.PostAsync("/auth/logout");
-            await Task.WhenAll(unlock, signOut);
 
             Assert.False(vault.IsUnlocked(session, userId), $"round {round}: the signed-out session holds keys");
         }

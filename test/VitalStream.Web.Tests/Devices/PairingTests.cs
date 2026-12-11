@@ -54,8 +54,8 @@ public sealed class PairingTests
     public async Task Code_EnrollsOnePhoneOnce_ARetryGetsTheSameDevice_AndAnotherPhoneIsRefused()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, passphrase, _) = await SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var code = (await browser.PostForJsonAsync("/account/devices/pairing")).GetProperty("code").GetString()!;
         using var phone = SyntheticPhone.Unenrolled(host);
         using var thief = SyntheticPhone.Unenrolled(host);
@@ -77,8 +77,8 @@ public sealed class PairingTests
     public async Task Enrollment_RefusesExpiredCodesBadKeysAndReusedSecrets()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, passphrase, _) = await SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         using var paired = await SyntheticPhone.PairAsync(host, browser);
         using var phone = SyntheticPhone.Unenrolled(host);
         var code = (await browser.PostForJsonAsync("/account/devices/pairing")).GetProperty("code").GetString()!;
@@ -94,18 +94,16 @@ public sealed class PairingTests
     }
 
     [PostgresFact]
-    public async Task PhonePairing_UnlocksOnTheSameEndpoint_AndEndsItsSessionWithTheCode()
+    public async Task PhonePairing_EndsItsSessionWithTheCode()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, passphrase, _) = await SetUpAccountAsync(host);
+        var (userId, _, _, _) = await SetUpAccountAsync(host);
         using var phoneSession = await IdentityFlows.SignedInAsync(host, userId);
-        Assert.Equal(HttpStatusCode.Forbidden, (await UnlockTests.UnlockAsync(phoneSession, "wrong " + passphrase)).StatusCode);
-        await UnlockTests.UnlockAsync(phoneSession, passphrase);
 
         var offer = await phoneSession.PostForJsonAsync("/account/devices/pairing", new { endSession = true });
 
         Assert.Null(phoneSession.Session);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await phoneSession.GetAsync("/account/unlock")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phoneSession.GetAsync("/auth/me")).StatusCode);
         using var phone = SyntheticPhone.Unenrolled(host);
         Assert.Equal(HttpStatusCode.OK, (await phone.EnrollAsync(offer.GetProperty("code").GetString()!)).StatusCode);
     }

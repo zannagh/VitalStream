@@ -52,7 +52,7 @@ public sealed class DeviceGrantTests
             await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.Now));
         }
 
-        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
+        await Accounts.AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
 
         Assert.False(Grants(host).Allows(device));

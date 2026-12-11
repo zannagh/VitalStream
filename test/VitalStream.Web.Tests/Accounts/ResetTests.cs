@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
@@ -23,11 +24,12 @@ namespace VitalStream.Web.Tests.Accounts;
 public sealed class ResetTests
 {
     [PostgresFact]
-    public async Task Reset_NeedsAFreshSignInAndTheWord_NoPassphrase_AndOnlyAnUnlockedSessionCanCancelIt()
+    public async Task Reset_NeedsAFreshSignInAndTheWord_NoPassphrase_AndOnlyAFreshPasskeyCanCancelIt()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
+        var (userId, browser, _, _) = await SetUpAccountAsync(host);
         using var other = await IdentityFlows.SignedInAsync(host, userId);
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/reset", new { confirm = "Erase" })).StatusCode);
         var requests = await Task.WhenAll(RequestAsync(browser), RequestAsync(other));
@@ -38,8 +40,7 @@ public sealed class ResetTests
         Assert.Equal(due, requests[1]);
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "ResetRequested"));
         Assert.Equal(due, (await FeedAsync(browser)).GetProperty("resetDueAt").GetDateTimeOffset());
-        Assert.Equal(HttpStatusCode.Forbidden, (await other.DeleteAsync("/account/reset")).StatusCode);
-        await UnlockTests.UnlockAsync(other, passphrase);
+        Assert.Equal(HttpStatusCode.Forbidden, (await apple.DeleteAsync("/account/reset")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync("/account/reset")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync("/account/reset")).StatusCode);
         var view = await (await browser.GetAsync("/account/reset")).Content.ReadFromJsonAsync<JsonElement>();
@@ -62,7 +63,7 @@ public sealed class ResetTests
         var sample = Guid.NewGuid();
         await SyntheticData.AddAsync(host.Contexts, userId, sample);
         await SyntheticData.AddAsync(host.Contexts, otherId, Guid.NewGuid());
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var before = await UserAsync(host, userId);
         await using (var flag = host.Contexts.For(userId))
         {
@@ -117,7 +118,7 @@ public sealed class ResetTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         await RequestAsync(browser);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/reset")).StatusCode);
 
         host.Clock.Advance(AccountReset.Delay);
@@ -125,7 +126,7 @@ public sealed class ResetTests
 
         Assert.NotNull((await UserAsync(host, userId)).IdentityPublicKey);
         using var later = await IdentityFlows.SignedInAsync(host, userId);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockTests.UnlockAsync(later, passphrase)).StatusCode);
+        await AccountSetupFlows.UnlockAsync(host, userId, later, passphrase);
     }
 
     [PostgresFact]
@@ -151,7 +152,7 @@ public sealed class ResetTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         await RequestAsync(browser);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
         await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) });
 

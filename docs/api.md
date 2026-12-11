@@ -25,7 +25,7 @@ This page is the guide; the [README](../README.md) is the reference, and the gen
    eff_large_wordlist.txt` (or `node receiver.mjs words …`) prints the key's eight words, from the
    [EFF large wordlist](https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt): after a move to phone keys the
    phone asks you to type them back before it approves this key again, and approves only when they match.
-2. Sign in, unlock your data, and open **API access** in the menu.
+2. Sign in and open **API access** in the menu.
 3. Enter a name, paste the **public** key, choose the data groups (none is preselected) and an expiry (90 days by default,
    at most 365).
 4. This needs a passkey sign-in at most 10 minutes old: sign in again if asked. The server locks the keys of the chosen

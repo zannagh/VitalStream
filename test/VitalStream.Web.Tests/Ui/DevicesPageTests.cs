@@ -50,7 +50,7 @@ public sealed class DevicesPageTests
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
-        await browser.UnlockThroughPageAsync(passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
 
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         var late = await browser.SubmitAsync("/devices", "pair");
@@ -68,7 +68,7 @@ public sealed class DevicesPageTests
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
-        await browser.UnlockThroughPageAsync(passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         using var response = await browser.PostAsync("/account/devices/pairing");
         var route = await response.Content.ReadAsStringAsync();
 

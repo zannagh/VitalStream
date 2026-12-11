@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Series;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Series.SeriesCalls;
@@ -33,11 +34,10 @@ public sealed class SeriesAccessTests
         using var stranger = host.NewBrowser();
 
         using var anonymous = await stranger.SeriesAsync();
-        using var locking = await browser.PostAsync("/account/lock");
+        AccountSetupFlows.Lock(host, userId);
         using var locked = await browser.SeriesAsync();
 
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-        locking.EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Forbidden, locked.StatusCode);
         Assert.Empty(await locked.Content.ReadAsStringAsync());
     }

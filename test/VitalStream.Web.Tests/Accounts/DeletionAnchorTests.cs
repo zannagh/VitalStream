@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
@@ -60,7 +61,7 @@ public sealed class DeletionAnchorTests
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.IdentityPublicKey, (byte[]?)null));
         }
 
-        using var fresh = await IdentityFlows.SignedInAsync(host, userId);
+        using var fresh = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         Assert.Equal(HttpStatusCode.Forbidden, (await fresh.DeleteAsync("/account/deletion")).StatusCode);
         Assert.Equal(JsonValueKind.String, (await FeedAsync(fresh)).GetProperty("deletionDueAt").ValueKind);
     }

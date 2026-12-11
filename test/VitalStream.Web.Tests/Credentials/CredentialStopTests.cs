@@ -53,7 +53,7 @@ public sealed class CredentialStopTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, code) = await SetUpAccountAsync(host);
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var (id, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
         using var fresh = await IdentityFlows.SignedInAsync(host, userId);
 
@@ -72,7 +72,7 @@ public sealed class CredentialStopTests
         var (userId, browser, _) = await UnlockedAccountAsync(host);
         var (id, oldSecret) = await CreatedAsync(browser, Body(read: ["sleep", "vitals"], name: "Nightly export"));
         await RotateAsync(browser);
-        await browser.UnlockThroughPageAsync(NewPassphrase, "/unlock?next=api-access");
+        await AccountSetupFlows.UnlockAsync(host, userId, browser, NewPassphrase);
 
         var listed = await browser.OpenAsync("/api-access");
         Assert.Contains("Stopped: the keys were replaced", listed.Text, StringComparison.Ordinal);
