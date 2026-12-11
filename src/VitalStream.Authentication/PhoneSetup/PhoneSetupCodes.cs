@@ -98,7 +98,8 @@ public sealed class PhoneSetupCodes(
 
         await context.Devices.Where(d => d.RevokedAt == null)
             .ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, now), cancellationToken);
-        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.AccountState, AccountState.AwaitingPhone), cancellationToken);
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.AccountState, AccountState.AwaitingPhone).SetProperty(x => x.AccountStateSince, now), cancellationToken);
         user.AccountState = AccountState.AwaitingPhone;
+        user.AccountStateSince = now;
     }
 }

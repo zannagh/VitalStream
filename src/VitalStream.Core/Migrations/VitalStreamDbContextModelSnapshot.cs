@@ -1397,6 +1397,10 @@ namespace VitalStream.Core.Migrations
                         .HasDefaultValue("Ready")
                         .HasColumnName("account_state");
 
+                    b.Property<DateTimeOffset>("AccountStateSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("account_state_since");
+
                     b.Property<string>("ConsentVersion")
                         .HasColumnType("text")
                         .HasColumnName("consent_version");

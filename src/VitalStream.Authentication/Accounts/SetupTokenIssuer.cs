@@ -5,17 +5,20 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using VitalStream.Authentication.PhoneSetup;
 
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// Keeps the setup token of an unclaimed instance in <see cref="SetupOptions.TokenFile"/>, readable by the service user
 /// only: a fresh one at start, a new one whenever the current one has expired, and no file once the instance is claimed.
-/// The log names only the file. Database errors are retried on the next round.
+/// The log names only the file. Database errors are retried on the next round. With phone setup on, the issuer keeps
+/// watching after the claim: the sweeper of unfinished setups can delete the owner, and then a new token is written.
 /// </summary>
 public sealed partial class SetupTokenIssuer(
     IServiceScopeFactory scopes,
     IOptions<SetupOptions> options,
+    IOptions<PhoneSetupOptions> phoneSetup,
     TimeProvider time,
     ILogger<SetupTokenIssuer> logger) : BackgroundService
 {
@@ -62,7 +65,7 @@ public sealed partial class SetupTokenIssuer(
             var delay = Interval;
             try
             {
-                if (await RunOnceAsync(first, stoppingToken))
+                if (await RunOnceAsync(first, stoppingToken) && !phoneSetup.Value.Enabled)
                 {
                     return;
                 }

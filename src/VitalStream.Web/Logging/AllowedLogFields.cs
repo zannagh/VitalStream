@@ -36,6 +36,7 @@ public static class AllowedLogFields
         [(KeyVaultSweeper.Category, "ThrownType")] = value => value is string,
         [(ResetWorker.Category, "ThrownType")] = value => value is string,
         [(DeletionWorker.Category, "ThrownType")] = value => value is string,
+        [(UnfinishedAccountSweeper.Category, "ThrownType")] = value => value is string,
         [(AppleDeletionHook.Category, "ThrownType")] = value => value is string,
         [(DeletedSamplePurge.Category, "ThrownType")] = value => value is string,
         [(DeviceGrantSweep.Category, "ThrownType")] = value => value is string,
