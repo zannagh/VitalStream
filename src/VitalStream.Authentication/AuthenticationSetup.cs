@@ -161,10 +161,6 @@ public static class AuthenticationSetup
         services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<RotationWriter>();
         services.AddScoped<PhoneManifestIntake>();
-        services.AddSingleton<PendingPhoneMoves>();
-        services.AddScoped<PhoneMoveHandoff>();
-        services.AddScoped<PhoneMoveSwitch>();
-        services.AddScoped<PhoneMoveTestRead>();
         services.AddScoped<PhoneMoveHead>();
         services.AddScoped<BrowserReaderRequests>();
         services.AddScoped<BrowserGrantIntake>();

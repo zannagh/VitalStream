@@ -1,6 +1,0 @@
-{
-  "description": "The answer of GET /sync/v1/phone-move/samples, built from data-key.json and sample-payload.json: epochs lists every listed group and epoch that holds stored data, records the newest stored record of each, its payload as nonce and ciphertext (sealed = nonce || ciphertext), its data key as enc, wrapped and commitTag, the bytes in standard base64. The server writes exactly these fields (JSON escapes aside); the phone decodes the answer and opens the record with group_private_key.",
-  "user_id": "00000000-0000-4000-8000-000000000001",
-  "group_private_key": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
-  "answer": {"epochs": [{"group": "vitals", "groupEpoch": 1}], "records": [{"uuid": "00000000-0000-4000-8000-0000000000a1", "type": "HKQuantityTypeIdentifierHeartRate", "group": "vitals", "groupEpoch": 1, "startUs": 1767225600000000, "endUs": 1767225660000000, "sourceId": "00000000-0000-4000-8000-0000000000b1", "payloadVersion": 1, "nonce": "AAECAwQFBgcICQoL", "ciphertext": "YFEmV7PW4PpF0IvNxlr3FLAQ08lN7J0DCTWUaMd7hNASNOrBkfP9cMrvYqean4+fbD2Tg+6YX5oP//UgfHyyWslDv07OIivW8ZMPQkBnmQc=", "enc": "ST6C/HRGSlkmiBdiPSBTxeuOLMSpiLT+4XnsawENUx0=", "wrapped": "9OYBzM9u46rvY5LbrfhAMkFuoNuVjbVHGh5KRSZClhd+nnClV7nxtnrKWN2VIMoS", "commitTag": "KHoRnV7srga2cL2o+JgNZyJa3RTnk31JOE+z7NvCW4I="}]}
-}

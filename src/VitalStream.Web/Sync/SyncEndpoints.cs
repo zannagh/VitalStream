@@ -2,11 +2,9 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
-using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Sync;
@@ -83,7 +81,6 @@ public static class SyncEndpoints
         BoundContextFactory contexts,
         InstanceKeys instance,
         ManifestAnchors anchors,
-        IOptions<PhoneMoveOptions> moves,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -116,7 +113,7 @@ public static class SyncEndpoints
 
         var issuedAt = time.GetUtcNow().ToUnixTimeMilliseconds();
         var signature = SyncFreshness.Sign(instance.QueueSigningKey, caller.UserId, manifest, issuedAt);
-        return Results.Ok(new ManifestView(manifest, issuedAt, signature, moves.Value.Allows(caller.UserId)));
+        return Results.Ok(new ManifestView(manifest, issuedAt, signature));
     }
 
     private static async Task<IResult> NoticesAsync(DeviceCaller caller, BoundContextFactory contexts, ManifestAnchors anchors, CancellationToken cancellationToken)

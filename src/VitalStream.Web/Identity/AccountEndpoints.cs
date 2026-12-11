@@ -2,10 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
-using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 
@@ -94,7 +92,6 @@ public static class AccountEndpoints
     private static async Task<IResult> MeAsync(
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
-        IOptions<PhoneMoveOptions> moves,
         CancellationToken cancellationToken)
     {
         if (user.UserId is null)
@@ -106,6 +103,6 @@ public static class AccountEndpoints
         var account = await context.Users.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         return account is null
             ? Results.Unauthorized()
-            : Results.Ok(new AccountView(account.Id, account.Name, account.IsOwner, moves.Value.Allows(account.Id)));
+            : Results.Ok(new AccountView(account.Id, account.Name, account.IsOwner));
     }
 }
