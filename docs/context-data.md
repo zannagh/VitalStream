@@ -114,14 +114,12 @@ tick box (with a confirmation, like workout routes) to read each of them.
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).
 - Existing accounts get the two group keys when the owner turns context data on (or by key rotation); phones skip a
   group without a key. Deploy the server before a phone build that sends these types.
-- `/context` lists points and events for one day in time order, in an unlocked session only; the day is sent as a
-  form post so it stays out of addresses and logs. Days and times are in the browser's time zone: a script on every page
-  puts its name in the cookie `__Host-vs_zone` (over plain HTTP `vs_zone`; the zone's name only, 30 days), so the first
-  view of the page has it too. Without script, or with a zone the server does not know, they are UTC. The page says
-  which. Moving between days keeps the zone the page was opened in, so a first visit shown in UTC stays in UTC until
-  the page is opened again. A time of day that comes twice carries its offset.
-  Opening the page shows the newest day with locations (or, without any, with events). With JavaScript it also draws the
-  day's locations on a map; a map that cannot start, or whose images cannot be loaded, says so.
+- `/context` lists points and events for one day in time order, read and opened in a browser the phone approved by
+  the [browser reader](web-reading.md); the server renders only the frame and sees no position. Days and times are in
+  the browser's own time zone, which the page's script reads from `Intl` and does not send. A time of day that comes
+  twice carries its offset. Opening the page shows the newest day with locations (or, without any, with events), and
+  draws the day's locations on a map; a map that cannot start, or whose images cannot be loaded, says so. Without
+  JavaScript nothing is shown.
 
 ## The map
 
@@ -129,16 +127,16 @@ The line joins the day's location points in time order; arrivals, departures, Wi
 have their own marks, and each point's accuracy is a circle around it. Pointing at or tapping a point reads its time
 and accuracy. Drag, wheel with Ctrl or Command, double click, the buttons or the keyboard (arrows, `+`, `-`, `N` and `P` for the next
 and previous point, `0` for all) move it. It draws up to 2,000 location records of the day, the newest, and says when
-there are more or when some could not be read. The list below it stays, and is all there is without JavaScript.
+there are more or when some could not be read. The list below it holds the same points.
 
 **Workout routes** are on the same page and map, but they are health data, not context data: they show when the
-account has the opt-in `routes` group in its anchored key manifest, **also while context data is off**, and under the
-same unlocked-session rule as the rest of the page. Each route that runs on the chosen day (in the viewer's zone; one
+browser's grant opens the `routes` group, **also while context data is off**, and are read in the browser like the
+rest of the page. Each route that runs on the chosen day (in the viewer's zone; one
 that started up to a day earlier counts too) is a layer of its own: a thick dashed line from a running figure at its
 first point to a walking figure at its last, labelled with the workout's kind and time when its workout sample can be
 read (of overlapping workouts, the one overlapping the route most), else "Workout route" and the route's own time. The
 timeline has a "Workout started" row at the route's first point and a "Workout ended" row at its last, each on the day
-it falls in and once per day (not again on "Show earlier ones" pages). During the workout (the workout sample's start to
+it falls in and once per day. During the workout (the workout sample's start to
 end, both included, else the route's first to last point) the route takes precedence over the phone, which may have
 stayed at home: the phone's location points in that window are left off the map and out of the timeline, and the start
 row says how many, the same count the map gives; Wi-Fi and charging events keep their rows.

@@ -6,79 +6,17 @@ using VitalStream.Authentication.Browsing;
 namespace VitalStream.Web.Maps;
 
 /// <summary>
-/// Reads the workout routes that run in a day through <see cref="SampleBrowser"/>, so under the same unlocked-session
-/// rule as the rest of the page. The caller asks only for an account with the routes group. A route's summary and
-/// chunks all carry the series' own start and end, so a series is the records of one start and end: the day's records
-/// are listed first (chunks stay sealed, being over a view's limit), then each of up to <see cref="MaxSeries"/> series
-/// is read whole, its chunks in their order. Past <see cref="MaxPoints"/> the routes are thinned evenly, first and last
+/// How a day's workout routes are put together from their records: the reference of the shared vector
+/// <c>test/vectors/context-routes.json</c>, which the browser reader's port (wwwroot/js/sealed/routes.js) must match. A
+/// route's summary and chunks all carry the series' own start and end, so a series is the records of one start and end,
+/// up to <see cref="MaxSeries"/> of them. Past <see cref="MaxPoints"/> the routes are thinned evenly, first and last
 /// points kept.
 /// </summary>
 public static class DayRouteReader
 {
-    public const string RouteType = "HKWorkoutRouteTypeIdentifier";
-
-    public const string WorkoutType = "HKWorkoutTypeIdentifier";
-
     public const int MaxSeries = 8;
 
     public const int MaxPoints = 12_000;
-
-    /// <summary>Records listed per day: every record of <see cref="MaxSeries"/> full series, and some to spare.</summary>
-    public const int MaxListed = 3 * SampleBrowser.MaxRows;
-
-    /// <summary>Workout records read for the routes' labels: every one of a busy day, and more.</summary>
-    public const int MaxWorkouts = 5 * SampleBrowser.MaxRows;
-
-    /// <summary>How long before the day a route that runs into it may have started.</summary>
-    public const long LeadUs = 24L * 3600 * 1_000_000;
-
-    /// <summary>The day's routes, or null when the session is locked.</summary>
-    public static async Task<DayRoutes?> ReadAsync(
-        SampleBrowser browser,
-        Guid userId,
-        Guid sessionId,
-        long fromUs,
-        long beforeUs,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(browser);
-        if (await ListAsync(browser, userId, sessionId, fromUs, beforeUs, cancellationToken) is not { } list)
-        {
-            return null;
-        }
-
-        var (listed, cut) = list;
-
-        var (series, more) = SeriesOf(listed, fromUs);
-        var incomplete = cut || more;
-        var routes = new List<WorkoutRoute>();
-        foreach (var (startUs, endUs) in series)
-        {
-            var query = new SampleQuery(RouteType, startUs, startUs + 1);
-            if (await browser.ReadWholeAsync(userId, sessionId, query, SampleBrowser.MaxWholeRows, cancellationToken) is not { } read)
-            {
-                return null;
-            }
-
-            var (found, missing) = Assemble([.. read.Samples.Where(s => s.EndUs == endUs)]);
-            routes.AddRange(found);
-            incomplete |= missing || read.MoreExist;
-        }
-
-        if (routes.Count == 0)
-        {
-            return new DayRoutes([], incomplete) { FromUs = fromUs, BeforeUs = beforeUs };
-        }
-
-        var workoutQuery = new SampleQuery(WorkoutType, routes.Min(r => r.StartUs) - LeadUs, beforeUs);
-        if (await PagesAsync(browser, userId, sessionId, workoutQuery, MaxWorkouts, cancellationToken) is not { } workouts)
-        {
-            return null;
-        }
-
-        var (thinned, cutDown) = Thin(routes);
-        return new DayRoutes([.. thinned.Select(r => WithWorkout(r, workouts.Listed))], incomplete || cutDown) { FromUs = fromUs, BeforeUs = beforeUs };
-    }
 
     /// <summary>
     /// The series of the listed records: one per start and end, those that end in the day or later, oldest first, at most
@@ -143,49 +81,5 @@ public static class DayRouteReader
             .OrderByDescending(w => w.Overlap)
             .FirstOrDefault();
         return match.Kind is null ? route : route with { Activity = match.Kind, WorkoutSpan = (match.Sample.StartUs, match.Sample.EndUs) };
-    }
-
-    // The records of the routes that start from a day before the day to its end; chunks come back sealed, as they are
-    // over a view's limit.
-    private static Task<(List<DecryptedSample> Listed, bool Cut)?> ListAsync(
-        SampleBrowser browser,
-        Guid userId,
-        Guid sessionId,
-        long fromUs,
-        long beforeUs,
-        CancellationToken cancellationToken) =>
-        PagesAsync(browser, userId, sessionId, new SampleQuery(RouteType, fromUs - LeadUs, beforeUs), MaxListed, cancellationToken);
-
-    // The query's records, newest first, page by page up to about max; null when the session is locked. Cut says some
-    // were left out.
-    private static async Task<(List<DecryptedSample> Listed, bool Cut)?> PagesAsync(
-        SampleBrowser browser,
-        Guid userId,
-        Guid sessionId,
-        SampleQuery query,
-        int max,
-        CancellationToken cancellationToken)
-    {
-        var listed = new List<DecryptedSample>();
-        while (true)
-        {
-            if (await browser.ReadAsync(userId, sessionId, query, cancellationToken) is not { } page)
-            {
-                return null;
-            }
-
-            listed.AddRange(page.Samples);
-            if (!page.MoreExist || page.Samples.Count == 0)
-            {
-                return (listed, false);
-            }
-
-            if (listed.Count >= max)
-            {
-                return (listed, true);
-            }
-
-            query = query with { AfterUs = page.Samples[0].StartUs, AfterUuid = page.Samples[0].Uuid };
-        }
     }
 }

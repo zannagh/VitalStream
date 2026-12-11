@@ -177,7 +177,7 @@ export function seriesOf(listed, fromUs) {
 }
 
 /**
- * DayRouteReader.ReadAsync after reading: each series assembled from its own records, the routes thinned and matched to
+ * After reading, as the server's page did: each series assembled from its own records, the routes thinned and matched to
  * the workouts. `incomplete` says the listing or a series' reading left records out.
  */
 export function buildDay({ series, samplesOf, workouts, fromUs, beforeUs, incomplete = false }) {

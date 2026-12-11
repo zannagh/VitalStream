@@ -1,272 +1,37 @@
 @page "/context"
 @attribute [ShowsMap]
-@using System.Globalization
 @using VitalStream.Authentication.BrowserReaders
-@using VitalStream.Authentication.Browsing
 @using VitalStream.Web.Maps
-@using VitalStream.Web.Ui.Browsing
 @inject RequestUser Viewer
-@inject SampleBrowser Browser
-@inject RoutesGroup RoutesGroup
-@inject KeyVault Vault
-@inject PageActions Actions
 @inject MapBackground Background
-@inject TimeProvider Time
 @inject PhoneKeyedAccount PhoneKeys
 
 <PageTitle>Location and device · VitalStream</PageTitle>
 
 <h1>Location</h1>
-<Alert Text="@error" />
 
 @if (phoneKeyed && Viewer.UserId is { } reader)
 {
     <SealedContext UserId="reader" />
 }
-else if (Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
+else
 {
     <div class="empty">
         <p><strong>Your data is encrypted.</strong></p>
         <p>This server no longer opens it with a passphrase.</p>
     </div>
 }
-else
-{
-    <form method="post" class="day-form" @formname="show-context" @onsubmit="ShowAsync">
-        <AntiforgeryToken />
-        <input type="hidden" name="Zone" value="@Zone.Name" />
-        <div class="day-field">
-            <label for="day">Day (@Zone.Name)</label>
-            <input id="day" type="date" name="Day" value="@(dayText ?? Day ?? Zone.Day(Time.GetUtcNow()))" />
-        </div>
-        <button type="submit" name="Step" value="0" class="primary">Show</button>
-        <button type="submit" name="Step" value="-1">Day before</button>
-        <button type="submit" name="Step" value="1">Day after</button>
-    </form>
-    @if (Zone.Name != Browsers.Name)
-    {
-        <p class="hint">These days are in @Zone.Name, as the page first showed them. <a href="/context">Open the page again</a> for days in @(Browsers.Name).</p>
-    }
-}
-
-@if (nothingYet)
-{
-    <p class="empty">Nothing recorded yet, so there is no map. Points appear here after your phone records and uploads them.</p>
-}
-else if (events is not null)
-{
-    @if (events.Count == 0 && routes.Routes.Count == 0)
-    {
-        <p class="empty">Nothing was recorded on this day.</p>
-    }
-    else
-    {
-        @if (locations is not null)
-        {
-            <ContextMap Locations="locations" Routes="routes" Zone="Zone" />
-        }
-        <details class="fold" open="@(Before is not null)">
-            <summary>What happened <span class="count">@(events.Count == 1 ? "1 event" : events.Count + " events")@(routes.Routes.Count == 0 || Before is not null ? string.Empty : ", " + (routes.Routes.Count == 1 ? "1 workout" : routes.Routes.Count + " workouts")), times in @Zone.Name</span></summary>
-            <ContextTimeline Events="events" Routes="routes" Points="@(locations?.Points ?? Array.Empty<LocationPoint>())" RouteRows="@(Before is null)" Zone="Zone" />
-        </details>
-    }
-    @if (olderBefore is { } before)
-    {
-        <form method="post" @formname="more-context" @onsubmit="ShowAsync">
-            <AntiforgeryToken />
-            <input type="hidden" name="Zone" value="@Zone.Name" />
-            <input type="hidden" name="Day" value="@dayText" />
-            <input type="hidden" name="Before" value="@before.Us" />
-            <input type="hidden" name="BeforeId" value="@before.Uuid" />
-            <p>Only the newest are shown.</p>
-            <button type="submit">Show earlier ones</button>
-        </form>
-    }
-}
 
 <details class="fold">
     <summary>About this page and your privacy</summary>
-    <p>Points and events one phone sent for one day@(phoneKeyed ? string.Empty : $" ({Zone.Name})"), in time order, with the routes of that day's workouts when you have turned workout routes on. Routes are health data: they show here also while context data is off. During a workout its route takes precedence over the phone's points. @(phoneKeyed ? "Read in this browser, which your phone approved; the server sees no position." : "Read in your unlocked session only.") @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
-    @if (phoneKeyed)
-    {
-        <p>Days and times are in your browser's time zone, which the page's script reads from the browser itself (Intl) and uses only here: it is not sent to the server. A time in the hour that comes twice when the clocks go back carries its offset, such as 02:30 +01:00. Without script nothing is shown, as the keys stay in this browser.</p>
-    }
-    else
-    {
-        <p>Days and times are in your browser's time zone, whose name a script puts in a cookie. Without script, before the script has run, or with a zone this server does not know, they are in UTC. Moving between days keeps the zone the page was opened in.</p>
-    }
+    <p>Points and events one phone sent for one day, in time order, with the routes of that day's workouts when you have turned workout routes on. Routes are health data: they show here also while context data is off. During a workout its route takes precedence over the phone's points. Read in this browser, which your phone approved; the server sees no position. @(Background.Tiles is { } tiles ? $"The map's background images come from {tiles.Host}, only once you ask for them." : "Nothing is sent to a third party.")</p>
+    <p>Days and times are in your browser's time zone, which the page's script reads from the browser itself (Intl) and uses only here: it is not sent to the server. A time in the hour that comes twice when the clocks go back carries its offset, such as 02:30 +01:00. Without script nothing is shown, as the keys stay in this browser.</p>
     <p><a href="/security/context">Turn this on or off, or delete it</a></p>
 </details>
 
 @code {
-    private static readonly string[] Types = [.. DayLocationReader.LocationTypes, "VitalStreamContextWifi", "VitalStreamContextCharging"];
-
-    private IReadOnlyList<DecryptedSample>? events;
-    private DayLocations? locations;
-    private DayRoutes routes = DayRoutes.None;
-    private bool routesOn;
-    private (long Us, Guid Uuid)? olderBefore;
-    private string? dayText;
-    private DayZone? zone;
-    private string? error;
-    private bool nothingYet;
-
     // The phone holds this account's keys: the server opens nothing, and the browser reader shows the day.
     private bool phoneKeyed;
 
-    [CascadingParameter]
-    private HttpContext Http { get; set; } = null!;
-
-    // One rule for a page and the posts from it: they keep the zone it first showed, so that a day never changes its
-    // meaning between two of them. A page opened anew takes the browser's.
-    private DayZone Zone => zone ??= PostedZone is { } posted ? DayZone.Of(posted) : Browsers;
-
-    private DayZone Browsers => DayZone.FromCookie(Http.Request);
-
-    private string? PostedZone => HttpMethods.IsPost(Http.Request.Method) && Http.Request.Form.TryGetValue("Zone", out var posted)
-        ? posted.ToString()
-        : null;
-
-    // A POST, so the day, which is health information, stays out of addresses and their logs.
-    [SupplyParameterFromForm(Name = "Day", FormName = "show-context")]
-    private string? Day { get; set; }
-
-    // Which way to go from that day.
-    [SupplyParameterFromForm(Name = "Step", FormName = "show-context")]
-    private int Step { get; set; }
-
-    [SupplyParameterFromForm(Name = "Before", FormName = "more-context")]
-    private long? Before { get; set; }
-
-    [SupplyParameterFromForm(Name = "BeforeId", FormName = "more-context")]
-    private Guid? BeforeId { get; set; }
-
-    // The order of a page: newest first, then by uuid as the database sorts it (bytes, big-endian).
-    private static int Position((long Us, Guid Uuid) a, (long Us, Guid Uuid) b) =>
-        a.Us != b.Us
-            ? b.Us.CompareTo(a.Us)
-            : a.Uuid.ToByteArray(bigEndian: true).AsSpan().SequenceCompareTo(b.Uuid.ToByteArray(bigEndian: true));
-
-    // A page of the day's events of every type, and all of its locations for the map. The range is the query's; its type is replaced.
-    private async Task<IResult> ReadDayAsync(Guid userId, Guid sessionId, SampleQuery range)
-    {
-        var all = new List<DecryptedSample>();
-        (long Us, Guid Uuid)? cutoff = null;
-        foreach (var type in Types)
-        {
-            if (await Browser.ReadAsync(userId, sessionId, range with { Type = type }, Http.RequestAborted) is not { } read)
-            {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
-
-            all.AddRange(read.Samples);
-            // A type with more than a page: rows after its last shown one may be missing for it, so a page ends
-            // at the earliest such place in the order, and the next one starts right after it.
-            if (read.MoreExist && read.Samples.Count > 0)
-            {
-                var oldest = read.Samples.Select(x => (x.StartUs, x.Uuid)).OrderBy(x => x, Comparer<(long, Guid)>.Create((x, y) => Position(x, y))).Last();
-                cutoff = cutoff is { } c && Position(c, oldest) <= 0 ? c : oldest;
-            }
-        }
-
-        olderBefore = cutoff;
-        var shown = all.Where(x => cutoff is not { } c || Position((x.StartUs, x.Uuid), c) <= 0)
-            .OrderBy(x => ContextEventText.TimeOf(x.Payload)?.ToUnixTimeMilliseconds() * 1000 ?? x.StartUs).ToList();
-        if (await DayLocationReader.ReadAsync(Browser, userId, sessionId, range.FromUs, range.BeforeUs, Http.RequestAborted) is not { } day)
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        var routesOfDay = routesOn ? await DayRouteReader.ReadAsync(Browser, userId, sessionId, range.FromUs, range.BeforeUs, Http.RequestAborted) : DayRoutes.None;
-        return routesOfDay is null
-            ? Results.StatusCode(StatusCodes.Status403Forbidden)
-            : Results.Ok((Events: shown, Day: day, Routes: routesOfDay));
-    }
-
-    // Opening the page shows the newest day with locations, or else with any event. A form post says its own day.
-    protected override async Task OnInitializedAsync()
-    {
-        phoneKeyed = await PhoneKeys.IsAsync();
-        if (phoneKeyed || !HttpMethods.IsGet(Http.Request.Method)
-            || Viewer is not { UserId: { } userId, SessionId: { } sessionId } || !Vault.IsUnlocked(sessionId, userId))
-        {
-            return;
-        }
-
-        // Charged like a form post, as the read that follows is the same one. A wrong clock's later days do not count.
-        var limit = (Time.GetUtcNow().AddDays(1) - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
-        await LoadAsync(async () =>
-        {
-            routesOn = await RoutesGroup.IsOnAsync(userId, Http.RequestAborted);
-            string[] positions = routesOn ? [.. DayLocationReader.LocationTypes, DayRouteReader.RouteType] : [.. DayLocationReader.LocationTypes];
-            long? newest = null;
-            foreach (var type in positions.Concat(Types.Except(positions)))
-            {
-                // Null means locked, which is not the same as empty.
-                if (await Browser.NewestStartAsync(userId, sessionId, type, limit, Http.RequestAborted) is not { } found)
-                {
-                    return Results.StatusCode(StatusCodes.Status403Forbidden);
-                }
-
-                newest = found.StartUs is { } start && (newest is null || start > newest) ? start : newest;
-                // The newest position decides the day; device events only when there is none.
-                if (type == positions[^1] && newest is not null)
-                {
-                    break;
-                }
-            }
-
-            nothingYet = newest is null;
-            if (newest is not { } us)
-            {
-                return Results.Ok();
-            }
-
-            dayText = Zone.Day(SampleTime.From(us));
-            return Zone.TryRange(dayText, out var from, out var before)
-                ? await ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before))
-                : Results.BadRequest();
-        });
-    }
-
-    private async Task LoadAsync(Func<Task<IResult>> read)
-    {
-        var outcome = await Actions.PostAsync(Http, read);
-        var result = outcome.Value as (List<DecryptedSample> Events, DayLocations Day, DayRoutes Routes)?;
-        events = result?.Events;
-        locations = result?.Day;
-        routes = result?.Routes ?? DayRoutes.None;
-        if (events is null && !nothingYet)
-        {
-            error = outcome.Status == StatusCodes.Status403Forbidden ? "This server cannot open your data. Approve this browser on your iPhone to read it here." : CommonMessages.For(outcome.Status);
-        }
-    }
-
-    private async Task ShowAsync()
-    {
-        if (await PhoneKeys.IsAsync() || Viewer is not { UserId: { } userId, SessionId: { } sessionId })
-        {
-            return;
-        }
-
-        dayText = string.IsNullOrEmpty(Day) ? Http.Request.Form["Day"].ToString() : Day;
-        if (Step is 1 or -1 && DateOnly.TryParseExact(dayText, DayZone.DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
-            && day > DateOnly.MinValue && day < DateOnly.MaxValue)
-        {
-            dayText = day.AddDays(Step).ToString(DayZone.DayFormat, CultureInfo.InvariantCulture);
-        }
-
-        if (!Zone.TryRange(dayText, out var from, out var before))
-        {
-            error = "Choose a day.";
-            return;
-        }
-
-        var (afterUs, afterUuid) = Before is { } us && BeforeId is { } uuid ? (us, (Guid?)uuid) : (0L, null);
-        await LoadAsync(async () =>
-        {
-            routesOn = await RoutesGroup.IsOnAsync(userId, Http.RequestAborted);
-            return await ReadDayAsync(userId, sessionId, new SampleQuery(Types[0], from, before, afterUs, afterUuid));
-        });
-    }
+    protected override async Task OnInitializedAsync() => phoneKeyed = await PhoneKeys.IsAsync();
 }

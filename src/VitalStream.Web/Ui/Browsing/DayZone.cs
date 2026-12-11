@@ -7,16 +7,11 @@ using System.Text.RegularExpressions;
 namespace VitalStream.Web.Ui.Browsing;
 
 /// <summary>
-/// The time zone a page's days and times are in: the viewer's browser names it in the cookie <see cref="CookieName"/>
-/// or <see cref="SecureCookieName"/> (<c>js/zone.js</c>). Without it, or with a name this server does not know, it is UTC, and pages say so.
+/// The time zone a day's times are in, the reference of the shared vector <c>test/vectors/context-lines.json</c> that the
+/// browser reader's port (wwwroot/js/sealed/zones.js) must match. A name this server does not know is UTC.
 /// </summary>
 public sealed partial class DayZone
 {
-    public const string CookieName = "vs_zone";
-
-    /// <summary>The name over https, where the prefix keeps other hosts of the domain from setting it.</summary>
-    public const string SecureCookieName = "__Host-" + CookieName;
-
     public const string DayFormat = "yyyy-MM-dd";
 
     private const int MaxNameChars = 64;
@@ -39,13 +34,6 @@ public sealed partial class DayZone
         name is { Length: <= MaxNameChars } && ZoneName().IsMatch(name) && TimeZoneInfo.TryFindSystemTimeZoneById(name, out var found)
             ? new DayZone(found, name)
             : Utc;
-
-    /// <summary>The zone the request's cookie names; over https only the prefixed cookie counts.</summary>
-    public static DayZone FromCookie(HttpRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        return Of(request.Cookies[request.IsHttps ? SecureCookieName : CookieName]);
-    }
 
     /// <summary>
     /// The offset to write after a time of day that comes twice, when the clocks go back; empty for any other time.

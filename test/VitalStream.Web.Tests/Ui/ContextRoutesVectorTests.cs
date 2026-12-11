@@ -50,7 +50,7 @@ public sealed class ContextRoutesVectorTests
         Assert.Equal(expected, rows);
     }
 
-    // What DayRouteReader.ReadAsync makes of a listing that holds every record, each series read from it.
+    // What the location page makes of a listing that holds every record, each series read from it.
     private static DayRoutes RoutesOf(JsonElement entry)
     {
         var (fromUs, beforeUs) = (Long(Fixture.GetProperty("fromUs")), Long(Fixture.GetProperty("beforeUs")));
