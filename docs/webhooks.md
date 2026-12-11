@@ -88,7 +88,7 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
   - `collectMinutes` (0 to 30, only with `track`) holds a message until its oldest record waited that long, unless it is
     full. It holds the **whole message**, health records and deletions included, not only track points. It saves
     messages, not data.
-  - Adding a type on the Webhooks page needs your passphrase typed within the last 10 minutes; leaving one out does not.
+  - Adding a type on the Webhooks page needs a passkey sign-in at most 10 minutes old; leaving one out does not.
   - The choice decides what is sent, not what the webhook's key could open: the receiver still gets the whole
     `location` group key.
 

@@ -11,6 +11,7 @@
 @inject SessionStore Sessions
 @inject PendingRotations Rotations
 @inject KeyVault Vault
+@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject IOptions<HostingOptions> Hosting
 @inject DeviceUnpairing Unpairing
 @inject PageActions Actions
@@ -20,7 +21,7 @@
 
 <h1>Phones</h1>
 <Alert Text="@error" />
-<StepUpPrompt Needed="stepUpNeeded" Next="devices" />
+<StepUpPrompt Needed="stepUpNeeded" />
 <Alert Text="@(Done == "unpaired" ? "The phone was unpaired." : null)" Success="true" />
 
 <form method="post" @formname="unpair" @onsubmit="UnpairAsync">
@@ -76,7 +77,7 @@
     {
         var outcome = await Actions.StepUpAsync(
             Http,
-            () => DeviceEndpoints.PairAsync(Http, null, Viewer, Codes, Instance, Sessions, Rotations, Vault, Hosting, Http.RequestAborted));
+            () => DeviceEndpoints.PairAsync(Http, null, Viewer, Codes, Instance, Sessions, Rotations, Vault, PhoneKeyed, Hosting, Http.RequestAborted));
         if (outcome.Value is PairingOffer offer)
         {
             (qr, validUntil) = (PairingQrCode.For(offer), offer.ExpiresAt);

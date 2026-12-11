@@ -8,6 +8,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Keys;
 using VitalStream.Web.Tests.Accounts;
@@ -21,17 +22,16 @@ namespace VitalStream.Web.Tests.Devices;
 public sealed class PairingTests
 {
     [PostgresFact]
-    public async Task Pairing_NeedsARecentPassphrase_AndOffersUrlCodeAndBothFingerprints()
+    public async Task Pairing_NeedsAFreshPasskeySignIn_AndOffersUrlCodeAndBothFingerprints()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
-        Assert.Equal(HttpStatusCode.Forbidden, (await signedIn.PostAsync("/account/devices/pairing")).StatusCode);
-        await UnlockTests.UnlockAsync(signedIn, passphrase);
-        host.Clock.Advance(KeyVault.StepUpWindow);
-        Assert.Equal(HttpStatusCode.Forbidden, (await signedIn.PostAsync("/account/devices/pairing")).StatusCode);
+        var (userId, stale, _, _) = await SetUpAccountAsync(host);
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
+        Assert.Equal(HttpStatusCode.Forbidden, (await apple.PostAsync("/account/devices/pairing")).StatusCode);
+        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.Forbidden, (await stale.PostAsync("/account/devices/pairing")).StatusCode);
 
-        await UnlockTests.UnlockAsync(browser, passphrase);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
         var offer = await browser.PostForJsonAsync("/account/devices/pairing");
 
         await using var context = host.Contexts.For(userId);

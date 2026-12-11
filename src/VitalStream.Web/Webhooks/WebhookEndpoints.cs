@@ -16,9 +16,9 @@ using VitalStream.Web.Identity;
 namespace VitalStream.Web.Webhooks;
 
 /// <summary>
-/// Webhooks, managed from a web session. Making one, a new secret and resuming one need the passphrase typed within the
-/// step-up window, since they start data leaving the server. Pausing and deleting need only a sign-in, so a hook can be
-/// stopped at once; deleting one as leaked also rotates its groups and needs the step-up.
+/// Webhooks, managed from a web session. Making one, a new secret and resuming one need the owner's step-up
+/// (<see cref="OwnerStepUpFilter"/>), since they start data leaving the server. Pausing and deleting need only a
+/// sign-in, so a hook can be stopped at once; deleting one as leaked also rotates its groups and needs the step-up.
 /// </summary>
 public static class WebhookEndpoints
 {
@@ -26,8 +26,8 @@ public static class WebhookEndpoints
     {
         account.MapGet("/webhooks", ListAsync);
         account.MapPost("/webhooks", CreateAsync).RequireOwnerStepUp();
-        account.MapPost("/webhooks/{id:guid}/rotate", RotateAsync).RequireRecentPassphrase();
-        account.MapPost("/webhooks/{id:guid}/resume", ResumeAsync).RequireRecentPassphrase();
+        account.MapPost("/webhooks/{id:guid}/rotate", RotateAsync).RequireOwnerStepUp();
+        account.MapPost("/webhooks/{id:guid}/resume", ResumeAsync).RequireOwnerStepUp();
         account.MapPost("/webhooks/{id:guid}/pause", PauseAsync);
         account.MapPost("/webhooks/{id:guid}/delete", DeleteAsync);
         account.MapPost("/webhooks/{id:guid}/location-events", SetLocationEventsAsync);
@@ -88,7 +88,7 @@ public static class WebhookEndpoints
         SetPausedAsync(id, false, user, webhooks, cancellationToken);
 
     internal static async Task<IResult> DeleteAsync(
-        Guid id, RevokeRequest? body, RequestUser user, KeyVault vault, WebhookDeletion webhooks, CancellationToken cancellationToken)
+        Guid id, RevokeRequest? body, RequestUser user, TimeProvider time, WebhookDeletion webhooks, CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
         {
@@ -101,9 +101,9 @@ public static class WebhookEndpoints
             return Results.BadRequest();
         }
 
-        if (leaked && !vault.HasRecentPassphrase(sessionId, userId))
+        if (leaked && OwnerStepUpFilter.Refusal(user, time) is { } refusal)
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return refusal;
         }
 
         return await webhooks.DeleteAsync(userId, sessionId, id, leaked, cancellationToken) switch
@@ -147,16 +147,16 @@ public static class WebhookEndpoints
         return new WebhookSpec(name, url, publicKey, [.. groups], body.ExpiresInDays) { LocationEvents = events, CollectMinutes = collect };
     }
 
-    // Leaving a type out needs nothing more; adding one needs the passphrase typed recently, as making the hook did.
+    // Leaving a type out needs nothing more; adding one needs the owner's step-up, as making the hook did.
     internal static async Task<IResult> SetLocationEventsAsync(
-        Guid id, WebhookLocationChoice? body, RequestUser user, KeyVault vault, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+        Guid id, WebhookLocationChoice? body, RequestUser user, TimeProvider time, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        if (user.UserId is not { } userId || user.SessionId is null)
         {
             return Results.Unauthorized();
         }
 
-        var mayWiden = vault.HasRecentPassphrase(sessionId, userId);
+        var mayWiden = OwnerStepUpFilter.Refusal(user, time) is null;
         return await webhooks.SetLocationEventsAsync(userId, id, body?.LocationEvents, body?.CollectMinutes ?? 0, mayWiden, cancellationToken) switch
         {
             null => Results.BadRequest(),

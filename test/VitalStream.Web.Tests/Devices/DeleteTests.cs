@@ -41,6 +41,7 @@ public sealed class DeleteTests
         Assert.Equal(5, pending.GetProperty("pending").GetInt32());
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync(pendingPath + "/confirm")).StatusCode);
+        browser = await IdentityFlows.SignedInAsync(host, userId);
         await UnlockTests.UnlockAsync(browser, passphrase);
         Assert.Equal(5, (await browser.PostForJsonAsync(pendingPath + "/confirm")).GetProperty("deleted").GetInt32());
         Assert.Equal(25, await DeletedCountAsync(host, userId));

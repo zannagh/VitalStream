@@ -23,60 +23,19 @@ public sealed class KeyLifecycleTests
     internal const string NewPassphrase = "plum Orbit-77 kettle ##swerve quietly";
 
     [PostgresFact]
-    public async Task KeyChanges_NeedThePassphraseWithinTenMinutes()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, browser) = await AccountWithKeysAsync(host);
-        using var anonymous = host.NewBrowser();
-
-        Assert.Equal(HttpStatusCode.Unauthorized, (await ChangeAsync(anonymous, NewPassphrase)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await ChangeAsync(browser, NewPassphrase)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
-        await UnlockAsync(browser, Passphrase);
-        host.Clock.Advance(KeyVault.StepUpWindow);
-        Assert.Equal(HttpStatusCode.Forbidden, (await ChangeAsync(browser, NewPassphrase)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
-        await UnlockAsync(browser, Passphrase);
-        Assert.Equal(HttpStatusCode.NotFound, (await browser.PostAsync("/account/groups/unknown/rotate")).StatusCode);
-    }
-
-    [PostgresFact]
-    public async Task PassphraseChange_ReplacesOnlyThePassphraseWrap_AndLocksOtherSessions()
+    public async Task GroupRotation_NeedsAFreshPasskeySignIn()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser) = await AccountWithKeysAsync(host);
-        var recoveryId = await AddRecoveryWrapAsync(host, userId);
-        using var other = await IdentityFlows.SignedInAsync(host, userId);
-        await UnlockAsync(other, Passphrase);
+        using var anonymous = host.NewBrowser();
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         await UnlockAsync(browser, Passphrase);
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await ChangeAsync(browser, "password123")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await ChangeAsync(browser, NewPassphrase)).StatusCode);
-
-        await using var context = host.Contexts.For(userId);
-        var wraps = await context.KeyWraps.AsNoTracking().ToListAsync();
-        Assert.Equal(2, wraps.Count);
-        Assert.Contains(wraps, w => w.Id == recoveryId);
-        Assert.Single(wraps, w => w.Kind == KeyWrapKind.Passphrase);
-        Assert.False(host.Factory.Services.GetRequiredService<KeyVault>().IsUnlocked(await OtherSessionAsync(host, userId, other), userId));
-        Assert.Equal(HttpStatusCode.Forbidden, (await UnlockAsync(other, Passphrase)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockAsync(other, NewPassphrase)).StatusCode);
-        Assert.Contains("PassphraseChanged", await NoticeKindsAsync(browser));
-    }
-
-    [PostgresFact]
-    public async Task PassphraseChange_AcceptsTheOfferedPhraseOnlyWithItsToken()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, browser) = await AccountWithKeysAsync(host);
-        await UnlockAsync(browser, Passphrase);
-        var offer = await (await browser.GetAsync("/account/passphrase/offer")).Content.ReadFromJsonAsync<JsonElement>();
-        var phrase = offer.GetProperty("offeredPassphrase").GetString()!;
-
-        var answer = await browser.PostAsync("/account/passphrase", new { passphrase = phrase, offerToken = offer.GetProperty("offerToken").GetString() });
-
-        Assert.Equal(HttpStatusCode.NoContent, answer.StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await UnlockAsync(browser, phrase)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await apple.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.PostAsync("/account/groups/unknown/rotate")).StatusCode);
+        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
     }
 
     [PostgresFact]
@@ -134,7 +93,7 @@ public sealed class KeyLifecycleTests
         var (aliceId, alice) = await AccountWithKeysAsync(host);
         var (_, bob) = await AccountWithKeysAsync(host);
         await UnlockAsync(alice, Passphrase);
-        await ChangeAsync(alice, NewPassphrase);
+        await AddNoticeAsync(host, aliceId);
         var notice = (await FeedAsync(alice)).GetProperty("notices")[0].GetProperty("id").GetGuid();
 
         Assert.Empty(await NoticeKindsAsync(bob));
@@ -149,9 +108,6 @@ public sealed class KeyLifecycleTests
         Assert.Equal(JsonValueKind.Null, listed.GetProperty("resetDueAt").ValueKind);
         Assert.NotEqual(Guid.Empty, aliceId);
     }
-
-    internal static Task<HttpResponseMessage> ChangeAsync(Browser browser, string passphrase) =>
-        browser.PostAsync("/account/passphrase", new { passphrase });
 
     internal static async Task<List<string>> NoticeKindsAsync(Browser browser)
     {
@@ -171,19 +127,10 @@ public sealed class KeyLifecycleTests
         return (await context.Users.AsNoTracking().SingleAsync()).Manifest!;
     }
 
-    private static async Task<Guid> OtherSessionAsync(IdentityHost host, Guid userId, Browser other)
+    private static async Task AddNoticeAsync(IdentityHost host, Guid userId)
     {
         await using var context = host.Contexts.For(userId);
-        var hash = host.TokenHashes.Session(other.Session!);
-        return await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
-    }
-
-    private static async Task<Guid> AddRecoveryWrapAsync(IdentityHost host, Guid userId)
-    {
-        await using var context = host.Contexts.For(userId);
-        var wrap = new KeyWrap { Id = Guid.NewGuid(), UserId = userId, Kind = KeyWrapKind.Recovery, KeyEpoch = 1, Kdf = KdfPolicy.RecoveryJson, Nonce = new byte[24], Ciphertext = new byte[48] };
-        context.KeyWraps.Add(wrap);
+        context.Notices.Add(new Notice { Id = Guid.NewGuid(), UserId = userId, Kind = NoticeKind.GroupRotated, CreatedAt = host.Clock.GetUtcNow() });
         await context.SaveChangesAsync();
-        return wrap.Id;
     }
 }

@@ -23,14 +23,6 @@ public static class UnlockEndpoints
         account.MapPost("/lock", Lock);
     }
 
-    /// <summary>Puts an endpoint behind the step-up check (see <see cref="RecentPassphraseFilter"/>).</summary>
-    public static RouteHandlerBuilder RequireRecentPassphrase(this RouteHandlerBuilder endpoint) =>
-        endpoint.AddEndpointFilter(new RecentPassphraseFilter());
-
-    /// <summary>Puts an endpoint behind the owner's step-up (see <see cref="OwnerStepUpFilter"/>).</summary>
-    public static RouteHandlerBuilder RequireOwnerStepUp(this RouteHandlerBuilder endpoint) =>
-        endpoint.AddEndpointFilter(new OwnerStepUpFilter());
-
     /// <summary>Maps a queue refusal: the account already has a job (429), or the server is busy (503).</summary>
     public static IResult QueueRefusal(HttpContext http, KdfQueueStatus status, KdfQueue queue)
     {

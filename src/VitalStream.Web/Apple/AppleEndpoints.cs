@@ -28,7 +28,7 @@ public static class AppleEndpoints
         var apple = auth.MapGroup("/apple");
         apple.MapGet(string.Empty, StatusAsync);
         apple.MapPost("/start", StartSignIn);
-        apple.MapPost("/link/start", StartLinkAsync).AddEndpointFilter<RecentPassphraseFilter>();
+        apple.MapPost("/link/start", StartLinkAsync).RequireOwnerStepUp();
         apple.MapAppleCallbacks();
         apple.MapAppleApp();
     }

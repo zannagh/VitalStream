@@ -18,13 +18,14 @@ namespace VitalStream.Web.Tests.Credentials;
 public sealed class CredentialManagementTests
 {
     [PostgresFact]
-    public async Task Create_NeedsARecentPassphrase_AndShowsTheCredentialOnce()
+    public async Task Create_NeedsAFreshPasskeySignIn_AndShowsTheCredentialOnce()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase) = await UnlockedAccountAsync(host);
-        host.Clock.Advance(KeyVault.StepUpWindow);
-        Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(browser)).StatusCode);
+        var (userId, stale, passphrase) = await UnlockedAccountAsync(host);
+        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(stale)).StatusCode);
 
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
         await UnlockTests.UnlockAsync(browser, passphrase);
         var (id, credential) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"], days: 30));
 
@@ -91,7 +92,7 @@ public sealed class CredentialManagementTests
         var (userId, browser, _) = await UnlockedAccountAsync(host);
         var (id, credential) = await CreatedAsync(browser);
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, credential));
-        host.Clock.Advance(KeyVault.StepUpWindow);
+        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
 
         Assert.Equal(HttpStatusCode.BadRequest, (await RevokeAsync(browser, id, "because")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await RevokeAsync(browser, id, "leaked")).StatusCode);

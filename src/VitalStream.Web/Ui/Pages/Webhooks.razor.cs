@@ -103,16 +103,16 @@ public partial class Webhooks
 
         var request = new WebhookRequest(
             Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days, RestrictedGroups.Confirmed(Http.Request.Form), events, collect);
-        if (await IssueAsync(invalid, ownerStepUp: true, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, PhoneKeyed, Http.RequestAborted)))
+        if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, PhoneKeyed, Http.RequestAborted)))
         {
             (chosen, Name, Url, PublicKey) = ([], null, null, null);
         }
     }
 
     private Task<bool> RotateAsync() =>
-        IssueAsync(null, ownerStepUp: false, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), new WebhookRotation(Http.Request.Form["PublicKey"]), Viewer, Vault, Lifecycle, Http.RequestAborted));
+        IssueAsync(null, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), new WebhookRotation(Http.Request.Form["PublicKey"]), Viewer, Vault, Lifecycle, Http.RequestAborted));
 
-    private async Task<bool> IssueAsync(string? invalid, bool ownerStepUp, Func<Task<IResult>> handler)
+    private async Task<bool> IssueAsync(string? invalid, Func<Task<IResult>> handler)
     {
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, Http.Request.Form["Nonce"]))
         {
@@ -125,7 +125,7 @@ public partial class Webhooks
             return false;
         }
 
-        var outcome = ownerStepUp ? await Actions.OwnerStepUpAsync(Http, handler) : await Actions.StepUpAsync(Http, handler);
+        var outcome = await Actions.StepUpAsync(Http, handler);
         if (outcome.Value is CreatedWebhookView view)
         {
             created = view;
@@ -150,7 +150,7 @@ public partial class Webhooks
     {
         var reason = Http.Request.Form["Reason"].ToString();
         var leaked = reason == RevokeRequest.Leaked;
-        Task<IResult> Delete() => WebhookEndpoints.DeleteAsync(Field("Webhook"), new RevokeRequest(reason), Viewer, Vault, Deletion, Http.RequestAborted);
+        Task<IResult> Delete() => WebhookEndpoints.DeleteAsync(Field("Webhook"), new RevokeRequest(reason), Viewer, Time, Deletion, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Delete) : await Actions.PostAsync(Http, Delete);
         Finish(outcome, leaked ? "leaked" : "deleted", "It was stopped, but deleting it could not be finished. If it is still listed, unlock again and delete it again. If that does not help, or it is no longer listed, replace all your keys.");
     }
@@ -182,10 +182,10 @@ public partial class Webhooks
         var (events, collect) = LocationChoice();
         var outcome = await Actions.PostAsync(
             Http,
-            () => WebhookEndpoints.SetLocationEventsAsync(Field("Webhook"), new WebhookLocationChoice(events, collect), Viewer, Vault, Lifecycle, Http.RequestAborted));
+            () => WebhookEndpoints.SetLocationEventsAsync(Field("Webhook"), new WebhookLocationChoice(events, collect), Viewer, Time, Lifecycle, Http.RequestAborted));
         if (outcome.Status == StatusCodes.Status403Forbidden)
         {
-            // Adding a type needs the passphrase typed within the last 10 minutes; leaving one out does not.
+            // Adding a type needs the owner's step-up; leaving one out does not.
             stepUpNeeded = true;
             return;
         }

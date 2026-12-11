@@ -46,7 +46,7 @@ public partial class ManagementKeys
 
     private string StepUpText => phoneKeyedAccount
         ? "Making one needs a passkey sign-in at most 10 minutes old. Webhooks it makes wait for your phone's approval."
-        : "Making one needs your passphrase typed within the last 10 minutes.";
+        : "Making one needs a passkey sign-in at most 10 minutes old.";
 
     protected override async Task OnInitializedAsync()
     {
@@ -76,7 +76,7 @@ public partial class ManagementKeys
             return;
         }
 
-        var outcome = await Actions.OwnerStepUpAsync(
+        var outcome = await Actions.StepUpAsync(
             Http,
             () => ManagementKeyEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
@@ -94,8 +94,8 @@ public partial class ManagementKeys
         var reason = Http.Request.Form["Reason"].ToString();
         var leaked = reason == RevokeRequest.Leaked;
         var id = Guid.TryParse(Http.Request.Form["Key"], out var parsed) ? parsed : Guid.Empty;
-        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Vault, Revocation, PhoneKeyed, Time, Http.RequestAborted);
-        var outcome = leaked ? await Actions.OwnerStepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
+        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Revocation, PhoneKeyed, Time, Http.RequestAborted);
+        var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {
             Navigation.NavigateTo("/webhooks/keys?done=" + (leaked ? "leaked" : "revoked"));

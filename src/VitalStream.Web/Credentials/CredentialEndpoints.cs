@@ -4,7 +4,6 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 using VitalStream.Web.Identity;
@@ -98,7 +97,6 @@ public static class CredentialEndpoints
         Guid id,
         RevokeRequest? body,
         RequestUser user,
-        KeyVault vault,
         CredentialRevocation revocation,
         PhoneKeyedAccount phoneKeyed,
         TimeProvider time,
@@ -115,16 +113,16 @@ public static class CredentialEndpoints
             return Results.BadRequest();
         }
 
-        // On a phone-keyed account a leaked management key ends with every webhook it made, after the owner's step-up; a
-        // leak that needs the groups rotated, which takes the passphrase, is the phone's (409 phone_keys).
-        if (leaked && await phoneKeyed.IsAsync(cancellationToken))
+        if (leaked && OwnerStepUpFilter.Refusal(user, time) is { } refusal)
         {
-            return await OwnerStepUpFilter.RefusalAsync(user, vault, phoneKeyed, time) ?? Answer(await revocation.RevokeLeakedManagerAsync(userId, id, cancellationToken));
+            return refusal;
         }
 
-        if (leaked && !vault.HasRecentPassphrase(sessionId, userId))
+        // On a phone-keyed account a leaked management key ends with every webhook it made; a leak that needs the groups
+        // rotated is the phone's (409 phone_keys).
+        if (leaked && await phoneKeyed.IsAsync(cancellationToken))
         {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Answer(await revocation.RevokeLeakedManagerAsync(userId, id, cancellationToken));
         }
 
         return Answer(await revocation.RevokeAsync(userId, sessionId, id, leaked, cancellationToken));

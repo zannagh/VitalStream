@@ -49,7 +49,7 @@ else if (state.State == "awaiting_phone")
     </section>
     <section aria-labelledby="scan-title">
         <h2 id="scan-title">2. Scan this code with the app</h2>
-        <StepUpPrompt Needed="stepUpNeeded" Next="setup" />
+        <StepUpPrompt Needed="stepUpNeeded" />
         @if (qr is not null && validUntil is { } until)
         {
             <p>Your phone makes and keeps the keys, and shows your recovery kit: write it down. The code works once, until <Moment At="until" />.</p>

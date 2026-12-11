@@ -42,7 +42,7 @@ public sealed class StaleKeyTests
     }
 
     [PostgresFact]
-    public async Task StaleKeysHeldBySession_CannotChangeThePassphraseRotateAGroupOrRotateAgain()
+    public async Task StaleKeysHeldBySession_CannotRotateAGroupOrRotateAgain()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
@@ -55,7 +55,6 @@ public sealed class StaleKeyTests
         // Forced in with a ticket taken after the rotation, as if the vault had let it through.
         Assert.True(vault.Store(otherSession, userId, stale, vault.BeginUnlock()));
         Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsync("/account/groups/vitals/rotate")).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await ChangeAsync(other, NewPassphrase + " attacker")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsync("/account/keys/rotate", new { passphrase = NewPassphrase + " attacker" })).StatusCode);
 
         using var later = await IdentityFlows.SignedInAsync(host, userId);

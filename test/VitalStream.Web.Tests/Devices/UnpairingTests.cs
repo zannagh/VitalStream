@@ -5,7 +5,6 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
@@ -16,18 +15,18 @@ namespace VitalStream.Web.Tests.Devices;
 public sealed class UnpairingTests
 {
     [PostgresFact]
-    public async Task WebUnpairing_NeedsARecentPassphrase_StopsTheCredential_AndRaisesANotice()
+    public async Task WebUnpairing_NeedsAFreshPasskeySignIn_StopsTheCredential_AndRaisesANotice()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, phone) = await PairedWithPassphraseAsync(host);
-        var (_, stranger, strangerPassphrase, _) = await PairedWithPassphraseAsync(host);
+        var (userId, stale, _, phone) = await PairedWithPassphraseAsync(host);
+        var (strangerId, _, _, _) = await PairedWithPassphraseAsync(host);
         var path = "/account/devices/" + phone.DeviceId;
-        host.Clock.Advance(KeyVault.StepUpWindow);
-        Assert.Equal(HttpStatusCode.Forbidden, (await browser.DeleteAsync(path)).StatusCode);
+        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.Forbidden, (await stale.DeleteAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
 
-        await UnlockTests.UnlockAsync(browser, passphrase);
-        await UnlockTests.UnlockAsync(stranger, strangerPassphrase);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        using var stranger = await IdentityFlows.SignedInAsync(host, strangerId);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync(path)).StatusCode);

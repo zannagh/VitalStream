@@ -1,19 +1,12 @@
 @page "/security"
 @inject RequestUser Viewer
-@inject PassphraseOffers Offers
-@inject PassphraseChange Change
-@inject KdfQueue Queue
-@inject PageActions Actions
-@inject NavigationManager Navigation
 @inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject Microsoft.Extensions.Options.IOptions<VitalStream.Authentication.PhoneMoves.PhoneMoveOptions> PhoneMoves
 
 <PageTitle>Security · VitalStream</PageTitle>
 
 <h1>Security</h1>
-<Alert Text="@error" />
-<StepUpPrompt Needed="stepUpNeeded" Next="security" />
-<Alert Text="@(Done switch { "passphrase" => "The passphrase was changed. Other sessions must unlock with the new one.", "keys" => "Your new keys and recovery code are saved. The old recovery code no longer works.", _ => null })" Success="true" />
+<Alert Text="@(Done == "keys" ? "Your new keys and recovery code are saved. The old recovery code no longer works." : null)" Success="true" />
 
 <ul class="links" role="list">
     @if (!phoneKeyed)
@@ -47,68 +40,13 @@
 @if (phoneKeyed)
 {
     <p>Your keys are on your phone: there is no passphrase. New keys and a new recovery kit come from the phone.</p>
-    return;
 }
 
-<h2>Change the passphrase</h2>
-<p>
-    The recovery code stays valid and no other key changes. Database backups made earlier still open with the old
-    passphrase. If it may have leaked, <a href="/security/keys">replace all keys</a> instead.
-</p>
-<form method="post" @formname="change-passphrase" @onsubmit="ChangeAsync">
-    <AntiforgeryToken />
-    <NewPassphraseFields Suggested="@(Choice?.Suggested ?? offer?.OfferedPassphrase)" OfferToken="@(Choice?.OfferToken ?? offer?.OfferToken)" />
-    <button type="submit" class="primary">Change the passphrase</button>
-</form>
-
 @code {
-    private PassphraseOfferView? offer;
-    private string? error;
-    private bool stepUpNeeded;
-
-    [CascadingParameter]
-    private HttpContext Http { get; set; } = null!;
-
     [SupplyParameterFromQuery]
     private string? Done { get; set; }
 
-    [SupplyParameterFromForm(Name = "Choice", FormName = "change-passphrase")]
-    private NewPassphraseForm? Choice { get; set; }
-
     private bool phoneKeyed;
 
-    protected override async Task OnInitializedAsync()
-    {
-        offer = PageOutcome.From(KeyLifecycleEndpoints.Offer(Http, Viewer, Offers)).Value as PassphraseOfferView;
-        phoneKeyed = await PhoneKeyed.IsAsync();
-    }
-
-    private async Task ChangeAsync()
-    {
-        if (Choice is null || !Choice.TryChoose(out var passphrase, out var token))
-        {
-            error = CommonMessages.ChoosePassphrase;
-            return;
-        }
-
-        var body = new PassphraseChangeRequest(passphrase, token);
-        var outcome = await Actions.StepUpAsync(
-            Http,
-            () => KeyLifecycleEndpoints.ChangeAsync(Http, body, Viewer, Change, Queue, Http.RequestAborted));
-        if (outcome.Succeeded)
-        {
-            Navigation.NavigateTo("/security?done=passphrase");
-            return;
-        }
-
-        stepUpNeeded = outcome.StepUpRequired;
-        error = outcome.Status switch
-        {
-            _ when outcome.StepUpRequired => null,
-            StatusCodes.Status400BadRequest => CommonMessages.ChoosePassphrase,
-            StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,
-            StatusCodes.Status409Conflict => "The keys changed meanwhile. Unlock again, then retry.",
-            var status => CommonMessages.For(status),
-        };
-    }
+    protected override async Task OnInitializedAsync() => phoneKeyed = await PhoneKeyed.IsAsync();
 }

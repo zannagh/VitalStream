@@ -26,7 +26,7 @@ namespace VitalStream.Web.Tests.Accounts;
 public sealed class DeletionRequestTests
 {
     [PostgresFact]
-    public async Task Request_NeedsTheWordAndARecentSignInOrPassphrase_OnlyAnUnlockedSessionCancels()
+    public async Task Request_NeedsTheWordAndARecentSignIn_OnlyAnUnlockedSessionCancels()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
@@ -51,11 +51,11 @@ public sealed class DeletionRequestTests
         Assert.Equal(["DeletionCancelled", "DeletionRequested"], (await NoticeKindsAsync(browser)).Order());
         Assert.False(Anchors(host).HasDeleteRequest(userId));
 
-        // Later: the sign-in is old, but the passphrase typed again within 10 minutes still allows asking.
+        // Later: the sign-in is old, and only a new one allows asking.
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync("/account/deletion", new { confirm = "delete" })).StatusCode);
-        await UnlockTests.UnlockAsync(browser, passphrase);
-        await RequestAsync(browser);
+        using var fresh = await IdentityFlows.SignedInAsync(host, userId);
+        await RequestAsync(fresh);
     }
 
     [PostgresFact]

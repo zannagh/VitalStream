@@ -53,7 +53,7 @@ public sealed class PhoneMoveRecheckTests
     }
 
     [PostgresFact]
-    public async Task CredentialOrPassphraseChange_ReachingTheLockAfterTheMove_IsRefusedThere()
+    public async Task Credential_ReachingTheLockAfterTheMove_IsRefusedThere()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _, _) = await PairedWithPassphraseAsync(host);
@@ -67,19 +67,8 @@ public sealed class PhoneMoveRecheckTests
             Assert.False(issued.IsSuccessStatusCode);
         }
 
-        await using (var context = host.Contexts.For(userId))
-        {
-            Assert.Equal(0, await context.ApiCredentials.CountAsync());
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyAuthority, KeyAuthority.Server));
-        }
-
-        var wrapBefore = await PassphraseWrapAsync(host, userId);
-        using (var changed = await MovedWhileHeldAsync(host, userId, () => ChangeAsync(browser, NewPassphrase)))
-        {
-            Assert.NotEqual(HttpStatusCode.NoContent, changed.StatusCode);
-        }
-
-        Assert.Equal(wrapBefore, await PassphraseWrapAsync(host, userId));
+        await using var context = host.Contexts.For(userId);
+        Assert.Equal(0, await context.ApiCredentials.CountAsync());
     }
 
     [PostgresFact]
@@ -152,14 +141,5 @@ public sealed class PhoneMoveRecheckTests
 
             await Task.Delay(50);
         }
-    }
-
-    private static async Task<Guid?> PassphraseWrapAsync(IdentityHost host, Guid userId)
-    {
-        await using var context = host.Contexts.For(userId);
-        return await context.KeyWraps
-            .Where(w => w.Kind == KeyWrapKind.Passphrase)
-            .Select(w => (Guid?)w.Id)
-            .SingleOrDefaultAsync();
     }
 }

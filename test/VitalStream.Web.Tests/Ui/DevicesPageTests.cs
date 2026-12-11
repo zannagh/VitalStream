@@ -18,24 +18,23 @@ public sealed class DevicesPageTests
     private const string QrMarker = "<svg class=\"qr\"";
 
     [PostgresFact]
-    public async Task PairingAndUnpairing_NeedARecentPassphrase()
+    public async Task PairingAndUnpairing_NeedAFreshPasskeySignIn()
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
+        await AccountSetupFlows.SetUpAsync(host, userId);
         var deviceId = await SeedDeviceAsync(host, userId);
 
-        var pairRefused = await browser.SubmitAsync("/devices", "pair");
-        var unpairRefused = await browser.SubmitAsync("/devices", "unpair", ("Device", deviceId.ToString()));
+        var pairRefused = await apple.SubmitAsync("/devices", "pair");
+        var unpairRefused = await apple.SubmitAsync("/devices", "unpair", ("Device", deviceId.ToString()));
         Assert.Null(await UnpairedAtAsync(host, userId, deviceId));
-        var back = await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=devices");
         var paired = await browser.SubmitAsync("/devices", "pair");
         var unpaired = await browser.SubmitAsync("/devices", "unpair", ("Device", deviceId.ToString()));
 
-        Assert.All([pairRefused, unpairRefused], page => Assert.Contains("within the last 10 minutes", page.Text, StringComparison.Ordinal));
+        Assert.All([pairRefused, unpairRefused], page => Assert.Contains("from the last 10 minutes", page.Text, StringComparison.Ordinal));
         Assert.DoesNotContain(QrMarker, pairRefused.Html, StringComparison.Ordinal);
-        Assert.Equal("devices", back.Location?.TrimStart('/'));
         Assert.Contains(QrMarker, paired.Html, StringComparison.Ordinal);
         Assert.Contains("class=\"fingerprint-words\"", paired.Html, StringComparison.Ordinal);
         MarkupAssert.NothingInline(paired.Html);
@@ -58,7 +57,7 @@ public sealed class DevicesPageTests
         using var json = await browser.PostAsync("/account/devices/pairing");
 
         Assert.DoesNotContain(QrMarker, late.Html, StringComparison.Ordinal);
-        Assert.Contains("within the last 10 minutes", late.Text, StringComparison.Ordinal);
+        Assert.Contains("from the last 10 minutes", late.Text, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.Forbidden, json.StatusCode);
     }
 

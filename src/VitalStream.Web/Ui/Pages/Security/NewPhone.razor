@@ -32,7 +32,7 @@
     <li><strong>Old iPhone lost:</strong> enter your recovery kit on the new iPhone. It takes over the keys 24 hours later, unless your old iPhone or the Freeze page cancels it.</li>
     <li><strong>Old iPhone still works:</strong> choose "move from it" on the new iPhone. The old iPhone hands over the keys, and your recovery kit confirms it.</li>
 </ul>
-<StepUpPrompt Needed="stepUpNeeded" Next="security/new-iphone" />
+<StepUpPrompt Needed="stepUpNeeded" />
 @if (qr is not null && validUntil is { } until)
 {
     <p>The code works once, until <Moment At="until" />. Reload the page for a new one.</p>

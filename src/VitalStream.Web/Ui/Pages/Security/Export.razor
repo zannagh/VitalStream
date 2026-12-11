@@ -1,6 +1,6 @@
 @page "/security/export"
 @inject RequestUser Viewer
-@inject KeyVault Vault
+@inject TimeProvider Time
 
 <PageTitle>Export · VitalStream</PageTitle>
 
@@ -21,8 +21,8 @@
 else
 {
     <p>
-        Downloading needs your passphrase typed within the last 10 minutes.
-        <a href="/unlock?next=security-export">Enter your passphrase</a>, then come back.
+        Downloading needs a passkey sign-in from the last 10 minutes. Sign out, sign in with a passkey again, then come
+        back.
     </p>
 }
 
@@ -32,5 +32,5 @@ else
     private bool recent;
 
     protected override void OnInitialized() =>
-        recent = Viewer is { UserId: { } userId, SessionId: { } sessionId } && Vault.HasRecentPassphrase(sessionId, userId);
+        recent = OwnerStepUpFilter.Refusal(Viewer, Time) is null;
 }

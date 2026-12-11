@@ -109,7 +109,7 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - API reads: unless it is on, a page or a single sample of either group answers **423**, the type list and sync status
   leave both groups out, and the change feed leaves out their stored rows but keeps their deletions. The feed marks
   nothing: a page read gets the data once it is on.
-- The owner turns it on or off on `/security/context`; every change needs the passphrase typed in the last 10 minutes.
+- The owner turns it on or off on `/security/context`; every change needs a passkey sign-in at most 10 minutes old.
   Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
   with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).
 - Existing accounts get the two group keys when the owner turns context data on (or by key rotation); phones skip a

@@ -24,7 +24,7 @@
         volume), so whoever holds that token can claim it. The other accounts keep working.
     </p>
 }
-<p>Asking needs the passphrase typed within the last 10 minutes or, if you lost it, a sign-in from the last 10 minutes.</p>
+<p>Asking needs a sign-in from the last 10 minutes.</p>
 
 <form method="post" @formname="delete" @onsubmit="RequestAsync">
     <AntiforgeryToken />
@@ -55,7 +55,7 @@
     private async Task RequestAsync()
     {
         var body = new DeletionRequest(Confirm?.Trim());
-        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.RequestAsync(body, Viewer, Deletion, Vault, Time, Http.RequestAborted));
+        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.RequestAsync(body, Viewer, Deletion, Time, Http.RequestAborted));
         if (outcome.Succeeded)
         {
             Navigation.NavigateTo("/security/delete?done=requested");
@@ -64,7 +64,7 @@
 
         error = outcome.Status switch
         {
-            StatusCodes.Status403Forbidden => "This needs the passphrase typed within the last 10 minutes, or a sign-in from the last 10 minutes.",
+            StatusCodes.Status403Forbidden => "This needs a sign-in from the last 10 minutes.",
             StatusCodes.Status400BadRequest => "Type the word exactly to confirm.",
             var status => CommonMessages.For(status),
         };

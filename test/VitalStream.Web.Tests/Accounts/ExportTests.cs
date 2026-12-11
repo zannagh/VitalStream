@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Export;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.DataKeys;
 using VitalStream.Crypto.Keys;
@@ -33,7 +34,7 @@ public sealed class ExportTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, recoveryCode) = await KeyRotationTests.SetUpAccountAsync(host);
-        using var stale = await IdentityFlows.SignedInAsync(host, userId);
+        using var stale = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         await UnlockTests.UnlockAsync(browser, passphrase);
         using var phone = await SyntheticPhone.PairAsync(host, browser);
         var uuid = Guid.NewGuid();

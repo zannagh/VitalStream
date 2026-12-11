@@ -3,49 +3,29 @@
 
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Ui;
 
-/// <summary>Passphrase change and rotations through the pages, with the same step-up as the JSON routes.</summary>
+/// <summary>Rotations, recovery and reset through the pages, with the same step-up as the JSON routes.</summary>
 public sealed class KeyPageTests
 {
-    private const string StepUp = "within the last 10 minutes";
+    private const string StepUp = "from the last 10 minutes";
 
     [PostgresFact]
-    public async Task PassphraseChange_NeedsARecentPassphrase_AndReplacesTheOldOne()
+    public async Task Rotations_NeedAFreshPasskeySignIn_AndSaveOnlyAfterTheCode()
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (old, _) = await AccountSetupFlows.SetUpAsync(host, userId);
-
-        var refused = await ChooseSuggestedAsync(browser, "/security", "change-passphrase");
-        var back = await browser.UnlockThroughPageAsync(old, "/unlock?next=security");
-        var changed = await ChooseSuggestedAsync(browser, "/security", "change-passphrase");
-        var withOld = await browser.UnlockThroughPageAsync(old);
-        var withNew = await browser.UnlockThroughPageAsync(changed.Passphrase);
-
-        Assert.Contains(StepUp, refused.Answer.Text, StringComparison.Ordinal);
-        Assert.Equal("security", back.Location?.TrimStart('/'));
-        Assert.Equal("security?done=passphrase", changed.Answer.Location?.TrimStart('/'));
-        Assert.Contains("not right", withOld.Text, StringComparison.Ordinal);
-        Assert.Equal("unlock?done=unlocked", withNew.Location?.TrimStart('/'));
-        Assert.DoesNotContain(changed.Passphrase, host.Logs.Text, StringComparison.Ordinal);
-    }
-
-    [PostgresFact]
-    public async Task Rotations_NeedARecentPassphrase_AndSaveOnlyAfterTheCode()
-    {
-        await using var host = IdentityHost.Start();
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
 
-        var groupRefused = await browser.SubmitAsync("/security/keys", "rotate-group", ("Group", "activity"));
-        var allRefused = await ChooseSuggestedAsync(browser, "/security/keys", "rotate-all");
+        var groupRefused = await apple.SubmitAsync("/security/keys", "rotate-group", ("Group", "activity"));
+        var allRefused = await ChooseSuggestedAsync(apple, "/security/keys", "rotate-all");
         await browser.UnlockThroughPageAsync(passphrase);
         var group = await browser.SubmitAsync("/security/keys", "rotate-group", ("Group", "activity"));
         var all = await ChooseSuggestedAsync(browser, "/security/keys", "rotate-all");

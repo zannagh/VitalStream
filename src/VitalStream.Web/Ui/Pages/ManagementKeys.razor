@@ -11,7 +11,6 @@
 @inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject CredentialRevocation Revocation
 @inject CredentialGuard Guard
-@inject KeyVault Vault
 @inject TimeProvider Time
 @inject FormNonces Nonces
 @inject PageActions Actions
@@ -25,7 +24,7 @@
     other keys, or change your account. A webhook it makes can send only the groups you choose here. <a href="/webhooks">Back to webhooks</a>
 </p>
 <Alert Text="@error" />
-<StepUpPrompt Needed="stepUpNeeded" Next="webhook-keys" />
+<StepUpPrompt Needed="stepUpNeeded" />
 <Alert Text="@DoneText" Success="true" />
 
 @if (created is not null)
@@ -73,8 +72,8 @@
         else
         {
             <p class="meta">
-                If it leaked, every webhook it made is stopped for good, and all your data groups get new keys. That needs your
-                passphrase typed within the last 10 minutes.
+                If it leaked, every webhook it made is stopped for good, and all your data groups get new keys. That needs a passkey
+                sign-in at most 10 minutes old.
             </p>
         }
     </section>

@@ -18,17 +18,18 @@ public sealed class ApiAccessPageTests
     private const string Path = "/api-access";
 
     [PostgresFact]
-    public async Task Create_NeedsARecentPassphrase_AndShowsTheSecretOnceWithoutCaching()
+    public async Task Create_NeedsAFreshPasskeySignIn_AndShowsTheSecretOnceWithoutCaching()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase) = await UnlockedAccountAsync(host);
         host.Clock.Advance(TimeSpan.FromMinutes(11));
 
         var refused = await Create(browser, "Nightly export", ["sleep"], 30);
-        Assert.Contains("within the last 10 minutes", refused.Text, StringComparison.Ordinal);
+        Assert.Contains("from the last 10 minutes", refused.Text, StringComparison.Ordinal);
         Assert.Empty((await ListedAsync(browser)).EnumerateArray());
 
-        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=api-access");
+        browser = await IdentityFlows.SignedInAsync(host, userId);
+        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
         using var response = await SendAsync(browser, Path, (await browser.OpenAsync(Path)).Html, "create", [("Name", "Nightly export"), ("PublicKey", ReceiverKey.PublicText), ("Groups", "sleep"), ("Groups", "vitals"), ("Days", "30")]);
         var html = await response.Content.ReadAsStringAsync();
         var secret = PageForms.Secret(html);
@@ -155,7 +156,7 @@ public sealed class ApiAccessPageTests
     }
 
     [PostgresFact]
-    public async Task Revoke_AsksFirst_ThenStopsTheCredential_AndLeakedNeedsThePassphrase()
+    public async Task Revoke_AsksFirst_ThenStopsTheCredential_AndLeakedNeedsTheStepUp()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase) = await UnlockedAccountAsync(host);
@@ -173,10 +174,11 @@ public sealed class ApiAccessPageTests
 
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         var refused = await Post(browser, Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
-        Assert.Contains("within the last 10 minutes", refused.Text, StringComparison.Ordinal);
+        Assert.Contains("from the last 10 minutes", refused.Text, StringComparison.Ordinal);
         Assert.Null((await RowAsync(host, userId, second)).RevokedAt);
 
-        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=api-access");
+        browser = await IdentityFlows.SignedInAsync(host, userId);
+        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
         var leaked = await Post(browser, Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
         Assert.Equal("api-access?done=leaked", leaked.Location?.TrimStart('/'));
         Assert.True((await RowAsync(host, userId, second)).RevokedForCause);
@@ -193,10 +195,11 @@ public sealed class ApiAccessPageTests
         Assert.Contains("Replace <bdi>Synthetic consumer</bdi>", (await browser.OpenAsync(url)).Text, StringComparison.Ordinal);
 
         host.Clock.Advance(TimeSpan.FromMinutes(11));
-        Assert.Contains("within the last 10 minutes", (await Post(browser, url, "replace", ("Credential", oldId.ToString()))).Text, StringComparison.Ordinal);
+        Assert.Contains("from the last 10 minutes", (await Post(browser, url, "replace", ("Credential", oldId.ToString()))).Text, StringComparison.Ordinal);
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, oldSecret));
 
-        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=api-access");
+        browser = await IdentityFlows.SignedInAsync(host, userId);
+        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
         var replaced = await Post(browser, url, "replace", ("Credential", oldId.ToString()));
 
         var secret = PageForms.Secret(replaced.Html);

@@ -11,16 +11,16 @@ namespace VitalStream.Web.Devices;
 /// <summary>
 /// The owner's controls over what a device did to the data: restore its deletes since a time, discard its uploads since a
 /// time, and confirm or drop its deletes waiting over the cap. Discarding and confirming destroy data, so they need the
-/// passphrase within the step-up window; restoring and dropping only undo a device's action and need an unlocked session.
+/// owner's step-up (<see cref="OwnerStepUpFilter"/>); restoring and dropping only undo a device's action and need an unlocked session.
 /// </summary>
 public static class DeviceDataEndpoints
 {
     public static void MapDeviceData(this RouteGroupBuilder account)
     {
         account.MapPost("/devices/{id:guid}/restore", RestoreAsync);
-        account.MapPost("/devices/{id:guid}/discard", DiscardAsync).RequireRecentPassphrase();
+        account.MapPost("/devices/{id:guid}/discard", DiscardAsync).RequireOwnerStepUp();
         account.MapGet("/devices/{id:guid}/pending-deletes", PendingAsync);
-        account.MapPost("/devices/{id:guid}/pending-deletes/confirm", ConfirmAsync).RequireRecentPassphrase();
+        account.MapPost("/devices/{id:guid}/pending-deletes/confirm", ConfirmAsync).RequireOwnerStepUp();
         account.MapDelete("/devices/{id:guid}/pending-deletes", DropAsync);
     }
 

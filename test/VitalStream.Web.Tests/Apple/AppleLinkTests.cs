@@ -64,7 +64,7 @@ public sealed class AppleLinkTests
     {
         await using var apple = AppleHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
-        using var browser = await IdentityFlows.SignedInAsync(apple.Host, userId);
+        using var browser = await IdentityFlows.SignedInAsync(apple.Host, userId, SignInMethod.Apple);
         await AppleHost.UseAntiforgeryAsync(browser);
 
         using var response = await browser.PostAsync(LinkStart);
