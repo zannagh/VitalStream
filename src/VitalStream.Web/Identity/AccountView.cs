@@ -4,4 +4,4 @@
 namespace VitalStream.Web.Identity;
 
 /// <summary>The signed-in account.</summary>
-public sealed record AccountView(Guid Id, string Name, bool IsOwner, bool PhoneMoveAllowed = false);
+public sealed record AccountView(Guid Id, string Name, bool IsOwner);

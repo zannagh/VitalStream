@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Web.Configuration;
 using VitalStream.Web.Hosting;
 
@@ -29,28 +28,6 @@ public sealed class ServerSettingsTests
         await using var factory = TestHost.Create(settings: ("VitalStream:SignUp:PublicEnabled", "true"));
 
         Assert.True(factory.Services.GetRequiredService<IOptions<SignUpOptions>>().Value.PublicEnabled);
-    }
-
-    [Fact]
-    public async Task PhoneMoves_AreOffByDefault_AndTheAllowlistBindsFromConfiguration()
-    {
-        await using (var closed = TestHost.Create())
-        {
-            Assert.Empty(closed.Services.GetRequiredService<IOptions<PhoneMoveOptions>>().Value.AllowedAccounts);
-        }
-
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        await using var factory = TestHost.Create(settings:
-        [
-            ("VitalStream:PhoneMoves:AllowedAccounts:0", first.ToString()),
-            ("VitalStream:PhoneMoves:AllowedAccounts:1", second.ToString()),
-        ]);
-
-        var options = factory.Services.GetRequiredService<IOptions<PhoneMoveOptions>>().Value;
-        Assert.Equal([first, second], options.AllowedAccounts);
-        Assert.True(options.Allows(second));
-        Assert.False(options.Allows(Guid.NewGuid()));
     }
 
     [Fact]
