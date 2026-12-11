@@ -96,6 +96,56 @@ final class PhoneSetupFlowTests {
         #expect(server.completions.withLock { $0.isEmpty })
     }
 
+    @Test func afterAResetTheOldSlotIsSetAsideWithTheOwnersYes_AndANewGenesisIsSent() async throws {
+        let flow = try flow()
+        let first = try await flow.prepare()
+        let (slots, keyStore) = try started(first)
+        try await finishSayingYes(flow, first, slots, keyStore)
+        #expect(try !PhoneSetupFlow.isFromBefore(UUID(), in: slots))
+
+        // The account is reset: the server holds no manifest, and the confirmed slot no longer counts as a finished setup.
+        server.stored.withLock { $0 = nil }
+        #expect(try await !flow.settle(server.userId, in: slots))
+        #expect(try PhoneSetupFlow.isFromBefore(server.userId, in: slots))
+        let again = try await flow.prepare()
+        #expect(throws: PhoneManifestSigningError.slotExists) { try PhoneSetupFlow.startSlot(again, in: slots) }
+        let nowMs = Int64(FakeSetupServer.now.timeIntervalSince1970 * 1000)
+        let stale = OwnerResetConfirmation(testingOnly: server.userId, confirmedAtMs: nowMs - 700_000)
+        #expect(throws: PhoneManifestSigningError.resetUnconfirmed) {
+            try slots.startAgainAfterReset(again.proof, confirmed: stale, nowMs: nowMs)
+        }
+
+        try slots.startAgainAfterReset(
+            again.proof, confirmed: OwnerResetConfirmation(testingOnly: server.userId, confirmedAtMs: nowMs), nowMs: nowMs)
+        #expect(try !PhoneSetupFlow.isFromBefore(server.userId, in: slots))
+        try PhoneSetupFlow.startSlot(again, in: slots)
+        try await finishSayingYes(flow, again, slots, keyStore)
+
+        let sent = server.completions.withLock { $0 }
+        #expect(sent.count == 2)
+        #expect(try manifest(sent[0]) != manifest(sent[1]))
+        #expect(try await flow.settle(server.userId, in: slots))
+        #expect(try keyStore.rootKey(userId: server.userId, opener: .software(deviceKey)) == again.plan.keys.rootKey)
+        let archived = try FileManager.default.contentsOfDirectory(atPath: folder.url.path).filter { $0.hasSuffix(".archived") }
+        #expect(archived.count == 1)
+    }
+
+    @Test func afterAResetAServerThatClaimsAManifestSetsNothingAside() async throws {
+        let flow = try flow()
+        let first = try await flow.prepare()
+        let (slots, keyStore) = try started(first)
+        try await finishSayingYes(flow, first, slots, keyStore)
+
+        // No server manifest is ever taken as a reason to start again: only the signed "no manifest" is.
+        server.stored.withLock { $0 = Data([1, 2, 3]) }
+        await #expect(throws: PhoneManifestSigningError.newAccountUnproven) { _ = try await flow.prepare() }
+        guard case .confirmed = try slots.update(server.userId, { $0.base }) else {
+            Issue.record("the old slot was touched")
+            return
+        }
+        #expect(server.completions.withLock { $0.count } == 1)
+    }
+
     private func flow() throws -> PhoneSetupFlow {
         PhoneSetupFlow(device: server, record: try server.record, now: { FakeSetupServer.now })
     }

@@ -3,7 +3,9 @@ import VitalStreamKit
 
 /// After the enrolment with a setup QR: Face ID, then the phone checks the server holds no keys for the account and makes
 /// them, then the recovery kit (`SetupKitView`). After a restart it first asks whether the server already stored its
-/// genesis, and if so the setup is done.
+/// genesis, and if so the setup is done. If this iPhone still holds the account's keys from before a reset, Face ID
+/// confirms the reset instead, and the old keys are set aside (kept, never used again) once the server proved it holds
+/// none.
 struct SetupView: View {
     let record: PairingRecord
 
@@ -70,18 +72,48 @@ struct SetupView: View {
         failure = nil
         isWorking = true
         defer { isWorking = false }
-        guard await SystemOwnerAuthenticator().authenticate(reason: "Make this account's keys on this iPhone") else {
-            return
-        }
         do {
-            prepared = try await flow.prepare()
+            let folder = try PhoneMoveView.folder()
+            let available = UIApplication.shared.isProtectedDataAvailable
+            var reset: OwnerResetConfirmation?
+            if try flow.holdsSlotFromBefore(slotFolder: folder, protectedDataAvailable: available) {
+                guard let confirmed = await confirmReset() else {
+                    return
+                }
+                reset = confirmed
+            } else {
+                guard await SystemOwnerAuthenticator().authenticate(reason: "Make this account's keys on this iPhone") else {
+                    return
+                }
+            }
+            let made = try await flow.prepare()
+            if let reset {
+                try flow.startAgainAfterReset(made, confirmed: reset, slotFolder: folder, protectedDataAvailable: available)
+            }
+            prepared = made
         } catch PhoneManifestSigningError.newAccountUnproven {
             // The server may hold this iPhone's own genesis, sent before the app stopped.
             await settle()
             failure = "The server did not confirm that this account is new. Nothing was made. Show a new code on the setup "
                 + "page and try again."
+        } catch PhoneManifestSigningError.resetUnconfirmed {
+            failure = "The Face ID confirmation is too old. Try again."
+        } catch is PhoneManifestSigningError {
+            failure = "This iPhone's key store cannot be used now. Unlock it and try again."
         } catch {
             failure = "The server could not be reached. Try again."
         }
+    }
+
+    /// This iPhone still holds the account's keys from before a reset: the owner confirms the reset with Face ID, for a
+    /// reason that names the account's server.
+    private func confirmReset() async -> OwnerResetConfirmation? {
+        guard let userId = record.accountId else {
+            return nil
+        }
+        let host = record.server.host
+        return await OwnerResetConfirmation.afterOwnerAuthentication(
+            userId: userId, accountName: host,
+            reason: "Your account on \(host) was reset. Set this iPhone's old keys aside and make new ones")
     }
 }

@@ -161,7 +161,10 @@ phone without a server time sign more future-dated manifests than one correction
   the owner's "yes, this account was reset" (at most 10 minutes old), the old
   slot, readable or not, is renamed to `<slot>.<ms>-<id>.archived` and a new account's slot takes its place. Archived
   files are kept and never read by the store. The owner's "yes" (`OwnerResetConfirmation`) can only be made by a
-  successful device-owner authentication (Face ID, Touch ID or the passcode, through the app's authenticator).
+  successful device-owner authentication (Face ID, Touch ID or the passcode, through the app's authenticator). The
+  setup screen asks for it when a setup QR is for an account whose slot this phone still holds from before the reset,
+  and sets the slot aside right after the signed "no manifest" was checked. Sync state belongs to the device id, so the
+  new pairing syncs what HealthKit holds from the start.
 - **A key that never opens.** Only a Secure Enclave key the Secure Enclave cannot open or decode counts, and only while
   the phone is unlocked and its protected data is available; a key file that cannot be read does not. After 3 such
   failures, the first and last at least 24 hours apart, the key, and every slot sealed to it, counts as lost
