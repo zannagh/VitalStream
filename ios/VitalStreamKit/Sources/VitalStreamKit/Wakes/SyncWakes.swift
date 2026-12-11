@@ -107,13 +107,7 @@ public final class SyncWakes {
         }
         // HealthKit sends a launch's updates one per type, a moment apart.
         try? await wait(Self.settle)
-        if !protectedDataAvailable(), await waitForUnlock() {
-            log.unlocked(id)
-        }
-        var outcome: WakeOutcome = .cutShort
-        if !timeIsUp {
-            outcome = await pass()
-        }
+        var outcome = await firstPass(id)
         while followUp, case .uploaded = outcome, !Task.isCancelled {
             followUp = false
             outcome = outcome.then(await pass())
@@ -125,21 +119,39 @@ public final class SyncWakes {
         return outcome
     }
 
-    /// Waits for the iPhone to be unlocked, looking every `unlockPoll` and woken early by the unlock; returns whether
-    /// it was. At most `unlockWait`, and never into the last `unlockMargin` of the background time left.
-    private func waitForUnlock() async -> Bool {
+    /// The first pass, after waiting for the unlock if the iPhone is locked. If Health finds it locked although data
+    /// protection has lifted (as at the moment of the unlock), it waits again and retries once. Both waits share one
+    /// limit: at most `unlockWait`, and never into the last `unlockMargin` of the background time left.
+    private func firstPass(_ id: UUID) async -> WakeOutcome {
         var ticks = Int(max(0, min(Self.unlockWait, timeLeft() - Self.unlockMargin)))
+        if !protectedDataAvailable(), await waitForUnlock(&ticks) {
+            log.unlocked(id)
+        }
+        guard !timeIsUp else {
+            return .cutShort
+        }
+        let outcome = await pass()
+        guard outcome == .locked, await waitForUnlock(&ticks) else {
+            return outcome
+        }
+        log.unlocked(id)
+        return await pass()
+    }
+
+    /// Waits for the iPhone to be unlocked, looking every `unlockPoll` and woken early by the unlock, for at most
+    /// `ticks` polls; returns whether it was. Always waits one poll first.
+    private func waitForUnlock(_ ticks: inout Int) async -> Bool {
         while ticks > 0, !timeIsUp {
             let tick = Task { [wait] in _ = try? await wait(Self.unlockPoll) }
             unlockTick = tick
             await tick.value
             unlockTick = nil
+            ticks -= 1
             if !timeIsUp, protectedDataAvailable() {
                 // The pass that runs now covers the wakes skipped before.
                 skippedWhileLocked = false
                 return true
             }
-            ticks -= 1
         }
         return false
     }

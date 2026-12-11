@@ -81,9 +81,11 @@ struct SyncWakesTests {
         engine.fail(with: .healthLocked)
         let wakes = wakes()
         #expect(await wakes.wake(.observer) == .locked)
+        // The wake waited a moment and retried once.
+        #expect(engine.runs == 2)
         engine.fail(with: nil)
         await wakes.protectedDataBecameAvailable()
-        #expect(engine.runs == 2)
+        #expect(engine.runs == 3)
     }
 
     @Test func timeRunningOutCutsThePassShortAndIsLoggedAtOnce() async {
