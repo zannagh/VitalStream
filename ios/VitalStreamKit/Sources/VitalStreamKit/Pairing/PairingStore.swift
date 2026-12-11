@@ -11,6 +11,8 @@ public final class PairingStore {
     /// Shown on the current screen after something did not work.
     public internal(set) var notice: String?
     public internal(set) var isWorking = false
+    /// The open demo (`enterDemo`), held in memory only; nil otherwise.
+    public internal(set) var demo: DemoSession?
 
     @ObservationIgnored let credentials: any CredentialStore
     @ObservationIgnored let owner: any OwnerAuthenticating
@@ -62,7 +64,7 @@ public final class PairingStore {
     /// the server the person picked on the first screen, if any). It is only shown for confirmation: nothing goes to the
     /// server it names yet. The code's server wins once confirmed; the confirm screen says when it is not the chosen one.
     public func scanned(_ text: String, chosen: ServerAddress? = nil) {
-        guard state == .enterServer else {
+        guard state == .enterServer, demo == nil else {
             return
         }
         if let setup = try? PhoneSetupOffer(parsing: text), let proposal = try? PhoneSetupProposal(offer: setup, chosenServer: chosen) {

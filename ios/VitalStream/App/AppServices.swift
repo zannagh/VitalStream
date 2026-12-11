@@ -207,6 +207,11 @@ final class AppServices {
         await coordinator.sync()
     }
 
+    /// The demo's request for read access: the system sheet only. No consent, observer, background delivery or sync.
+    func requestReadAccessForDemo() async throws {
+        try await requestReadAccess()
+    }
+
     /// Read access to workout routes only, for a workout's start and end events: what context data needs from Health.
     /// Nothing else is asked for and no sync starts here.
     func allowWorkoutRoutes() async throws {

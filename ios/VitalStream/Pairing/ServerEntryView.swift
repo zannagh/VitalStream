@@ -27,9 +27,9 @@ struct ServerEntryView: View {
             CreateAccountSection(choice: choice)
             recoverySection
             Section {
-                Button("Try the demo", systemImage: "play.circle", action: onDemo)
+                Button("Try with sample data", systemImage: "play.circle", action: onDemo)
             } footer: {
-                Text("Explore the app with made-up data. No server or Health access is used.")
+                Text("Explore the app with made-up data. Nothing is sent to a server and nothing is kept.")
             }
         }
         .sheet(isPresented: $showsScanner) {
