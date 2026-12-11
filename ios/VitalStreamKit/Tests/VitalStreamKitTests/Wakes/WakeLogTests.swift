@@ -27,6 +27,21 @@ struct WakeLogTests {
         #expect(log.entries.first?.outcome == .cutShort)
     }
 
+    @Test func joinedWakesReadAsWakesNotUploads() {
+        let log = WakeLog(defaults: nil)
+        let id = log.begin(.observer)
+        #expect(log.entries.first?.title == "Health update")
+        #expect(log.entries.first?.status == "Not finished")
+        for _ in 0..<195 {
+            log.joined(id)
+        }
+        log.finish(id, .locked)
+        #expect(log.entries.first?.title == "Health updates ×196")
+        let refresh = log.begin(.refresh)
+        log.joined(refresh)
+        #expect(log.entries.first?.title == "Background refresh, 2 wakes")
+    }
+
     @Test func outcomesNameTheStopWithoutHealthValues() {
         #expect(WakeOutcome.of(completed: false, report: SyncReport(), stop: .offline) == .noNetwork)
         #expect(WakeOutcome.of(completed: false, report: SyncReport(), stop: .interrupted) == .cutShort)

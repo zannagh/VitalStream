@@ -4,6 +4,8 @@ import Foundation
 @MainActor
 public struct BackgroundSync {
     static let refreshDelay: TimeInterval = 15 * 60
+    /// The refresh asked for while the iPhone is locked, so that one is likely to run soon after the unlock.
+    static let lockedRefreshDelay: TimeInterval = 5 * 60
     /// The processing task once history is complete.
     static let idleProcessingDelay: TimeInterval = 12 * 3600
 
@@ -34,6 +36,17 @@ public struct BackgroundSync {
     /// triggers remain.
     public func schedule(_ kind: BackgroundSyncKind) {
         try? scheduler.submit(request(for: kind))
+    }
+
+    /// A wake found the iPhone locked: a refresh soon. iOS keeps one pending request per task, so this replaces the
+    /// pending refresh instead of adding another.
+    public func scheduleRefreshSoon() {
+        try? scheduler.submit(
+            BackgroundSyncRequest(
+                kind: .refresh,
+                earliest: now().addingTimeInterval(Self.lockedRefreshDelay),
+                requiresNetwork: true,
+                requiresPower: false))
     }
 
     /// Schedules the next run first, so an expired or failed one does not end the chain. Returns what to report to

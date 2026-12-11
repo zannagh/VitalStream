@@ -3,7 +3,9 @@ import Foundation
 /// Background wakes into one door. Health updates, the refresh task and an unlock run a recent-only pass; the wakes
 /// that arrive while one waits to start join it, and those that arrive while it runs add one more pass between them.
 /// A wake that brings no time of its own holds the app awake while it runs (`holdTime`); when that time runs out, the
-/// pass is cut short. Each pass, however many wakes it answered, is one entry in the wake log.
+/// pass is cut short. Each pass, however many wakes it answered, is one entry in the wake log. A wake that finds the
+/// iPhone locked waits a while in its own time for the unlock: HealthKit may wake the app at the unlock itself, a moment
+/// before Health can be read, and iOS may suspend the app before the unlock notification reaches it.
 @MainActor
 public final class SyncWakes {
     /// Asks iOS for time for one wake and calls the closure when it runs out; returns what gives the time back.
@@ -11,16 +13,27 @@ public final class SyncWakes {
 
     /// How long a wake waits for the others HealthKit sends with it (one per observed type at a launch).
     public static let settle: Duration = .seconds(1)
+    /// The longest a locked wake waits for the unlock, in seconds: well within HealthKit's limit for its completion.
+    static let unlockWait: TimeInterval = 20
+    /// Background time the wait leaves for the pass, in seconds.
+    static let unlockMargin: TimeInterval = 5
+    /// How often the wait looks again, besides being woken by the unlock.
+    static let unlockPoll: Duration = .seconds(1)
 
     public let log: WakeLog
     private let coordinator: SyncCoordinator
     private let protectedDataAvailable: @MainActor () -> Bool
     private let holdTime: HoldTime
     private let wait: Deadline.Wait
+    private let timeLeft: @MainActor () -> TimeInterval
+    private let onLocked: @MainActor () -> Void
     private var current: Task<WakeOutcome, Never>?
     private var currentId: UUID?
     private var isRunning = false
     private var followUp = false
+    /// One poll of a wait for the unlock; the unlock ends it early.
+    private var unlockTick: Task<Void, Never>?
+    private var timeIsUp = false
     /// A wake found the iPhone locked: the next unlock syncs.
     private(set) var skippedWhileLocked = false
 
@@ -29,13 +42,17 @@ public final class SyncWakes {
         log: WakeLog,
         protectedDataAvailable: @escaping @MainActor () -> Bool,
         holdTime: @escaping HoldTime = { _ in {} },
-        wait: @escaping Deadline.Wait = { try await Task.sleep(for: $0) }
+        wait: @escaping Deadline.Wait = { try await Task.sleep(for: $0) },
+        timeLeft: @escaping @MainActor () -> TimeInterval = { .infinity },
+        onLocked: @escaping @MainActor () -> Void = {}
     ) {
         self.coordinator = coordinator
         self.log = log
         self.protectedDataAvailable = protectedDataAvailable
         self.holdTime = holdTime
         self.wait = wait
+        self.timeLeft = timeLeft
+        self.onLocked = onLocked
     }
 
     /// Runs, or joins, the pass for `trigger` and returns how it ended.
@@ -65,8 +82,12 @@ public final class SyncWakes {
         return await task.value
     }
 
-    /// The iPhone was unlocked: a sync skipped because it was locked runs now.
+    /// The iPhone was unlocked: a wake waiting for it goes on, or a sync skipped because it was locked runs now.
     public func protectedDataBecameAvailable() async {
+        if let unlockTick {
+            unlockTick.cancel()
+            return
+        }
         guard skippedWhileLocked || coordinator.stop == .healthLocked else {
             return
         }
@@ -81,17 +102,46 @@ public final class SyncWakes {
             currentId = nil
             isRunning = false
             followUp = false
+            timeIsUp = false
             giveBack?()
         }
         // HealthKit sends a launch's updates one per type, a moment apart.
         try? await wait(Self.settle)
-        var outcome = await pass()
+        if !protectedDataAvailable(), await waitForUnlock() {
+            log.unlocked(id)
+        }
+        var outcome: WakeOutcome = .cutShort
+        if !timeIsUp {
+            outcome = await pass()
+        }
         while followUp, case .uploaded = outcome, !Task.isCancelled {
             followUp = false
             outcome = outcome.then(await pass())
         }
         log.finish(id, outcome)
+        if outcome == .locked {
+            onLocked()
+        }
         return outcome
+    }
+
+    /// Waits for the iPhone to be unlocked, looking every `unlockPoll` and woken early by the unlock; returns whether
+    /// it was. At most `unlockWait`, and never into the last `unlockMargin` of the background time left.
+    private func waitForUnlock() async -> Bool {
+        var ticks = Int(max(0, min(Self.unlockWait, timeLeft() - Self.unlockMargin)))
+        while ticks > 0, !timeIsUp {
+            let tick = Task { [wait] in _ = try? await wait(Self.unlockPoll) }
+            unlockTick = tick
+            await tick.value
+            unlockTick = nil
+            if !timeIsUp, protectedDataAvailable() {
+                // The pass that runs now covers the wakes skipped before.
+                skippedWhileLocked = false
+                return true
+            }
+            ticks -= 1
+        }
+        return false
     }
 
     /// One recent-only pass, unless the iPhone is locked: Health cannot be read then.
@@ -122,6 +172,8 @@ public final class SyncWakes {
     private func timeRanOut(_ id: UUID) {
         log.finish(id, .cutShort)
         followUp = false
+        timeIsUp = true
+        unlockTick?.cancel()
         coordinator.cancel()
     }
 }
