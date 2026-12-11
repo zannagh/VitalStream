@@ -96,6 +96,7 @@ public sealed class PhoneSetupEnrollment(
         // Recorded outside Postgres before the commit: a setup phone, which may do nothing but the setup.
         grants.GrantSetupPhone(device.Id, userId, device.PublicKey);
         user.AccountState = AccountState.PhonePaired;
+        user.AccountStateSince = now;
         context.Devices.Add(device);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceEnrolled, now, deviceId: device.Id));
         await context.SaveChangesAsync(cancellationToken);

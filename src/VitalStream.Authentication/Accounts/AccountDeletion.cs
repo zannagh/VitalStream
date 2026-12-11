@@ -65,7 +65,7 @@ public sealed class AccountDeletion(
     }
 
     /// <summary>
-    /// Requests the deletion of an account whose setup did not finish <paramref name="age"/> after its creation, as due
+    /// Requests the deletion of an account that has been in an unfinished setup state for <paramref name="age"/>, as due
     /// already: the request is recorded as made <see cref="Delay"/> ago, so <see cref="DeletionWorker"/> carries it out at
     /// its next round. Decided under the row lock, so an account that became ready meanwhile is left alone. True when
     /// this call made the request.
@@ -82,7 +82,7 @@ public sealed class AccountDeletion(
             Update = (context, anchored) => context.Database.SqlQuery<DateTimeOffset>(
                 $"""
                 UPDATE users SET delete_due_at = {now}
-                WHERE id = {userId} AND NOT {anchored} AND account_state <> 'Ready' AND created_at <= {cutoff}
+                WHERE id = {userId} AND NOT {anchored} AND account_state <> 'Ready' AND account_state_since <= {cutoff}
                 RETURNING delete_due_at AS "Value"
                 """),
             Notice = NoticeKind.DeletionRequested,

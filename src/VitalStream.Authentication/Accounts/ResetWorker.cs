@@ -105,7 +105,10 @@ public sealed partial class ResetWorker(
                         .SetProperty(x => x.ContextDataEnabled, false)
                         .SetProperty(
                             x => x.AccountState,
-                            x => x.AccountState == AccountState.PhonePaired ? AccountState.AwaitingPhone : x.AccountState),
+                            x => x.AccountState == AccountState.PhonePaired ? AccountState.AwaitingPhone : x.AccountState)
+                        .SetProperty(
+                            x => x.AccountStateSince,
+                            x => x.AccountState == AccountState.PhonePaired ? now : x.AccountStateSince),
                     cancellationToken);
             if (claimed == 0)
             {

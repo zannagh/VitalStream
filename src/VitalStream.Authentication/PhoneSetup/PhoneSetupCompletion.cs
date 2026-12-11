@@ -141,6 +141,7 @@ public sealed class PhoneSetupCompletion(PhoneManifestIntake intake, DeviceGrant
         context.PhoneKeySeals.AddRange(rows);
         context.GroupKeys.AddRange(groups);
         user.AccountState = AccountState.Ready;
+        user.AccountStateSince = time.GetUtcNow();
         return true;
     }
 }

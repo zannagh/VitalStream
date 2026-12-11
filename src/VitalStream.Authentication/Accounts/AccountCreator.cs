@@ -132,6 +132,7 @@ public sealed class AccountCreator(
             CreatedAt = now,
             KeyAuthority = phoneKeys ? KeyAuthority.Phone : KeyAuthority.Server,
             AccountState = phoneKeys ? AccountState.AwaitingPhone : AccountState.Ready,
+            AccountStateSince = now,
         });
 
         // Before the user row commits: a new account under phone keys never has a moment without its opt-in anchored, so

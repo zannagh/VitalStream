@@ -67,6 +67,27 @@ public sealed class UnfinishedAccountSweeperTests
     }
 
     [PostgresFact]
+    public async Task OldAccount_ThatWentBackToSetupRecently_IsNotSwept()
+    {
+        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        var (userId, _) = await PhoneSetupFlows.OwnerAsync(host);
+        host.Clock.Advance(TimeSpan.FromDays(29));
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Users.ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.AccountState, AccountState.AwaitingPhone)
+                .SetProperty(x => x.AccountStateSince, host.Clock.GetUtcNow()));
+        }
+
+        host.Clock.Advance(TimeSpan.FromDays(1));
+        await SweepAsync(host);
+        await RunWorkerAsync(host);
+
+        Assert.NotEqual(0, await RowsAsync(host, userId));
+        Assert.False(Anchors(host).HasDeleteRequest(userId));
+    }
+
+    [PostgresFact]
     public async Task PendingAccount_CanDeleteItself_ThroughTheSetupGuard()
     {
         await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);

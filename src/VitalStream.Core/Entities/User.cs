@@ -55,6 +55,9 @@ public sealed class User
     /// <summary>How far setup has come; <see cref="AccountState.Ready"/> for every account made before phone keys at setup.</summary>
     public AccountState AccountState { get; set; }
 
+    /// <summary>When <see cref="AccountState"/> last changed; an unfinished setup is aged from here, not from creation.</summary>
+    public DateTimeOffset AccountStateSince { get; set; }
+
     /// <summary>
     /// The pin of the newest phone-signed manifest (<c>PhoneManifestPinCodec</c>), for accounts whose phone holds the keys;
     /// null before the first one. The next manifest is checked against it. Opaque here.

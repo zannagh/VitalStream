@@ -13,7 +13,7 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
-/// With phone setup on, deletes accounts that are not ready <see cref="Lifetime"/> after their creation: it requests
+/// With phone setup on, deletes accounts that have not been ready for <see cref="Lifetime"/>, counted from when their state last changed (a ready account that a reset sent back to setup is not swept at once): it requests
 /// their deletion as due, and <see cref="DeletionWorker"/> removes everything of them (user, passkeys, sessions, phones
 /// with their grants, setup codes) and leaves the anchor's tombstone. The invite they used stays used. An unfinished
 /// owner claim goes the same way; the instance is then unclaimed, and <see cref="SetupTokenIssuer"/> writes a new token.
@@ -41,7 +41,7 @@ public sealed partial class UnfinishedAccountSweeper(
         await using (var context = contexts.For(null))
         {
             expired = await context.Users.IgnoreQueryFilters().AsNoTracking()
-                .Where(u => u.AccountState != AccountState.Ready && u.CreatedAt <= cutoff)
+                .Where(u => u.AccountState != AccountState.Ready && u.AccountStateSince <= cutoff)
                 .Select(u => u.Id)
                 .ToListAsync(cancellationToken);
         }
