@@ -32,7 +32,7 @@ struct SettingsView: View {
                 }
             }
             AboutSection()
-            UnpairSection()
+            UnpairSection(host: record.server.host)
         }
         .privacyCover()
         .navigationTitle("Settings")

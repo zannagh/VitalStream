@@ -1,7 +1,7 @@
 import SwiftUI
 import VitalStreamKit
 
-/// A typed address, shown back before anything is sent to it.
+/// The chosen server, shown back before signing in to it to recover an account.
 struct ConfirmServerView: View {
     let server: ServerAddress
 
@@ -12,7 +12,7 @@ struct ConfirmServerView: View {
             Section {
                 ScreenHeader(
                     symbol: "server.rack", title: "Connect to this server?",
-                    message: "Only continue if this is the address of your own server.")
+                    message: "Only continue if your account is on this server.")
             }
             Section("Address") {
                 ServerIdentityView(host: server.host, fullURL: server.url.absoluteString)

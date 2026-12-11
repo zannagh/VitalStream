@@ -6,8 +6,8 @@ public enum PairingState: Equatable, Sendable {
     case enterServer
     /// A typed address, shown back to the person before anything is sent to it.
     case confirmServer(ServerAddress)
+    /// Sign-in on the server, to make this app the account's recovery device.
     case signIn(ServerAddress)
-    case passphrase(ServerAddress)
     /// "Is this your server?", with the fingerprints the phone will pin.
     case confirmPairing(PairingProposal)
     case enrolling(PairingProposal)

@@ -4,5 +4,8 @@
 PRODUCT_BUNDLE_IDENTIFIER = me.zannagh.vitalstream
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
+// The server preselected on the first screen, as a host name (HTTPS is implied), for example health.example.org.
+// Empty means the app's own default, https://vitalstream.zannagh.me (ServerChoice.defaultText).
+VS_DEFAULT_SERVER =
 
 #include? "Signing.local.xcconfig"

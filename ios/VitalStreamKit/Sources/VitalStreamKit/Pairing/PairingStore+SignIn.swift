@@ -11,34 +11,9 @@ extension PairingStore {
         await signIn { try await $0.signInWithPasskey(passkeys) }
     }
 
-    /// Unlocks with the passphrase and gets the pairing offer back. The passphrase is used for this request only.
-    public func submit(passphrase: String) async {
-        guard case .passphrase(let server) = state, !isWorking, !passphrase.isEmpty, let login else {
-            return
-        }
-        let started = begin()
-        defer { finish(started) }
-        do {
-            let offer = try await login.pairingOffer(passphrase: passphrase, now: now())
-            guard started == step else {
-                return
-            }
-            let proposal = try PairingProposal(offer: offer)
-            self.login = nil
-            state = .confirmPairing(proposal)
-        } catch {
-            guard started == step else {
-                return
-            }
-            if (error as? LoginError) == .sessionEnded {
-                state = .signIn(server)
-            }
-            notice = Self.text(for: error)
-        }
-    }
-
+    // Signing in only says which account this is; right after it, this app becomes the account's recovery device.
     private func signIn(_ attempt: (AccountLogin) async throws -> Void) async {
-        guard case .signIn(let server) = state, !isWorking, let login else {
+        guard case .signIn = state, !isWorking, let login else {
             return
         }
         let started = begin()
@@ -56,7 +31,7 @@ extension PairingStore {
             await login.end()
             return
         }
-        state = .passphrase(server)
+        await becomeRecoveryDevice(login, started: started)
     }
 
     // Work of a step the person left is not theirs to end: a later step may be working already.

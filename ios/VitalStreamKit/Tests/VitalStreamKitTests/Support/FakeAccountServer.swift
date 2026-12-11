@@ -1,10 +1,9 @@
 import Foundation
 @testable import VitalStreamKit
 
-/// The sign-in, unlock, pairing and enrollment routes, with every status overridable by path.
+/// The sign-in, recovery device and enrollment routes, with every status overridable by path.
 final class FakeAccountServer: Sendable {
     let answers = Locked<[String: Int]>([:])
-    let offeredServer = Locked<String?>(nil)
     let relyingParty = Locked<String?>(nil)
     let deviceId = UUID()
     /// Holds the answer for one path until the test signals `release`, after signalling `entered`.
@@ -32,9 +31,6 @@ final class FakeAccountServer: Sendable {
                 #"{"ceremony":"handle","options":{"challenge":"AQID","rpId":"\#(party)"}}"#,
                 ["Set-Cookie": "__Host-vs_ceremony=xyz; path=/; secure; httponly"]
             )
-        case "/account/devices/pairing":
-            let server = offeredServer.withLock { $0 } ?? "https://\(host)"
-            return json(PairingFixtures.offerJSON(server: server))
         case "/sync/v1/devices", "/account/recovery-device", "/sync/v1/setup/enrol":
             return json(#"{"deviceId":"\#(deviceId.uuidString)","expiresAt":"2027-02-14T08:00:00+00:00"}"#)
         default:

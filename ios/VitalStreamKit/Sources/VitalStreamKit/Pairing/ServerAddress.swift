@@ -30,6 +30,15 @@ public struct ServerAddress: Equatable, Sendable, Codable {
         return "\(scheme)://\(shownHost)\(port)"
     }
 
+    /// This server (a scanned code's) and `chosen`, when they differ, for "This code is for X, not Y": the hosts, or the
+    /// whole origins when only the port differs.
+    public func mismatch(chosen: ServerAddress?) -> (code: String, chosen: String)? {
+        guard let chosen, chosen != self else {
+            return nil
+        }
+        return chosen.host == host ? (origin, chosen.origin) : (host, chosen.host)
+    }
+
     public init(from decoder: any Decoder) throws {
         let text = try decoder.singleValueContainer().decode(String.self)
         guard let address = ServerAddress(text) else {

@@ -1,4 +1,4 @@
-/// Why signing in for passphrase pairing did not finish. `message` is what the screen shows; nil means the person
+/// Why signing in to become the recovery device did not finish. `message` is what the screen shows; nil means the person
 /// closed the system's sheet and needs to hear nothing.
 public enum LoginError: Error, Equatable, Sendable {
     case cancelled
@@ -9,12 +9,10 @@ public enum LoginError: Error, Equatable, Sendable {
     case signInNotOffered
     case passkeyUnavailable
     case signInRefused
-    case wrongPassphrase
     case rateLimited
     case busy
-    case noKeys
     case sessionEnded
-    /// The server's offer names another server than the one signed in to.
+    /// The server asked for a passkey of another site than its own.
     case serverMismatch
     /// The account already has a recovery device: it is removed on the web, or ends after a week.
     case recoveryDeviceInUse
@@ -33,13 +31,11 @@ public enum LoginError: Error, Equatable, Sendable {
         case .passkeyUnavailable:
             "No passkey could be used. This server may not be set up for passkeys in the app; scan the QR code instead."
         case .signInRefused: "The server did not accept this sign-in."
-        case .wrongPassphrase: "That passphrase is wrong."
-        case .rateLimited: "Too many attempts, or too many unused pairing codes. Wait 15 minutes and try again."
+        case .rateLimited: "Too many attempts. Wait 15 minutes and try again."
         case .busy: "The server is busy. Try again in a moment."
-        case .noKeys: "The server cannot pair a phone right now. Check the account on its web page."
         case .sessionEnded: "The sign-in ended. Sign in again."
-        case .serverMismatch: "The server answered with another address. Pairing was stopped."
-        case .keysNotOnAPhone: "This account's keys are on the server, not on an iPhone. Pair with your passphrase instead."
+        case .serverMismatch: "The server answered with another address. Signing in was stopped."
+        case .keysNotOnAPhone: "This account's keys are on the server, not on an iPhone. Pair with the QR code on its web page instead."
         case .recoveryDeviceInUse:
             "Another phone is already set up to recover this account. Remove it on the server's web page (Security, "
                 + "Freeze the phone keys), or wait a week."

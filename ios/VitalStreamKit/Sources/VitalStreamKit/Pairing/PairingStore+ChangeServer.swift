@@ -1,8 +1,23 @@
+import Foundation
+
 extension PairingStore {
     /// Pairing with another server starts from scratch. After the owner authenticates, the phone asks the old server to
-    /// unpair it, deletes its key, secrets and pins, and goes back to the first screen.
-    public func changeServer() async {
-        guard case .paired = state, !isWorking else {
+    /// unpair it, archives the old account's phone-key slot in `slotFolder` (kept, never deleted: the keys and the kit
+    /// belong to that account, and recovering it later stays possible), deletes its key, secrets, pins and caches, and
+    /// goes back to the first screen.
+    public func changeServer(slotFolder: URL? = nil, protectedDataAvailable: Bool = false) async {
+        await changeServer { record in
+            guard let slotFolder,
+                  let slots = try? FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+            else {
+                return
+            }
+            archiveSlot(of: record, in: slots)
+        }
+    }
+
+    func changeServer(archiving archive: (PairingRecord) -> Void) async {
+        guard case .paired(let record) = state, !isWorking else {
             return
         }
         isWorking = true
@@ -21,12 +36,22 @@ extension PairingStore {
         case .notTold:
             warning = PairingTexts.oldServerNotTold
         }
+        archive(record)
         guard (try? credentials.wipe()) != nil else {
             notice = PairingTexts.notDeleted
             return
         }
         startNewStep()
         show(.enterServer, notice: warning)
+    }
+
+    /// Best effort, as when the server unpairs the phone: a missing slot (an account without phone keys) is fine, and
+    /// one that cannot be set aside stays where it is, for the same account.
+    func archiveSlot(of record: PairingRecord, in slots: FilePhoneManifestSlots) {
+        guard let userId = try? ManifestGate(store: credentials, device: deviceSession).pinnedUserId(for: record) else {
+            return
+        }
+        try? slots.archive(userId, nowMs: Int64(now().timeIntervalSince1970 * 1000))
     }
 
     private enum Unpairing {

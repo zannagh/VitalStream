@@ -20,6 +20,8 @@ final class AppServices {
     let lockPresenter: LockWindowPresenter
     let notices: NoticeCenter
     let breadcrumb = CrashBreadcrumb.standard()
+    /// The server picked on the first screen; the build's default unless the person chose their own.
+    let serverChoice = ServerChoice(configured: AppInfo.defaultServer)
     private let health: HealthAccess
     private let engine: SyncEngine
 

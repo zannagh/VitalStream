@@ -19,11 +19,6 @@ public struct PhoneSetupProposal: Equatable, Sendable {
     /// The QR's server and the chosen one, when they differ, for "This code is for X, not Y": the hosts, or the whole
     /// origins when only the port differs.
     public var mismatch: (code: String, chosen: String)? {
-        guard let chosenServer, chosenServer != offer.server else {
-            return nil
-        }
-        return chosenServer.host == offer.server.host
-            ? (offer.server.origin, chosenServer.origin)
-            : (offer.server.host, chosenServer.host)
+        offer.server.mismatch(chosen: chosenServer)
     }
 }
