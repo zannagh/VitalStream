@@ -29,6 +29,8 @@ public static class HostingSetup
         builder.Services.AddOptions<SignUpOptions>()
             .BindConfiguration(SignUpOptions.SectionName)
             .ValidateOnStart();
+        builder.Services.AddOptions<ConsentOptions>()
+            .BindConfiguration(ConsentOptions.SectionName);
         builder.Services.AddHostedService<TransportGuard>();
         builder.Services.AddHealthChecks();
     }

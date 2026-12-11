@@ -149,6 +149,8 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Map:Attribution` | none | The map's credit; required for a tile host other than OpenStreetMap's |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
 | `VitalStream:PhoneSetup:AppLink` | none | Where the setup page sends the owner to get the app (https only) |
+| `VitalStream:Consent:OperatorName`, `:OperatorContact` | none | Who runs this server and how to reach them, as the consent text names them. Without them it says "the operator of this server" (see [privacy](docs/privacy.md)) |
+| `VitalStream:Consent:PrivacyPolicyUrl` | none | A link to the operator's own privacy policy, shown under the consent text (https only) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
 | `VitalStream:Telemetry:TraceSampleRatio` | `1` | Share of requests that are traced, from 0 to 1 |
@@ -188,6 +190,7 @@ redirect starts at the root.
 | `/signin` | Passkey sign-in, account creation and claiming a new server |
 | `/` | Overview: security notices and cancelling a pending reset or account deletion |
 | `/setup` | Account setup: consent and the setup QR for the app |
+| `/consent` | The consent and privacy text, to read again; agreeing to a newer version of it (see Account setup) |
 | `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type picker shows the unit each type's newest sample is stored in, when it carries a number with one: the phone's upload unit, which is not always the [write catalogue's](test/vectors/upload-units.json). The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large. With JavaScript the chart is [interactive](docs/data-chart.md): drag to select a range or to scale an axis, covering every sample of the range |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
 | `/context` | Location and device events of one day (in the browser's time zone, which a script names in the cookie `__Host-vs_zone`, over plain HTTP `vs_zone`; else UTC) as a list and, with JavaScript, the locations on a map. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Needs an unlocked session; the day is sent as a form |
@@ -416,7 +419,10 @@ account is left.
 Argon2id runs in a queue: two jobs at once for the whole instance, one job per account (a second one gets 429), first
 come first served, and at most 10 seconds of waiting (then 503 with `Retry-After`).
 
-The consent wording is a placeholder until the final text is written.
+The consent text (`ConsentText`, [privacy](docs/privacy.md)) says what the server stores and sees, with the
+operator's details from `VitalStream:Consent`. The account records the version it agreed to. A new wording gets a new
+version: an account in setup is asked again before its QR, and a ready account under phone keys sees a note on the overview that links
+to `/consent`, where it agrees. Nothing else waits for it; sync goes on.
 
 ## Unlock
 

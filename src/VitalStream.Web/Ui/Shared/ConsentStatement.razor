@@ -1,0 +1,14 @@
+@using Microsoft.Extensions.Options
+@using VitalStream.Web.Configuration
+@inject IOptions<ConsentOptions> Options
+
+@* The consent text with the operator's details (ConsentText), as the setup page and /consent show it. The operator's
+   values come from configuration, not from a request; Razor encodes them all the same. *@
+@foreach (var paragraph in ConsentText.Paragraphs(Options.Value))
+{
+    <p>@paragraph</p>
+}
+@if (ConsentText.PrivacyPolicyLink(Options.Value) is { } link)
+{
+    <p>The operator's privacy policy: <a href="@link" rel="noopener noreferrer">@link</a></p>
+}

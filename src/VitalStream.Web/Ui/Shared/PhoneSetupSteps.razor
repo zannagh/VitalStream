@@ -8,6 +8,7 @@
 @inject InstanceKeys Instance
 @inject IOptions<PhoneSetupOptions> Options
 @inject IOptions<HostingOptions> Hosting
+@inject IOptions<VitalStream.Web.Configuration.ConsentOptions> ConsentSettings
 @inject TimeProvider Time
 @inject PageActions Actions
 
@@ -27,7 +28,7 @@
         <AntiforgeryToken />
         <fieldset>
             <legend>Consent to processing health data</legend>
-            <p>@state.ConsentText</p>
+            <ConsentStatement />
             <input type="hidden" name="ConsentVersion" value="@state.ConsentVersion" />
             <label class="check"><input type="checkbox" name="Consent" value="true" /> <span>I agree.</span></label>
         </fieldset>
@@ -120,7 +121,7 @@ else
     }
 
     private async Task LoadStateAsync() =>
-        state = PageOutcome.From(await PhoneSetupEndpoints.StateAsync(Http, Contexts, Http.RequestAborted)).Value as PhoneSetupStateView;
+        state = PageOutcome.From(await PhoneSetupEndpoints.StateAsync(Http, Contexts, ConsentSettings.Value, Http.RequestAborted)).Value as PhoneSetupStateView;
 
     // Every view of the QR step mints a new code; the one shown before stops working.
     private async Task ShowCodeAsync()

@@ -1,0 +1,72 @@
+@page "/consent"
+@using VitalStream.Core.Entities
+@using VitalStream.Web.PhoneSetup
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject TimeProvider Time
+@inject PageActions Actions
+
+<PageTitle>Privacy and consent · VitalStream</PageTitle>
+
+@* What this server stores and sees, for any signed-in account to read again. An account under phone keys whose consent is
+   older than the current text (or missing) agrees here; nothing waits for it meanwhile, sync included. An account still
+   in setup is sent to /setup, which asks the same. *@
+<h1>Privacy and consent</h1>
+<Alert Text="@error" />
+<ConsentStatement />
+
+@if (asking)
+{
+    <form method="post" @formname="consent-again" @onsubmit="ConsentAsync">
+        <AntiforgeryToken />
+        <input type="hidden" name="ConsentVersion" value="@ConsentText.Version" />
+        <label class="check"><input type="checkbox" name="Consent" value="true" /> <span>I agree.</span></label>
+        <button type="submit" class="primary">Agree</button>
+    </form>
+}
+else if (consentedAt is { } at)
+{
+    <p>You agreed to this text on <Moment At="at" />.</p>
+}
+
+@code {
+    private bool asking;
+    private DateTimeOffset? consentedAt;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromForm(Name = "Consent", FormName = "consent-again")]
+    private bool Agreed { get; set; }
+
+    [SupplyParameterFromForm(Name = "ConsentVersion", FormName = "consent-again")]
+    private string? ConsentVersion { get; set; }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task ConsentAsync()
+    {
+        var outcome = await Actions.PostAsync(
+            Http,
+            () => PhoneSetupEndpoints.ConsentAsync(new SetupConsent(Agreed, ConsentVersion), Viewer, Contexts, Time, Http.RequestAborted));
+        error = outcome.Status switch
+        {
+            StatusCodes.Status204NoContent => null,
+            StatusCodes.Status400BadRequest => "Tick the box to agree.",
+            var status => CommonMessages.For(status),
+        };
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        await using var context = await Contexts.CreateDbContextAsync(Http.RequestAborted);
+        var account = await context.Users.AsNoTracking()
+            .Select(u => new { u.KeyAuthority, u.ConsentVersion, u.ConsentedAt })
+            .SingleAsync(Http.RequestAborted);
+        var current = account.ConsentVersion == ConsentText.Version;
+        asking = account.KeyAuthority == KeyAuthority.Phone && !current;
+        consentedAt = current ? account.ConsentedAt : null;
+    }
+}
