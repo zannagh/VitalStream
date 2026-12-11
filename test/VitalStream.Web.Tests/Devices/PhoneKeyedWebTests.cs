@@ -13,13 +13,15 @@ using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Ui;
 using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
 
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
 /// The web while the phone holds the keys: what needs the passphrase or the server's keys says <c>phone_keys</c>; marking a
-/// notice read needs a fresh passkey sign-in instead of an unlocked session; the server's own manifest goes after 14 days.
+/// notice read needs a fresh passkey sign-in instead of an unlocked session, and so does confirming deletes over the cap;
+/// the server's own manifest goes after 14 days.
 /// </summary>
 public sealed class PhoneKeyedWebTests
 {
@@ -67,7 +69,6 @@ public sealed class PhoneKeyedWebTests
     [PostgresTheory]
     [InlineData("DELETE", "/account/devices/{device}")]
     [InlineData("POST", "/account/devices/{device}/discard")]
-    [InlineData("POST", "/account/devices/{device}/pending-deletes/confirm")]
     [InlineData("POST", "/account/context/enable")]
     [InlineData("POST", "/account/context/disable")]
     [InlineData("POST", "/account/context/delete")]
@@ -85,6 +86,38 @@ public sealed class PhoneKeyedWebTests
         await AssertPhoneKeysAsync(method == "DELETE"
             ? await browser.DeleteAsync(path)
             : await browser.PostAsync(path, new { since = host.Clock.GetUtcNow() }));
+    }
+
+    [PostgresFact]
+    public async Task DeletesOverTheCap_AreConfirmedWithAFreshPasskey_OnThePhonesPage()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var uuids = Enumerable.Range(0, 25).Select(_ => Guid.NewGuid()).ToArray();
+        var (batch, dataKey) = SealedToManifest(moved, uuids);
+        using (dataKey)
+        {
+            await UploadTests.UploadAsync(moved.Phone, batch);
+        }
+
+        using (var deleted = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/deletes", body: new { uuids }))
+        {
+            Assert.Equal(5, (await deleted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pending").GetInt32());
+        }
+
+        host.Clock.Advance(RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1));
+        var confirm = $"/account/devices/{moved.Phone.DeviceId}/pending-deletes/confirm";
+        Assert.Equal(HttpStatusCode.Forbidden, (await moved.Browser.PostAsync(confirm)).StatusCode);
+        using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
+        Assert.Contains("Delete them", (await browser.OpenAsync("/devices")).Text, StringComparison.Ordinal);
+
+        var done = await browser.SubmitAsync("/devices", "confirm-deletes", ("PendingDevice", moved.Phone.DeviceId.ToString()));
+
+        Assert.Equal("/devices?done=deleted", done.Location);
+        Assert.DoesNotContain("Delete them", (await browser.OpenAsync("/devices")).Text, StringComparison.Ordinal);
+        await using var context = host.Contexts.For(moved.UserId);
+        Assert.Equal(25, await context.Samples.CountAsync(s => s.DeletedAt != null));
+        Assert.Equal(0, await context.PendingDeletes.CountAsync());
     }
 
     private static async Task AssertPhoneKeysAsync(HttpResponseMessage response)

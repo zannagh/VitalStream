@@ -652,7 +652,7 @@ errors that only report that cancellation are left out of the log. All six numbe
 
 **Device deletes.** `POST /sync/v1/deletes` with up to 500 UUIDs tombstones samples the device uploaded itself (others
 are ignored), at most 2 % of its uploads a day, but at least 20 and at most 500. Above 50 in a day the owner gets one
-notice for that day. The rest wait in `pending_deletes` with a notice, until the owner confirms (`POST /account/devices/{id}/pending-deletes/confirm`, passphrase within 10 minutes).
+notice for that day. The rest wait in `pending_deletes` with a notice, until the owner confirms them on the Phones page (`POST /account/devices/{id}/pending-deletes/confirm`, a passkey sign-in at most 10 minutes old, also when the phone holds the keys).
 A tombstone reaches the change feed at once and keeps its ciphertext for 7 days. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)
 tombstones everything the device uploaded since then. An hourly job drops the ciphertext of tombstones older than 7 days
 and the tombstones after 30, one account per transaction.
