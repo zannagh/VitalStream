@@ -16,7 +16,7 @@ public sealed class PageAccessTests
 {
     private static readonly string[] Protected =
     [
-        "/", "/setup", "/data", "/devices", "/sessions",
+        "/", "/setup", "/consent", "/data", "/devices", "/sessions",
         "/security", "/security/keys", "/security/keys/confirm", "/security/recover", "/security/reset", "/security/delete",
         "/security/export", "/security/freeze", "/security/passkeys", "/security/new-iphone",
     ];

@@ -1,0 +1,82 @@
+# Privacy
+
+What a VitalStream server stores and sees about an account whose keys are on the iPhone (every account set up since
+setup moved to the phone). The consent text asked for at setup (`ConsentText`, shown on `/setup` and `/consent`) says the
+same in short. This page is about the software; how a server is hosted, backed up and logged around it is up to whoever
+runs it.
+
+## Who is responsible
+
+The operator of each server: whoever runs it, and that may be someone other than the authors of VitalStream. The
+operator is the controller for the health data on their server. They name themselves in the consent text:
+
+| Setting | Shown as |
+| --- | --- |
+| `VitalStream:Consent:OperatorName` | "Who is responsible: *name*, the operator of this server." Without it: "the operator of this server" |
+| `VitalStream:Consent:OperatorContact` | Where questions and data protection requests go, such as an e-mail address |
+| `VitalStream:Consent:PrivacyPolicyUrl` | A link to the operator's own privacy policy, under the text (https only) |
+
+These fill in the text and need no new consent. A change to the wording itself does (see Versions).
+
+## What the server cannot see
+
+The iPhone seals every record before uploading it, with keys only the iPhone holds; the server never holds a key of
+such an account ([phone keys](phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start)). It stores the records
+and cannot open them, so it never sees values. Only the iPhone, and what the owner approves from it (a browser reader,
+an API key, a webhook), can open them; the server passes sealed records on ([web reading](web-reading.md)).
+
+A browser reader decrypts in the browser, but the page that does it is served by this server. An operator who changes
+that page can read what an open reader reads.
+
+## What the server can see
+
+- For each record: its type (such as heart rate), its start and end time, its size, when it was uploaded and which of
+  the account's phones uploaded it. These are stored in plaintext ([Database](../README.md#database)).
+- How many records the account stores and how many bytes they take.
+- The account's name, passkeys (public keys), phones (model and iOS version), API keys (by name and scope), webhooks
+  (by address), and the security notices about the account.
+- For each API key, the networks it was used from, cut to /24 (IPv4) or /48 (IPv6), not full addresses.
+- With Sign in with Apple linked: the Apple ID's identifier and the e-mail address Apple shares.
+- With push hints on: each phone's push token.
+
+## Location
+
+Off unless the owner turns it on. Location and device events are sealed like health records and padded to one size; the
+server sees their kind and their time rounded down to the minute ([context data](context-data.md#security)). If the
+operator sets a map tile source, the viewer's browser loads tiles from that host when asked to, and that host learns
+roughly which areas are viewed ([the map](context-data.md#the-map)).
+
+## Logs
+
+The server's own logs and traces keep only listed fields (`Logging/AllowedLogFields.cs`,
+`Telemetry/SpanAllowListProcessor.cs`): no IP addresses, no health data. The request log has the method, route
+template, status and duration. Client addresses are used in memory for rate limits. A reverse proxy or network in front
+of the server may log IP addresses; that is the operator's setup.
+
+## Keeping and deleting
+
+- Records stay until they are deleted. A deleted record's ciphertext is dropped within about 7 days and its tombstone
+  after 30 days.
+- The owner can delete the account on `/security/delete`. It is deleted 7 days later and can be cancelled until then
+  ([Account deletion](../README.md#key-changes)). Deleting the account is how consent is withdrawn.
+- An account whose setup is not finished within 7 days is deleted, with everything it holds.
+- Backups are the operator's. A copy of the database keeps deleted data for as long as the copy is kept; the records in
+  it stay sealed ([restore](restore.md)).
+
+## Export
+
+There is no export for an account whose keys are on the phone yet. The health records also stay in Apple Health on the
+iPhone.
+
+## Not a medical device
+
+VitalStream is not a medical device. It is not meant to diagnose, treat or monitor a condition, or for emergencies.
+
+## Versions
+
+The account stores the version of the consent text it agreed to and when (`users.consent_version`,
+`users.consented_at`). When the wording changes, the version changes:
+
+- An account still in setup is asked again on `/setup` before it gets a setup QR.
+- A ready account sees a note on the overview linking to `/consent`, where it reads the text and agrees. Nothing waits
+  for that: sign-in, sync and the rest go on.

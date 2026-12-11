@@ -10,6 +10,7 @@ using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
+using VitalStream.Web.Configuration;
 using VitalStream.Web.Hosting;
 using VitalStream.Web.Identity;
 
@@ -40,6 +41,7 @@ public static class PhoneSetupEndpoints
         HttpContext http,
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
+        IOptions<ConsentOptions> consent,
         CancellationToken cancellationToken)
     {
         if (user.UserId is null)
@@ -48,13 +50,14 @@ public static class PhoneSetupEndpoints
             return Results.Unauthorized();
         }
 
-        return await StateAsync(http, contexts, cancellationToken);
+        return await StateAsync(http, contexts, consent.Value, cancellationToken);
     }
 
     /// <summary>The account's setup state, the consent to give, and the phone that enrolled (model and time), if any.</summary>
     internal static async Task<IResult> StateAsync(
         HttpContext http,
         IDbContextFactory<VitalStreamDbContext> contexts,
+        ConsentOptions consent,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -69,11 +72,15 @@ public static class PhoneSetupEndpoints
             StateName(account.AccountState),
             account.ConsentVersion == ConsentText.Version,
             ConsentText.Version,
-            ConsentText.Text,
+            ConsentText.Text(consent),
             phone?.Model,
             phone?.CreatedAt));
     }
 
+    /// <summary>
+    /// Records the current consent. An account in setup may give it at any time; a ready one only when it agreed to an
+    /// older version (or none), so a new wording is asked for again without holding anything up meanwhile.
+    /// </summary>
     internal static async Task<IResult> ConsentAsync(
         SetupConsent body,
         RequestUser user,
@@ -94,7 +101,8 @@ public static class PhoneSetupEndpoints
         var now = time.GetUtcNow();
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         var recorded = await context.Users
-            .Where(u => u.KeyAuthority == KeyAuthority.Phone && u.AccountState != AccountState.Ready)
+            .Where(u => u.KeyAuthority == KeyAuthority.Phone
+                && (u.AccountState != AccountState.Ready || u.ConsentVersion != ConsentText.Version))
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.ConsentVersion, ConsentText.Version).SetProperty(x => x.ConsentedAt, now), cancellationToken);
         return recorded == 1 ? Results.NoContent() : Results.Conflict();
     }

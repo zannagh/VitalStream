@@ -30,6 +30,15 @@ else
     </ul>
 }
 
+@if (consentOutdated)
+{
+    <section aria-labelledby="consent-title">
+        <h2 id="consent-title">The privacy text changed</h2>
+        <p>Read what this server stores and sees, and agree to the new text. Your phone keeps syncing meanwhile.</p>
+        <p><a class="button primary" href="/consent">Read it</a></p>
+    </section>
+}
+
 <section>
     <form method="post" @formname="cancel-reset" @onsubmit="CancelResetAsync">
         <AntiforgeryToken />
@@ -66,6 +75,7 @@ else
     private NoticeFeed? feed;
     private string name = string.Empty;
     private bool needsSetup;
+    private bool consentOutdated;
     private const string FreshPasskey = "This needs a passkey sign-in from the last 10 minutes. Sign out under Sessions, then sign in with a passkey again.";
 
     private bool phoneKeyed;
@@ -85,6 +95,7 @@ else
         (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
         phoneKeyed = await PhoneKeys.IsAsync();
         needsSetup &= !phoneKeyed;
+        consentOutdated = account.KeyAuthority == VitalStream.Core.Entities.KeyAuthority.Phone && account.ConsentVersion != ConsentText.Version;
         phones = await context.Devices.CountAsync(d => d.RevokedAt == null);
         feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);
     }
