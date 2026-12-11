@@ -95,7 +95,7 @@
 
     private async Task UnpairAsync()
     {
-        var outcome = await Actions.StepUpAsync(Http, () => DeviceEndpoints.UnpairAsync(Device, Viewer, Unpairing, Http.RequestAborted));
+        var outcome = await Actions.ServerKeysStepUpAsync(Http, () => DeviceEndpoints.UnpairAsync(Device, Viewer, Unpairing, Http.RequestAborted));
         if (outcome.Succeeded)
         {
             Navigation.NavigateTo("/devices?done=unpaired");
@@ -110,6 +110,6 @@
     private void Refuse(PageOutcome outcome, string message)
     {
         stepUpNeeded = outcome.StepUpRequired;
-        error = stepUpNeeded ? null : message;
+        error = stepUpNeeded ? null : outcome.PhoneKeys ? CommonMessages.PhoneKeys : message;
     }
 }

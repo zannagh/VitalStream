@@ -14,6 +14,9 @@ public sealed record PageOutcome(int Status, object? Value)
     /// </summary>
     public bool StepUpRequired { get; init; }
 
+    /// <summary>True when the account's keys are on its phone, so this is done there (<c>409 phone_keys</c>).</summary>
+    public bool PhoneKeys { get; init; }
+
     public static PageOutcome From(IResult result) => new(
         (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK,
         (result as IValueHttpResult)?.Value);

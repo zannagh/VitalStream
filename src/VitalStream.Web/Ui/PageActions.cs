@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Limits;
@@ -13,7 +14,7 @@ namespace VitalStream.Web.Ui;
 /// (<see cref="ClientBudgetFilter"/>); <see cref="StepUpAsync"/> adds the owner's step-up
 /// (<see cref="OwnerStepUpFilter"/>). Everything else (limits, queue, validation) is inside the handler.
 /// </summary>
-public sealed class PageActions(RequestUser user, IdentityLimiters limiters, TimeProvider time)
+public sealed class PageActions(RequestUser user, IdentityLimiters limiters, PhoneKeyedAccount phoneKeyed, TimeProvider time)
 {
     public async Task<PageOutcome> PostAsync(HttpContext http, Func<Task<IResult>> handler)
     {
@@ -22,6 +23,15 @@ public sealed class PageActions(RequestUser user, IdentityLimiters limiters, Tim
         return limiters.Auth.TryAcquire(ClientKey.For(http.Connection.RemoteIpAddress))
             ? PageOutcome.From(await handler())
             : new PageOutcome(StatusCodes.Status429TooManyRequests, null);
+    }
+
+    /// <summary>As the routes behind <see cref="PhoneKeysFilter"/>: refused for a phone-keyed account, else the step-up.</summary>
+    public async Task<PageOutcome> ServerKeysStepUpAsync(HttpContext http, Func<Task<IResult>> handler)
+    {
+        ArgumentNullException.ThrowIfNull(http);
+        return await PhoneKeysFilter.RefusalAsync(phoneKeyed, http.RequestAborted) is not null
+            ? new PageOutcome(StatusCodes.Status409Conflict, null) { PhoneKeys = true }
+            : await StepUpAsync(http, handler);
     }
 
     public async Task<PageOutcome> StepUpAsync(HttpContext http, Func<Task<IResult>> handler)

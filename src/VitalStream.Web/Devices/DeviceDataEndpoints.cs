@@ -18,9 +18,9 @@ public static class DeviceDataEndpoints
     public static void MapDeviceData(this RouteGroupBuilder account)
     {
         account.MapPost("/devices/{id:guid}/restore", RestoreAsync);
-        account.MapPost("/devices/{id:guid}/discard", DiscardAsync).RequireOwnerStepUp();
+        account.MapPost("/devices/{id:guid}/discard", DiscardAsync).RequireServerKeysAndStepUp();
         account.MapGet("/devices/{id:guid}/pending-deletes", PendingAsync);
-        account.MapPost("/devices/{id:guid}/pending-deletes/confirm", ConfirmAsync).RequireOwnerStepUp();
+        account.MapPost("/devices/{id:guid}/pending-deletes/confirm", ConfirmAsync).RequireServerKeysAndStepUp();
         account.MapDelete("/devices/{id:guid}/pending-deletes", DropAsync);
     }
 

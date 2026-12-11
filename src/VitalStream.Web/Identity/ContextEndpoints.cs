@@ -15,9 +15,9 @@ public static class ContextEndpoints
 {
     public static void MapContextData(this RouteGroupBuilder account)
     {
-        account.MapPost("/context/enable", EnableAsync).RequireOwnerStepUp();
-        account.MapPost("/context/disable", DisableAsync).RequireOwnerStepUp();
-        account.MapPost("/context/delete", DeleteAsync).RequireOwnerStepUp();
+        account.MapPost("/context/enable", EnableAsync).RequireServerKeysAndStepUp();
+        account.MapPost("/context/disable", DisableAsync).RequireServerKeysAndStepUp();
+        account.MapPost("/context/delete", DeleteAsync).RequireServerKeysAndStepUp();
     }
 
     internal static Task<IResult> EnableAsync(RequestUser user, KeyManifestUpdates manifests, CancellationToken cancellationToken) =>

@@ -28,7 +28,7 @@ public static class DeviceEndpoints
     {
         account.MapPost("/devices/pairing", PairAsync).RequireOwnerStepUp();
         account.MapGet("/devices", ListAsync);
-        account.MapDelete("/devices/{id:guid}", UnpairAsync).RequireOwnerStepUp();
+        account.MapDelete("/devices/{id:guid}", UnpairAsync).RequireServerKeysAndStepUp();
     }
 
     /// <summary>The answer to an unpairing: 204 also for a repeat, 409 for the last device while a reset or deletion is pending.</summary>

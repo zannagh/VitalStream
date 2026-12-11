@@ -103,16 +103,16 @@ public partial class Webhooks
 
         var request = new WebhookRequest(
             Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days, RestrictedGroups.Confirmed(Http.Request.Form), events, collect);
-        if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, PhoneKeyed, Http.RequestAborted)))
+        if (await IssueAsync(invalid, serverKeys: false, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, PhoneKeyed, Http.RequestAborted)))
         {
             (chosen, Name, Url, PublicKey) = ([], null, null, null);
         }
     }
 
     private Task<bool> RotateAsync() =>
-        IssueAsync(null, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), new WebhookRotation(Http.Request.Form["PublicKey"]), Viewer, Vault, Lifecycle, Http.RequestAborted));
+        IssueAsync(null, serverKeys: true, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), new WebhookRotation(Http.Request.Form["PublicKey"]), Viewer, Vault, Lifecycle, Http.RequestAborted));
 
-    private async Task<bool> IssueAsync(string? invalid, Func<Task<IResult>> handler)
+    private async Task<bool> IssueAsync(string? invalid, bool serverKeys, Func<Task<IResult>> handler)
     {
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, Http.Request.Form["Nonce"]))
         {
@@ -125,7 +125,7 @@ public partial class Webhooks
             return false;
         }
 
-        var outcome = await Actions.StepUpAsync(Http, handler);
+        var outcome = serverKeys ? await Actions.ServerKeysStepUpAsync(Http, handler) : await Actions.StepUpAsync(Http, handler);
         if (outcome.Value is CreatedWebhookView view)
         {
             created = view;
@@ -162,7 +162,7 @@ public partial class Webhooks
         var outcome = parts[0] switch
         {
             "pause" => await Actions.PostAsync(Http, () => WebhookEndpoints.PauseAsync(id, Viewer, Lifecycle, Http.RequestAborted)),
-            "resume" => await Actions.StepUpAsync(Http, () => WebhookEndpoints.ResumeAsync(id, Viewer, Lifecycle, Http.RequestAborted)),
+            "resume" => await Actions.ServerKeysStepUpAsync(Http, () => WebhookEndpoints.ResumeAsync(id, Viewer, Lifecycle, Http.RequestAborted)),
             "ping" => await Actions.PostAsync(Http, () => WebhookDeliveryEndpoints.PingAsync(id, Viewer, Manual, Http.RequestAborted)),
             _ => new PageOutcome(StatusCodes.Status400BadRequest, null),
         };
@@ -225,6 +225,6 @@ public partial class Webhooks
     private void Refuse(PageOutcome outcome, string message)
     {
         stepUpNeeded = outcome.StepUpRequired;
-        error = stepUpNeeded ? null : message;
+        error = stepUpNeeded ? null : outcome.PhoneKeys ? CommonMessages.PhoneKeys : message;
     }
 }

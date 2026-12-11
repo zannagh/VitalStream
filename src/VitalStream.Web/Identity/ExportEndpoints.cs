@@ -18,7 +18,7 @@ public static class ExportEndpoints
     public const string FileName = "vitalstream-export.zip";
 
     public static void MapExport(this RouteGroupBuilder account) =>
-        account.MapPost("/export", ExportAsync).RequireOwnerStepUp();
+        account.MapPost("/export", ExportAsync).RequireServerKeysAndStepUp();
 
     private static async Task<IResult> ExportAsync(
         RequestUser user,

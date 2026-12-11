@@ -26,8 +26,8 @@ public static class WebhookEndpoints
     {
         account.MapGet("/webhooks", ListAsync);
         account.MapPost("/webhooks", CreateAsync).RequireOwnerStepUp();
-        account.MapPost("/webhooks/{id:guid}/rotate", RotateAsync).RequireOwnerStepUp();
-        account.MapPost("/webhooks/{id:guid}/resume", ResumeAsync).RequireOwnerStepUp();
+        account.MapPost("/webhooks/{id:guid}/rotate", RotateAsync).RequireServerKeysAndStepUp();
+        account.MapPost("/webhooks/{id:guid}/resume", ResumeAsync).RequireServerKeysAndStepUp();
         account.MapPost("/webhooks/{id:guid}/pause", PauseAsync);
         account.MapPost("/webhooks/{id:guid}/delete", DeleteAsync);
         account.MapPost("/webhooks/{id:guid}/location-events", SetLocationEventsAsync);

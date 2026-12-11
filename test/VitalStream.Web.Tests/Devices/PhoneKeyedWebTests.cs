@@ -62,6 +62,29 @@ public sealed class PhoneKeyedWebTests
         Assert.Null(user.SupersededAt);
     }
 
+    [PostgresTheory]
+    [InlineData("DELETE", "/account/devices/{device}")]
+    [InlineData("POST", "/account/devices/{device}/discard")]
+    [InlineData("POST", "/account/devices/{device}/pending-deletes/confirm")]
+    [InlineData("POST", "/account/context/enable")]
+    [InlineData("POST", "/account/context/disable")]
+    [InlineData("POST", "/account/context/delete")]
+    [InlineData("POST", "/account/export")]
+    [InlineData("POST", "/account/webhooks/{hook}/rotate")]
+    [InlineData("POST", "/account/webhooks/{hook}/resume")]
+    public async Task WhatNeedsServerKeys_SaysPhoneKeys_EvenWithAFreshPasskey(string method, string route)
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
+        var path = route.Replace("{device}", moved.Phone.DeviceId.ToString(), StringComparison.Ordinal)
+            .Replace("{hook}", moved.HookId.ToString(), StringComparison.Ordinal);
+
+        await AssertPhoneKeysAsync(method == "DELETE"
+            ? await browser.DeleteAsync(path)
+            : await browser.PostAsync(path, new { since = host.Clock.GetUtcNow() }));
+    }
+
     private static async Task AssertPhoneKeysAsync(HttpResponseMessage response)
     {
         using (response)
