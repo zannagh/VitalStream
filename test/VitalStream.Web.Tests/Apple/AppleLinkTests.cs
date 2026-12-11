@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
@@ -60,11 +62,25 @@ public sealed class AppleLinkTests
     }
 
     [PostgresFact]
+    public async Task Link_OfAPhoneKeyedAccount_SaysPhoneKeys_EvenWithAFreshPasskey()
+    {
+        await using var apple = AppleHost.Start();
+        var moved = await Devices.CredentialGrantFlows.MovedWithClientsAsync(apple.Host);
+        using var browser = await IdentityFlows.SignedInAsync(apple.Host, moved.UserId);
+        await AppleHost.UseAntiforgeryAsync(browser);
+
+        using var response = await browser.PostAsync(LinkStart);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("phone_keys", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+    }
+
+    [PostgresFact]
     public async Task LinkWithoutStepUp_IsRefused()
     {
         await using var apple = AppleHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
-        using var browser = await IdentityFlows.SignedInAsync(apple.Host, userId);
+        using var browser = await IdentityFlows.SignedInAsync(apple.Host, userId, SignInMethod.Apple);
         await AppleHost.UseAntiforgeryAsync(browser);
 
         using var response = await browser.PostAsync(LinkStart);

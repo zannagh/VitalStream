@@ -359,8 +359,8 @@ and management keys still refuse the move (`HasClients`; the decision above).
 **New readers and webhooks after the move** (PR 12a). On a phone-keyed account the web makes them without keys and the
 phone approves them like any paused key:
 
-- `POST /account/credentials` and `POST /account/webhooks` sit behind the owner's step-up (`OwnerStepUpFilter`): the
-  passphrase typed within 10 minutes, or, on a phone-keyed account, a passkey sign-in at most 10 minutes old.
+- `POST /account/credentials` and `POST /account/webhooks` sit behind the owner's step-up (`OwnerStepUpFilter`): a
+  passkey sign-in at most 10 minutes old.
 - `PhoneCredentialIssuer` (readers) and `WebhookIssuer` with `PhoneApprovalKeySource` (webhooks) make the credential with
   its secret and verifier but no wraps, under the account lock and only while the account is still phone-keyed. It
   starts paused with the reason `New` (`pausedFor: new`), a webhook in the state `Paused`. The answer carries

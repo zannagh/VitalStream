@@ -18,16 +18,17 @@ public sealed class WebhooksPageTests
     private const string Path = "/webhooks";
 
     [PostgresFact]
-    public async Task Create_NeedsARecentPassphrase_AndShowsTheSecretOnce()
+    public async Task Create_NeedsAFreshPasskeySignIn_AndShowsTheSecretOnce()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, passphrase) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, passphrase) = await CredentialFlows.UnlockedAccountAsync(host);
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         var refused = await CreateAsync(browser, ["sleep"]);
-        Assert.Contains("within the last 10 minutes", refused.Text, StringComparison.Ordinal);
+        Assert.Contains("from the last 10 minutes", refused.Text, StringComparison.Ordinal);
         Assert.Empty((await WebhookFlows.ListedAsync(browser)).EnumerateArray());
 
-        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=webhooks");
+        browser = await IdentityFlows.SignedInAsync(host, userId);
+        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
         var made = await CreateAsync(browser, ["sleep", "vitals"]);
 
         var secret = PageForms.Secret(made.Html);

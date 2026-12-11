@@ -9,10 +9,13 @@ public sealed record PageOutcome(int Status, object? Value)
     public bool Succeeded => Status is >= 200 and < 300;
 
     /// <summary>
-    /// True only when the step-up check itself refused, so that entering the passphrase helps. A 403 from the handler
+    /// True only when the step-up check itself refused, so that a fresh passkey sign-in helps. A 403 from the handler
     /// means something else.
     /// </summary>
     public bool StepUpRequired { get; init; }
+
+    /// <summary>True when the account's keys are on its phone, so this is done there (<c>409 phone_keys</c>).</summary>
+    public bool PhoneKeys { get; init; }
 
     public static PageOutcome From(IResult result) => new(
         (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK,

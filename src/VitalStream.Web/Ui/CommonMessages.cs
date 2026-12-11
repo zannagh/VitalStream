@@ -12,6 +12,8 @@ public static class CommonMessages
 
     public const string FreshSignIn = "This needs a sign-in from the last 10 minutes. Sign out under Sessions, then sign in again.";
 
+    public const string PhoneKeys = "Your keys are on your phone, so this is done in the app on your iPhone.";
+
     public static string For(int status) => status switch
     {
         StatusCodes.Status429TooManyRequests => "Too many attempts. Wait a few minutes, then try again.",

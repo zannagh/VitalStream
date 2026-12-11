@@ -28,8 +28,8 @@ This page is the guide; the [README](../README.md) is the reference, and the gen
 2. Sign in, unlock your data, and open **API access** in the menu.
 3. Enter a name, paste the **public** key, choose the data groups (none is preselected) and an expiry (90 days by default,
    at most 365).
-4. Confirm with your passphrase when asked. It must have been typed within the last 10 minutes: the server locks the keys of
-   the chosen groups to your public key from your unlocked session.
+4. This needs a passkey sign-in at most 10 minutes old: sign in again if asked. The server locks the keys of the chosen
+   groups to your public key from your unlocked session.
 5. **Copy the credential now.** It looks like `vs_<32 hex>_<43 characters>` and is shown once. If you lose it, use
    **Replace with a new secret** on the list: it makes a new credential for the same groups and the public key you paste,
    and then revokes the old one. If revoking fails, the page says so and you revoke it from the list.

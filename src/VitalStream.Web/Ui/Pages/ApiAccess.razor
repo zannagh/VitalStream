@@ -9,7 +9,6 @@
 @inject CredentialIssuer Issuer
 @inject PhoneCredentialIssuer PhoneIssuer
 @inject CredentialRevocation Revocation
-@inject KeyVault Vault
 @inject CredentialIntegrity Integrity
 @inject CredentialGuard Guard
 @inject FormNonces Nonces
@@ -27,7 +26,7 @@
     read the data groups you choose, and it stops working on its expiry date.
 </p>
 <Alert Text="@error" />
-<StepUpPrompt Needed="stepUpNeeded" Next="api-access" />
+<StepUpPrompt Needed="stepUpNeeded" />
 <Alert Text="@DoneText" Success="true" />
 
 @if (created is not null)
@@ -59,7 +58,7 @@
         </form>
         <p class="meta">
             If the secret leaked, the data groups it could read also get new keys, so data stored from now on stays out of
-            its reach. That needs your passphrase typed within the last 10 minutes.
+            its reach. That needs a passkey sign-in at most 10 minutes old.
         </p>
     </section>
 }
@@ -82,7 +81,7 @@
             {
                 <label class="check"><input type="checkbox" name="@restricted.Field" value="yes" /> I confirm that this credential may read my @restricted.Noun.</label>
             }
-            <p class="meta">This needs your passphrase typed within the last 10 minutes.</p>
+            <p class="meta">This needs a passkey sign-in at most 10 minutes old.</p>
             <div class="choices">
                 <button type="submit" class="primary">Create the replacement</button>
                 <a class="button" href="/api-access">Cancel</a>
@@ -111,7 +110,7 @@
             <label class="check"><input type="checkbox" name="@restricted.Field" value="yes" /> I confirm that a credential that reads the @restricted.Group group may read my @restricted.Noun.</label>
         }
         <LifetimeChoice Days="@(Days ?? CredentialPolicy.DefaultLifetimeDays)" Options="Lifetimes" />
-        <p class="meta">Creating one needs your passphrase typed within the last 10 minutes. It can only read, never write.</p>
+        <p class="meta">Creating one needs a passkey sign-in at most 10 minutes old. It can only read, never write.</p>
         <button type="submit" class="primary">Create the credential</button>
     </form>
 </details>
@@ -264,7 +263,7 @@
 
         replacing = null;
         var revoked = await Actions.PostAsync(Http, () => CredentialEndpoints.RevokeAsync(
-            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Vault, Revocation, PhoneKeyed, Clock, Http.RequestAborted));
+            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Revocation, PhoneKeyed, Clock, Http.RequestAborted));
         error = revoked.Succeeded ? null : "The new credential was made, but the old one could not be revoked. Revoke it from the list.";
         await LoadAsync();
     }
@@ -288,7 +287,7 @@
         }
 
         phoneKeyedAccount = await PhoneKeyed.IsAsync();
-        var outcome = await Actions.OwnerStepUpAsync(
+        var outcome = await Actions.StepUpAsync(
             Http,
             () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
@@ -312,7 +311,7 @@
     {
         var leaked = Reason == RevokeRequest.Leaked;
         Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(
-            RevokeTarget, new RevokeRequest(Reason), Viewer, Vault, Revocation, PhoneKeyed, Clock, Http.RequestAborted);
+            RevokeTarget, new RevokeRequest(Reason), Viewer, Revocation, PhoneKeyed, Clock, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {

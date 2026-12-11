@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.Sessions;
@@ -11,16 +12,16 @@ using VitalStream.Web.Limits;
 namespace VitalStream.Web.Identity;
 
 /// <summary>
-/// Full rotation (<c>POST /account/keys/rotate</c>, the passphrase may have leaked: needs the passphrase within 10
-/// minutes) and recovery (<c>POST /account/recover</c>, the passphrase is lost: needs the recovery code and a passkey
-/// sign-in within 10 minutes). Both answer with a new recovery code, shown once, and save nothing until
+/// Full rotation (<c>POST /account/keys/rotate</c>, the passphrase may have leaked: needs the owner's step-up) and
+/// recovery (<c>POST /account/recover</c>, the passphrase is lost: needs the recovery code and a passkey sign-in within
+/// 10 minutes). Both answer with a new recovery code, shown once, and save nothing until
 /// <c>POST /account/keys/confirm</c> receives its last group. Every answer is <c>no-store</c>.
 /// </summary>
 public static class KeyRotationEndpoints
 {
     public static void MapKeyRotation(this RouteGroupBuilder account)
     {
-        account.MapPost("/keys/rotate", RotateAsync).RequireRecentPassphrase();
+        account.MapPost("/keys/rotate", RotateAsync).RequireOwnerStepUp();
         account.MapPost("/recover", RecoverAsync);
         account.MapPost("/keys/confirm", ConfirmAsync);
     }
@@ -31,9 +32,15 @@ public static class KeyRotationEndpoints
         RequestUser user,
         KeyRotations rotations,
         KdfQueue queue,
+        PhoneKeyedAccount phoneKeyed,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
+        if (await phoneKeyed.IsAsync(cancellationToken))
+        {
+            return PhoneKeysRefusal.Result();
+        }
+
         if (!PassphrasePolicy.IsWellFormed(body.Passphrase))
         {
             return Results.BadRequest();

@@ -192,7 +192,7 @@ redirect starts at the root.
 | `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type picker shows the unit each type's newest sample is stored in, when it carries a number with one: the phone's upload unit, which is not always the [write catalogue's](test/vectors/upload-units.json). The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large. With JavaScript the chart is [interactive](docs/data-chart.md): drag to select a range or to scale an axis, covering every sample of the range |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
 | `/context` | Location and device events of one day (in the browser's time zone, which a script names in the cookie `__Host-vs_zone`, over plain HTTP `vs_zone`; else UTC) as a list and, with JavaScript, the locations on a map. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Needs an unlocked session; the day is sent as a form |
-| `/security` | Passphrase change |
+| `/security` | Links to the security pages |
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
 | `/security/recover` | Recovery with the recovery code |
 | `/security/reset` | Asking for the delayed reset |
@@ -322,7 +322,7 @@ nonce. It answers with a redirect to `/?apple=signedin`, `linked`, `notlinked`, 
 | --- | --- |
 | `POST /auth/apple/start` | Starts a sign-in with Apple; returns the URL to send the browser to |
 | `GET /auth/antiforgery` | An antiforgery token, for the header it names (`X-CSRF-TOKEN`) |
-| `POST /auth/apple/link/start` | Starts linking Apple to the signed-in account; needs the antiforgery header and a passphrase typed within 10 minutes |
+| `POST /auth/apple/link/start` | Starts linking Apple to the signed-in account; needs the antiforgery header and a passkey sign-in at most 10 minutes old |
 | `POST /auth/apple/callback` | Where Apple posts the authorization (not for pages) |
 | `GET /auth/apple` | Whether the account has an Apple account linked, and its address |
 | `POST /auth/apple/app/nonce`, `POST /auth/apple/app` | The iOS app's sign-in: a nonce to set on its Apple request, then the identity token with the nonce's handle |
@@ -437,15 +437,9 @@ with KDF parameters out of range, or a lock or sign-out while the unlock ran).
 
 ## Key changes
 
-These need an unlocked session whose passphrase was typed within the last 10 minutes (403 otherwise; typing it again
-is another unlock). A sign-in alone is not enough.
+These need an unlocked session and a passkey sign-in at most 10 minutes old (403 otherwise). There is no passphrase
+change any more; if the passphrase may have leaked, rotate all keys (see below).
 
-* **Passphrase change**, `POST /account/passphrase` with the new passphrase (zxcvbn score 4, or the phrase from
-  `GET /account/passphrase/offer` with its token): the root key is wrapped again under the new passphrase, and the old
-  passphrase wrap is removed in the same transaction. No other key changes and the recovery code stays valid. The
-  account's other sessions are locked and must unlock with the new passphrase. **Backups:** a database backup taken
-  before the change still holds the old passphrase wrap, and with the pepper the old passphrase still opens that
-  backup's keys. If the passphrase may have leaked, rotate all keys instead (see below).
 * **Group rotation**, `POST /account/groups/{group}/rotate`: the group gets a new key epoch, and a new key manifest lists
   it. New data is sealed to the new key. Older keys of the group stay, sealed under the root key, so data sealed to them
   stays readable; whoever already holds an old key keeps what it could read, but not what comes later. The account's
@@ -486,8 +480,7 @@ stop and ask their owner before uploading again. Nothing of the old samples or u
 upload the same sample UUIDs and batch ids again; they are new data.
 
 **Account deletion.** `POST /account/deletion` with `{"confirm":"delete"}` asks for the whole account to be deleted
-after **7 days**. It needs the passphrase typed within the last 10 minutes or, for an owner who lost both passphrase
-and recovery code, a passkey sign-in at most 10 minutes old (as for a reset), and answers 202 with the due time; asking
+after **7 days**. It needs a sign-in from the last 10 minutes (as for a reset), and answers 202 with the due time; asking
 again returns the same time. Until then the account works as before, and any unlocked session (`DELETE
 /account/deletion`) or enrolled phone (`DELETE /sync/v1/deletion`) can cancel it; a session that only signed in cannot,
 so someone holding just a passkey cannot keep the owner's deletion from happening. An account without keys, which
@@ -535,7 +528,7 @@ whether the anchor is marked lost. A due deletion is retried every minute; one a
 exception type and does not hold up the others. Tombstones are never removed; they hold no personal data beyond the
 time.
 
-**Export.** `POST /account/export` (passphrase typed within the last 10 minutes; the page is `/security/export`)
+**Export.** `POST /account/export` (a passkey sign-in at most 10 minutes old; the page is `/security/export`)
 streams a ZIP of the account's data as stored. **The server decrypts nothing for it**: every payload, data key, group
 key and the identity key are exactly as sealed, and the root key comes only as its recovery wrap, so the recovery code
 alone opens everything, offline, without the instance pepper or the server. The passphrase wrap (useless without the
@@ -565,7 +558,7 @@ key before they change anything, so keys read before a change can never be store
 ## Devices
 
 **Pairing.** A phone enrolls only with a pairing code: 128 random bits, single-use, valid for 10 minutes, stored as a
-keyed hash (see Token hashes). `POST /account/devices/pairing` hands one out to a session whose passphrase was typed within the last 10 minutes,
+keyed hash (see Token hashes). `POST /account/devices/pairing` hands one out to a session with a passkey sign-in at most 10 minutes old,
 with the server URL and the fingerprints (SHA-256, lowercase hex) of the account's identity key and the instance's
 queue-signing key, which the phone pins; the web page shows this JSON as a QR code. A phone without a QR code signs in
 with a passkey, unlocks on the same `POST /account/unlock` as the web (same queue, limits and lockout), and asks for a
@@ -763,7 +756,7 @@ authenticates at all, since what the file knew of revocations is gone.
 **Full rotation and recovery** give the account a new root key and **stop every credential**. The same transaction drops
 every group wrap; the row stays as a stopped credential (refused, `stale: true` in the list), and one `CredentialStopped`
 notice names each. The owner makes a replacement from the API access page: **Create a replacement** takes the groups from
-the integrity-checked row, asks for the client's public key, needs the passphrase typed within 10 minutes and the owner's
+the integrity-checked row, asks for the client's public key, needs a passkey sign-in at most 10 minutes old and the owner's
 confirmation, and makes a new credential and revokes the stopped one.
 
 **API** (`/api/v1`, bearer only, paths matched ignoring case). Like the sync API it skips the Origin check and the

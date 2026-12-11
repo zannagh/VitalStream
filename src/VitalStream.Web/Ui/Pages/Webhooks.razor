@@ -25,7 +25,7 @@
     server's private key opens them, and VitalStream never has it. <a href="/webhooks/keys">Let a script or agent set them up</a>
 </p>
 <Alert Text="@error" />
-<StepUpPrompt Needed="stepUpNeeded" Next="webhooks" />
+<StepUpPrompt Needed="stepUpNeeded" />
 <Alert Text="@DoneText" Success="true" />
 
 @if (created is not null)
@@ -58,7 +58,7 @@
         </form>
         <p class="meta">
             If the receiver's private key leaked, all your data groups also get new keys, so data stored from now on stays out of its reach. That
-            needs your passphrase typed within the last 10 minutes.
+            needs a passkey sign-in at most 10 minutes old.
         </p>
     </section>
 }
@@ -77,7 +77,7 @@
             <input type="hidden" name="Webhook" value="@rotating.Id" />
             <label for="rotate-public-key">New public key of the receiver. Leave empty to keep the current one.</label>
             <input id="rotate-public-key" name="PublicKey" maxlength="64" autocomplete="off" spellcheck="false" />
-            <p class="meta">This needs your passphrase typed within the last 10 minutes.</p>
+            <p class="meta">This needs a passkey sign-in at most 10 minutes old.</p>
             <div class="choices">
                 <button type="submit" class="primary">Make a new secret</button>
                 <a class="button" href="/webhooks">Cancel</a>
@@ -140,7 +140,7 @@
                 <option value="@days" selected="@(days == Days)">After @days days</option>
             }
         </select>
-        <p class="meta">Making one needs your passphrase typed within the last 10 minutes. Only public addresses work.</p>
+        <p class="meta">Making one needs a passkey sign-in at most 10 minutes old. Only public addresses work.</p>
         <button type="submit" class="primary">Create the webhook</button>
     </form>
 </details>

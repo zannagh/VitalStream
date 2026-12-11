@@ -10,21 +10,17 @@ using VitalStream.Core.Tests;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
 using static VitalStream.Web.Tests.Accounts.UnlockTests;
 
 namespace VitalStream.Web.Tests.Accounts;
 
 /// <summary>
-/// Runs passphrase changes (refused and done), an offer and a group rotation with all log levels on. No passphrase,
-/// offer token, and no byte of the root, identity or group keys (the new group key included) reaches a log line, a
-/// span or a response.
+/// Runs an offer and a group rotation with all log levels on. No passphrase, offer token, and no byte of the root,
+/// identity or group keys (the new group key included) reaches a log line, a span or a response.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class KeyLifecycleCanaryTests
 {
-    private const string Marker = "vscanary7q9xz";
-
     [PostgresFact]
     public async Task KeyChanges_LeaveNoPassphraseOrKeyInLogsSpansOrResponses()
     {
@@ -37,11 +33,6 @@ public sealed class KeyLifecycleCanaryTests
         await UnlockAsync(browser, Passphrase);
         var offerText = await (await browser.GetAsync("/account/passphrase/offer")).Content.ReadAsStringAsync();
         var offer = JsonSerializer.Deserialize<JsonElement>(offerText);
-        foreach (var passphrase in new[] { Marker, Marker + " Lantern 9 orbit ##q", NewPassphrase })
-        {
-            responses.Append(await (await ChangeAsync(browser, passphrase)).Content.ReadAsStringAsync());
-        }
-
         responses.Append(await (await browser.PostAsync("/account/groups/vitals/rotate")).Content.ReadAsStringAsync());
         responses.Append(await (await browser.GetAsync("/account/notices")).Content.ReadAsStringAsync());
         var keyBytes = Export(host, userId);
@@ -49,7 +40,7 @@ public sealed class KeyLifecycleCanaryTests
 
         string[] secrets =
         [
-            Marker, "Lantern-orbit", "kettle ##swerve", offer.GetProperty("offeredPassphrase").GetString()!,
+            Passphrase, offer.GetProperty("offeredPassphrase").GetString()!,
             offer.GetProperty("offerToken").GetString()!,
             .. keyBytes.SelectMany(b => new[] { Convert.ToHexString(b), Convert.ToBase64String(b) }),
         ];
@@ -60,7 +51,7 @@ public sealed class KeyLifecycleCanaryTests
             Assert.DoesNotContain(secret, responses.ToString(), StringComparison.OrdinalIgnoreCase);
         }
 
-        Assert.Contains("/account/passphrase", host.Logs.Text, StringComparison.Ordinal);
+        Assert.Contains("/account/passphrase/offer", host.Logs.Text, StringComparison.Ordinal);
         Assert.Contains("/account/groups/{group}/rotate", host.Spans.Text, StringComparison.Ordinal);
     }
 

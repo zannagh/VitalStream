@@ -9,16 +9,15 @@ namespace VitalStream.Web.Identity;
 
 /// <summary>
 /// The owner's switch for context data (location points and device events), and deleting what is stored. All three need
-/// the passphrase typed within the last 10 minutes (<see cref="UnlockEndpoints.RequireRecentPassphrase"/>). Refusals are
-/// bare statuses.
+/// the owner's step-up (<see cref="OwnerStepUpFilter"/>). Refusals are bare statuses.
 /// </summary>
 public static class ContextEndpoints
 {
     public static void MapContextData(this RouteGroupBuilder account)
     {
-        account.MapPost("/context/enable", EnableAsync).RequireRecentPassphrase();
-        account.MapPost("/context/disable", DisableAsync).RequireRecentPassphrase();
-        account.MapPost("/context/delete", DeleteAsync).RequireRecentPassphrase();
+        account.MapPost("/context/enable", EnableAsync).RequireServerKeysAndStepUp();
+        account.MapPost("/context/disable", DisableAsync).RequireServerKeysAndStepUp();
+        account.MapPost("/context/delete", DeleteAsync).RequireServerKeysAndStepUp();
     }
 
     internal static Task<IResult> EnableAsync(RequestUser user, KeyManifestUpdates manifests, CancellationToken cancellationToken) =>

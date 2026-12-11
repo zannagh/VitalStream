@@ -4,6 +4,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
@@ -16,18 +17,18 @@ using VitalStream.Web.Identity;
 namespace VitalStream.Web.Devices;
 
 /// <summary>
-/// Pairing and unpairing from a session. Both need the passphrase typed within the step-up window. Pairing goes through
-/// the one unlock endpoint whichever way it is done: the web page shows the code as a QR code, and a phone signs in,
-/// unlocks with the passphrase on that same endpoint (same queue, limits and lockout) and asks for a code with
-/// <see cref="PairingRequest.EndSession"/>. There is no other place that checks a passphrase for pairing.
+/// Pairing and unpairing from a session. Both need the owner's step-up (<see cref="OwnerStepUpFilter"/>). A pairing
+/// code is for an account with server-held keys only: the web page shows it as a QR code, or a phone asks for one with
+/// <see cref="PairingRequest.EndSession"/>. An account whose phone holds the keys pairs by its setup or recovery QR
+/// (409 <c>phone_keys</c> here).
 /// </summary>
 public static class DeviceEndpoints
 {
     public static void MapDevices(this RouteGroupBuilder account)
     {
-        account.MapPost("/devices/pairing", PairAsync).RequireRecentPassphrase();
+        account.MapPost("/devices/pairing", PairAsync).RequireOwnerStepUp();
         account.MapGet("/devices", ListAsync);
-        account.MapDelete("/devices/{id:guid}", UnpairAsync).RequireRecentPassphrase();
+        account.MapDelete("/devices/{id:guid}", UnpairAsync).RequireServerKeysAndStepUp();
     }
 
     /// <summary>The answer to an unpairing: 204 also for a repeat, 409 for the last device while a reset or deletion is pending.</summary>
@@ -47,10 +48,16 @@ public static class DeviceEndpoints
         SessionStore sessions,
         PendingRotations rotations,
         KeyVault vault,
+        PhoneKeyedAccount phoneKeyed,
         IOptions<HostingOptions> hosting,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
+        if (await phoneKeyed.IsAsync(cancellationToken))
+        {
+            return PhoneKeysRefusal.Result();
+        }
+
         var userId = user.UserId!.Value;
         if (!WebOrigin.TryNormalize(hosting.Value.PublicOrigin, out var serverUrl))
         {

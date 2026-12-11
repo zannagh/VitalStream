@@ -9,16 +9,15 @@ using VitalStream.Core.Data;
 namespace VitalStream.Web.Identity;
 
 /// <summary>
-/// Changes to an unlocked account's keys. Both need the passphrase typed within the last 10 minutes
-/// (<see cref="UnlockEndpoints.RequireRecentPassphrase"/>): a sign-in alone is not enough. Refusals are bare statuses.
+/// A passphrase to offer for a full rotation or a recovery, and a new key for one data group of an unlocked account. The
+/// group rotation needs the owner's step-up (<see cref="OwnerStepUpFilter"/>). Refusals are bare statuses.
 /// </summary>
 public static class KeyLifecycleEndpoints
 {
     public static void MapKeyLifecycle(this RouteGroupBuilder account)
     {
         account.MapGet("/passphrase/offer", Offer);
-        account.MapPost("/passphrase", ChangeAsync).RequireRecentPassphrase();
-        account.MapPost("/groups/{group}/rotate", RotateGroupAsync).RequireRecentPassphrase();
+        account.MapPost("/groups/{group}/rotate", RotateGroupAsync).RequireOwnerStepUp();
     }
 
     internal static IResult Offer(HttpContext http, RequestUser user, PassphraseOffers offers)
@@ -31,31 +30,6 @@ public static class KeyLifecycleEndpoints
 
         var (passphrase, token) = offers.Offer(userId);
         return Results.Ok(new PassphraseOfferView(passphrase, token));
-    }
-
-    internal static async Task<IResult> ChangeAsync(
-        HttpContext http,
-        PassphraseChangeRequest body,
-        RequestUser user,
-        PassphraseChange change,
-        KdfQueue queue,
-        CancellationToken cancellationToken)
-    {
-        http.Response.Headers.CacheControl = "no-store";
-        if (!PassphrasePolicy.IsWellFormed(body.Passphrase))
-        {
-            return Results.BadRequest();
-        }
-
-        var outcome = await change.ChangeAsync(user.UserId!.Value, user.SessionId!.Value, body.Passphrase, body.OfferToken, cancellationToken);
-        return outcome switch
-        {
-            PassphraseChangeOutcome.Changed => Results.NoContent(),
-            PassphraseChangeOutcome.TooWeak => Results.UnprocessableEntity(),
-            PassphraseChangeOutcome.AccountBusy => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
-            PassphraseChangeOutcome.TimedOut => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
-            _ => Results.Conflict(),
-        };
     }
 
     internal static async Task<IResult> RotateGroupAsync(

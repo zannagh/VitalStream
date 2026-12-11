@@ -33,16 +33,15 @@ public static class DeletionEndpoints
         DeletionRequest body,
         RequestUser user,
         AccountDeletion deletion,
-        KeyVault vault,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId || user.SessionId is not { } sessionId || user.SignedInAt is not { } signedInAt)
+        if (user.UserId is not { } userId || user.SessionId is null || user.SignedInAt is not { } signedInAt)
         {
             return Results.Unauthorized();
         }
 
-        if (!vault.HasRecentPassphrase(sessionId, userId) && time.GetUtcNow() - signedInAt >= RecentSignIn.Window)
+        if (time.GetUtcNow() - signedInAt >= RecentSignIn.Window)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

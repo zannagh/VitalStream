@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
+using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Tests.Identity;
@@ -95,24 +96,21 @@ public sealed class KeyVaultTests
     }
 
     [Fact]
-    public async Task StepUpFilter_RefusesWithoutARecentPassphrase()
+    public async Task StepUpFilter_NeedsAPasskeySignInAtMostTenMinutesOld()
     {
-        using var vault = new KeyVault(clock);
         var (session, userId) = (Guid.NewGuid(), Guid.NewGuid());
         var user = new RequestUser();
-        await using var services = new ServiceCollection().AddSingleton(vault).AddSingleton(user).BuildServiceProvider();
-        var http = new DefaultHttpContext { RequestServices = services };
-        var filter = new RecentPassphraseFilter();
-        var context = EndpointFilterInvocationContext.Create(http);
+        var apple = new RequestUser();
+        apple.SignIn(userId, session, clock.GetUtcNow(), SignInMethod.Apple);
+        var filter = new OwnerStepUpFilter();
         EndpointFilterDelegate next = _ => ValueTask.FromResult<object?>("allowed");
 
-        Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
-        user.SignIn(userId, session, clock.GetUtcNow());
-        Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
-        Assert.True(vault.Store(session, userId, Unlocked(userId), vault.BeginUnlock()));
-        Assert.Equal("allowed", await filter.InvokeAsync(context, next));
-        clock.Advance(KeyVault.StepUpWindow);
-        Assert.IsNotType<string>(await filter.InvokeAsync(context, next));
+        Assert.IsNotType<string>(await filter.InvokeAsync(Context(user), next));
+        Assert.IsNotType<string>(await filter.InvokeAsync(Context(apple), next));
+        user.SignIn(userId, session, clock.GetUtcNow(), SignInMethod.Passkey);
+        Assert.Equal("allowed", await filter.InvokeAsync(Context(user), next));
+        clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        Assert.IsNotType<string>(await filter.InvokeAsync(Context(user), next));
     }
 
     [Fact]
@@ -205,5 +203,11 @@ public sealed class KeyVaultTests
     {
         var (rootKey, user, groups) = SyntheticKeys.Create(userId);
         return UnlockedKeys.Open(rootKey, user, groups, SyntheticKeys.Anchors());
+    }
+
+    private EndpointFilterInvocationContext Context(RequestUser user)
+    {
+        var services = new ServiceCollection().AddSingleton(user).AddSingleton<TimeProvider>(clock).BuildServiceProvider();
+        return EndpointFilterInvocationContext.Create(new DefaultHttpContext { RequestServices = services });
     }
 }

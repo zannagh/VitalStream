@@ -17,10 +17,11 @@ public sealed class ManagementKeysPageTests
     public async Task AKey_IsMadeShownOnceAndRevoked()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, passphrase) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, passphrase) = await CredentialFlows.UnlockedAccountAsync(host);
         host.Clock.Advance(TimeSpan.FromMinutes(11));
-        Assert.Contains("within the last 10 minutes", (await CreateAsync(browser, "sleep")).Text, StringComparison.Ordinal);
-        await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=webhook-keys");
+        Assert.Contains("from the last 10 minutes", (await CreateAsync(browser, "sleep")).Text, StringComparison.Ordinal);
+        browser = await IdentityFlows.SignedInAsync(host, userId);
+        await Accounts.UnlockTests.UnlockAsync(browser, passphrase);
 
         Assert.Contains("Confirm that its webhooks may send", (await CreateAsync(browser, "symptoms")).Text, StringComparison.Ordinal);
         var made = await CreateAsync(browser, "sleep");
