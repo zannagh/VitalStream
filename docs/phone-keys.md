@@ -1102,8 +1102,6 @@ A third implementation writes both files. Each refused manifest names its reason
   `test/vectors/tools/hpke.py`, written from RFC 9180 and checked against the device seal in `vs1/wraps.json`.
 - `vs1/move-qr.json`: `uv run --no-project --with cryptography python test/vectors/tools/move_qr.py`. The server writes
   the first accepted payload byte for byte; the phone reads every accepted one and refuses every refused one.
-- `vs1/move-samples.json`: `uv run --no-project --with cryptography python test/vectors/tools/move_samples.py`. The test
-  read's answer, built from `data-key.json` and `sample-payload.json`; the server writes these fields, the phone opens it.
 - `vs1/recovery-verifier.json`: `uv run --no-project --with cryptography python test/vectors/tools/recovery_verifier.py`
 - `vs1/phone-pin.json`: `uv run --no-project --with cryptography python test/vectors/tools/phone_pin.py`. The pin as
   bytes, the same in the phone's slot file and in the server's store; each refused encoding names its reason.

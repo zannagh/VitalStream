@@ -80,12 +80,6 @@ every accepted one and refuse every refused one.
 The QR the web page shows to make a new iPhone the account's recovery device, written by
 `test/vectors/tools/recovery_qr.py`. The shape of the setup QR with type `vs-recovery`; checked the same way.
 
-## Move test read (`vs1/move-samples.json`)
-
-The answer of the test read at the move, written by `test/vectors/tools/move_samples.py` from `data-key.json` and
-`sample-payload.json`. The C# test builds it from those two files and compares the JSON; Swift decodes it and opens the
-record with the group key.
-
 ## Recovery verifier (`vs1/recovery-verifier.json`)
 
 What the server keeps instead of the recovery code, written by `test/vectors/tools/recovery_verifier.py`. C# and Swift

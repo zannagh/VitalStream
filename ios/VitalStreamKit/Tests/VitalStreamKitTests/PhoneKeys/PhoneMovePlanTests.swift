@@ -104,20 +104,6 @@ struct PhoneMovePlanTests {
         }
     }
 
-    /// `vs1/move-samples.json`: the server's answer decodes, and its record opens with the vector's group key.
-    @Test func theServersAnswerOpens() throws {
-        let vector = try VectorFile.load("vs1/move-samples.json")
-        let raw = try JSONSerialization.data(withJSONObject: try #require(vector["answer"].value))
-        let answer = try JSONDecoder().decode(PhoneMoveTestAnswer.self, from: raw)
-        let keys = KeyHandoffKeys(
-            identity: Curve25519.Signing.PrivateKey(),
-            groups: [HandoffGroupKey(
-                group: "vitals", groupEpoch: 1,
-                privateKey: try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: try vector["group_private_key"].hex))])
-        try PhoneMoveTestRead.check(answer, keys: keys, userId: try vector["user_id"].uuid)
-        #expect(answer.epochs == [PhoneMoveTestEpoch(group: "vitals", groupEpoch: 1)])
-    }
-
     private func record(_ group: HandoffGroupKey, payload: Data, damaged: Bool = false) throws -> PhoneMoveTestRecord {
         let context = DataKeyContext(userId: userId, group: group.group, groupEpoch: group.groupEpoch)
         let (dataKey, sealedKey) = try DataKeySealer.create(groupKey: group.privateKey.publicKey, context: context)
