@@ -42,7 +42,7 @@ jobs:
   chart:
     name: Lint and render
     # RUNS_ON as in main.yml: no entry, or a pull request whose head is not in this repository, means ubuntu-latest.
-    runs-on: ${{ ((github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.RUNS_ON || '{}').chart) || 'ubuntu-latest' }}
+    runs-on: ${{ ((contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.RUNS_ON || '{}').chart) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
