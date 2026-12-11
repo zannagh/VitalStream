@@ -42,6 +42,10 @@ public sealed class PhoneSetupCompleteTests
             Assert.Equal(1, await context.PhoneManifests.CountAsync());
             Assert.Equal(chain.Groups.Count + 1, await context.PhoneKeySeals.CountAsync(s => !s.IsRecovery));
             Assert.Equal(1, await context.PhoneKeySeals.CountAsync(s => s.IsRecovery && s.Verifier != null));
+            var groups = await context.GroupKeys.AsNoTracking().ToListAsync();
+            Assert.Equal(chain.Groups.Count, groups.Count);
+            Assert.All(groups, g => Assert.Empty(g.WrappedPrivateKey));
+            Assert.All(chain.Groups, listed => Assert.Contains(groups, g => g.PublicKey.AsSpan().SequenceEqual(listed.PublicKey) && g.GroupEpoch == 1));
         }
 
         Assert.False(host.Factory.Services.GetRequiredService<DeviceGrants>().IsSetupPhone(phone.DeviceId, userId));
@@ -98,7 +102,7 @@ public sealed class PhoneSetupCompleteTests
     }
 
     [PostgresFact]
-    public async Task ResetOfAPairedAccount_SendsItBackToAwaitingItsPhone()
+    public async Task ResetOfAPairedAccount_SendsItBackToAwaitingItsPhone_AndANewPhoneCanEnrol()
     {
         await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
@@ -111,6 +115,13 @@ public sealed class PhoneSetupCompleteTests
         await PhoneSetupResetTests.RunResetsAsync(host);
 
         Assert.Equal(AccountState.AwaitingPhone, (await PhoneSetupAccountTests.UserAsync(host, userId)).AccountState);
+
+        // The phone the reset left behind goes with the next setup QR, and another one enrols.
+        using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
+        using var next = SyntheticPhone.Unenrolled(host);
+        using var enrolled = await next.EnrolForSetupAsync(await PhoneSetupFlows.CodeAsync(signedIn));
+        Assert.Equal(HttpStatusCode.OK, enrolled.StatusCode);
+        Assert.NotNull((await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId)).RevokedAt);
     }
 
     private static async Task<JsonElement> StateAsync(Browser browser)

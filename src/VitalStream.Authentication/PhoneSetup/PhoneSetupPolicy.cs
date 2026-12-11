@@ -11,4 +11,7 @@ public static class PhoneSetupPolicy
 
     /// <summary>How long a setup code may be used; a new one replaces any older unused one.</summary>
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(15);
+
+    /// <summary>How long an enrolled phone may take to finish setup before a new setup QR unpairs it.</summary>
+    public static readonly TimeSpan StalePhoneAfter = TimeSpan.FromHours(1);
 }

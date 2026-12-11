@@ -15,12 +15,16 @@ namespace VitalStream.Authentication.PhoneSetup;
 /// </summary>
 public static class PhoneSetupAccount
 {
-    public static bool Waits(User user, ManifestAnchors anchors)
+    public static bool Waits(User user, ManifestAnchors anchors) =>
+        InSetup(user, anchors) && user.AccountState == AccountState.AwaitingPhone;
+
+    /// <summary>The same, in either state before ready: awaiting its phone, or with one enrolled that has not finished.</summary>
+    public static bool InSetup(User user, ManifestAnchors anchors)
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(anchors);
         var keyless = user.Manifest is null && user.IdentityPublicKey is null && user.WrappedIdentityKey is null && user.PhonePin is null;
-        return keyless && user.KeyAuthority == KeyAuthority.Phone && user.AccountState == AccountState.AwaitingPhone
+        return keyless && user.KeyAuthority == KeyAuthority.Phone && user.AccountState != AccountState.Ready
             && anchors.HoldsPhoneOptInWithoutManifest(user.Id);
     }
 }

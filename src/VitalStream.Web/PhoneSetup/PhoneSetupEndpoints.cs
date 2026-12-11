@@ -114,7 +114,7 @@ public static class PhoneSetupEndpoints
         }
 
         if (!WebOrigin.TryNormalize(hosting.Value.PublicOrigin, out var server)
-            || await codes.IssueAsync(userId, cancellationToken) is not { } issued)
+            || await codes.IssueAsync(userId, ConsentText.Version, cancellationToken) is not { } issued)
         {
             return Results.Conflict();
         }
