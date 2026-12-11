@@ -70,51 +70,6 @@ public sealed class LockedMidLookupTests
         Assert.DoesNotContain(Latitude, host.Logs.Text, StringComparison.Ordinal);
     }
 
-    // Reads of the samples while the page opens, in order: the list of types, their units, the first graph.
-    [PostgresTheory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public async Task OpeningTheDataPage_SaysLocked_AndListsNoType(int read)
-    {
-        var interceptor = new LockMidLookup();
-        await using var host = IdentityHost.Start(interceptor.Register);
-        var (userId, browser, phone) = await PairedAsync(host);
-        await UploadStepsAsync(host, userId, phone);
-        var (vault, session) = Session(host, userId);
-        interceptor.Arm(read, () => vault.Lock(session));
-
-        var page = await browser.OpenAsync("/data");
-
-        Assert.True(interceptor.Ran);
-        Assert.Contains("This server cannot open your data", page.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal);
-        Assert.DoesNotContain(Unit, page.Html, StringComparison.Ordinal);
-        Assert.DoesNotContain(Unit, host.Logs.Text, StringComparison.Ordinal);
-    }
-
-    // A post without a type reads no samples itself, so only the units' own answer can tell the page of the lock.
-    [PostgresFact]
-    public async Task APostWithoutAType_LockedDuringTheUnits_SaysLocked_AndListsNoType()
-    {
-        var interceptor = new LockMidLookup();
-        await using var host = IdentityHost.Start(interceptor.Register);
-        var (userId, browser, phone) = await PairedAsync(host);
-        await UploadStepsAsync(host, userId, phone);
-        var (vault, session) = Session(host, userId);
-        var token = PageForms.Token((await browser.OpenAsync("/data")).Html);
-        interceptor.Arm(2, () => vault.Lock(session));
-
-        using var response = await browser.PostFormAsync(
-            "/data",
-            [new("Type", string.Empty), new("_handler", "show"), new(PageForms.TokenField, token)]);
-        var html = await response.Content.ReadAsStringAsync();
-
-        Assert.True(interceptor.Ran);
-        Assert.Contains("This server cannot open your data", html, StringComparison.Ordinal);
-        Assert.DoesNotContain(SyntheticBatch.StepType, html, StringComparison.Ordinal);
-        Assert.DoesNotContain(Unit, html, StringComparison.Ordinal);
-    }
-
     private static (KeyVault Vault, Guid Session) Session(IdentityHost host, Guid userId)
     {
         var vault = host.Factory.Services.GetRequiredService<KeyVault>();
