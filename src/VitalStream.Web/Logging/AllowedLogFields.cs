@@ -46,6 +46,11 @@ public static class AllowedLogFields
         [(PushHintWorker.Category, "ThrownType")] = value => value is string,
         [(UnreadableKeyLog.Category, "ThrownType")] = value => value is string,
 
+        [(ServerKeyedAccountCount.Category, "ThrownType")] = value => value is string,
+
+        // A number of accounts, never which ones.
+        [(ServerKeyedAccountCount.Category, "Count")] = value => value is int and >= 0,
+
         // The id of a stored key whose row cannot be read; the public half of its token, never the secret.
         [(UnreadableKeyLog.Category, "KeyId")] = value => value is Guid,
 

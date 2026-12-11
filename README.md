@@ -148,6 +148,8 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Map:TileUrl` | none (off) | Background tiles of the location map, loaded by the viewer's browser; that host learns which areas are viewed. `https://tile.openstreetmap.org/{z}/{x}/{y}.png` turns on OpenStreetMap's. See [context data](docs/context-data.md#the-map) |
 | `VitalStream:Map:Attribution` | none | The map's credit; required for a tile host other than OpenStreetMap's |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
+| `VitalStream:PhoneSetup:Enabled` | `false` | New accounts get their keys from the phone, with no passphrase (see [phone keys](docs/phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start)). Off, new accounts are made with a passphrase as before |
+| `VitalStream:PhoneSetup:AppLink` | none | Where the setup page sends the owner to get the app (https only) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
 | `VitalStream:Telemetry:TraceSampleRatio` | `1` | Share of requests that are traced, from 0 to 1 |
@@ -950,6 +952,19 @@ Either way the proxy terminates TLS: set `VitalStream__Hosting__PublicOrigin` to
 its port, if not 443) and `VitalStream__Hosting__TrustedProxies__0` to the address the server sees the proxy's
 connections come from (for a container, usually the Docker network's gateway, as above). The phone needs the Tailscale app connected. In the VitalStream app, choose
 "Use my own server" and type the host name, or `host:port` for another port.
+
+### Accounts on your own server
+
+You claim a new server first (see Sign-in): the setup token makes the owner account. After that, a self-hosted server is
+invite-only. The owner makes an invite code on the sessions page, and a new person enters it on `/signin` when creating
+their passkey. Without a code the page says the server is invite-only and points to this repository. Public sign-up,
+for people you did not invite, is a flag (`VitalStream:SignUp:PublicEnabled`, off by default, with limits per client and
+per hour). The app reads which of the two a server uses from `GET /auth/instance`.
+
+With `VitalStream:PhoneSetup:Enabled` on, the new person then finishes setup by scanning a QR from the web page with
+the app, and the phone makes their keys; there is no passphrase. An account that does not finish within 7 days is
+deleted, and its invite stays used, so make a new one. Without the flag, new accounts still use a passphrase. For
+reaching the server from a phone, see "On a tailnet" above.
 
 ## Deployment
 

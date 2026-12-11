@@ -1,7 +1,8 @@
 # Keys held by the phone: formats
 
-Status: the code can read and check these formats. No account uses them, and no endpoint accepts them yet. The server
-gives the signed "no manifest" answer to accounts that opted in; no way to opt in exists yet.
+Status: the code can read and check these formats. New accounts use them only with `VitalStream:PhoneSetup:Enabled` on
+(off by default; see "Setup" below); no existing account has moved, and accounts made with the flag off keep server-made
+keys.
 
 Today the server makes an account's keys. Later the phone will make and hold them, and the server will only store locked
 data. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
@@ -529,6 +530,61 @@ The server's list is only a request; the phone holds against a server that lies 
 - **Stopping a key.** "Stop this key" signs a change 0 without its grant. The intake pauses every credential whose grant
   the newest manifest no longer lists (`EndedByPhone`, with its webhook and the 7 days), so a dropped grant never ends
   silently; the phone can approve it again later.
+
+## Setup: a new account gets phone keys from the start
+
+Status: behind `VitalStream:PhoneSetup:Enabled`, which is off by default. While it is off, new accounts are made as
+before (the server makes their keys and a passphrase protects them; see the README, "Account setup"). With it on, a new
+account never has a passphrase, and the server never holds a key of its own for it. The passphrase setup stays in the
+code until the server-keyed core is removed.
+
+**The flow.**
+
+1. *Web.* A new person creates a passkey (with an invite code, unless public sign-up is on). The account starts in state
+   `awaiting_phone`, and the anchor records its opt-in at creation. The page `/setup` shows the health-data consent
+   (`POST /account/setup/consent`) and, once consent is given, a **setup QR** (`POST /account/setup/qr`, a passkey sign-in
+   at most 10 minutes old): `vs-setup`, the shape of the recovery QR below, with a 128-bit code that works once for 15
+   minutes and is stored as a hash. The page names the app (and links it, if `VitalStream:PhoneSetup:AppLink` is set) and
+   polls `GET /account/setup`.
+2. *Phone, scan and enrol.* The app scans the QR, shows the server for confirmation, and `POST /sync/v1/setup/enrol` makes
+   it the account's phone (state `phone_paired`, a device grant of the setup kind). A new passkey is not needed on the
+   phone, so this works on any server.
+3. *Phone, keys.* The phone makes RK, IK and the group keys itself, signs the **genesis** manifest (the anchor holds an
+   opt-in and no manifest, so it accepts one) and a **recovery seal**, and sends them with
+   `POST /sync/v1/setup/complete`, one transaction. The server refuses any manifest it signed itself for such an account.
+   The account becomes `ready`.
+4. *Phone, kit.* The phone shows the recovery kit (the recovery code, the identity key's eight words, the key epoch and
+   counter) and starts syncing. The kit is the only copy of the code; the server cannot show it again.
+
+The web then shows the phone's model and when it enrolled, so the owner can spot a phone that is not theirs, and can reset.
+
+**While the account is not `ready`.** The account can sign in, see `/setup`, mint a new QR, sign out, manage passkeys and
+delete itself. Everything else answers `409 {"reason":"setup"}` and the pages redirect to `/setup`: devices, API keys,
+webhooks, readers, export, invites (an owner whose setup is unfinished cannot invite yet) and reset. Sync refuses any
+device that is not the setup phone.
+
+**Resuming.** Signing in again and asking for a QR works. If a phone enrolled and then never completed (`phone_paired`
+for more than 1 hour, or no live phone left), the next QR unpairs it and drops its grant first. A genesis is taken only
+from the device that holds the current setup grant. On the phone, a slot with no committed genesis is thrown away on
+the next scan.
+
+**The 7-day sweeper.** An account that is not `ready` 7 days after its state last changed is deleted (the user, its
+passkeys, sessions, phones with their grants and setup codes), and the anchor tombstones it. It runs hourly and only with
+the flag on. The invite the account used stays used, so the owner makes a new one. An unfinished owner claim is deleted
+the same way; the instance is then unclaimed again and writes a new setup token.
+
+**Recovery.** There is no passphrase to fall back on. A lost phone is recovered with the recovery code and a second
+iPhone, which enrols by a recovery QR from the web (see "Recovery" below), then the 24-hour wait. A lost kit with a
+working phone is a kit renewal. If both are lost, the account is reset.
+
+**Reset back to setup.** After a reset, the account returns to `awaiting_phone` and its next phone makes a new genesis;
+the data HealthKit still holds is synced again. Not complete yet: today a reset sends only an account that is still
+`phone_paired` back to setup. A `ready` account that is reset is not yet returned to `awaiting_phone`.
+
+**Moving off server keys.** Accounts made before this still have server-made keys. At each start the server logs, once,
+how many accounts have `key_authority = Server` and still hold a wrapped identity key (`Accounts whose keys the server
+holds: N`; the number only, never which accounts). The server-keyed code and the move are removed only when that is 0 on
+the live instance.
 
 ## Recovery: the recovery device and the freeze
 
