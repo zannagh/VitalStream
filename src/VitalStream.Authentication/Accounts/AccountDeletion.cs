@@ -64,6 +64,36 @@ public sealed class AccountDeletion(
         return dueAt;
     }
 
+    /// <summary>
+    /// Requests the deletion of an account whose setup did not finish <paramref name="age"/> after its creation, as due
+    /// already: the request is recorded as made <see cref="Delay"/> ago, so <see cref="DeletionWorker"/> carries it out at
+    /// its next round. Decided under the row lock, so an account that became ready meanwhile is left alone. True when
+    /// this call made the request.
+    /// </summary>
+    public async Task<bool> RequestUnfinishedAsync(Guid userId, TimeSpan age, CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(time.GetUtcNow().ToUnixTimeMilliseconds());
+        var requestedAt = now - Delay;
+        var cutoff = time.GetUtcNow() - age;
+        var requested = false;
+        await new AccountRowChange
+        {
+            UnderLock = () => anchors.HasDeleteRequest(userId),
+            Update = (context, anchored) => context.Database.SqlQuery<DateTimeOffset>(
+                $"""
+                UPDATE users SET delete_due_at = {now}
+                WHERE id = {userId} AND NOT {anchored} AND account_state <> 'Ready' AND created_at <= {cutoff}
+                RETURNING delete_due_at AS "Value"
+                """),
+            Notice = NoticeKind.DeletionRequested,
+            Unchanged = _ => Task.FromResult<DateTimeOffset?>(null),
+            ChangedOnce = changed => requested |= changed,
+            BeforeCommit = () => anchors.IntendDeleteRequest(userId, requestedAt),
+            AfterCommit = () => anchors.ConfirmDeleteRequest(userId, requestedAt),
+        }.RunAsync(contexts, userId, time, cancellationToken);
+        return requested;
+    }
+
     /// <summary>Cancels a requested deletion; true when this call (or a repeat of it) cancelled one.</summary>
     public async Task<bool> CancelAsync(Guid userId, CancellationToken cancellationToken)
     {
