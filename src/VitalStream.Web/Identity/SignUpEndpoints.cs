@@ -39,7 +39,7 @@ public static class SignUpEndpoints
         }
 
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
-        if (!await context.Users.AnyAsync(u => u.IsOwner, cancellationToken))
+        if (!await context.Users.AnyAsync(u => u.IsOwner && u.AccountState == AccountState.Ready, cancellationToken))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

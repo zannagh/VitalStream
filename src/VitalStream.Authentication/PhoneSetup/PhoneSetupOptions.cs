@@ -15,4 +15,10 @@ public sealed class PhoneSetupOptions
     /// before and both endpoints answer 404.
     /// </summary>
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets where the setup page sends the owner to get the app (an App Store or TestFlight link); without one,
+    /// the page only names the app. Only https links are shown.
+    /// </summary>
+    public string? AppLink { get; set; }
 }

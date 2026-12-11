@@ -20,7 +20,8 @@ internal static partial class MarkupAssert
 
     /// <summary>
     /// No base element, and every address in the page and every redirect starts at the root. The only ones elsewhere are
-    /// the credits the map's tile policy asks for and the source repository the invite-only message points to.
+    /// the credits the map's tile policy asks for, the source repository the invite-only message points to, and the app's
+    /// App Store or TestFlight link the setup page shows.
     /// </summary>
     public static void AddressesFromRoot(string? location, string html)
     {
@@ -29,7 +30,7 @@ internal static partial class MarkupAssert
         Assert.All(
             Address().Matches(html),
             address => Assert.Matches(
-                "^(?:[/#]|(?:https://www\\.openstreetmap\\.org/(?:copyright|fixthemap)|https://github\\.com/zannagh/VitalStream)$)",
+                "^(?:[/#]|(?:https://www\\.openstreetmap\\.org/(?:copyright|fixthemap)|https://github\\.com/zannagh/VitalStream)$|https://(?:apps|testflight)\\.apple\\.com/)",
                 address.Groups[1].Value));
     }
 

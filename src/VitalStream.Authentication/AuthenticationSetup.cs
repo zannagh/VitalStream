@@ -62,6 +62,8 @@ public static class AuthenticationSetup
         services.AddOptions<PhoneSetupOptions>().BindConfiguration(PhoneSetupOptions.SectionName);
         services.AddScoped<PhoneSetupCodes>();
         services.AddScoped<PhoneSetupEnrollment>();
+        services.AddScoped<PhoneSetupCompletion>();
+        services.AddScoped<SetupPhonePromotion>();
         services.AddScoped<Invites>();
         services.AddScoped<SetupTokens>();
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);

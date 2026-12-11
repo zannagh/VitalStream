@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Devices;
 /// for phones paired before the file existed, pair the phone again. Every change builds a new table, writes it durably
 /// and only then replaces the one in memory, under one lock (the instance runs as one replica).
 /// </summary>
-public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvider time)
+public sealed partial class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvider time)
 {
     private readonly Lock gate = new();
 
@@ -40,25 +40,6 @@ public sealed class DeviceGrants(IOptions<InstanceKeyOptions> options, TimeProvi
         lock (gate)
         {
             Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = grant });
-        }
-    }
-
-    /// <summary>Records the phone enrolling with a setup code. Call before its row commits; a failure stops the commit.</summary>
-    public void GrantSetupPhone(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
-    {
-        var grant = new DeviceGrant { UserId = userId, KeyHash = SHA256.HashData(publicKey), GrantedAt = time.GetUtcNow(), SetupPhone = true };
-        lock (gate)
-        {
-            Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = grant });
-        }
-    }
-
-    /// <summary>Whether the device is recorded for this account as the phone that enrolled with a setup code.</summary>
-    public bool IsSetupPhone(Guid deviceId, Guid userId)
-    {
-        lock (gate)
-        {
-            return Load().TryGetValue(deviceId, out var grant) && grant.UserId == userId && grant.SetupPhone;
         }
     }
 

@@ -21,13 +21,16 @@ internal sealed class SyntheticPhoneChain : IDisposable
 
     private readonly List<ManifestGroupKey> groups;
 
-    public SyntheticPhoneChain(Guid userId)
+    public SyntheticPhoneChain(Guid userId, Guid? phoneId = null)
     {
         this.userId = userId;
         using var upload = SigningKeys.Create();
-        phone = new ManifestPhone(Guid.NewGuid(), X25519PublicKey(), SigningKeys.PublicKeyBytes(upload));
+        phone = new ManifestPhone(phoneId ?? Guid.NewGuid(), X25519PublicKey(), SigningKeys.PublicKeyBytes(upload));
         groups = [.. new[] { "activity", "sleep", "vitals" }.Select(g => new ManifestGroupKey(g, 1, X25519PublicKey()))];
     }
+
+    /// <summary>Gets the public half of the identity key that signs the manifests.</summary>
+    public byte[] IdentityPublicKey => SigningKeys.PublicKeyBytes(identity);
 
     /// <summary>Gets the groups the manifests list, all at group epoch 1.</summary>
     public IReadOnlyList<ManifestGroupKey> Groups => groups;

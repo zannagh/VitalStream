@@ -1,0 +1,143 @@
+@using Microsoft.Extensions.Options
+@using VitalStream.Authentication.PhoneSetup
+@using VitalStream.Web.Hosting
+@using VitalStream.Web.PhoneSetup
+@inject RequestUser Viewer
+@inject IDbContextFactory<VitalStreamDbContext> Contexts
+@inject PhoneSetupCodes Codes
+@inject InstanceKeys Instance
+@inject IOptions<PhoneSetupOptions> Options
+@inject IOptions<HostingOptions> Hosting
+@inject TimeProvider Time
+@inject PageActions Actions
+
+@* Setup under phone keys: consent, then the app and the setup QR (a new code on every view), while the page polls the
+   account's state. No passphrase and no recovery code here: the phone makes the keys and shows the kit. *@
+<Alert Text="@error" />
+@if (state is null)
+{
+    return;
+}
+
+<div id="setup-state" data-state="@state.State" hidden></div>
+<script src="/js/setup.js" defer></script>
+@if (!state.Consented)
+{
+    <form method="post" @formname="setup-consent" @onsubmit="ConsentAsync">
+        <AntiforgeryToken />
+        <fieldset>
+            <legend>Consent to processing health data</legend>
+            <p>@state.ConsentText</p>
+            <input type="hidden" name="ConsentVersion" value="@state.ConsentVersion" />
+            <label class="check"><input type="checkbox" name="Consent" value="true" /> <span>I agree.</span></label>
+        </fieldset>
+        <button type="submit" class="primary">Continue</button>
+    </form>
+}
+else if (state.State == "awaiting_phone")
+{
+    <section aria-labelledby="app-title">
+        <h2 id="app-title">1. Get the app</h2>
+        @if (AppLink is { } link)
+        {
+            <p>Install <a href="@link" rel="noopener noreferrer">VitalStream for iPhone</a>.</p>
+        }
+        else
+        {
+            <p>Install the VitalStream app on your iPhone.</p>
+        }
+    </section>
+    <section aria-labelledby="scan-title">
+        <h2 id="scan-title">2. Scan this code with the app</h2>
+        <StepUpPrompt Needed="stepUpNeeded" Next="setup" />
+        @if (qr is not null && validUntil is { } until)
+        {
+            <p>Your phone makes and keeps the keys, and shows your recovery kit: write it down. The code works once, until <Moment At="until" />.</p>
+            <svg class="qr" viewBox="0 0 @qr.Size @qr.Size" role="img" aria-label="Setup QR code. Scan it with the VitalStream app.">
+                <rect width="@qr.Size" height="@qr.Size" fill="#ffffff" />
+                <path d="@qr.Path" fill="#000000" />
+            </svg>
+        }
+    </section>
+}
+else if (state.State == "phone_paired")
+{
+    <p>Your phone (@state.PhoneModel) is making the keys. Finish the steps in the app; this page moves on by itself.</p>
+}
+else
+{
+    <p>Setup is done with your phone (@state.PhoneModel). <a href="/">Go to the overview.</a></p>
+}
+
+<section aria-labelledby="passkey-title">
+    <h2 id="passkey-title">Optional: a second passkey</h2>
+    <p>Your passkey is the only way to sign in here. A second one, such as a hardware key, keeps you in if you lose it. <a href="/security/passkeys">Add a passkey</a>.</p>
+</section>
+
+@code {
+    private PhoneSetupStateView? state;
+    private PairingQrCode? qr;
+    private DateTimeOffset? validUntil;
+    private bool stepUpNeeded;
+    private string? error;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromForm(Name = "Consent", FormName = "setup-consent")]
+    private bool Consent { get; set; }
+
+    [SupplyParameterFromForm(Name = "ConsentVersion", FormName = "setup-consent")]
+    private string? ConsentVersion { get; set; }
+
+    private string? AppLink => Uri.TryCreate(Options.Value.AppLink, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+        ? uri.AbsoluteUri
+        : null;
+
+    // The state always (a form post must find its form again); a code only on a view, never for a post it does not need.
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadStateAsync();
+        if (HttpMethods.IsGet(Http.Request.Method))
+        {
+            await ShowCodeAsync();
+        }
+    }
+
+    private async Task ConsentAsync()
+    {
+        var outcome = await Actions.PostAsync(
+            Http,
+            () => PhoneSetupEndpoints.ConsentAsync(new SetupConsent(Consent, ConsentVersion), Viewer, Contexts, Options, Time, Http.RequestAborted));
+        error = outcome.Status switch
+        {
+            StatusCodes.Status204NoContent => null,
+            StatusCodes.Status400BadRequest => "Agree to the consent to go on.",
+            var status => CommonMessages.For(status),
+        };
+        await LoadStateAsync();
+        await ShowCodeAsync();
+    }
+
+    private async Task LoadStateAsync() =>
+        state = PageOutcome.From(await PhoneSetupEndpoints.StateAsync(Http, Contexts, Http.RequestAborted)).Value as PhoneSetupStateView;
+
+    // Every view of the QR step mints a new code; the one shown before stops working.
+    private async Task ShowCodeAsync()
+    {
+        if (state is not { Consented: true, State: "awaiting_phone" })
+        {
+            return;
+        }
+
+        var outcome = PageOutcome.From(await PhoneSetupEndpoints.QrAsync(Viewer, Codes, Instance, Options, Hosting, Time, Http, Http.RequestAborted));
+        if (outcome.Value is SetupQrView view)
+        {
+            (qr, validUntil) = (PairingQrCode.ForText(view.Qr), view.ExpiresAt);
+            return;
+        }
+
+        stepUpNeeded = outcome.Status == StatusCodes.Status403Forbidden;
+        error = stepUpNeeded ? null : "The setup code cannot be shown now. Reload the page to try again.";
+    }
+}

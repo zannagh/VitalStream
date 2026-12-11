@@ -102,7 +102,10 @@ public sealed partial class ResetWorker(
                         .SetProperty(x => x.PhonePin, (byte[]?)null)
                         .SetProperty(x => x.SupersededManifest, (byte[]?)null)
                         .SetProperty(x => x.SupersededAt, (DateTimeOffset?)null)
-                        .SetProperty(x => x.ContextDataEnabled, false),
+                        .SetProperty(x => x.ContextDataEnabled, false)
+                        .SetProperty(
+                            x => x.AccountState,
+                            x => x.AccountState == AccountState.PhonePaired ? AccountState.AwaitingPhone : x.AccountState),
                     cancellationToken);
             if (claimed == 0)
             {

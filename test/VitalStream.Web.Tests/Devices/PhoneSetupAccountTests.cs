@@ -45,7 +45,7 @@ public sealed class PhoneSetupAccountTests
     public async Task WithoutTheFlag_AccountsAreMadeAsBefore_AndTheSetupEndpointsAnswer404()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
+        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host, consent: false);
         using var phone = SyntheticPhone.Unenrolled(host);
 
         using var qr = await browser.PostAsync("/account/setup/qr");

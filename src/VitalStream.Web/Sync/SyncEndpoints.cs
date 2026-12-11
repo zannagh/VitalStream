@@ -31,7 +31,7 @@ public static class SyncEndpoints
         var limiters = app.Services.GetRequiredService<IdentityLimiters>();
         var sync = app.MapGroup(SyncPaths.Version);
         sync.MapPost("/devices", EnrollAsync).AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
-        sync.MapPost("/setup/enrol", PhoneSetupEndpoints.EnrolAsync)
+        sync.MapPost("/setup/enrol", PhoneSetupDeviceEndpoints.EnrolAsync)
             .AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
 
         // Authenticated by DeviceAuthMiddleware before anything here runs.
@@ -40,6 +40,7 @@ public static class SyncEndpoints
         device.MapPhoneManifests();
         device.MapPhoneMoveDevice();
         device.MapPhoneRecoveryDevice();
+        device.MapPhoneSetupDevice();
         device.MapBrowserGrants();
         device.MapCredentialGrants();
         device.MapGet("/notices", NoticesAsync);
