@@ -117,13 +117,14 @@ public sealed partial class ManifestAnchors
     /// After the reset's transaction committed: the request is done, the account may anchor one new identity key without a
     /// cross-signature, bound to this reset, until <see cref="AllowanceLifetime"/> has passed, and the anchor records that
     /// the keys are gone at the committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone
-    /// chain goes with them (<see cref="KeysGone"/>).
+    /// chain goes with them (<see cref="KeysGone"/>). With <paramref name="keepPhoneOptIn"/> (the account went back to
+    /// awaiting its phone) the opt-in stays, or is recorded at <paramref name="now"/>, in the same write.
     /// </summary>
-    public void FinishReset(Guid userId, DateTimeOffset now) =>
+    public void FinishReset(Guid userId, DateTimeOffset now, bool keepPhoneOptIn = false) =>
         Change(userId, entry => entry.ResetCarryingOut is not null, entry =>
         {
             entry.Allowance = new NewIdentityAllowance(entry.ResetCarryingOut!.Value, now + AllowanceLifetime);
-            KeysGone(entry);
+            KeysGone(entry, keepPhoneOptIn ? now : null);
             (entry.ResetRequestedAt, entry.ResetCarryingOut) = (null, null);
         });
 
@@ -141,8 +142,9 @@ public sealed partial class ManifestAnchors
     /// due time is exactly the one that request set (<paramref name="dueAt"/> = intent + <paramref name="delay"/>), a
     /// carried-out reset is finished only if the account's keys are gone; any other intent is dropped (fail closed). A
     /// request intent younger than <see cref="IntentSettle"/> is left alone, since its transaction may still commit.
+    /// <paramref name="keepPhoneOptIn"/> as for <see cref="FinishReset"/>.
     /// </summary>
-    public void ReconcileReset(Guid userId, DateTimeOffset? dueAt, bool keysGone, TimeSpan delay, DateTimeOffset now)
+    public void ReconcileReset(Guid userId, DateTimeOffset? dueAt, bool keysGone, TimeSpan delay, DateTimeOffset now, bool keepPhoneOptIn = false)
     {
         Change(userId, entry => entry.ResetRequestIntent + IntentSettle <= now || entry.ResetCarryingOut is not null, entry =>
         {
@@ -157,7 +159,7 @@ public sealed partial class ManifestAnchors
                 if (keysGone)
                 {
                     entry.Allowance = new NewIdentityAllowance(carried, now + AllowanceLifetime);
-                    KeysGone(entry);
+                    KeysGone(entry, keepPhoneOptIn ? now : null);
                     entry.ResetRequestedAt = null;
                 }
 
@@ -174,15 +176,16 @@ public sealed partial class ManifestAnchors
     // whose rows and pin the same transaction deleted, is forgotten with its proposals, so a chain put back into the database
     // is never vouched for again. An opt-in that was used (a manifest in either format was anchored) goes too: a genesis
     // after the reset needs one recorded after it. One never used stays: the account still waits for its first phone, and
-    // without it the anchor would take a server manifest for it.
-    private static void KeysGone(AnchorEntry entry)
+    // without it the anchor would take a server manifest for it. An account the reset sent back to awaiting its phone keeps
+    // its opt-in (or has one recorded at optInAt), so no server manifest is ever taken for it and a new genesis may follow.
+    private static void KeysGone(AnchorEntry entry, DateTimeOffset? optInAt)
     {
         var unusedOptIn = entry.Committed is null && entry.Pending.Count == 0 && entry.PhoneCommitted is null
             && entry.PhonePending.Count == 0 && entry.MovedAtCounter is null;
         entry.KeysGoneAtCounter = entry.Committed?.Counter ?? 0;
         entry.PhoneCommitted = null;
         entry.PhonePending.Clear();
-        entry.PhoneOptInAt = unusedOptIn ? entry.PhoneOptInAt : null;
+        entry.PhoneOptInAt = unusedOptIn ? entry.PhoneOptInAt ?? optInAt : optInAt;
         (entry.PhoneMove, entry.MovedAtCounter, entry.MovedAt) = (null, null, null);
     }
 
