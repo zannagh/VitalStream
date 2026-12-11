@@ -53,14 +53,12 @@ struct RootView: View {
             UnavailableView()
         case .enterServer:
             ServerEntryView { isDemo = true }
-        case .confirmServer(let server):
-            ConfirmServerView(server: server)
-        case .signIn(let server):
-            SignInView(server: server)
         case .confirmPairing(let proposal), .enrolling(let proposal):
             ConfirmPairingView(proposal: proposal)
         case .confirmSetup(let proposal), .enrollingSetup(let proposal):
             ConfirmSetupView(proposal: proposal)
+        case .confirmRecovery(let proposal), .enrollingRecovery(let proposal):
+            ConfirmRecoveryView(proposal: proposal)
         case .settingUp(let record):
             SetupView(record: record)
         case .paired(let record):

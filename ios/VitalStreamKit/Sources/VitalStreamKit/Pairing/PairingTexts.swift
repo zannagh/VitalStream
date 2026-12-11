@@ -17,7 +17,6 @@ enum PairingTexts {
     static let serverUnpaired = "The server unpaired this iPhone. Pair it again from the start."
     static let serverUnpairedNotDeleted = "The server unpaired this iPhone, but its pairing could not be deleted here. "
         + "Try unpairing again."
-    static let recoveryDeviceFailed = "This iPhone could not be made the recovery device. Try again."
     static let setupDone = "Your account is ready: this iPhone holds its keys, and the server keeps only locked data. "
         + "Allow access to Health to start syncing."
     static let setupAbandoned = "The setup was removed from this iPhone. The server still lists it until the setup page "
@@ -31,6 +30,21 @@ enum PairingTexts {
             (true, false, "The setup code was not accepted. It works once, for 15 minutes. Show a new one on the setup page.")
         case .tooManyDevices:
             (true, false, "This account already has a phone. Show a new code on the setup page.")
+        default:
+            enrollment(error)
+        }
+    }
+
+    /// As `enrollment`, for a recovery QR: a refused code needs a new QR from the web page, and the account may have a
+    /// recovery device already.
+    static func recoveryEnrollment(_ error: EnrollmentError) -> (startOver: Bool, mayBeEnrolled: Bool, text: String) {
+        switch error {
+        case .codeRefused:
+            (true, false, "The recovery code was not accepted. It works once, for 15 minutes. Show a new one on the "
+                + "server's web page (Security, Recover on a new iPhone).")
+        case .tooManyDevices:
+            (true, false, "Another phone is already set up to recover this account. Remove it on the server's web page "
+                + "(Security, Freeze the phone keys), or wait a week.")
         default:
             enrollment(error)
         }

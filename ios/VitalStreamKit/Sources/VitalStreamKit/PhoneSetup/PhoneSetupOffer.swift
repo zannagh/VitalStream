@@ -3,9 +3,11 @@ import Foundation
 /// What the setup QR on the web page holds (`docs/phone-keys.md`, vector `vs1/setup-qr.json`): the server, the account
 /// that waits for its first phone, the one-time setup code and the fingerprint of the server's queue-signing key, which
 /// the phone pins. There is no identity key fingerprint: the account has no keys until this phone makes them. It holds a
-/// code, so it never prints itself.
+/// code, so it never prints itself. The recovery QR (`recoveryType`, vector `vs1/recovery-qr.json`) has the same shape;
+/// its code makes this app the recovery device of an account whose phone holds its keys.
 public struct PhoneSetupOffer: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public static let type = "vs-setup"
+    public static let recoveryType = "vs-recovery"
     static let fields: Set<String> = ["v", "type", "server", "account", "code", "qsk"]
     static let codeSize = 16
 
@@ -19,14 +21,14 @@ public struct PhoneSetupOffer: Equatable, Sendable, CustomStringConvertible, Cus
     public var description: String { "PhoneSetupOffer" }
     public var debugDescription: String { description }
 
-    /// Reads the QR text strictly: exactly the listed fields, version 1, canonical encodings, a 16-byte code.
-    public init(parsing text: String) throws(BrowserReaderOfferError) {
+    /// Reads the QR text strictly: exactly the listed fields, version 1, `type`, canonical encodings, a 16-byte code.
+    public init(parsing text: String, type: String = Self.type) throws(BrowserReaderOfferError) {
         guard text.utf8.count <= BrowserReaderOffer.maxTextBytes,
               let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               Set(json.keys) == Self.fields,
               let version = json["v"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(), !CFNumberIsFloatType(version),
               version.stringValue == "1",
-              json["type"] as? String == Self.type,
+              json["type"] as? String == type,
               let origin = json["server"] as? String, BrowserReaderOffer.isOrigin(origin),
               let server = ServerAddress(origin),
               let account = (json["account"] as? String).flatMap(BrowserReaderOffer.uuid),

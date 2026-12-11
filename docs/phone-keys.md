@@ -715,8 +715,8 @@ Only then are the new seals stored, the recovery device made the phone (recorded
 phone, with a new credential lifetime) and every other phone unpaired. Credentials whose grants were for the old key
 epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`.
 
-**On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). After a passkey sign-in the app makes itself the
-recovery device (`AccountLogin.addRecoveryDevice`: its own key and secret, stored first, as at pairing; it pins no server
+**On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). With the recovery QR's code the app makes itself the
+recovery device (`DeviceEnroller.enrollRecovery`: its own key and secret, stored first, as at pairing; it pins no server
 key). `prepare` takes the code and the two numbers from the kit (both required): it reads the recovery seal, and the code opens RK
 only under a context that names the account, the recovery id, the key epoch and the identity key, so a server that swaps
 any of them is caught there; the manifest must then pass as at first use (that identity key, at least the minimums), and
@@ -728,9 +728,9 @@ names it as the account's manifest for this phone, and answers false until the s
 and when it was cancelled or overtaken). The move screen shows the two numbers with the code and the words; the screen
 for a new code (with the kit-lost rotation) will too.
 
-**The recovery screens** (the app). On a new iPhone, after the passkey sign-in, the passphrase screen offers "Recover
-with my recovery kit": `PairingStore.becomeRecoveryDevice` makes the app the recovery device (a server-keyed account
-answers 404: nothing to recover), and the app stays one after a restart (`PairingState.recovering`; its pairing record
+**The recovery screens** (the app). On a new iPhone the first screen offers "Scan the recovery QR code"; the scanned
+recovery QR shows the server and its key's words for confirmation (and says when the code is for another server than
+the chosen one), then `PairingStore.confirmRecovery` makes the app the recovery device, and the app stays one after a restart (`PairingState.recovering`; its pairing record
 pins no server key). The recovery screen asks the server where things stand (`PhoneRecoveryFlow.stage`): the owner
 enters the code and both numbers, writes down the new kit (code, words, numbers) and types two groups back, confirms
 the date, and the change 4 goes out; the screen then waits, with "Check now" and "Cancel the recovery" (which also sets
