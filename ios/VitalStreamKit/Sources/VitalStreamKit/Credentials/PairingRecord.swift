@@ -19,7 +19,7 @@ public struct PairingRecord: Equatable, Sendable, Codable {
         awaitsSetup == true
     }
 
-    /// A recovery device pins no server key (`AccountLogin.addRecoveryDevice`): its fingerprints stay empty.
+    /// A recovery device pins no server key (`DeviceEnroller.enrollRecovery`): its fingerprints stay empty.
     public var isRecoveryDevice: Bool {
         identityKeyFingerprint.isEmpty && queueSigningKeyFingerprint.isEmpty
     }

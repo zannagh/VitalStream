@@ -1,8 +1,8 @@
 import SwiftUI
 import VitalStreamKit
 
-/// The first screen: the server (the default one, or the person's own), creating an account there, scanning the setup or
-/// pairing code from its web page, recovering a lost phone's account, or the demo.
+/// The first screen: the server (the default one, or the person's own), creating an account there, scanning the setup,
+/// pairing or recovery code from its web page, or the demo.
 struct ServerEntryView: View {
     @Environment(PairingStore.self) private var pairing
     /// Opens the demo on made-up data.
@@ -52,13 +52,12 @@ struct ServerEntryView: View {
 
     private var recoverySection: some View {
         Section {
-            Button("Recover with my recovery kit", systemImage: "arrow.triangle.2.circlepath") {
-                pairing.enterServer(choice.server.url.absoluteString)
-            }
+            Button("Scan the recovery QR code", systemImage: "arrow.triangle.2.circlepath") { showsScanner = true }
         } header: {
-            Text("Lost the iPhone that holds your keys?")
+            Text("Lost the iPhone that holds your keys, or moving to a new one?")
         } footer: {
-            Text("You sign in to \(choice.server.host), and this iPhone becomes the account's recovery device.")
+            Text("On the server's web page, open Security, then Recover on a new iPhone, and scan its code. This iPhone "
+                + "becomes the account's recovery device. You need the recovery kit you wrote down.")
         }
     }
 }

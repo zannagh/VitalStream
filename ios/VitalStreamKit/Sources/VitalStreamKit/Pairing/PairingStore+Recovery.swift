@@ -1,34 +1,24 @@
 import Foundation
 
 extension PairingStore {
-    /// For an owner whose phone with the keys is lost: right after the sign-in (at most ten minutes old), this app
-    /// becomes the account's recovery device. The server tells the web and the old phone (`RecoveryDeviceAdded`).
-    /// `started` is the sign-in's step, which ends the work.
-    func becomeRecoveryDevice(_ login: AccountLogin, started: UUID) async {
-        let enrolment: RecoveryDeviceEnrolment
+    /// The person answered "Is this your server?" for a recovery QR with yes: this app becomes the account's recovery
+    /// device (the server tells the web and the old phone, `RecoveryDeviceAdded`). The recovery screen follows, where the
+    /// owner recovers the keys with the kit, or takes them over from the old iPhone.
+    public func confirmRecovery() async {
+        guard case .confirmRecovery(let proposal) = state, !isWorking else {
+            return
+        }
+        notice = nil
+        isWorking = true
+        state = .enrollingRecovery(proposal)
+        defer { isWorking = false }
         do {
-            enrolment = try await login.addRecoveryDevice(as: device, now: now())
+            let enroller = DeviceEnroller(store: credentials, session: session, now: now)
+            state = .recovering(try await enroller.enrollRecovery(proposal.offer, as: device))
+            mayBeEnrolled = false
         } catch {
-            if started == step {
-                notice = (error as? LoginError)?.message ?? PairingTexts.recoveryDeviceFailed
-            }
-            return
+            settle(PairingTexts.recoveryEnrollment(error), back: .confirmRecovery(proposal))
         }
-        guard started == step else {
-            // The person left meanwhile, and may have paired since: nothing of this answer is stored. The server ends the
-            // recovery device on its own after a week, or the owner removes it on the web.
-            await login.end()
-            return
-        }
-        do {
-            try enrolment.store(in: credentials)
-        } catch {
-            notice = PairingTexts.recoveryDeviceFailed
-            return
-        }
-        await login.end()
-        self.login = nil
-        state = .recovering(enrolment.record)
     }
 
     /// The flow behind the recovery screens.

@@ -18,7 +18,7 @@ struct PairingStoreTests {
             let (session, base) = StubURLProtocol.session { server.answer($0) }
             self.base = base
             store = PairingStore(
-                credentials: credentials, apple: stubs, passkeys: stubs, owner: stubs,
+                credentials: credentials, owner: stubs,
                 device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"),
                 session: session, now: { PairingFixtures.now }
             )
@@ -26,6 +26,13 @@ struct PairingStoreTests {
         }
 
         var qr: String { PairingFixtures.offerJSON(server: base.absoluteString) }
+        var recoveryQR: String {
+            let fields: [String: Any] = [
+                "v": 1, "type": "vs-recovery", "server": base.absoluteString, "account": UUID().uuidString.lowercased(),
+                "code": "4eLj5OXm5-jp6uvs7e7v8A", "qsk": PairingFixtures.queueSigning,
+            ]
+            return String(decoding: try! JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
+        }
         var paths: [String] { StubURLProtocol.recorded(for: base).compactMap { $0.url?.path() } }
     }
 
@@ -78,7 +85,7 @@ struct PairingStoreTests {
         await setup.store.confirmPairing()
         #expect(setup.store.notice?.contains(PairingTexts.unknownPhone) == true)
         let reopened = PairingStore(
-            credentials: setup.credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
+            credentials: setup.credentials, owner: setup.stubs,
             device: DeviceDescription(model: "m", osVersion: "o")
         )
         reopened.load()
@@ -116,46 +123,41 @@ struct PairingStoreTests {
         #expect(record.server == ServerAddress(setup.base.absoluteString))
     }
 
-    @Test func failuresStayOnTheirScreen() async {
+    @Test func aScannedRecoveryCodeSendsNothingUntilConfirmed_AndARefusedCodeStartsOver() async throws {
         let setup = Setup()
-        let address = ServerAddress(setup.base.absoluteString)!
-        setup.store.enterServer("http://a.test")
-        #expect(setup.store.state == .enterServer)
-        setup.store.enterServer(setup.base.absoluteString)
-        #expect(setup.store.state == .confirmServer(address))
-        await setup.store.signInWithApple()
+        setup.store.scanned(setup.recoveryQR)
+        guard case .confirmRecovery(let proposal) = setup.store.state else {
+            Issue.record("not asking: \(setup.store.state)")
+            return
+        }
+        #expect(proposal.host == setup.base.host())
         #expect(setup.paths.isEmpty)
-        setup.store.confirmServer()
-        setup.stubs.appleError = .cancelled
-        await setup.store.signInWithApple()
-        #expect(setup.store.state == .signIn(address))
-        #expect(setup.store.notice == nil)
-        setup.stubs.appleError = nil
-        setup.server.answers.withLock { $0["/account/recovery-device"] = 404 }
-        await setup.store.signInWithPasskey()
-        #expect(setup.store.state == .signIn(address))
-        #expect(setup.store.notice == LoginError.keysNotOnAPhone.message)
-        #expect(!setup.paths.contains("/sync/v1/devices"))
+        setup.server.answers.withLock { $0["/sync/v1/recovery/enrol"] = 403 }
+        await setup.store.confirmRecovery()
+        #expect(setup.store.state == .enterServer)
+        #expect(setup.store.notice == PairingTexts.recoveryEnrollment(.codeRefused).text)
+        #expect(try setup.credentials.read(.pairing) == nil)
+        setup.store.scanned(setup.recoveryQR)
         await setup.store.cancel()
         #expect(setup.store.state == .enterServer)
-        #expect(setup.paths.last == "/auth/logout")
     }
 
-    @Test func thePasskeySignInMakesThisPhoneTheRecoveryDevice_AndItStaysOneAfterARestart() async throws {
+    @Test func aRecoveryCodeMakesThisPhoneTheRecoveryDevice_AndItStaysOneAfterARestart() async throws {
         let setup = Setup()
-        setup.store.enterServer(setup.base.absoluteString)
-        setup.store.confirmServer()
-        await setup.store.signInWithPasskey()
+        setup.store.scanned(setup.recoveryQR)
+        await setup.store.confirmRecovery()
         guard case .recovering(let record) = setup.store.state else {
             Issue.record("not recovering: \(setup.store.state)")
             return
         }
         #expect(record.deviceId == setup.server.deviceId && record.isRecoveryDevice)
-        #expect(setup.paths.contains("/account/recovery-device"))
+        let request = try #require(StubURLProtocol.recorded(for: setup.base).last)
+        #expect(request.url?.path() == "/sync/v1/recovery/enrol")
+        #expect(Set(request.sentJSON.keys) == ["code", "model", "osVersion", "publicKey", "secretHash"])
         #expect(try setup.credentials.read(.deviceSecret) != nil)
 
         let again = PairingStore(
-            credentials: setup.credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
+            credentials: setup.credentials, owner: setup.stubs,
             device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"), now: { PairingFixtures.now })
         again.load()
         #expect(again.state == .recovering(record))
@@ -166,11 +168,10 @@ struct PairingStoreTests {
 
     @Test func aSecondRecoveryDeviceIsRefusedWithWhatToDo() async throws {
         let setup = Setup()
-        setup.server.answers.withLock { $0["/account/recovery-device"] = 409 }
-        setup.store.enterServer(setup.base.absoluteString)
-        setup.store.confirmServer()
-        await setup.store.signInWithPasskey()
-        #expect(setup.store.notice == LoginError.recoveryDeviceInUse.message)
+        setup.server.answers.withLock { $0["/sync/v1/recovery/enrol"] = 409 }
+        setup.store.scanned(setup.recoveryQR)
+        await setup.store.confirmRecovery()
+        #expect(setup.store.notice == PairingTexts.recoveryEnrollment(.tooManyDevices).text)
         #expect(try setup.credentials.read(.pairing) == nil)
     }
 
@@ -180,7 +181,7 @@ struct PairingStoreTests {
         #expect(setup.store.state == .enterServer)
         let credentials = try PairingFixtures.paired(setup.base, secret: .random())
         let store = PairingStore(
-            credentials: credentials, apple: setup.stubs, passkeys: setup.stubs, owner: setup.stubs,
+            credentials: credentials, owner: setup.stubs,
             device: DeviceDescription(model: "m", osVersion: "o")
         )
         credentials.fail(true)

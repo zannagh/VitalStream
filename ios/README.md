@@ -48,7 +48,7 @@ which the tests read from the repository (never copied).
 | `Wraps` | Wrap AAD, root-seal AAD, KEK and verifier derivations, KDF floor, recovery-code parsing | `vs1/wraps.json` |
 | `Networking` | Server URL parsing, a JSON client with same-origin redirects and Bearer credentials | – |
 | `Pairing` | Pairing offers (QR JSON), server addresses, the server choice and `/auth/instance`, fingerprint words, the pairing state machine | `vs1/fingerprint-words.json` |
-| `Auth` | The short sign-in (passkey or Apple) that makes the app a recovery device | – |
+| `Auth` | Device-owner authentication (Face ID or the passcode) | – |
 | `Credentials` | The Keychain store (this device only, after first unlock), device secrets, the pairing record | – |
 | `Devices` | Also enrollment and the device session with two-phase secret rotation | – |
 

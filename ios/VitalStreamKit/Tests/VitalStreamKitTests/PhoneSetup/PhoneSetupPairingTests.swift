@@ -111,7 +111,7 @@ struct PhoneSetupPairingTests {
 
     private func makeStore() -> PairingStore {
         let store = PairingStore(
-            credentials: credentials, apple: stubs, passkeys: stubs, owner: stubs,
+            credentials: credentials, owner: stubs,
             device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"), session: session, now: { PairingFixtures.now })
         store.load()
         return store

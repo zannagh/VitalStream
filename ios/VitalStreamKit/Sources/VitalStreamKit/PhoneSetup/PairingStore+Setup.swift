@@ -16,7 +16,7 @@ extension PairingStore {
             state = .settingUp(try await enroller.enroll(proposal.offer, as: device))
             mayBeEnrolled = false
         } catch {
-            handleSetup(error, of: proposal)
+            settle(PairingTexts.setupEnrollment(error), back: .confirmSetup(proposal))
         }
     }
 
@@ -56,8 +56,9 @@ extension PairingStore {
         show(.enterServer, notice: PairingTexts.setupAbandoned)
     }
 
-    private func handleSetup(_ error: EnrollmentError, of proposal: PhoneSetupProposal) {
-        let outcome = PairingTexts.setupEnrollment(error)
+    /// After a failed enrolment with a setup or recovery QR: back to the first screen for a new code, or to `back` to
+    /// try the same one again.
+    func settle(_ outcome: (startOver: Bool, mayBeEnrolled: Bool, text: String), back: PairingState) {
         if outcome.mayBeEnrolled {
             mayBeEnrolled = true
         }
@@ -65,7 +66,7 @@ extension PairingStore {
             show(.enterServer, notice: outcome.text)
             mayBeEnrolled = false
         } else {
-            show(.confirmSetup(proposal), notice: outcome.text)
+            show(back, notice: outcome.text)
         }
     }
 }

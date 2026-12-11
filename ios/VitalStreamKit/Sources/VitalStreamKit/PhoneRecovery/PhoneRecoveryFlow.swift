@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// The recovering phone's side of a recovery (docs/phone-keys.md, recovery), for the screens to drive. The app is the
-/// account's recovery device (`AccountLogin.addRecoveryDevice`). `prepare` fetches the recovery seal, opens it with the
+/// account's recovery device (`DeviceEnroller.enrollRecovery`). `prepare` fetches the recovery seal, opens it with the
 /// code from the kit, checks the manifest as at first use and opens that epoch's keys, then makes the change 4 with new
 /// keys and a new recovery code, and has the old identity key sign its part. `request` takes the owner's typed groups of
 /// the new code, signs the change 4 on the account's slot (based on the opened manifest), stores RK and sends the change 4
