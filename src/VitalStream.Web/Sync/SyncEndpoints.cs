@@ -33,6 +33,8 @@ public static class SyncEndpoints
         sync.MapPost("/devices", EnrollAsync).AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
         sync.MapPost("/setup/enrol", PhoneSetupDeviceEndpoints.EnrolAsync)
             .AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
+        sync.MapPost("/recovery/enrol", PhoneRecoveryEndpoints.EnrolAsync)
+            .AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
 
         // Authenticated by DeviceAuthMiddleware before anything here runs.
         var device = sync.MapGroup(string.Empty);

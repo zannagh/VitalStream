@@ -532,17 +532,23 @@ The server's list is only a request; the phone holds against a server that lies 
 
 ## Recovery: the recovery device and the freeze
 
-**A recovery device.** When the phone is lost, the owner installs the app on another phone and signs in with a passkey.
-Within ten minutes of that sign-in, `POST /account/recovery-device` `{publicKey, secretHash, model, osVersion}` (the
-app's session) makes the app a **recovery device** of the phone-keyed account; the app forms its device credential from
-its own secret as at pairing. It is recorded in the device grant file, outside Postgres, as a recovery device
+**A recovery device.** When the phone is lost, the owner installs the app on another phone and opens "Recover on a new
+iPhone" (`/security/new-iphone`) on the web. The page needs a passkey sign-in at most ten minutes old (not Apple) and
+shows a **recovery QR** (`POST /account/recovery-device/qr`): the shape of the setup QR with type `vs-recovery`
+(`{v, type, server, account, code, qsk}`, vector `vs1/recovery-qr.json`), whose code has 128 bits, works once, for 15
+minutes, is stored as a hash, and ends the account's code before; 404 unless the account is ready and phone-keyed. The
+app scans it, shows the server for confirmation, and `POST /sync/v1/recovery/enrol` `{code, publicKey, secretHash,
+model, osVersion}` (no session, no credential) makes it a **recovery device** of the phone-keyed account; the app forms
+its device credential from its own secret as at pairing. A retry with the same code and secret gets the same device; a
+spent, expired or replaced code answers 403. The QR replaces a passkey sign-in inside the app, which iOS allows only for
+domains listed in the app's entitlements, so never for a self-hosted server. It is recorded in the device grant file, outside Postgres, as a recovery device
 (`DeviceGrant.Recovery`), so a database writer cannot widen its rights:
 
 - it may only `GET /sync/v1/phone-manifest`, `GET /sync/v1/phone-manifest/chain`, `GET /sync/v1/recovery` and
   `GET /sync/v1/notices`; everything else answers 403;
 - nothing is ever sealed to it, it takes no writes and no push (`DeviceGrants.Allows` is false for it);
 - it signs in for a week from when it was added, whatever its credential says;
-- one at a time (409 while one is in use); 404 while the server holds the keys; 403 without a fresh sign-in.
+- one at a time (409 while one is in use, and the code stays usable); 403 for an account whose server holds the keys.
 
 Adding one writes the notice `RecoveryDeviceAdded`, which the web and the old phone see.
 
@@ -610,8 +616,8 @@ so the database alone can neither shorten the wait nor change what is carried ou
     removes the stranger's recovery device on the "Freeze the phone keys" page. A web session ends at most 12 hours after
     its sign-in (60 minutes idle), so the attacker is out once the stolen passkey no longer signs in.
 
-**A new phone** (the old one still works). The new phone signs in with a passkey and becomes the account's recovery device
-(as above: restricted rights, one at a time, a week). It shows a QR code (`PhoneHandoffOffer`: `{v, type: "vs-phone-handoff",
+**A new phone** (the old one still works). The new phone scans the recovery QR and becomes the account's recovery device
+(as above: restricted rights, one at a time, a week); there it picks "move from it" instead of entering the kit. It shows a QR code (`PhoneHandoffOffer`: `{v, type: "vs-phone-handoff",
 server, account, device, upload, key}`) with its device id, its new upload public key and a one-time X25519 key, and under
 it eight words of a fingerprint over all of it (`SHA-256(canon("VS1", "phone-handoff-words", 2, server, account, device,
 upload key, one-time key))`), so a photographed code copied with another one-time key, or anything else changed, shows
@@ -709,8 +715,8 @@ Only then are the new seals stored, the recovery device made the phone (recorded
 phone, with a new credential lifetime) and every other phone unpaired. Credentials whose grants were for the old key
 epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`.
 
-**On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). After a passkey sign-in the app makes itself the
-recovery device (`AccountLogin.addRecoveryDevice`: its own key and secret, stored first, as at pairing; it pins no server
+**On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). With the recovery QR's code the app makes itself the
+recovery device (`DeviceEnroller.enrollRecovery`: its own key and secret, stored first, as at pairing; it pins no server
 key). `prepare` takes the code and the two numbers from the kit (both required): it reads the recovery seal, and the code opens RK
 only under a context that names the account, the recovery id, the key epoch and the identity key, so a server that swaps
 any of them is caught there; the manifest must then pass as at first use (that identity key, at least the minimums), and
@@ -722,9 +728,9 @@ names it as the account's manifest for this phone, and answers false until the s
 and when it was cancelled or overtaken). The move screen shows the two numbers with the code and the words; the screen
 for a new code (with the kit-lost rotation) will too.
 
-**The recovery screens** (the app). On a new iPhone, after the passkey sign-in, the passphrase screen offers "Recover
-with my recovery kit": `PairingStore.becomeRecoveryDevice` makes the app the recovery device (a server-keyed account
-answers 404: nothing to recover), and the app stays one after a restart (`PairingState.recovering`; its pairing record
+**The recovery screens** (the app). On a new iPhone the first screen offers "Scan the recovery QR code"; the scanned
+recovery QR shows the server and its key's words for confirmation (and says when the code is for another server than
+the chosen one), then `PairingStore.confirmRecovery` makes the app the recovery device, and the app stays one after a restart (`PairingState.recovering`; its pairing record
 pins no server key). The recovery screen asks the server where things stand (`PhoneRecoveryFlow.stage`): the owner
 enters the code and both numbers, writes down the new kit (code, words, numbers) and types two groups back, confirms
 the date, and the change 4 goes out; the screen then waits, with "Check now" and "Cancel the recovery" (which also sets

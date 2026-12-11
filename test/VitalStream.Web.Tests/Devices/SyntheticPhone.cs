@@ -78,16 +78,10 @@ internal sealed class SyntheticPhone : IDisposable
         client.PostAsJsonAsync("/sync/v1/devices", body ?? EnrollBody(code, Secret));
 
     /// <summary>Enrols with a setup code; on success the phone takes the device id it was given.</summary>
-    public async Task<HttpResponseMessage> EnrolForSetupAsync(string code)
-    {
-        var response = await client.PostAsJsonAsync("/sync/v1/setup/enrol", EnrollBody(code, Secret));
-        if (response.IsSuccessStatusCode)
-        {
-            DeviceId = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid();
-        }
+    public Task<HttpResponseMessage> EnrolForSetupAsync(string code) => EnrolWithCodeAsync("/sync/v1/setup/enrol", code);
 
-        return response;
-    }
+    /// <summary>Enrols as the recovery device with the code of a recovery QR; on success the phone takes its device id.</summary>
+    public Task<HttpResponseMessage> EnrolForRecoveryAsync(string code) => EnrolWithCodeAsync("/sync/v1/recovery/enrol", code);
 
     /// <summary>Sends with <paramref name="credential"/> (default: the current one) and, if given, a proposed next secret.</summary>
     public async Task<HttpResponseMessage> SendAsync(
@@ -127,4 +121,15 @@ internal sealed class SyntheticPhone : IDisposable
     }
 
     public void Dispose() => client.Dispose();
+
+    private async Task<HttpResponseMessage> EnrolWithCodeAsync(string path, string code)
+    {
+        var response = await client.PostAsJsonAsync(path, EnrollBody(code, Secret));
+        if (response.IsSuccessStatusCode)
+        {
+            DeviceId = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid();
+        }
+
+        return response;
+    }
 }

@@ -16,79 +16,9 @@ struct PairingStepTests {
         let (session, base) = StubURLProtocol.session { server.answer($0) }
         self.base = base
         store = PairingStore(
-            credentials: credentials, apple: stubs, passkeys: stubs, owner: stubs,
+            credentials: credentials, owner: stubs,
             device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"), session: session, now: { PairingFixtures.now })
         store.load()
-    }
-
-    @Test func aSignInThatFinishesAfterTheCancelIsDropped_AndItsSessionEnded() async {
-        store.enterServer(base.absoluteString)
-        store.confirmServer()
-        stubs.holdApple = true
-        let signingIn = Task { await store.signInWithApple() }
-        while !stubs.appleIsUp {
-            await Task.yield()
-        }
-        await store.cancel()
-        stubs.releaseApple()
-        await signingIn.value
-        #expect(store.state == .enterServer)
-        #expect(!store.isWorking)
-        #expect(store.notice == nil)
-        #expect(StubURLProtocol.recorded(for: base).compactMap { $0.url?.path() }.last == "/auth/logout")
-    }
-
-    @Test func aRecoveryDeviceAddedAfterTheCancelIsNotKeptOnThePhone() async throws {
-        let (entered, release) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
-        server.hold.withLock { $0 = ("/account/recovery-device", entered, release) }
-        StubURLProtocol.answerOffThread(base)
-        store.enterServer(base.absoluteString)
-        store.confirmServer()
-        let adding = Task { await store.signInWithPasskey() }
-        // The server's handler now holds the answer.
-        await withCheckedContinuation { reached in
-            DispatchQueue.global().async {
-                entered.wait()
-                reached.resume()
-            }
-        }
-        await store.cancel()
-        release.signal()
-        await adding.value
-        #expect(store.state == .enterServer)
-        #expect(try credentials.read(.pairing) == nil)
-        #expect(try credentials.read(.deviceSecret) == nil)
-    }
-
-    @Test func aPairingMadeWhileTheRecoveryDeviceWasBeingAddedIsKept() async throws {
-        let (entered, release) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
-        server.hold.withLock { $0 = ("/account/recovery-device", entered, release) }
-        StubURLProtocol.answerOffThread(base)
-        store.enterServer(base.absoluteString)
-        store.confirmServer()
-        let adding = Task { await store.signInWithPasskey() }
-        await withCheckedContinuation { reached in
-            DispatchQueue.global().async {
-                entered.wait()
-                reached.resume()
-            }
-        }
-        await store.cancel()
-        store.scanned(PairingFixtures.offerJSON(server: base.absoluteString))
-        await store.confirmPairing()
-        guard case .paired(let paired) = store.state else {
-            Issue.record("not paired: \(store.state)")
-            release.signal()
-            return
-        }
-        let secret = try credentials.read(.deviceSecret)
-        release.signal()
-        await adding.value
-        #expect(store.state == .paired(paired))
-        let stored = try #require(try credentials.read(.pairing))
-        #expect(try JSONDecoder().decode(PairingRecord.self, from: stored) == paired)
-        #expect(!paired.isRecoveryDevice)
-        #expect(try credentials.read(.deviceSecret) == secret)
     }
 
     @Test func eachEnrollmentFailureSaysWhatToDo() {
@@ -102,6 +32,12 @@ struct PairingStepTests {
             #expect(outcome.mayBeEnrolled == mayBeEnrolled, "\(error)")
             #expect(!outcome.text.isEmpty)
         }
+    }
+
+    @Test func aRefusedRecoveryCodeOrASecondRecoveryDeviceSaysWhereOnTheWebToGo() {
+        #expect(PairingTexts.recoveryEnrollment(.codeRefused).text.contains("Recover on a new iPhone"))
+        #expect(PairingTexts.recoveryEnrollment(.tooManyDevices).text.contains("Freeze the phone keys"))
+        #expect(PairingTexts.recoveryEnrollment(.unreachable).text == PairingTexts.enrollment(.unreachable).text)
     }
 
     @Test func aRefusedCodeAfterALostAnswerStillNamesTheUnknownPhone_AndThenForgetsIt() async {

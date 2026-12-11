@@ -6,7 +6,9 @@ namespace VitalStream.Authentication.PhoneRecovery;
 public enum RecoveryDeviceOutcome
 {
     Added,
-    BadRequest,
+
+    /// <summary>The code is unknown, expired or used by another phone, or the request is malformed. One answer for all.</summary>
+    Refused,
 
     /// <summary>The account's keys are not a phone's: there is nothing to recover.</summary>
     NotPhoneAccount,

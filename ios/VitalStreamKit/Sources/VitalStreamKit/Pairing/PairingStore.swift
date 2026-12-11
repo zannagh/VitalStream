@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// Drives pairing from the first screen to a paired phone: a QR code, "Is this your server?", enrollment, and later
-/// changing the server; and, for an owner who lost the phone with the keys, sign-in to make this app the recovery
-/// device. Each action does something only in the state it belongs to. Leaving a step starts a new one (`step`), and an answer for a step the person already left is dropped.
+/// changing the server; and, for an owner who lost the phone with the keys or moves to a new one, the recovery QR that
+/// makes this app the recovery device. Each action does something only in the state it belongs to. Leaving a step starts a new one (`step`), and an answer for a step the person already left is dropped.
 @MainActor
 @Observable
 public final class PairingStore {
@@ -13,16 +13,12 @@ public final class PairingStore {
     public internal(set) var isWorking = false
 
     @ObservationIgnored let credentials: any CredentialStore
-    @ObservationIgnored let apple: any AppleAuthorizing
-    @ObservationIgnored let passkeys: any PasskeyAuthorizing
     @ObservationIgnored let owner: any OwnerAuthenticating
     @ObservationIgnored let session: URLSession
     @ObservationIgnored let device: DeviceDescription
     @ObservationIgnored let now: @Sendable () -> Date
     /// Every use of the device credential goes through it, so a rotation never runs twice at the same time.
     @ObservationIgnored public let deviceSession: DeviceSession
-    /// The web session of a sign-in in progress.
-    @ObservationIgnored var login: AccountLogin?
     /// The step the person is on.
     @ObservationIgnored var step = UUID()
     /// An enrollment went out, or may have, and how it ended never arrived.
@@ -30,16 +26,12 @@ public final class PairingStore {
 
     public init(
         credentials: any CredentialStore,
-        apple: any AppleAuthorizing,
-        passkeys: any PasskeyAuthorizing,
         owner: any OwnerAuthenticating,
         device: DeviceDescription,
         session: URLSession = APISession.make(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.credentials = credentials
-        self.apple = apple
-        self.passkeys = passkeys
         self.owner = owner
         self.device = device
         self.session = session
@@ -66,15 +58,20 @@ public final class PairingStore {
         }
     }
 
-    /// A QR code was read: a pairing code, or a setup code from the web page of a new account (`chosen`: the server the
-    /// person picked on the first screen, if any). It is only shown for confirmation: nothing goes to the server it names
-    /// yet. The code's server wins once confirmed; the confirm screen says when it is not the chosen one.
+    /// A QR code was read: a pairing code, a setup code from the web page of a new account, or a recovery code (`chosen`:
+    /// the server the person picked on the first screen, if any). It is only shown for confirmation: nothing goes to the
+    /// server it names yet. The code's server wins once confirmed; the confirm screen says when it is not the chosen one.
     public func scanned(_ text: String, chosen: ServerAddress? = nil) {
         guard state == .enterServer else {
             return
         }
         if let setup = try? PhoneSetupOffer(parsing: text), let proposal = try? PhoneSetupProposal(offer: setup, chosenServer: chosen) {
             show(.confirmSetup(proposal))
+            return
+        }
+        if let recovery = try? PhoneSetupOffer(parsing: text, type: PhoneSetupOffer.recoveryType),
+           let proposal = try? PhoneSetupProposal(offer: recovery, chosenServer: chosen) {
+            show(.confirmRecovery(proposal))
             return
         }
         do {
@@ -88,44 +85,19 @@ public final class PairingStore {
         }
     }
 
-    public func enterServer(_ text: String) {
-        guard state == .enterServer else {
-            return
-        }
-        if let server = ServerAddress(text) {
-            show(.confirmServer(server))
-        } else {
-            notice = PairingTexts.addressFormat
-        }
-    }
-
-    /// The person said the typed address is theirs.
-    public func confirmServer() {
-        guard case .confirmServer(let server) = state else {
-            return
-        }
-        login = AccountLogin(server: server, session: session)
-        state = .signIn(server)
-    }
-
     /// Back to the first screen, from any step before enrollment starts.
     public func cancel() async {
         switch state {
-        case .confirmServer, .signIn:
-            break
-        case .confirmPairing, .confirmSetup:
+        case .confirmPairing, .confirmSetup, .confirmRecovery:
             // What an enrollment left behind is of no use without its code.
             try? credentials.wipe()
         default:
             return
         }
-        let unfinished = login
-        login = nil
         isWorking = false
         startNewStep()
         show(.enterServer, notice: mayBeEnrolled ? PairingTexts.unknownPhone : nil)
         mayBeEnrolled = false
-        await unfinished?.end()
     }
 
     /// Moves to `next` with `notice` (none by default).
@@ -137,13 +109,6 @@ public final class PairingStore {
     /// The person left the step they were on: whatever answer it still gets is not used.
     func startNewStep() {
         step = UUID()
-    }
-
-    /// Marks work under way and returns the step it belongs to.
-    func begin() -> UUID {
-        isWorking = true
-        notice = nil
-        return step
     }
 
     // The record, when the pairing and both device keys are there.

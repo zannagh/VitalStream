@@ -25,8 +25,7 @@ public sealed class PhoneSetupEnrollment(
     ManifestAnchors anchors,
     DeviceTokenKeys tokens,
     DeviceGrants grants,
-    TokenHashes hashes,
-    OneTimeTokenIntegrity tokenRows,
+    SingleUseCodes codes,
     TimeProvider time)
 {
     public async Task<EnrollmentResult> EnrolAsync(Enrollment request, CancellationToken cancellationToken)
@@ -38,16 +37,7 @@ public sealed class PhoneSetupEnrollment(
             return EnrollmentResult.Refused;
         }
 
-        var codeHash = hashes.Code(request.Code);
-        OneTimeToken? row;
-        await using (var lookup = contexts.For(null))
-        {
-            row = await lookup.OneTimeTokens.IgnoreQueryFilters().AsNoTracking()
-                .SingleOrDefaultAsync(t => t.IdHash == codeHash && t.Purpose == TokenPurpose.PhoneSetup, cancellationToken);
-        }
-
-        // Whose phone it becomes is the row's owner: it must carry the server's tag over hash, purpose and owner.
-        if (row is not { UserId: { } owner } || !tokenRows.Verify(row))
+        if (await codes.FindAsync(request.Code, TokenPurpose.PhoneSetup, cancellationToken) is not { UserId: { } owner } row)
         {
             return EnrollmentResult.Refused;
         }
@@ -71,15 +61,12 @@ public sealed class PhoneSetupEnrollment(
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         await AccountLock.TakeAsync(context, userId, cancellationToken);
 
-        // The very row whose tag was checked: same hash and tag, unused and unexpired.
-        var claimed = await context.OneTimeTokens
-            .Where(t => t.IdHash == code.IdHash && t.RowMac == code.RowMac && t.UsedAt == null && t.ExpiresAt > now)
-            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), cancellationToken);
+        var claimed = await SingleUseCodes.ClaimAsync(context, code, now, cancellationToken);
         var holding = await DeviceEnrollment.HoldingSecretAsync(context, tokens, request.SecretHash, cancellationToken);
-        if (claimed == 0 || holding is not null)
+        if (!claimed || holding is not null)
         {
             // Spent already: by this phone (a retry, maybe after a lost commit reply) or by another one.
-            return claimed == 0 && holding is not null && grants.IsSetupPhone(holding.Id, userId)
+            return !claimed && holding is not null && grants.IsSetupPhone(holding.Id, userId)
                 ? new EnrollmentResult(EnrollmentOutcome.Enrolled, holding.Id, holding.ExpiresAt)
                 : EnrollmentResult.Refused;
         }

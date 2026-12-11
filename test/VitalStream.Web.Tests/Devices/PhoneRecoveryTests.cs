@@ -21,21 +21,22 @@ namespace VitalStream.Web.Tests.Devices;
 /// <summary>A recovery device reads only the manifest chain, the recovery seal and notices; the owner's freeze stops key changes.</summary>
 public sealed class PhoneRecoveryTests
 {
-    private const string Add = "/account/recovery-device";
-
     [PostgresFact]
     public async Task ARecoveryDevice_AddedAfterAFreshSignIn_ReadsOnlyTheManifestTheSealAndNotices_ForAWeek()
     {
         await using var host = IdentityHost.Start();
         var (_, serverKeyed, _, _) = await PairedWithPassphraseAsync(host);
-        Assert.Equal(HttpStatusCode.NotFound, (await serverKeyed.PostAsync(Add, Body(RandomNumberGenerator.GetBytes(32)))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await serverKeyed.PostAsync(RecoveryFlows.QrPath)).StatusCode);
         var moved = await MovedWithClientsAsync(host);
-        var secret = RandomNumberGenerator.GetBytes(32);
 
-        using var added = await moved.Browser.PostAsync(Add, Body(secret));
-        Assert.Equal(HttpStatusCode.OK, added.StatusCode);
-        var recovery = SyntheticPhone.Forged(host, (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid(), secret);
-        Assert.Equal(HttpStatusCode.Conflict, (await moved.Browser.PostAsync(Add, Body(RandomNumberGenerator.GetBytes(32)))).StatusCode);
+        using var recovery = SyntheticPhone.Unenrolled(host);
+        using (var added = await recovery.EnrolForRecoveryAsync(await RecoveryFlows.CodeAsync(moved.Browser)))
+        {
+            Assert.Equal(HttpStatusCode.OK, added.StatusCode);
+        }
+
+        using var second = SyntheticPhone.Unenrolled(host);
+        Assert.Equal(HttpStatusCode.Conflict, (await second.EnrolForRecoveryAsync(await RecoveryFlows.CodeAsync(moved.Browser))).StatusCode);
 
         using (var seal = await recovery.GetAsync("/sync/v1/recovery"))
         {
@@ -104,6 +105,4 @@ public sealed class PhoneRecoveryTests
 
     // Just past the freshness a freeze or a recovery device needs.
     private static TimeSpan PendingFreshness => RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1);
-
-    private static object Body(byte[] secret) => RecoveryFlows.Body(secret);
 }

@@ -60,6 +60,7 @@ public static class AuthenticationSetup
 
         services.AddScoped<AccountCreator>();
         services.AddOptions<PhoneSetupOptions>().BindConfiguration(PhoneSetupOptions.SectionName);
+        services.AddScoped<SingleUseCodes>();
         services.AddScoped<PhoneSetupCodes>();
         services.AddScoped<PhoneSetupEnrollment>();
         services.AddScoped<PhoneSetupCompletion>();
@@ -176,6 +177,7 @@ public static class AuthenticationSetup
         services.AddScoped<CredentialGrantAccess>();
         services.AddScoped<CredentialGrantList>();
         services.AddScoped<RecoveryDevices>();
+        services.AddScoped<RecoveryDeviceCodes>();
         services.AddScoped<RecoverySeals>();
         services.AddScoped<PhoneKeysFreeze>();
         services.AddScoped<PhoneRecoveries>();

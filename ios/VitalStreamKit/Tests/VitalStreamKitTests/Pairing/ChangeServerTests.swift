@@ -12,7 +12,7 @@ struct ChangeServerTests {
         let credentials = try PairingFixtures.paired(base, secret: .random(), accountId: user)
         let stubs = StubAuthorizers()
         let store = PairingStore(
-            credentials: credentials, apple: stubs, passkeys: stubs, owner: stubs,
+            credentials: credentials, owner: stubs,
             device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"), session: session, now: { PairingFixtures.now })
         store.load()
         let folder = SlotFolder()
@@ -36,8 +36,7 @@ struct ChangeServerTests {
         let stubs = StubAuthorizers()
         stubs.ownerAllows = false
         let store = PairingStore(
-            credentials: try PairingFixtures.paired(base, secret: .random(), accountId: UUID()), apple: stubs, passkeys: stubs,
-            owner: stubs, device: DeviceDescription(model: "m", osVersion: "o"), session: session)
+            credentials: try PairingFixtures.paired(base, secret: .random(), accountId: UUID()), owner: stubs, device: DeviceDescription(model: "m", osVersion: "o"), session: session)
         store.load()
         var archived = false
         await store.changeServer { _ in archived = true }
