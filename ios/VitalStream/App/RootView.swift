@@ -5,8 +5,6 @@ import VitalStreamKit
 struct RootView: View {
     @Environment(PairingStore.self) private var pairing
     @Environment(\.scenePhase) private var scenePhase
-    /// The demo is only offered before pairing and never stored.
-    @State private var isDemo = false
 
     var body: some View {
         content
@@ -32,8 +30,9 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
-        if isDemo {
-            DemoRootView { isDemo = false }
+        // The demo is only offered before pairing and held in memory only.
+        if let demo = pairing.demo {
+            DemoRootView(session: demo, health: demoHealth) { pairing.leaveDemo() }
         } else {
             NavigationStack {
                 screen
@@ -52,7 +51,7 @@ struct RootView: View {
         case .unavailable:
             UnavailableView()
         case .enterServer:
-            ServerEntryView { isDemo = true }
+            ServerEntryView { pairing.enterDemo() }
         case .confirmPairing(let proposal), .enrolling(let proposal):
             ConfirmPairingView(proposal: proposal)
         case .confirmSetup(let proposal), .enrollingSetup(let proposal):
@@ -66,5 +65,15 @@ struct RootView: View {
         case .recovering(let record):
             RecoveryView(record: record)
         }
+    }
+
+    /// Health in the demo: the system's read-access sheet and whether it was asked, read on this iPhone. No sync starts.
+    private var demoHealth: DemoHealth {
+        DemoHealth(
+            groups: {
+                await HealthGroupSummary.make(
+                    types: HealthTypeCatalog.names(optedIn: OptInStore.groups), inventory: AppServices.shared.healthInventory())
+            },
+            ask: { try? await AppServices.shared.requestReadAccessForDemo() })
     }
 }

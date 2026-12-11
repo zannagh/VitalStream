@@ -26,6 +26,12 @@ public final class WakeLog {
         refusedDelivery = defaults?.stringArray(forKey: Self.refusedKey) ?? []
     }
 
+    /// A log in memory only that starts with `entries`: the demo's.
+    convenience init(entries: [WakeLogEntry]) {
+        self.init(defaults: nil)
+        self.entries = entries
+    }
+
     /// A new wake; returns its id.
     func begin(_ trigger: WakeTrigger) -> UUID {
         let entry = WakeLogEntry(date: now(), trigger: trigger)

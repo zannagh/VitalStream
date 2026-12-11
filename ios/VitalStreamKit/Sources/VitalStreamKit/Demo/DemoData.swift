@@ -9,13 +9,28 @@ public enum DemoData {
         public let hoursAgo: Int
     }
 
-    public struct Group: Identifiable, Equatable, Sendable {
+    public struct Upload: Identifiable, Equatable, Sendable {
         public var id: String { name }
         public let name: String
-        public let types: Int
+        public let records: Int
+        public let minutesAgo: Int
     }
 
     public static let server = "demo.vitalstream.invalid"
+    /// The server's name on the demo's screens: there is none.
+    public static let serverName = "demo (no server)"
+
+    /// Shaped like a recovery kit, recovers nothing.
+    public static let recoveryCode = "DEMO-0000-0000-0000-0000-0000"
+    public static let identityWords = ["demo", "only", "sample", "words", "not", "a", "real", "key"]
+
+    /// Recent uploads, relative to now.
+    public static let uploads = [
+        Upload(name: "Steps", records: 48, minutesAgo: 12),
+        Upload(name: "Heart rate", records: 131, minutesAgo: 12),
+        Upload(name: "Active energy", records: 64, minutesAgo: 47),
+        Upload(name: "Sleep", records: 3, minutesAgo: 9 * 60),
+    ]
 
     /// Time of last data per type, relative to now, spread over all three freshness states.
     public static let readings = [
@@ -25,12 +40,44 @@ public enum DemoData {
         Reading(name: "Weight", hoursAgo: 24 * 19),
     ]
 
-    public static let groups = [
-        Group(name: "activity", types: 12),
-        Group(name: "body", types: 9),
-        Group(name: "heart", types: 6),
-        Group(name: "sleep", types: 3),
-    ]
+    /// The wake log: how each wake ended, newest first.
+    static func wakes(now: Date) -> [WakeLogEntry] {
+        [
+            wake(.observer, minutesAgo: 12, wakes: 3, .uploaded(179), now: now),
+            wake(.refresh, minutesAgo: 47, wakes: 1, .uploaded(64), now: now),
+            wake(.unlock, minutesAgo: 3 * 60, wakes: 1, .uploaded(0), now: now),
+            wake(.observer, minutesAgo: 9 * 60, wakes: 2, .locked, now: now),
+            wake(.processing, minutesAgo: 20 * 60, wakes: 1, .uploaded(412), now: now),
+        ]
+    }
+
+    /// The diagnostics rows: samples in Health and uploaded, all caught up.
+    static func types(now: Date) -> [TypeDiagnostics] {
+        [
+            row("HKQuantityTypeIdentifierStepCount", inHealth: 18_402, uploaded: 48, now: now),
+            row("HKQuantityTypeIdentifierHeartRate", inHealth: 96_310, uploaded: 131, now: now),
+            row("HKQuantityTypeIdentifierRestingHeartRate", inHealth: 365, uploaded: 1, now: now),
+            row("HKQuantityTypeIdentifierActiveEnergyBurned", inHealth: 41_877, uploaded: 64, now: now),
+            row("HKCategoryTypeIdentifierSleepAnalysis", inHealth: 2_190, uploaded: 3, now: now),
+            row("HKQuantityTypeIdentifierBodyMass", inHealth: 52, uploaded: 0, now: now),
+        ]
+    }
+
+    private static func wake(
+        _ trigger: WakeTrigger, minutesAgo: Int, wakes: Int, _ outcome: WakeOutcome, now: Date
+    ) -> WakeLogEntry {
+        var entry = WakeLogEntry(date: now.addingTimeInterval(-Double(minutesAgo) * 60), trigger: trigger)
+        entry.wakes = wakes
+        entry.outcome = outcome
+        return entry
+    }
+
+    private static func row(_ type: String, inHealth: Int, uploaded: Int, now: Date) -> TypeDiagnostics {
+        TypeDiagnostics(
+            type: type, group: VS1TypeGroups.group(of: type), request: .asked, healthCount: inHealth,
+            range: now.addingTimeInterval(-365 * 86_400)...now.addingTimeInterval(-12 * 60), acknowledged: uploaded,
+            anchor: .caughtUp)
+    }
 
     public static func notices(now: Date = Date()) -> [NoticeItem] {
         [

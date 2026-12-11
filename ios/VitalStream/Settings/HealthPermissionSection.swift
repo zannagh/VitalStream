@@ -29,7 +29,7 @@ struct HealthPermissionSection: View {
             Label("Health types", systemImage: "heart.text.square")
         } footer: {
             Text(openSettings == nil
-                ? "Demo: nothing is read from Health."
+                ? "Demo: no health data is read or uploaded."
                 : "iOS never tells an app whether reading was allowed. Open Health, then Sharing, then Apps and VitalStream to see and change it.")
         }
     }
