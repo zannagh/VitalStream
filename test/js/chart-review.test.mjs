@@ -1,4 +1,4 @@
-// Review findings of the data page's chart: forgetting on refusals and on leaving, samples that run into a range, gaps
+// Review findings of the data page's chart: forgetting on refusals, samples that run into a range, gaps
 // with doubled timestamps, retrying, and errors that must stay on screen. All numbers are made up.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -58,23 +58,6 @@ for (const status of [401, 403]) {
     assert.equal(wiped, 1);
   });
 }
-
-test("leaving the page, and coming back from the back cache, leave nothing", async () => {
-  const { guard } = await import("../../src/VitalStream.Web/wwwroot/js/chart/privacy.js");
-  const { parts, explorer } = await started(steps(answer()));
-  const listeners = {};
-  let emptied = 0;
-  const page = { querySelectorAll: () => [{ replaceChildren: () => emptied++ }] };
-  guard({ addEventListener: (type, listener) => (listeners[type] = listener) }, page, explorer);
-  listeners.pagehide({});
-  assert.equal(explorer.series, null);
-  assert.equal(parts.plot.children.length, 0);
-  assert.equal(emptied, 1);
-  listeners.pageshow({ persisted: false });
-  assert.equal(parts.status.textContent, "");
-  listeners.pageshow({ persisted: true });
-  assert.match(parts.status.textContent, /Reload/);
-});
 
 const running = toSeries(answer({ fromUs: 100, beforeUs: 1000, startedBefore: 1, points: [{ startUs: 0, endUs: 500, value: 42 }, { startUs: 900, endUs: 900, value: 1 }] }));
 

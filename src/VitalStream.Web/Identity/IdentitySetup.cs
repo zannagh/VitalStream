@@ -17,7 +17,6 @@ using VitalStream.Web.PhoneRecovery;
 using VitalStream.Web.PhoneSetup;
 using VitalStream.Web.Reader;
 using VitalStream.Web.Sealed;
-using VitalStream.Web.Series;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Webhooks;
 
@@ -38,7 +37,6 @@ public static class IdentitySetup
 
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
         builder.Services.AddSingleton<OpenSignUpLimiter>();
-        builder.Services.AddSingleton<SeriesGate>();
         builder.Services.AddScoped<DeviceCaller>();
         builder.Services.AddScoped<ApiCaller>();
         builder.Services.AddScoped<BrowserCaller>();
@@ -114,6 +112,5 @@ public static class IdentitySetup
         account.MapManagementKeys();
         account.MapPhoneRecovery();
         account.MapPhoneSetup();
-        app.MapSeries(limiters);
     }
 }

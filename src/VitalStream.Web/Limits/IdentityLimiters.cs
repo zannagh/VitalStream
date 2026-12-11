@@ -60,12 +60,6 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// </summary>
     public const int CredentialRowsPerMinute = 10_000;
 
-    /// <summary>
-    /// Chart reads per client and per account and minute. Apart from <see cref="AuthRequestsPerMinute"/>, so zooming around
-    /// never uses up what sign-in, unlock and lock need.
-    /// </summary>
-    public const int SeriesRequestsPerMinute = 60;
-
     /// <summary>Client keys each limiter tracks at most.</summary>
     public const int MaxClients = 50_000;
 
@@ -73,11 +67,6 @@ public sealed class IdentityLimiters(TimeProvider time)
     public static readonly TimeSpan AccountWindow = TimeSpan.FromMinutes(15);
 
     public ClientLimiter Auth { get; } = new(AuthRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
-
-    public ClientLimiter SeriesClients { get; } = new(SeriesRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
-
-    /// <summary>Gets the per-account limit of chart reads; its keys are <see cref="AccountKey"/>s.</summary>
-    public ClientLimiter SeriesAccounts { get; } = new(SeriesRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 
     public ClientLimiter SignUps { get; } = new(SignUpsPerHour, TimeSpan.FromHours(1), MaxClients, time);
 

@@ -1,10 +1,10 @@
-// Scales, ticks, keys, loading and the server source of the chart. All numbers are made up.
+// Scales, ticks, keys, loading and the source errors of the chart. All numbers are made up.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keyAction } from "../../src/VitalStream.Web/wwwroot/js/chart/keys.js";
 import { createLoader } from "../../src/VitalStream.Web/wwwroot/js/chart/loader.js";
 import { bounded, boundedTime, dragFactor, fromPixel, selection, shift, toPixel, zoomAround } from "../../src/VitalStream.Web/wwwroot/js/chart/scale.js";
-import { errorText, rangeOf, serverSource } from "../../src/VitalStream.Web/wwwroot/js/chart/source.js";
+import { errorText, SourceError } from "../../src/VitalStream.Web/wwwroot/js/chart/source.js";
 import { spanText, timeText, timeTicks, valueText, valueTicks } from "../../src/VitalStream.Web/wwwroot/js/chart/ticks.js";
 
 test("pixels and values invert each other, and zooming keeps the anchor", () => {
@@ -78,23 +78,8 @@ test("a newer wish cancels the older, and only the newest is answered", async ()
   assert.deepEqual(answers, ["two"]);
 });
 
-test("type and range go in the body of a POST with the page's token", async () => {
-  let sent;
-  const fetch = async (url, request) => {
-    sent = { url, request };
-    return { ok: true, json: async () => ({ mode: "raw" }) };
-  };
-  const source = serverSource({ url: "/account/data/series", type: "made-up", token: "t", fetch });
-  await source(rangeOf([10.4, 20.2]));
-  assert.equal(sent.url, "/account/data/series");
-  assert.equal(sent.request.method, "POST");
-  assert.equal(sent.request.headers["X-CSRF-TOKEN"], "t");
-  assert.deepEqual(JSON.parse(sent.request.body), { type: "made-up", fromUs: 10, beforeUs: 21 });
-});
-
 test("a refusal carries its status, and each has words", async () => {
-  const source = serverSource({ url: "/x", type: "t", token: "t", fetch: async () => ({ ok: false, status: 403 }) });
-  await assert.rejects(source({ fromUs: null, beforeUs: null }), (error) => error.status === 403);
+  assert.equal(new SourceError(403).status, 403);
   assert.match(errorText(403), /cannot open your data/);
   assert.match(errorText(undefined), /did not work/);
 });

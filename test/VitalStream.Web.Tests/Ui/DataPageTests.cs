@@ -143,10 +143,9 @@ public sealed class DataPageTests
         Assert.Contains("2 samples", ranged.Text, StringComparison.Ordinal);
         Assert.Contains("as selected in the chart", ranged.Text, StringComparison.Ordinal);
         Assert.Contains("data-from=\"1000000\" data-before=\"2000001\"", ranged.Html, StringComparison.Ordinal);
-        Assert.Contains("src=\"/js/chart/main.js\"", ranged.Html, StringComparison.Ordinal);
         MarkupAssert.NothingInline(ranged.Html);
 
-        // The parts the script empties once the session is locked or the page is left: types, result and table.
+        // The parts that hold decrypted data: types, result and table.
         Assert.Equal(4, ranged.Html.Split("data-decrypted").Length - 1);
         Assert.Contains("not after the last", bad.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("data-explorer", bad.Html, StringComparison.Ordinal);

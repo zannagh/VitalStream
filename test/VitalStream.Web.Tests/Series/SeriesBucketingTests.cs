@@ -5,7 +5,7 @@ using VitalStream.Web.Series;
 
 namespace VitalStream.Web.Tests.Series;
 
-/// <summary>Buckets and the slots of series reads, without a database.</summary>
+/// <summary>Buckets of series, without a database.</summary>
 public sealed class SeriesBucketingTests
 {
     [Fact]
@@ -32,21 +32,6 @@ public sealed class SeriesBucketingTests
         Assert.Equal(2, buckets.Sum(b => b.Count));
         Assert.InRange(buckets.Count, 1, 2);
         Assert.All(buckets, b => Assert.True(double.IsFinite(b.Mean) && b.StartUs >= first && b.StartUs <= last));
-    }
-
-    [Fact]
-    public void TheGate_GivesBackWhatItGranted()
-    {
-        var gate = new SeriesGate();
-        var user = Guid.NewGuid();
-
-        Assert.Equal(SeriesStart.Granted, gate.TryEnter(user));
-        Assert.Equal(SeriesStart.Granted, gate.TryEnter(user));
-        Assert.Equal(SeriesStart.AccountBusy, gate.TryEnter(user));
-        Assert.Equal(SeriesStart.Granted, gate.TryEnter(Guid.NewGuid()));
-        Assert.Equal(SeriesStart.ServerBusy, gate.TryEnter(Guid.NewGuid()));
-        gate.Leave(user);
-        Assert.Equal(SeriesStart.Granted, gate.TryEnter(user));
     }
 
     private static SeriesPoint Point(long at, double value) => new(at, at, value);

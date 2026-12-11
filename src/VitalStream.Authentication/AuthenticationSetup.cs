@@ -95,8 +95,6 @@ public static class AuthenticationSetup
         services.AddScoped<VitalStream.Authentication.Context.ContextData>();
         services.AddScoped<SampleBrowser>();
         services.AddScoped<RoutesGroup>();
-        services.TryAddSingleton<SampleRangeLimits>();
-        services.AddScoped<SampleRangeReader>();
         services.AddHostedService<DeletedSamplePurge>();
 
         services.AddSingleton<CredentialIntegrity>();
