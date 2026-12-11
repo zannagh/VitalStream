@@ -19,8 +19,6 @@ public sealed record ContextEventLine(DateTimeOffset At, string Title, string De
 
     public string Time => At.ToString("HH:mm", CultureInfo.InvariantCulture) + Offset;
 
-    public string ExactTime => At.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + Offset;
-
     /// <summary>Gets a value indicating whether the detail is a position, which pages show only on request.</summary>
     public bool IsPlace => Style is not DeviceStyle and not ContextTimelineRows.TrackStyle && !FromRoute;
 

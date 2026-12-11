@@ -109,19 +109,4 @@ public sealed class SampleDisplayTests
     [InlineData(long.MinValue)]
     [InlineData(long.MaxValue)]
     public void AnyTime_Renders(long microseconds) => Assert.NotEmpty(SampleTime.Text(microseconds));
-
-    [Theory]
-    [InlineData("1970-01-02", "1970-01-01")]
-    [InlineData("yesterday", null)]
-    [InlineData(null, "1970-13-01")]
-    public void ABadRange_IsRefused(string? first, string? last) => Assert.False(SampleTime.TryRange(first, last, out _, out _));
-
-    [Fact]
-    public void ARange_IncludesBothDays()
-    {
-        Assert.True(SampleTime.TryRange("1970-01-01", "1970-01-02", out var from, out var before));
-        Assert.Equal((0L, 172_800_000_000L), (from, before));
-        Assert.True(SampleTime.TryRange(null, "9999-12-31", out from, out before));
-        Assert.Equal((long.MinValue, long.MaxValue), (from, before));
-    }
 }

@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.RegularExpressions;
-using VitalStream.Crypto.TypeGroups;
 
 namespace VitalStream.Web.Ui.Browsing;
 
@@ -12,8 +11,6 @@ namespace VitalStream.Web.Ui.Browsing;
 /// </summary>
 public static partial class TypeNames
 {
-    private const string OtherGroup = "Other";
-
     private static readonly string[] Prefixes =
         ["HKQuantityTypeIdentifier", "HKCategoryTypeIdentifier", "HKCorrelationTypeIdentifier", "HKDataTypeIdentifier", "VitalStreamContext"];
 
@@ -84,13 +81,6 @@ public static partial class TypeNames
 
         var words = WordStart().Replace(rest, " ");
         return words[..1].ToUpperInvariant() + words[1..].ToLowerInvariant();
-    }
-
-    /// <summary>The group a type is listed under, as a heading.</summary>
-    public static string GroupOf(string type)
-    {
-        ArgumentNullException.ThrowIfNull(type);
-        return Vs1TypeGroups.TryGetGroup(type, out var group) ? group[..1].ToUpperInvariant() + group[1..] : OtherGroup;
     }
 
     [GeneratedRegex("(?<=[a-z0-9])(?=[A-Z])")]

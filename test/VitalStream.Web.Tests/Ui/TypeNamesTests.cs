@@ -25,12 +25,7 @@ public sealed class TypeNamesTests
     {
         Assert.All(Vs1TypeGroups.GroupByType.Keys, type => Assert.DoesNotContain("Identifier", TypeNames.For(type), StringComparison.Ordinal));
         Assert.All(
-            Vs1TypeGroups.GroupByType.Keys.GroupBy(t => TypeNames.GroupOf(t) + "/" + TypeNames.For(t)),
+            Vs1TypeGroups.GroupByType.Keys.GroupBy(t => Vs1TypeGroups.GroupByType[t] + "/" + TypeNames.For(t)),
             same => Assert.Single(same));
     }
-
-    [Theory]
-    [InlineData("HKQuantityTypeIdentifierHeartRate", "Vitals")]
-    [InlineData("SomethingElse", "Other")]
-    public void ATypeIsListedUnderItsGroup(string type, string group) => Assert.Equal(group, TypeNames.GroupOf(type));
 }
