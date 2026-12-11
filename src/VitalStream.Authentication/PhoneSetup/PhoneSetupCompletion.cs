@@ -17,11 +17,11 @@ namespace VitalStream.Authentication.PhoneSetup;
 /// key and the recovery seal with the code's verifier. One transaction stores the manifest and pin, the seals, and sets the
 /// account ready, with the public halves of the groups it lists (no private half: the phone holds those); the anchor
 /// proposes the genesis (no head expected, the account's opt-in recorded) before the commit and confirms it after
-/// (<see cref="PhoneManifestIntake"/>). Only after the commit does the phone's grant stop being a setup grant, so a failure
-/// anywhere before leaves the grant as it was and the same request can be sent again; one that committed but did not get
-/// that far is promoted by the retry, which the intake answers from the stored genesis.
+/// (<see cref="PhoneManifestIntake"/>). Only after the commit does the phone's grant stop being a setup grant
+/// (<see cref="SetupPhonePromotion"/>), so a failure anywhere before leaves the grant as it was and the request can be sent
+/// again; once the account is ready, any later <c>setup/complete</c> or phone-manifest read from that phone promotes it.
 /// </summary>
-public sealed class PhoneSetupCompletion(BoundContextFactory contexts, PhoneManifestIntake intake, DeviceGrants grants, TimeProvider time)
+public sealed class PhoneSetupCompletion(PhoneManifestIntake intake, DeviceGrants grants, SetupPhonePromotion promotion, TimeProvider time)
 {
     /// <summary>The reason given when the account is not waiting for this phone's first manifest.</summary>
     public const string NotWaitingReason = "Setup";
@@ -40,11 +40,49 @@ public sealed class PhoneSetupCompletion(BoundContextFactory contexts, PhoneMani
         MoveRecovery? recovery,
         CancellationToken cancellationToken)
     {
+        // Finished already (its reply may have been lost): whatever this request carries, the phone is promoted and told so.
+        if (await promotion.SettleAsync(userId, deviceId, cancellationToken) is { } settled)
+        {
+            return new PhoneIntakeResult(PhoneIntakeOutcome.Accepted, settled.Pin.Counter, settled.Pin.ManifestHash);
+        }
+
         if (manifest is null)
         {
             return PhoneIntakeResult.Of(PhoneIntakeOutcome.BadRequest);
         }
 
+        var (rows, groups, refusal) = Prepare(userId, deviceId, manifest, seals, recovery);
+        if (refusal is not null)
+        {
+            return refusal;
+        }
+
+        var result = await intake.AcceptWithAsync(
+            userId,
+            deviceId,
+            manifest,
+            (context, pin) => StoreAsync(context, userId, deviceId, rows!, groups!, cancellationToken),
+            cancellationToken);
+
+        // The genesis this phone signed is the account's committed one: a promotion that does not happen is no success.
+        if (result.Outcome == PhoneIntakeOutcome.Accepted && await promotion.SettleAsync(userId, deviceId, cancellationToken) is null)
+        {
+            return PhoneIntakeResult.Of(PhoneIntakeOutcome.Unavailable);
+        }
+
+        return result is { Outcome: PhoneIntakeOutcome.Refused, Reason: PhoneManifestIntake.RecoveryChangedReason }
+            ? PhoneIntakeResult.Refused(NotWaitingReason)
+            : result;
+    }
+
+    // The genesis checked on its own (the intake checks it again under the lock), and the rows it brings.
+    private (IReadOnlyList<PhoneKeySealRow>? Rows, List<GroupKey>? Groups, PhoneIntakeResult? Refusal) Prepare(
+        Guid userId,
+        Guid deviceId,
+        byte[] manifest,
+        IReadOnlyList<MoveSeal>? seals,
+        MoveRecovery? recovery)
+    {
         PhoneManifest genesis;
         try
         {
@@ -52,40 +90,17 @@ public sealed class PhoneSetupCompletion(BoundContextFactory contexts, PhoneMani
         }
         catch (PhoneManifestException exception)
         {
-            return PhoneIntakeResult.Refused(exception.Refusal.ToString());
+            return (null, null, PhoneIntakeResult.Refused(exception.Refusal.ToString()));
         }
 
         if (genesis.SigningPhoneId != deviceId)
         {
-            return PhoneIntakeResult.Refused(NotThePhoneReason);
+            return (null, null, PhoneIntakeResult.Refused(NotThePhoneReason));
         }
 
-        if (PhoneMoveSeals.Rows(userId, genesis, seals, recovery) is not { } rows)
-        {
-            return PhoneIntakeResult.Refused(SealsReason);
-        }
-
+        var rows = PhoneMoveSeals.Rows(userId, genesis, seals, recovery);
         var groups = GroupRows(userId, genesis);
-        if (groups is null)
-        {
-            return PhoneIntakeResult.Refused(SealsReason);
-        }
-
-        var result = await intake.AcceptWithAsync(
-            userId,
-            deviceId,
-            manifest,
-            (context, pin) => StoreAsync(context, userId, deviceId, rows, groups, cancellationToken),
-            cancellationToken);
-        if (result.Outcome == PhoneIntakeOutcome.Accepted)
-        {
-            // The genesis this phone signed is the account's committed one (stored now, or by an earlier attempt).
-            await PromoteAsync(userId, deviceId, cancellationToken);
-        }
-
-        return result is { Outcome: PhoneIntakeOutcome.Refused, Reason: PhoneManifestIntake.RecoveryChangedReason }
-            ? PhoneIntakeResult.Refused(NotWaitingReason)
-            : result;
+        return rows is null || groups is null ? (null, null, PhoneIntakeResult.Refused(SealsReason)) : (rows, groups, null);
     }
 
     // The public halves of the listed groups, so paths that go over every group of the account see them before anything
@@ -127,16 +142,5 @@ public sealed class PhoneSetupCompletion(BoundContextFactory contexts, PhoneMani
         context.GroupKeys.AddRange(groups);
         user.AccountState = AccountState.Ready;
         return true;
-    }
-
-    private async Task PromoteAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken)
-    {
-        await using var context = contexts.For(userId);
-        var device = await context.Devices.AsNoTracking()
-            .SingleOrDefaultAsync(d => d.Id == deviceId && d.RevokedAt == null, cancellationToken);
-        if (device is not null && await context.Users.AnyAsync(u => u.AccountState == AccountState.Ready, cancellationToken))
-        {
-            grants.PromoteSetupPhone(deviceId, userId, device.PublicKey);
-        }
     }
 }

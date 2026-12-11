@@ -77,10 +77,12 @@ public sealed class PhoneSetupCodes(
     {
         var phones = await context.Devices.AsNoTracking().Where(d => d.RevokedAt == null)
             .Select(d => new { d.Id, d.CreatedAt }).ToListAsync(cancellationToken);
-        var stale = phones.Count > 0 && user.AccountState switch
+
+        // A paired account without a live phone at all (it was unpaired or revoked) is stale too, or it would wait for good.
+        var stale = user.AccountState switch
         {
             AccountState.PhonePaired => phones.All(p => p.CreatedAt + PhoneSetupPolicy.StalePhoneAfter <= now),
-            AccountState.AwaitingPhone => true,
+            AccountState.AwaitingPhone => phones.Count > 0,
             _ => false,
         };
         if (!stale)

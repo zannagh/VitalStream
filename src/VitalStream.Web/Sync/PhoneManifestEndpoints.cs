@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.PhoneRecovery;
+using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Sync;
@@ -42,6 +43,7 @@ public static class PhoneManifestEndpoints
         BoundContextFactory contexts,
         InstanceKeys instance,
         ManifestAnchors anchors,
+        SetupPhonePromotion promotion,
         HttpContext http,
         TimeProvider time,
         CancellationToken cancellationToken)
@@ -65,6 +67,8 @@ public static class PhoneManifestEndpoints
         var issuedAt = time.GetUtcNow().ToUnixTimeMilliseconds();
         if (vouched && head is not null)
         {
+            // The setup phone reads this after a setup whose reply it lost: once the account is ready, it is an ordinary phone.
+            await promotion.SettleAsync(caller.UserId, caller.DeviceId, cancellationToken);
             var freshness = SyncFreshness.Sign(instance.QueueSigningKey, caller.UserId, head.Row.Signed, issuedAt);
             return Results.Ok(new PhoneManifestView(head.Row.Signed, issuedAt, freshness, instance.QueueSigningPublicKey));
         }

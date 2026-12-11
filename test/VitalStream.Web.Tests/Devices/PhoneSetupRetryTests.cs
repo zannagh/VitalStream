@@ -68,6 +68,53 @@ public sealed class PhoneSetupRetryTests
     }
 
     [PostgresFact]
+    public async Task LostReply_ThePhonesManifestRead_PromotesIt()
+    {
+        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        var (userId, phone, _) = await CompletedButNotPromotedAsync(host);
+
+        using var read = await phone.GetAsync(PhoneAccounts.ManifestRead);
+
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.False(host.Factory.Services.GetRequiredService<DeviceGrants>().IsSetupPhone(phone.DeviceId, userId));
+        Assert.NotEqual(HttpStatusCode.Forbidden, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task LostReply_AnyCompleteFromThePinnedPhone_PromotesIt_AndAnotherPhoneGetsNothing()
+    {
+        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        var (userId, phone, chain) = await CompletedButNotPromotedAsync(host);
+
+        // A new signature over the same genesis is other bytes, and an empty body carries none: both get the stored head.
+        using var resigned = await PhoneSetupFlows.CompleteAsync(phone, PhoneSetupFlows.CompleteBody(chain, chain.Genesis(Start(host) + 1)));
+        using var empty = await PhoneSetupFlows.CompleteAsync(phone, new { });
+
+        Assert.Equal(HttpStatusCode.OK, resigned.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
+        Assert.False(host.Factory.Services.GetRequiredService<DeviceGrants>().IsSetupPhone(phone.DeviceId, userId));
+        await using var context = host.Contexts.For(userId);
+        Assert.Equal(1, await context.PhoneManifests.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task PairedAccountWithoutALivePhone_GetsANewCode_AtOnce()
+    {
+        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
+        using var gone = await PhoneSetupFlows.EnrolledAsync(host, browser);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.GetUtcNow()));
+        }
+
+        using var issued = await browser.PostAsync("/account/setup/qr");
+
+        Assert.Equal(HttpStatusCode.OK, issued.StatusCode);
+        Assert.Equal(AccountState.AwaitingPhone, (await UserAsync(host, userId)).AccountState);
+    }
+
+    [PostgresFact]
     public async Task PhoneQuietForAnHour_IsUnpairedByANewQr_AndAnotherPhoneEnrols()
     {
         await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
@@ -106,5 +153,18 @@ public sealed class PhoneSetupRetryTests
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Equal(HttpStatusCode.OK, issued.StatusCode);
+    }
+
+    // A setup that committed, with the phone's grant put back to a setup grant, as if the server stopped before promoting.
+    private static async Task<(Guid UserId, SyntheticPhone Phone, SyntheticPhoneChain Chain)> CompletedButNotPromotedAsync(IdentityHost host)
+    {
+        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
+        var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
+        var chain = new SyntheticPhoneChain(userId, phone.DeviceId);
+        (await PhoneSetupFlows.CompleteAsync(phone, PhoneSetupFlows.CompleteBody(chain, chain.Genesis(Start(host))))).EnsureSuccessStatusCode();
+        var device = await CredentialRotationTests.DeviceAsync(host, userId, phone.DeviceId);
+        host.Factory.Services.GetRequiredService<DeviceGrants>().GrantSetupPhone(device.Id, userId, device.PublicKey);
+        Assert.Equal(HttpStatusCode.Forbidden, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+        return (userId, phone, chain);
     }
 }
