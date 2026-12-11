@@ -47,15 +47,13 @@ public sealed class DeleteTests
         Assert.Equal(25, await DeletedCountAsync(host, userId));
 
         Assert.Equal((0, 2, 0), await DeleteAsync(phone, uuids[25..27]));
-        Assert.Equal(HttpStatusCode.OK, (await browser.DeleteAsync(pendingPath)).StatusCode);
         Assert.Equal(25, await DeletedCountAsync(host, userId));
         Assert.DoesNotContain("ManyDeletes", await NoticeKindsAsync(browser));
     }
 
     [PostgresFact]
-    public async Task DeletingASeries_DeletesItsChunksToo_CountsOnceAgainstTheCap_AndTheOwnerRestoresAllOfIt()
+    public async Task DeletingASeries_DeletesItsChunksToo_AndCountsOnceAgainstTheCap()
     {
-        const string Heartbeat = "HKDataTypeIdentifierHeartbeatSeries";
         await using var host = IdentityHost.Start();
         var (userId, browser, phone) = await PairedAsync(host);
         var plain = await UploadManyAsync(host, userId, phone, 40);
@@ -63,7 +61,6 @@ public sealed class DeleteTests
         var chunks = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
         var anotherSeries = await UploadSeriesAsync(host, userId, phone, Guid.NewGuid(), [], (9_000_000, 9_000_900));
         await UploadSeriesAsync(host, userId, phone, summary, chunks, (1_000_000, 1_600_000));
-        var since = host.Clock.GetUtcNow();
 
         var first = await DeleteAsync(phone, [summary]);
 
@@ -73,11 +70,6 @@ public sealed class DeleteTests
         // 46 uploads: the cap is the floor of 20. The series cost one of them, so 19 more go and the 20th waits.
         Assert.Equal((19, 1, 0), await DeleteAsync(phone, [.. plain.Take(19), anotherSeries]));
         Assert.Equal(6 + 19, await DeletedCountAsync(host, userId));
-
-        var restored = (await browser.PostForJsonAsync($"/account/devices/{phone.DeviceId}/restore", new { since })).GetProperty("restored").GetInt32();
-        Assert.Equal(25, restored);
-        Assert.Equal(0, await DeletedCountAsync(host, userId));
-        Assert.Equal(Heartbeat, await TypeOfAsync(host, userId, summary));
     }
 
     [PostgresFact]
@@ -99,25 +91,16 @@ public sealed class DeleteTests
     }
 
     [PostgresFact]
-    public async Task Owner_RestoresADevicesDeletesWithinSevenDays_OrDiscardsItsUploads_AndOldTombstonesArePurged()
+    public async Task Owner_DiscardsADevicesUploads_AndOldTombstonesArePurged()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, phone) = await PairedWithPassphraseAsync(host);
+        var (userId, _, phone) = await PairedAsync(host);
         var since = host.Clock.GetUtcNow();
         var uuids = await UploadManyAsync(host, userId, phone, 100);
         await DeleteAsync(phone, uuids[..2]);
-        var seqBefore = await MaxChangeSeqAsync(host, userId);
 
-        var restorePath = $"/account/devices/{phone.DeviceId}/restore";
-        Assert.Equal(2, (await browser.PostForJsonAsync(restorePath, new { since })).GetProperty("restored").GetInt32());
-        Assert.Equal(0, await DeletedCountAsync(host, userId));
-        Assert.True(await MaxChangeSeqAsync(host, userId) > seqBefore);
-
-        await DeleteAsync(phone, uuids[..2]);
         host.Clock.Advance(DeviceDeletes.UndoWindow + TimeSpan.FromMinutes(1));
         using var later = await IdentityFlows.SignedInAsync(host, userId);
-        await AccountSetupFlows.UnlockAsync(host, userId, later, passphrase);
-        Assert.Equal(0, (await later.PostForJsonAsync(restorePath, new { since })).GetProperty("restored").GetInt32());
         await PurgeAsync(host);
         await using (var context = host.Contexts.For(userId))
         {
@@ -145,12 +128,6 @@ public sealed class DeleteTests
         return summary;
     }
 
-    private static async Task<string> TypeOfAsync(IdentityHost host, Guid userId, Guid uuid)
-    {
-        await using var context = host.Contexts.For(userId);
-        return await context.Samples.Where(s => s.Uuid == uuid).Select(s => s.Type).SingleAsync();
-    }
-
     private static async Task<Guid[]> UploadManyAsync(IdentityHost host, Guid userId, SyntheticPhone phone, int count)
     {
         var uuids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
@@ -171,12 +148,6 @@ public sealed class DeleteTests
     {
         await using var context = host.Contexts.For(userId);
         return await context.Samples.CountAsync(s => s.DeletedAt != null);
-    }
-
-    private static async Task<long> MaxChangeSeqAsync(IdentityHost host, Guid userId)
-    {
-        await using var context = host.Contexts.For(userId);
-        return await context.Samples.MaxAsync(s => s.ChangeSeq);
     }
 
     private static Task PurgeAsync(IdentityHost host) =>

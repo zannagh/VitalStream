@@ -48,7 +48,7 @@ public sealed class PhoneKeyedUploadTests
             Assert.Empty(row.WrappedPrivateKey);
         }
 
-        await AssertRefusedAsync(moved, keyEpoch - 1, "activity", groupEpoch, activity.PublicKey, HttpStatusCode.Conflict);
+        await AssertRefusedAsync(moved, keyEpoch + 1, "activity", groupEpoch, activity.PublicKey, HttpStatusCode.Conflict);
         await AssertRefusedAsync(moved, keyEpoch, "activity", groupEpoch + 1, activity.PublicKey, HttpStatusCode.Conflict);
 
         // A database writer puts a row in front of the vouched head: the anchor no longer vouches for what is stored.
@@ -77,14 +77,12 @@ public sealed class PhoneKeyedUploadTests
             Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
         }
 
-        // A database writer puts in a row at the phone's epoch with a key the manifest does not list.
+        // A database writer changes the row at the phone's epoch to a key the manifest does not list.
         await using (var context = host.Contexts.For(moved.UserId))
         {
-            context.GroupKeys.Add(new GroupKey
-            {
-                UserId = moved.UserId, Group = TypeGroup.Activity, GroupEpoch = groupEpoch, PublicKey = new ReceiverKey().PublicBytes, WrappedPrivateKey = [],
-            });
-            await context.SaveChangesAsync();
+            var foreign = new ReceiverKey().PublicBytes;
+            await context.GroupKeys.Where(g => g.Group == TypeGroup.Activity && g.GroupEpoch == groupEpoch)
+                .ExecuteUpdateAsync(u => u.SetProperty(g => g.PublicKey, foreign));
         }
 
         await AssertRefusedAsync(moved, keyEpoch, "activity", groupEpoch, activity.PublicKey, HttpStatusCode.Conflict);

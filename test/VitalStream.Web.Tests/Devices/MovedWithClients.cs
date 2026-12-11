@@ -5,7 +5,7 @@ using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>An account moved to phone keys with an API reader and a webhook made before the move.</summary>
+/// <summary>An account whose phone holds the keys, with an API reader and a webhook.</summary>
 internal sealed record MovedWithClients(
     Guid UserId, Browser Browser, SyntheticPhone Phone, Guid ReaderId, Guid HookId, Guid HookCredentialId, MovedChange2 Change2)
 {

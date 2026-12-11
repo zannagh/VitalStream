@@ -10,7 +10,8 @@ using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
-/// The anchor of a move to phone keys: noted at the start, bound to the committed server manifest, moved for good.
+/// Moves to phone keys the anchor recorded before moves were removed: read after a restart, for good until a reset. No new
+/// move starts; the anchor file is written here as an earlier server left it.
 /// </summary>
 public sealed class PhoneMoveAnchorTests : IDisposable
 {
@@ -19,79 +20,51 @@ public sealed class PhoneMoveAnchorTests : IDisposable
 
     private readonly TestClock clock = new();
 
+    private string FilePath => Path.Combine(directory, "anchors.json");
+
     [Fact]
-    public void Move_IsBoundToTheCommittedServerManifest_AndOnlyItsChange2BecomesTheFirstPhoneHead()
+    public void RecordedMove_IsReadAfterARestart_AndRefusesServerManifests()
     {
-        var (userId, anchors, server) = Anchored();
-        var moveId = Guid.NewGuid();
-
-        var bound = anchors.RecordPhoneMove(userId, moveId, clock.GetUtcNow() + TimeSpan.FromHours(1));
-
-        Assert.Equal(1, bound!.Value.Counter);
-        Assert.Equal(SHA256.HashData(server), bound.Value.Hash);
-        var now = clock.GetUtcNow();
-        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhoneMove(userId, Guid.NewGuid(), Head(2), now));
-        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhone(userId, Head(2), null));
-        anchors.ProposePhoneMove(userId, moveId, Head(2), clock.GetUtcNow());
-        anchors.ProposePhoneMove(userId, moveId, Head(2), clock.GetUtcNow());
-        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhoneMove(userId, moveId, Head(2, "other"), now));
-        Assert.False(anchors.CancelPhoneMove(userId, moveId));
-        Assert.False(anchors.IsMoved(userId));
-
-        anchors.ConfirmPhone(userId, Head(2));
+        var (userId, _, server) = Anchored();
+        Record(userId, entry => (entry.PhoneCommitted, entry.MovedAtCounter, entry.MovedAt) = (Head(2), 1, clock.GetUtcNow()));
 
         var restarted = Open();
+
         Assert.True(restarted.IsMoved(userId));
+        Assert.Equal(1, restarted.MovedAtCounterOf(userId));
         Assert.True(restarted.CheckPhone(userId, Head(2)));
         Assert.Null(restarted.Check(userId, server));
         Assert.Throws<InvalidOperationException>(() => restarted.Propose(userId, Signed(userId, 2)));
-        Assert.Null(restarted.RecordPhoneMove(userId, Guid.NewGuid(), clock.GetUtcNow() + TimeSpan.FromHours(1)));
     }
 
     [Fact]
-    public void Move_IsNotNotedWithoutACommittedServerManifest_OrWhileSomethingIsProposed_AndCanBeCancelledBeforeItsChange2()
+    public void Change2ProposedBeforehand_CompletesTheMoveWhenItsCommitShows()
     {
-        var anchors = Open();
-        var until = clock.GetUtcNow() + TimeSpan.FromHours(1);
-        Assert.Null(anchors.RecordPhoneMove(Guid.NewGuid(), Guid.NewGuid(), until));
+        var (userId, _, _) = Anchored();
+        Record(userId, entry =>
+        {
+            entry.PhonePending.Add(Head(2));
+            entry.PhoneMove = new PhoneMoveAnchor
+            {
+                MoveId = Guid.NewGuid(), Counter = 1, Hash = entry.Committed!.Hash, Until = clock.GetUtcNow() + TimeSpan.FromHours(1),
+                Proposed = Head(2), ProposedAt = clock.GetUtcNow(),
+            };
+        });
+        var restarted = Open();
+        Assert.False(restarted.IsMoved(userId));
 
-        var (userId, _, _) = Anchored(anchors);
-        anchors.Propose(userId, Signed(userId, 2));
-        Assert.Null(anchors.RecordPhoneMove(userId, Guid.NewGuid(), until));
-        anchors.Confirm(userId, Signed(userId, 2));
+        restarted.ConfirmPhone(userId, Head(2));
 
-        var moveId = Guid.NewGuid();
-        Assert.NotNull(anchors.RecordPhoneMove(userId, moveId, until));
-        Assert.True(anchors.CancelPhoneMove(userId, moveId));
-        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhoneMove(userId, moveId, Head(3), clock.GetUtcNow()));
-    }
-
-    [Fact]
-    public void Change2WhoseCommitNeverShowed_BlocksServerManifestsWhileTheMoveLasts_ThenGives()
-    {
-        var (userId, anchors, _) = Anchored();
-        var moveId = Guid.NewGuid();
-        Assert.NotNull(anchors.RecordPhoneMove(userId, moveId, clock.GetUtcNow() + TimeSpan.FromHours(1)));
-        anchors.ProposePhoneMove(userId, moveId, Head(2), clock.GetUtcNow());
-
-        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Signed(userId, 2)));
-        clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
-        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhoneMove(userId, moveId, Head(2), clock.GetUtcNow()));
-        anchors.Propose(userId, Signed(userId, 2));
-        anchors.Confirm(userId, Signed(userId, 2));
-
-        Assert.False(anchors.CheckPhone(userId, Head(2)));
-        Assert.False(anchors.IsMoved(userId));
+        Assert.True(Open().IsMoved(userId));
+        Assert.Equal(1, Open().MovedAtCounterOf(userId));
     }
 
     [Fact]
     public void Reset_ClearsTheMovedMark()
     {
-        var (userId, anchors, _) = Anchored();
-        var moveId = Guid.NewGuid();
-        Assert.NotNull(anchors.RecordPhoneMove(userId, moveId, clock.GetUtcNow() + TimeSpan.FromHours(1)));
-        anchors.ProposePhoneMove(userId, moveId, Head(2), clock.GetUtcNow());
-        anchors.ConfirmPhone(userId, Head(2));
+        var (userId, _, _) = Anchored();
+        Record(userId, entry => (entry.PhoneCommitted, entry.MovedAtCounter, entry.MovedAt) = (Head(2), 1, clock.GetUtcNow()));
+        var anchors = Open();
         var now = clock.GetUtcNow();
 
         anchors.IntendResetRequest(userId, now);
@@ -126,9 +99,17 @@ public sealed class PhoneMoveAnchorTests : IDisposable
         return (userId, anchors, server);
     }
 
+    // Changes the account's entry in the anchor file directly, as a server from before the removal wrote it.
+    private void Record(Guid userId, Action<AnchorEntry> change)
+    {
+        var entries = DurableJsonFile.Read<AnchorEntry>(FilePath);
+        change(entries[userId]);
+        DurableJsonFile.Write(FilePath, entries);
+    }
+
     private ManifestAnchors Open()
     {
-        var options = Options.Create(new InstanceKeyOptions { AnchorFile = Path.Combine(directory, "anchors.json") });
+        var options = Options.Create(new InstanceKeyOptions { AnchorFile = FilePath });
         var anchors = new ManifestAnchors(options, clock);
         anchors.CompleteStartCheck();
         return anchors;

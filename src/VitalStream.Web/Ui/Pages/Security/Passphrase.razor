@@ -1,7 +1,5 @@
 @page "/security"
-@inject RequestUser Viewer
 @inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
-@inject Microsoft.Extensions.Options.IOptions<VitalStream.Authentication.PhoneMoves.PhoneMoveOptions> PhoneMoves
 
 <PageTitle>Security · VitalStream</PageTitle>
 
@@ -19,10 +17,6 @@
     @if (!phoneKeyed)
     {
     <li><a href="/security/context">Location and device data</a>, off until you turn it on</li>
-    }
-    @if (Viewer.UserId is { } moving && PhoneMoves.Value.Allows(moving))
-    {
-        <li><a href="/security/move">Move the keys to your phone</a>, so only your phone holds them</li>
     }
     @if (phoneKeyed)
     {

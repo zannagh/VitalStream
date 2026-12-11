@@ -18,7 +18,7 @@ using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
-/// The web after the move to phone keys: what needs the passphrase or the server's keys says <c>phone_keys</c>; marking a
+/// The web while the phone holds the keys: what needs the passphrase or the server's keys says <c>phone_keys</c>; marking a
 /// notice read needs a fresh passkey sign-in instead of an unlocked session; the server's own manifest goes after 14 days.
 /// </summary>
 public sealed class PhoneKeyedWebTests
@@ -37,7 +37,10 @@ public sealed class PhoneKeyedWebTests
         {
             context.Notices.Add(notice);
             await context.SaveChangesAsync();
-            Assert.NotNull((await context.Users.SingleAsync()).SupersededManifest);
+
+            // The server's own manifest a moved account kept, as the move left it.
+            var now = host.Clock.GetUtcNow();
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.SupersededManifest, new byte[] { 1 }).SetProperty(x => x.SupersededAt, now));
         }
 
         Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync($"/account/notices/{noticeId}/read")).StatusCode);

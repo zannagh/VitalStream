@@ -162,7 +162,6 @@ public static class AuthenticationSetup
         services.AddScoped<RotationWriter>();
         services.AddScoped<PhoneManifestIntake>();
         services.AddSingleton<PendingPhoneMoves>();
-        services.AddScoped<PhoneMoveStart>();
         services.AddScoped<PhoneMoveHandoff>();
         services.AddScoped<PhoneMoveSwitch>();
         services.AddScoped<PhoneMoveTestRead>();

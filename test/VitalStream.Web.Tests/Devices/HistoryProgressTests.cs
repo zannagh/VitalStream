@@ -22,14 +22,14 @@ public sealed class HistoryProgressTests
     {
         await using var host = IdentityHost.Start();
         var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
-        var moved = await MovedWithClientsAsync(host, async (userId, phone, _) =>
+        var moved = await MovedWithClientsAsync(host);
+        var (old, oldKey) = SealedToManifest(moved, [first, second]);
+        using (oldKey)
         {
-            var (old, oldKey) = await SyntheticBatch.SealAsync(host, userId, [first, second]);
-            using (oldKey)
-            {
-                await UploadTests.UploadAsync(phone, old);
-            }
-        });
+            await UploadTests.UploadAsync(moved.Phone, old);
+        }
+
+        moved = await RotatedAsync(host, moved);
         var (keyEpoch, activity) = (moved.Change2.Manifest.KeyEpoch, moved.Change2.Manifest.Groups.Single(g => g.Group == "activity"));
         Assert.Equal(new HistoryProgress("activity", 0, 2), await ActivityAsync(host, moved));
 

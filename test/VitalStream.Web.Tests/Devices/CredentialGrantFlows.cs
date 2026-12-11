@@ -2,12 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
 using NSec.Cryptography;
-using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Uploads;
+using VitalStream.Crypto.DataKeys;
 using VitalStream.Crypto.Encoding;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
@@ -17,43 +16,62 @@ using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
-using static VitalStream.Web.Tests.Devices.PhoneMoveFlows;
+using static VitalStream.Web.Tests.Devices.PhoneKeyFlows;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>The phone's re-approval of API readers and webhooks after the move: grants it signs, lists and sends.</summary>
+/// <summary>The phone's approval of API readers and webhooks: grants it signs, lists and sends.</summary>
 internal static class CredentialGrantFlows
 {
     public const string GrantsPath = "/sync/v1/credential-grants";
 
     /// <summary>
-    /// An account with a reader of vitals and a webhook of vitals, moved to phone keys; <paramref name="beforeMove"/> runs
-    /// once both exist (with the account, its phone and the webhook's id).
+    /// An account made by phone setup, its phone's genesis committed, with a reader of vitals and a webhook of vitals made
+    /// after it on the web.
     /// </summary>
-    public static async Task<MovedWithClients> MovedWithClientsAsync(
-        IdentityHost host, Func<Guid, SyntheticPhone, Guid, Task>? beforeMove = null)
+    public static async Task<MovedWithClients> MovedWithClientsAsync(IdentityHost host)
     {
-        var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
-        AllowMove(host, userId);
-        await host.Factory.Services.GetRequiredService<ManifestAnchors>().StartCheck;
-        var (readerId, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["vitals"]));
-        var (hookId, secret) = await WebhookFlows.CreatedAsync(browser);
-        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(GrantsPath)).StatusCode);
-        if (beforeMove is not null)
+        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
+        var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
+        var genesis = SignedGenesis(userId, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
+        using (var done = await PhoneSetupFlows.CompleteAsync(phone, genesis.Body))
         {
-            await beforeMove(userId, phone, hookId);
+            Assert.Equal(HttpStatusCode.OK, done.StatusCode);
         }
 
-        var (old, counter) = await ServerManifestAsync(host, userId);
-        var (moveId, code) = await StartAsync(browser);
-        using var oneTime = Key.Create(KeyAgreementAlgorithm.X25519);
-        using var handed = await HandOffAsync(phone, moveId, code, oneTime);
-        var (seed, _) = Open(await handed.Content.ReadFromJsonAsync<JsonElement>(), oneTime, userId, moveId, old, counter);
-        var change2 = SignedChange2(moveId, userId, old, seed, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
-        using var done = await phone.SendAsync(HttpMethod.Post, Complete, body: change2.Body);
-        Assert.Equal(HttpStatusCode.OK, done.StatusCode);
-        return new MovedWithClients(userId, browser, phone, readerId, hookId, WebhookFlows.CredentialId(secret), change2);
+        var (readerId, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["vitals"]));
+        var (hookId, secret) = await WebhookFlows.CreatedAsync(browser);
+        return new MovedWithClients(userId, browser, phone, readerId, hookId, WebhookFlows.CredentialId(secret), genesis);
+    }
+
+    /// <summary>
+    /// The account after a routine rotation through the kit endpoint: every group one epoch up, so what was stored before
+    /// is older history. The returned change holds the new keys' seeds and the new recovery code.
+    /// </summary>
+    public static async Task<MovedWithClients> RotatedAsync(IdentityHost host, MovedWithClients moved)
+    {
+        var (identitySeed, uploadSeed) = (RandomNumberGenerator.GetBytes(32), RandomNumberGenerator.GetBytes(32));
+        var rotation = Rotation(host, moved, moved.Change2.Manifest.Counter + 1, moved.Change2.Signed, identitySeed: identitySeed, uploadSeed: uploadSeed);
+        var (next, _, _, _) = PhoneManifestCodec.Parse(rotation);
+        var seals = next.Groups.Select(g => Seal(g.Group, g.GroupEpoch, g.PublicKey)).Prepend(Seal("identity", 0, next.IdentityPublicKey)).ToList();
+        var (recovery, code, recoveryId) = KnownRecovery(moved.UserId);
+        var verifier = RecoveryVerifier.Derive(moved.Change2.RecoveryCode, moved.UserId, moved.Change2.RecoveryId);
+        var body = new { manifest = rotation, seals, recovery, proof = RecoveryVerifier.Proof(verifier, moved.UserId, moved.Change2.RecoveryId, rotation) };
+        using (var sent = await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest/kit", body: body))
+        {
+            Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
+        }
+
+        return moved with { Change2 = new MovedChange2(body, rotation, next, identitySeed, uploadSeed, code, recoveryId) };
+    }
+
+    /// <summary>A batch of <paramref name="uuids"/> sealed to the group key the account's current manifest lists.</summary>
+    public static (BatchUpload Batch, DataKey DataKey) SealedToManifest(
+        MovedWithClients moved, IReadOnlyList<Guid> uuids, string group = "activity", string type = SyntheticBatch.StepType)
+    {
+        var manifest = moved.Change2.Manifest;
+        var listed = manifest.Groups.Single(g => g.Group == group);
+        return SyntheticBatch.SealTo(moved.UserId, (int)manifest.KeyEpoch, group, (int)listed.GroupEpoch, listed.PublicKey, uuids, type);
     }
 
     /// <summary>A grant of the moved account's vitals group to <paramref name="credentialId"/>, for <paramref name="days"/> days.</summary>
@@ -109,8 +127,8 @@ internal static class CredentialGrantFlows
     public static object WithSeals(MovedWithClients moved, byte[] change)
     {
         var (next, _, _, _) = PhoneManifestCodec.Parse(change);
-        var seals = next.Groups.Select(g => PhoneMoveFlows.Seal(g.Group, g.GroupEpoch, g.PublicKey))
-            .Prepend(PhoneMoveFlows.Seal("identity", 0, next.IdentityPublicKey)).ToList();
+        var seals = next.Groups.Select(g => Seal(g.Group, g.GroupEpoch, g.PublicKey))
+            .Prepend(Seal("identity", 0, next.IdentityPublicKey)).ToList();
         return new { manifest = change, seals, recovery = RecoveryFlows.NewRecovery(moved.UserId) };
     }
 
@@ -118,14 +136,15 @@ internal static class CredentialGrantFlows
     /// The change 3 that <see cref="RotateAsync"/> sends, as signed and co-signed bytes; with <paramref name="to"/>, the change
     /// that moves the keys to that phone.
     /// </summary>
-    public static byte[] Rotation(IdentityHost host, MovedWithClients moved, long counter, byte[] previous, Guid? to = null)
+    public static byte[] Rotation(
+        IdentityHost host, MovedWithClients moved, long counter, byte[] previous, Guid? to = null, byte[]? identitySeed = null, byte[]? uploadSeed = null)
     {
         var manifest = moved.Change2.Manifest;
         using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
-        using var newIdentity = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
+        using var newIdentity = SigningKeys.FromSeed(identitySeed ?? RandomNumberGenerator.GetBytes(32));
 
         // A new identity key comes with new phone keys and new group keys, each group one epoch up: none may be used before.
-        using var newUpload = SigningKeys.FromSeed(RandomNumberGenerator.GetBytes(32));
+        using var newUpload = SigningKeys.FromSeed(uploadSeed ?? RandomNumberGenerator.GetBytes(32));
         var phoneId = to ?? manifest.SigningPhoneId;
         var phone = new ManifestPhone(phoneId, X25519(), SigningKeys.PublicKeyBytes(newUpload));
         var next = manifest with
