@@ -19,7 +19,7 @@ public sealed class SetupFailClosedTests
     [PostgresFact]
     public async Task SetupPhoneWhoseGrantLostTheSetupMark_StillGetsOnlyTheSetupSurface()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
         var device = await DeviceAsync(host, userId, phone.DeviceId);

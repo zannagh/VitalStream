@@ -21,7 +21,7 @@ public sealed class PhoneSetupCompleteTests
     [PostgresFact]
     public async Task Complete_StoresEverythingInOneStep_MakesTheAccountReady_AndThePhoneAnOrdinaryOne()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
         using var chain = new SyntheticPhoneChain(userId, phone.DeviceId);
@@ -57,7 +57,7 @@ public sealed class PhoneSetupCompleteTests
     [PostgresFact]
     public async Task Complete_RefusesAnotherPhonesGenesis_MissingSeals_AndAStateThatIsNotPaired()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
         using var foreign = new SyntheticPhoneChain(userId);
@@ -85,7 +85,7 @@ public sealed class PhoneSetupCompleteTests
     [PostgresFact]
     public async Task SetupState_GoesFromAwaitingToPairedToReady_WithThePhonesModel()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         var awaiting = await StateAsync(browser);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
@@ -104,7 +104,7 @@ public sealed class PhoneSetupCompleteTests
     [PostgresFact]
     public async Task ResetOfAPairedAccount_SendsItBackToAwaitingItsPhone_AndANewPhoneCanEnrol()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
         await using (var context = host.Contexts.For(userId))

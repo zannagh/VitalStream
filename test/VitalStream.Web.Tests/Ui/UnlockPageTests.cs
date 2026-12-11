@@ -4,6 +4,7 @@
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Ui;
@@ -15,8 +16,9 @@ public sealed class UnlockPageTests
     public async Task WrongPassphrases_AreCountedAsOnTheJsonRoute()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
 
         for (var i = 0; i < IdentityLimiters.UnlockFailuresPerWindow; i++)
         {
@@ -35,8 +37,9 @@ public sealed class UnlockPageTests
     public async Task Unlock_LocksAgain_AndNeverRedirectsElsewhere()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
 
         var elsewhere = await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=https%3A%2F%2Fevil.test");
         var open = await browser.OpenAsync("/unlock");
@@ -54,7 +57,7 @@ public sealed class UnlockPageTests
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
         var id = Guid.NewGuid();
         await using (var context = host.Contexts.For(userId))
         {
@@ -76,8 +79,9 @@ public sealed class UnlockPageTests
     public async Task APendingReset_ShowsABanner_AndIsCancelledOnlyWhenUnlocked()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
         using var requested = await browser.PostAsync("/account/reset", new { confirm = "erase" });
         Assert.Equal(System.Net.HttpStatusCode.Accepted, requested.StatusCode);
         var banner = await browser.OpenAsync("/sessions");

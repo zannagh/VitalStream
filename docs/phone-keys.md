@@ -1,8 +1,7 @@
 # Keys held by the phone: formats
 
-Status: the code can read and check these formats. New accounts use them only with `VitalStream:PhoneSetup:Enabled` on
-(off by default; see "Setup" below); no existing account has moved, and accounts made with the flag off keep server-made
-keys.
+Status: every new account uses these formats from setup on (see "Setup" below). Accounts made before keep server-made
+keys until they move.
 
 Today the server makes an account's keys. Later the phone will make and hold them, and the server will only store locked
 data. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
@@ -536,10 +535,8 @@ The server's list is only a request; the phone holds against a server that lies 
 
 ## Setup: a new account gets phone keys from the start
 
-Status: behind `VitalStream:PhoneSetup:Enabled`, which is off by default. While it is off, new accounts are made as
-before (the server makes their keys and a passphrase protects them; see the README, "Account setup"). With it on, a new
-account never has a passphrase, and the server never holds a key of its own for it. The passphrase setup stays in the
-code until the server-keyed core is removed.
+Status: the only setup. A new account never has a passphrase, and the server never holds a key of its own for it. The
+passphrase setup is removed; accounts made with it keep their server-made keys until the server-keyed core goes.
 
 **The flow.**
 
@@ -1156,8 +1153,8 @@ phone can cancel it within the 72 hours). The reset's transaction also deletes t
 pin and its browser readers (requests, grants and their wraps); the account stays one whose phone holds the keys. Once it
 committed, the anchor forgets the phone chain and its proposals and records the keys as gone, as for server-made keys. So
 a chain put back into the database is never vouched for again (503), and `GET` gives the signed "no manifest". The reset
-also clears the opt-in: a new genesis needs an opt-in recorded after it. With phone setup on
-(`VitalStream:PhoneSetup:Enabled`), a ready account goes back to `awaiting_phone` instead (phone and kit lost), its state
+also clears the opt-in: a new genesis needs an opt-in recorded after it. A ready account goes back to `awaiting_phone`
+instead (phone and kit lost), its state
 time set to the reset. It was ready once (`first_ready_at`), so the 7-day sweep of unfinished setups never deletes it.
 Its phones are unpaired in the same step and their grants withdrawn right after, and the anchor keeps its opt-in (or records one at the reset), so no server manifest is ever taken for it.
 `/setup` then shows a new setup QR, and the phone that scans it makes a new genesis as at first setup. An account that opted in at creation and never

@@ -4,6 +4,7 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Ui;
@@ -17,8 +18,9 @@ public sealed class KeyPageTests
     public async Task PassphraseChange_NeedsARecentPassphrase_AndReplacesTheOldOne()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        var (old, _) = await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (old, _) = await AccountSetupFlows.SetUpAsync(host, userId);
 
         var refused = await ChooseSuggestedAsync(browser, "/security", "change-passphrase");
         var back = await browser.UnlockThroughPageAsync(old, "/unlock?next=security");
@@ -40,7 +42,7 @@ public sealed class KeyPageTests
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
 
         var groupRefused = await browser.SubmitAsync("/security/keys", "rotate-group", ("Group", "activity"));
         var allRefused = await ChooseSuggestedAsync(browser, "/security/keys", "rotate-all");
@@ -63,8 +65,9 @@ public sealed class KeyPageTests
     public async Task Recovery_SetsANewPassphrase_AndTellsAWrongCodeFromAnOldSignIn()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        var (_, recovery) = await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (_, recovery) = await AccountSetupFlows.SetUpAsync(host, userId);
         var wrongCode = (recovery[0] == '0' ? "1" : "0") + recovery[1..];
 
         var wrong = await ChooseSuggestedAsync(browser, "/security/recover", "recover", ("RecoveryCode", wrongCode));
@@ -84,8 +87,9 @@ public sealed class KeyPageTests
     public async Task AReset_NeedsTheWordAndAFreshSignIn_ButNoPassphrase()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        await AccountSetupFlows.SetUpAsync(host, userId);
 
         var wrongWord = await browser.SubmitAsync("/security/reset", "reset", ("Confirm", "yes"));
         var requested = await browser.SubmitAsync("/security/reset", "reset", ("Confirm", "erase"));

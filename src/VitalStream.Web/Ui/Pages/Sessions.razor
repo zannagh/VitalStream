@@ -2,7 +2,6 @@
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject SessionStore Store
-@inject PendingSetups Setups
 @inject PendingRotations Rotations
 @inject KeyVault Vault
 @inject Invites InviteCodes
@@ -80,7 +79,7 @@
     {
         var outcome = await Actions.PostAsync(
             Http,
-            () => AccountEndpoints.RevokeSessionAsync(Session, Http, Viewer, Store, Setups, Rotations, Vault, Http.RequestAborted));
+            () => AccountEndpoints.RevokeSessionAsync(Session, Http, Viewer, Store, Rotations, Vault, Http.RequestAborted));
         Finish(outcome, "/sessions");
     }
 
@@ -88,7 +87,7 @@
     {
         var outcome = await Actions.PostAsync(
             Http,
-            () => AccountEndpoints.LogoutAsync(Http, Viewer, Store, Setups, Rotations, Vault, Http.RequestAborted));
+            () => AccountEndpoints.LogoutAsync(Http, Viewer, Store, Rotations, Vault, Http.RequestAborted));
         Finish(outcome, PageAccessMiddleware.SignInPath);
     }
 

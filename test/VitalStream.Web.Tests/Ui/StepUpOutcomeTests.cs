@@ -9,6 +9,7 @@ using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Ui;
 
@@ -23,7 +24,7 @@ public sealed class StepUpOutcomeTests
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
         await browser.UnlockThroughPageAsync(passphrase);
         var vault = host.Factory.Services.GetRequiredService<KeyVault>();
         var unlocked = Assert.Single(vault.Sessions(), session => vault.IsUnlocked(session, userId));

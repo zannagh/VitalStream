@@ -51,7 +51,7 @@ public sealed class RecoveryQrTests
     public async Task RecoveryCode_IsSingleUse_ARetryGetsItsDevice_WhichHoldsOnlyTheRecoveryGrant()
     {
         // With setup on, so the setup endpoint answers and must refuse a recovery code.
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var moved = await MovedWithClientsAsync(host);
         var code = await RecoveryFlows.CodeAsync(moved.Browser);
         using var phone = SyntheticPhone.Unenrolled(host);
@@ -100,7 +100,7 @@ public sealed class RecoveryQrTests
     [PostgresFact]
     public async Task AnAccountInSetup_GetsNoRecoveryQr()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (_, browser) = await PhoneSetupFlows.OwnerAsync(host);
 
         using var refused = await browser.PostAsync(RecoveryFlows.QrPath);

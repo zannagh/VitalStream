@@ -9,11 +9,9 @@ using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>Accounts made with phone setup on, and their setup QR.</summary>
+/// <summary>Accounts made by phone setup, and their setup QR.</summary>
 internal static class PhoneSetupFlows
 {
-    public static readonly (string, string) Enabled = ("VitalStream:PhoneSetup:Enabled", "true");
-
     /// <summary>The owner who claimed the instance, signed in with the passkey just made, and (unless told otherwise) consented.</summary>
     public static async Task<(Guid UserId, Browser Browser)> OwnerAsync(IdentityHost host, bool consent = true)
     {

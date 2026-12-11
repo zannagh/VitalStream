@@ -3,12 +3,10 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using VitalStream.Authentication;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
-using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
@@ -29,7 +27,6 @@ public sealed class AccountCreatorTests
             new SessionStore(host.Contexts, host.TokenHashes, host.Factory.Services.GetRequiredService<SessionIntegrity>(), host.Factory.Services.GetRequiredService<ManifestAnchors>(), host.Clock),
             host.Factory.Services.GetRequiredService<OneTimeTokenIntegrity>(),
             host.Factory.Services.GetRequiredService<ManifestAnchors>(),
-            host.Factory.Services.GetRequiredService<IOptions<PhoneSetupOptions>>(),
             host.Clock);
         var userId = Guid.NewGuid();
         var ceremony = new RegistrationCeremony(null!, userId, "Racer", Grant: null, GrantHash: null);

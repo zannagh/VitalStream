@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Globalization;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passphrases;
@@ -29,6 +30,18 @@ public static class UnlockEndpoints
     /// <summary>Puts an endpoint behind the owner's step-up (see <see cref="OwnerStepUpFilter"/>).</summary>
     public static RouteHandlerBuilder RequireOwnerStepUp(this RouteHandlerBuilder endpoint) =>
         endpoint.AddEndpointFilter(new OwnerStepUpFilter());
+
+    /// <summary>Maps a queue refusal: the account already has a job (429), or the server is busy (503).</summary>
+    public static IResult QueueRefusal(HttpContext http, KdfQueueStatus status, KdfQueue queue)
+    {
+        if (status == KdfQueueStatus.AccountBusy)
+        {
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+
+        http.Response.Headers.RetryAfter = ((int)queue.WaitBudget.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
 
     internal static IResult Lock(RequestUser user, KeyVault vault)
     {
@@ -86,8 +99,8 @@ public static class UnlockEndpoints
             UnlockOutcome.Unlocked => Results.NoContent(),
             UnlockOutcome.WrongPassphrase => Results.StatusCode(StatusCodes.Status403Forbidden),
             UnlockOutcome.AccountLimited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
-            UnlockOutcome.AccountBusy => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
-            UnlockOutcome.TimedOut => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
+            UnlockOutcome.AccountBusy => QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
+            UnlockOutcome.TimedOut => QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
             _ => Results.Conflict(),
         };
     }

@@ -6,11 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
-using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -24,12 +22,12 @@ namespace VitalStream.Authentication.Accounts;
 /// credentials, key wraps, group keys, the identity key, the manifest and pairing codes; for an account whose phone holds
 /// the keys also its phone-signed manifests, its pin and its browser readers (the anchor forgets the phone chain once the
 /// transaction committed, see <see cref="ManifestAnchors.FinishReset"/>). Its sessions are locked and its
-/// devices are marked to need their owner's confirmation before they upload again (<see cref="DeviceUploads"/>). Setup
-/// then makes new keys in the next key epoch, whose manifest carries no cross-signature, so phones stop and ask their
-/// owner before uploading again. Because nothing of the old samples or upload results is kept, the phone may upload the
-/// same sample UUIDs and batch ids again. With phone setup on, a ready account whose phone holds the keys goes back to
-/// awaiting its phone instead (as one with a phone paired but not finished always does): its phones are unpaired and
-/// their grants withdrawn, the anchor keeps (or records anew) its opt-in, and the next setup QR starts a new genesis.
+/// devices are marked to need their owner's confirmation before they upload again (<see cref="DeviceUploads"/>). Because
+/// nothing of the old samples or upload results is kept, the phone may upload the same sample UUIDs and batch ids again.
+/// A ready account whose phone holds the keys goes back to awaiting its phone (as one with a phone paired but not
+/// finished always does): its phones are unpaired and their grants withdrawn, the anchor keeps (or records anew) its
+/// opt-in, and the next setup QR starts a new genesis. An account with server-made keys is left without keys: there is
+/// no passphrase setup any more to make new ones.
 /// </summary>
 public sealed partial class ResetWorker(
     IServiceScopeFactory scopes,
@@ -38,7 +36,6 @@ public sealed partial class ResetWorker(
     DeviceGrants deviceGrants,
     HeldUnpairings unpairings,
     WriteGrants grants,
-    IOptions<PhoneSetupOptions> phoneSetup,
     TimeProvider time,
     ILogger<ResetWorker> logger) : BackgroundService
 {
@@ -97,13 +94,12 @@ public sealed partial class ResetWorker(
     // reply finds nothing due.
     private async Task<bool> WipeAsync(BoundContextFactory contexts, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var setupOn = phoneSetup.Value.Enabled;
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            var claimed = await ClaimAsync(context, now, setupOn, cancellationToken);
+            var claimed = await ClaimAsync(context, now, cancellationToken);
             if (claimed == 0)
             {
                 // Also a repeat whose earlier attempt committed but lost its reply: finish what that attempt marked.
@@ -127,7 +123,7 @@ public sealed partial class ResetWorker(
             // The credentials go with the data; their write grants (outside Postgres) go first.
             grants.WithdrawAccount(userId);
             await DeleteDataAsync(context, cancellationToken);
-            var backToSetup = setupOn && await context.Users.AnyAsync(AwaitsPhone, cancellationToken);
+            var backToSetup = await context.Users.AnyAsync(AwaitsPhone, cancellationToken);
             var unpaired = backToSetup ? await UnpairAllAsync(context, userId, now, cancellationToken) : [];
 
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
@@ -145,9 +141,9 @@ public sealed partial class ResetWorker(
     }
 
     // Clears the due time with the keys. Every right-hand side reads the row as it was, so the state and its time change
-    // together: an account with a phone paired but not finished, and with phone setup on a ready one whose phone holds the
-    // keys, goes back to awaiting its phone.
-    private static Task<int> ClaimAsync(VitalStreamDbContext context, DateTimeOffset now, bool setupOn, CancellationToken cancellationToken) =>
+    // together: an account with a phone paired but not finished, and a ready one whose phone holds the keys, goes back to
+    // awaiting its phone.
+    private static Task<int> ClaimAsync(VitalStreamDbContext context, DateTimeOffset now, CancellationToken cancellationToken) =>
         context.Users
             .Where(u => u.ResetDueAt != null && u.ResetDueAt <= now)
             .ExecuteUpdateAsync(
@@ -163,13 +159,13 @@ public sealed partial class ResetWorker(
                     .SetProperty(
                         x => x.AccountState,
                         x => x.AccountState == AccountState.PhonePaired
-                            || (setupOn && x.KeyAuthority == KeyAuthority.Phone && x.AccountState == AccountState.Ready)
+                            || (x.KeyAuthority == KeyAuthority.Phone && x.AccountState == AccountState.Ready)
                             ? AccountState.AwaitingPhone
                             : x.AccountState)
                     .SetProperty(
                         x => x.AccountStateSince,
                         x => x.AccountState == AccountState.PhonePaired
-                            || (setupOn && x.KeyAuthority == KeyAuthority.Phone && x.AccountState == AccountState.Ready)
+                            || (x.KeyAuthority == KeyAuthority.Phone && x.AccountState == AccountState.Ready)
                             ? now
                             : x.AccountStateSince),
                 cancellationToken);
@@ -196,7 +192,7 @@ public sealed partial class ResetWorker(
         foreach (var userId in pending)
         {
             var row = rows.GetValueOrDefault(userId);
-            var keep = phoneSetup.Value.Enabled && (row?.Setup ?? false);
+            var keep = row?.Setup ?? false;
             anchors.ReconcileReset(userId, row?.ResetDueAt, row?.KeysGone ?? false, AccountReset.Delay, now, keepPhoneOptIn: keep);
         }
     }

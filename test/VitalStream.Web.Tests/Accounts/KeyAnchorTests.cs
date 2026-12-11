@@ -11,7 +11,6 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
 
 namespace VitalStream.Web.Tests.Accounts;
@@ -20,7 +19,7 @@ namespace VitalStream.Web.Tests.Accounts;
 /// Someone who can write the database but not read the key file cannot get an unlocked session or a phone into an
 /// account: a passkey row they add signs nobody in; keys and a recovery wrap they plant (their own root key, identity key,
 /// group keys) neither unlock nor recover, since the identity key is not the anchored one; pairing refuses a planted
-/// identity key; a reset due only in the database resets nothing, and keys they wipe there cannot be set up anew.
+/// identity key; a reset due only in the database resets nothing.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class KeyAnchorTests
@@ -115,7 +114,7 @@ public sealed class KeyAnchorTests
     }
 
     [PostgresFact]
-    public async Task ResetDueOnlyInTheDatabase_ResetsNothing_AndWipedKeysCannotBeSetUpAnew()
+    public async Task ResetDueOnlyInTheDatabase_ResetsNothing()
     {
         await using var host = IdentityHost.Start();
         var (userId, _, _, _) = await SetUpAccountAsync(host);
@@ -126,23 +125,6 @@ public sealed class KeyAnchorTests
 
         await host.Factory.Services.GetServices<IHostedService>().OfType<ResetWorker>().Single().RunOnceAsync(CancellationToken.None);
         Assert.NotNull((await UserAsync(host, userId)).IdentityPublicKey);
-
-        // Wiping the keys in the database (as a reset would) does not let new keys be anchored.
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.KeyWraps.ExecuteDeleteAsync();
-            await context.GroupKeys.ExecuteDeleteAsync();
-            await context.Users.ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.ResetDueAt, (DateTimeOffset?)null)
-                .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
-                .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
-                .SetProperty(x => x.Manifest, (byte[]?)null)
-                .SetProperty(x => x.KeyEpoch, 2));
-        }
-
-        using var attacker = await IdentityFlows.SignedInAsync(host, userId);
-        await Assert.ThrowsAnyAsync<Exception>(async () => await SetUpAsync(attacker));
-        Assert.Null((await UserAsync(host, userId)).IdentityPublicKey);
     }
 
     [PostgresFact]

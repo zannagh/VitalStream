@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Ui;
 
@@ -22,7 +23,7 @@ public sealed class DevicesPageTests
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
         var deviceId = await SeedDeviceAsync(host, userId);
 
         var pairRefused = await browser.SubmitAsync("/devices", "pair");
@@ -47,8 +48,9 @@ public sealed class DevicesPageTests
     public async Task TheStepUp_EndsAfterTenMinutes()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
         await browser.UnlockThroughPageAsync(passphrase);
 
         host.Clock.Advance(TimeSpan.FromMinutes(11));
@@ -64,8 +66,9 @@ public sealed class DevicesPageTests
     public async Task TheQrCode_HoldsTheSameJsonAsThePairingRoute()
     {
         await using var host = IdentityHost.Start();
-        using var browser = await IdentityFlows.SignedInAsync(host, await IdentityFlows.SeedAccountAsync(host.Contexts));
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        using var browser = await IdentityFlows.SignedInAsync(host, userId);
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
         await browser.UnlockThroughPageAsync(passphrase);
         using var response = await browser.PostAsync("/account/devices/pairing");
         var route = await response.Content.ReadAsStringAsync();

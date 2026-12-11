@@ -40,7 +40,6 @@ public static class IdentitySetup
         builder.Services.Configure<JsonOptions>(json => json.SerializerOptions.MaxDepth = 16);
         builder.Services.AddSingleton<OpenSignUpLimiter>();
         builder.Services.AddSingleton<SeriesGate>();
-        builder.Services.AddScoped<SetupStartChecks>();
         builder.Services.AddScoped<DeviceCaller>();
         builder.Services.AddScoped<ApiCaller>();
         builder.Services.AddScoped<BrowserCaller>();
@@ -97,7 +96,6 @@ public static class IdentitySetup
         auth.MapApple(app.Services);
 
         var account = app.MapGroup("/account").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
-        account.MapAccountSetup();
         account.MapUnlock();
         account.MapKeyLifecycle();
         account.MapContextData();

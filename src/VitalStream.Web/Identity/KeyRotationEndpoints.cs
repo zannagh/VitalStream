@@ -59,7 +59,7 @@ public static class KeyRotationEndpoints
             return Results.Unauthorized();
         }
 
-        if (time.GetUtcNow() - signedInAt >= PendingSetups.RecentSignIn)
+        if (time.GetUtcNow() - signedInAt >= RecentSignIn.Window)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -138,8 +138,8 @@ public static class KeyRotationEndpoints
         RotationOutcome.TooWeak => Results.UnprocessableEntity(),
         RotationOutcome.WrongCode => Results.StatusCode(StatusCodes.Status403Forbidden),
         RotationOutcome.AccountLimited => Results.StatusCode(StatusCodes.Status429TooManyRequests),
-        RotationOutcome.AccountBusy => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
-        RotationOutcome.TimedOut => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
+        RotationOutcome.AccountBusy => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
+        RotationOutcome.TimedOut => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
         _ => Results.Conflict(),
     };
 }

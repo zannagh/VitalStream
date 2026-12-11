@@ -5,20 +5,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using VitalStream.Authentication.PhoneSetup;
 
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// Keeps the setup token of an unclaimed instance in <see cref="SetupOptions.TokenFile"/>, readable by the service user
 /// only: a fresh one at start, a new one whenever the current one has expired, and no file once the instance is claimed.
-/// The log names only the file. Database errors are retried on the next round. With phone setup on, the issuer keeps
-/// watching after the claim: the sweeper of unfinished setups can delete the owner, and then a new token is written.
+/// The log names only the file. Database errors are retried on the next round. The issuer keeps watching after the
+/// claim: the sweeper of unfinished setups can delete the owner, and then a new token is written.
 /// </summary>
 public sealed partial class SetupTokenIssuer(
     IServiceScopeFactory scopes,
     IOptions<SetupOptions> options,
-    IOptions<PhoneSetupOptions> phoneSetup,
     TimeProvider time,
     ILogger<SetupTokenIssuer> logger) : BackgroundService
 {
@@ -34,7 +32,7 @@ public sealed partial class SetupTokenIssuer(
     private volatile bool mustReplace;
 
     /// <summary>One round. <paramref name="replaceLive"/> is set at start, when the old token is no longer known.</summary>
-    /// <returns>True once the instance is claimed: then nothing is left to do.</returns>
+    /// <returns>True once the instance is claimed.</returns>
     public async Task<bool> RunOnceAsync(bool replaceLive, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -65,11 +63,7 @@ public sealed partial class SetupTokenIssuer(
             var delay = Interval;
             try
             {
-                if (await RunOnceAsync(first, stoppingToken) && !phoneSetup.Value.Enabled)
-                {
-                    return;
-                }
-
+                await RunOnceAsync(first, stoppingToken);
                 first = false;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)

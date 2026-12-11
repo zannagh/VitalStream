@@ -103,7 +103,7 @@ public sealed class ResetTests
         using var fresh = await IdentityFlows.SignedInAsync(host, userId);
         Assert.Equal(HttpStatusCode.OK, (await fresh.GetAsync("/auth/me")).StatusCode);
         Assert.Single((await NoticeKindsAsync(fresh)).Where(k => k == "ResetDone"));
-        await AccountSetupFlows.SetUpAsync(fresh);
+        await AccountSetupFlows.SetUpAsync(host, userId);
         var renewed = await UserAsync(host, userId);
         Assert.Equal(2, renewed.KeyEpoch);
         Assert.True(renewed.ManifestCounter > before.ManifestCounter);

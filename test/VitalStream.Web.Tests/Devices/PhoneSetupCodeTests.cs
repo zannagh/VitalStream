@@ -21,7 +21,7 @@ public sealed class PhoneSetupCodeTests
     [PostgresFact]
     public async Task SetupQr_HoldsServerAccountCodeAndTheQueueSigningKeysFingerprint()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
 
         var qr = await PhoneSetupFlows.QrAsync(browser);
@@ -40,7 +40,7 @@ public sealed class PhoneSetupCodeTests
     [PostgresFact]
     public async Task SetupCode_NeedsAPasskeySignInAtMostTenMinutesOld()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
 
@@ -58,7 +58,7 @@ public sealed class PhoneSetupCodeTests
     [PostgresFact]
     public async Task SetupCode_IsSingleUse_ARetryOfThePhoneGetsItsDevice_AndTheAccountTakesNoOtherPhone()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         var code = await PhoneSetupFlows.CodeAsync(browser);
         using var phone = SyntheticPhone.Unenrolled(host);
@@ -84,7 +84,7 @@ public sealed class PhoneSetupCodeTests
     [PostgresFact]
     public async Task SetupCode_Expires_AndANewerOneEndsTheOlder()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         var older = await PhoneSetupFlows.CodeAsync(browser);
         var newer = await PhoneSetupFlows.CodeAsync(browser);

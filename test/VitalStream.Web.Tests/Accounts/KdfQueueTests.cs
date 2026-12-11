@@ -97,22 +97,6 @@ public sealed class KdfQueueTests
     }
 
     [Fact]
-    public async Task SetupJobs_LeaveOneSlotForUnlocks()
-    {
-        var queue = new KdfQueue(TimeSpan.FromMilliseconds(300));
-        using var release = new ManualResetEventSlim();
-        var setup = queue.RunAsync(Guid.NewGuid(), KdfJob.Setup, () => release.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None);
-
-        var secondSetup = await queue.RunAsync(Guid.NewGuid(), KdfJob.Setup, () => true, CancellationToken.None);
-        var unlock = await queue.RunAsync(Guid.NewGuid(), KdfJob.Unlock, () => true, CancellationToken.None);
-        release.Set();
-        await setup;
-
-        Assert.Equal(KdfQueueStatus.TimedOut, secondSetup.Status);
-        Assert.Equal((KdfQueueStatus.Done, true), unlock);
-    }
-
-    [Fact]
     public void Policy_StoresParametersStrictly_AndAsksForARewrapLikeTheSuite()
     {
         var policy = new KdfPolicy();

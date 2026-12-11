@@ -14,13 +14,12 @@ namespace VitalStream.Authentication.Keys;
 /// <summary>
 /// Every <see cref="Interval"/>, ends vault entries that are idle, too old, or whose session no longer exists (signed
 /// out elsewhere, revoked, expired, or ended by a newer sign-in) or whose account's phone holds the keys now, and drops
-/// expired account setups. So keys outlive their session, or a move to phone keys, by at most one interval, however the
+/// expired key changes. So keys outlive their session, or a move to phone keys, by at most one interval, however the
 /// session ended.
 /// </summary>
 public sealed partial class KeyVaultSweeper(
     IServiceScopeFactory scopes,
     KeyVault vault,
-    PendingSetups setups,
     PendingRotations rotations,
     TimeProvider time,
     ILogger<KeyVaultSweeper> logger) : BackgroundService
@@ -31,7 +30,6 @@ public sealed partial class KeyVaultSweeper(
 
     public async Task SweepOnceAsync(CancellationToken cancellationToken)
     {
-        setups.Sweep();
         rotations.Sweep();
         vault.Sweep();
         var held = vault.Sessions();

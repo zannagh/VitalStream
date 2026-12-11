@@ -21,7 +21,7 @@ public sealed class PhoneSetupResetTests
     [PostgresFact]
     public async Task Reset_DeletesTheSetupCodes_KeepsTheOptIn_AndANewCodeEnrolsThePhone()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         var old = await PhoneSetupFlows.CodeAsync(browser);
         await using (var context = host.Contexts.For(userId))
