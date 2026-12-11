@@ -11,7 +11,7 @@ export class SourceError extends Error {
 const TEXTS = {
   400: "The page is out of date. Reload it and try again.",
   401: "Your session has ended. Sign in again.",
-  403: "The session is locked. Unlock, then try again.",
+  403: "This server cannot open your data. Approve this browser on your iPhone to read it here.",
   410: "This browser's approval has ended or was stopped. Approve it again with your phone.",
   413: "This range holds too many samples. Select a shorter range.",
   416: "Select a range of at most 31 days, or of a year for numbers such as heart rate or steps.",

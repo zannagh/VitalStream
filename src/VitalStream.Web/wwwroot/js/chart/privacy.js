@@ -20,7 +20,7 @@ export function guard(view, page, explorer, onLock) {
   };
   onLock?.(() => {
     clear();
-    explorer.say("Locked or signed out in another tab. Unlock, then reload this page.");
+    explorer.say("Signed out in another tab. Sign in with your passkey again, then reload this page.");
   });
   view.addEventListener("pagehide", clear);
   view.addEventListener("pageshow", (event) => {

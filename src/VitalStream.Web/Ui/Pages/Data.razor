@@ -116,7 +116,7 @@ else if (types.Count == 0)
 }
 
 @code {
-    private const string LockedMessage = "The session is locked. Unlock, then try again.";
+    private const string LockedMessage = "This server cannot open your data. Approve this browser on your iPhone to read it here.";
 
     private static readonly Action<ILogger, Exception?> LogUnread =
         LoggerMessage.Define(LogLevel.Error, new EventId(1), "The data page's first graph could not be read");

@@ -111,7 +111,7 @@ else
             _ when outcome.StepUpRequired => null,
             StatusCodes.Status400BadRequest => CommonMessages.ChoosePassphrase,
             StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,
-            StatusCodes.Status409Conflict => "The keys could not be changed now. Unlock again, then retry.",
+            StatusCodes.Status409Conflict => "The keys could not be changed now. Sign in with your passkey again, then retry.",
             var status => CommonMessages.For(status),
         };
     }

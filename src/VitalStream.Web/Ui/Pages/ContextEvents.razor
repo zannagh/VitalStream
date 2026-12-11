@@ -238,7 +238,7 @@ else if (events is not null)
         routes = result?.Routes ?? DayRoutes.None;
         if (events is null && !nothingYet)
         {
-            error = outcome.Status == StatusCodes.Status403Forbidden ? "The session is locked. Unlock, then try again." : CommonMessages.For(outcome.Status);
+            error = outcome.Status == StatusCodes.Status403Forbidden ? "This server cannot open your data. Approve this browser on your iPhone to read it here." : CommonMessages.For(outcome.Status);
         }
     }
 

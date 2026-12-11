@@ -137,7 +137,7 @@ public partial class Webhooks
         {
             StatusCodes.Status400BadRequest => "Give it a name, an address that starts with https:// on an allowed port (normally 443 or 8443), the receiver's public key, and at least one group.",
             StatusCodes.Status404NotFound => "That webhook does not exist.",
-            StatusCodes.Status409Conflict => "Your keys changed meanwhile, this session is locked, or the webhook failed an integrity check. Unlock again and retry.",
+            StatusCodes.Status409Conflict => "Your keys changed meanwhile, or the webhook failed an integrity check. Sign in with your passkey again and retry.",
             StatusCodes.Status429TooManyRequests => "Too many webhooks or new secrets today. Try again tomorrow.",
             StatusCodes.Status422UnprocessableEntity => "You have the most webhooks an account can have. Delete one first.",
             var status => CommonMessages.For(status),
@@ -152,7 +152,7 @@ public partial class Webhooks
         var leaked = reason == RevokeRequest.Leaked;
         Task<IResult> Delete() => WebhookEndpoints.DeleteAsync(Field("Webhook"), new RevokeRequest(reason), Viewer, Time, Deletion, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Delete) : await Actions.PostAsync(Http, Delete);
-        Finish(outcome, leaked ? "leaked" : "deleted", "It was stopped, but deleting it could not be finished. If it is still listed, unlock again and delete it again. If that does not help, or it is no longer listed, replace all your keys.");
+        Finish(outcome, leaked ? "leaked" : "deleted", "It was stopped, but deleting it could not be finished. If it is still listed, sign in with your passkey again and delete it again. If that does not help, or it is no longer listed, replace all your keys.");
     }
 
     private async Task ActAsync()

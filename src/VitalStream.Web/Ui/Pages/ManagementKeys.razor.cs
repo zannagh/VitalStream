@@ -86,7 +86,7 @@ public partial class ManagementKeys
             return;
         }
 
-        Refuse(outcome, "Give it a name. If your keys changed or this session is locked, unlock again and retry.");
+        Refuse(outcome, "Give it a name. If your keys changed, sign in with your passkey again and retry.");
     }
 
     private async Task RevokeAsync()
@@ -102,7 +102,7 @@ public partial class ManagementKeys
             return;
         }
 
-        Refuse(outcome, "It may be revoked, but a data group could not get a new key. Unlock again and revoke it again.");
+        Refuse(outcome, "It may be revoked, but a data group could not get a new key. Sign in with your passkey again and revoke it again.");
     }
 
     private void Refuse(PageOutcome outcome, string message)

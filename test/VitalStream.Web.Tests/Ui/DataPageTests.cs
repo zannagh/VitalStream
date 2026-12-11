@@ -38,7 +38,7 @@ public sealed class DataPageTests
         Assert.Equal(System.Net.HttpStatusCode.OK, shown.Status);
         MarkupAssert.NothingInline(shown.Html);
         Assert.All([locked, posted], page => Assert.DoesNotContain(SyntheticBatch.StepType, page.Html, StringComparison.Ordinal));
-        Assert.Contains("The session is locked", posted.Text, StringComparison.Ordinal);
+        Assert.Contains("This server cannot open your data", posted.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, posted.Html, StringComparison.Ordinal);
         Assert.DoesNotContain(Canary, host.Logs.Text, StringComparison.Ordinal);
     }
