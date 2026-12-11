@@ -1,23 +1,32 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Extensions.Options;
+using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.PhoneRecovery;
+using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Authentication.Sessions;
+using VitalStream.Crypto.Keys;
+using VitalStream.Web.Hosting;
+using VitalStream.Web.PhoneSetup;
 using VitalStream.Web.Sync;
 
 namespace VitalStream.Web.PhoneRecovery;
 
 /// <summary>
 /// Recovery of an account whose phone holds its keys (docs/phone-keys.md, recovery). On the account side, after a passkey
-/// sign-in at most ten minutes old: <c>POST /account/recovery-device</c> makes the signed-in app a recovery device, and
+/// sign-in at most ten minutes old: <c>POST /account/recovery-device/qr</c> mints the code of a recovery QR, and
 /// <c>POST /account/phone-keys/freeze</c> freezes changes of the phone for 72 hours. On the device side,
-/// <c>GET /sync/v1/recovery</c> gives the recovery seal of the current key epoch.
+/// <c>POST /sync/v1/recovery/enrol</c> makes a new iPhone the recovery device with that code (no device credential yet),
+/// and <c>GET /sync/v1/recovery</c> gives the recovery seal of the current key epoch.
 /// </summary>
 public static class PhoneRecoveryEndpoints
 {
     public static void MapPhoneRecovery(this RouteGroupBuilder account)
     {
-        account.MapPost("/recovery-device", AddDeviceAsync);
+        account.MapPost("/recovery-device/qr", QrAsync);
         account.MapPost("/phone-keys/freeze", FreezeAsync);
         account.MapDelete("/recovery", CancelOnWebAsync);
         account.MapDelete("/recovery-device", RemoveDevicesAsync);
@@ -28,6 +37,65 @@ public static class PhoneRecoveryEndpoints
         device.MapGet("/recovery", SealAsync);
         device.MapPost("/recovery", RequestAsync);
         device.MapDelete("/recovery", CancelAsync);
+    }
+
+    /// <summary>
+    /// The recovery QR's text (<c>vs-recovery</c>) and when its code expires: 403 without a passkey sign-in at most ten
+    /// minutes old, 404 unless the account is a ready one whose phone holds its keys. Each call ends the code before.
+    /// </summary>
+    internal static async Task<IResult> QrAsync(
+        RequestUser user,
+        RecoveryDeviceCodes codes,
+        InstanceKeys instance,
+        IOptions<HostingOptions> hosting,
+        TimeProvider time,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (user.UserId is not { } userId)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!PasskeyStepUp.IsFresh(user, time.GetUtcNow()))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (!WebOrigin.TryNormalize(hosting.Value.PublicOrigin, out var server))
+        {
+            return Results.Conflict();
+        }
+
+        if (await codes.IssueAsync(userId, cancellationToken) is not { } issued)
+        {
+            return Results.NotFound();
+        }
+
+        var fingerprint = SigningKeys.Fingerprint(SigningKeys.QueueSigningRole, instance.QueueSigningPublicKey);
+        return Results.Ok(new SetupQrView(SetupQr.Text(server, userId, issued.Code, fingerprint, SetupQr.RecoveryType), issued.ExpiresAt));
+    }
+
+    /// <summary>The new iPhone enrols with the recovery QR's code: 200 with its device; 409 while another recovery device is in use; 403 otherwise.</summary>
+    internal static async Task<IResult> EnrolAsync(EnrollRequest body, RecoveryDevices devices, HttpContext http, CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (body.Code is null || body.PublicKey is null || body.SecretHash is null
+            || !DevicePolicy.IsDeviceText(body.Model) || !DevicePolicy.IsDeviceText(body.OsVersion))
+        {
+            return Results.BadRequest();
+        }
+
+        var result = await devices.EnrolAsync(
+            new Enrollment(body.Code, body.Model!, body.OsVersion!, body.PublicKey, body.SecretHash),
+            cancellationToken);
+        return result.Outcome switch
+        {
+            RecoveryDeviceOutcome.Added => Results.Ok(new EnrollView(result.DeviceId, result.ExpiresAt)),
+            RecoveryDeviceOutcome.AlreadyOne => Results.Conflict(),
+            _ => Results.StatusCode(StatusCodes.Status403Forbidden),
+        };
     }
 
     /// <summary>
@@ -82,30 +150,6 @@ public static class PhoneRecoveryEndpoints
         RecoveryCancelOutcome.NotFound => Results.NotFound(),
         _ => Results.StatusCode(StatusCodes.Status403Forbidden),
     };
-
-    private static async Task<IResult> AddDeviceAsync(
-        RecoveryDeviceRequest? body, RequestUser user, RecoveryDevices devices, TimeProvider time, HttpContext http, CancellationToken cancellationToken)
-    {
-        http.Response.Headers.CacheControl = "no-store";
-        if (user.UserId is not { } userId)
-        {
-            return Results.Unauthorized();
-        }
-
-        if (!RecoveryDevicePolicy.IsFresh(user.SignedInAt, time.GetUtcNow()))
-        {
-            return Results.StatusCode(StatusCodes.Status403Forbidden);
-        }
-
-        var result = await devices.AddAsync(userId, body, cancellationToken);
-        return result.Outcome switch
-        {
-            RecoveryDeviceOutcome.Added => Results.Ok(new { deviceId = result.DeviceId, expiresAt = result.ExpiresAt }),
-            RecoveryDeviceOutcome.NotPhoneAccount => Results.NotFound(),
-            RecoveryDeviceOutcome.AlreadyOne => Results.Conflict(),
-            _ => Results.BadRequest(),
-        };
-    }
 
     private static async Task<IResult> FreezeAsync(RequestUser user, PhoneKeysFreeze freeze, TimeProvider time, CancellationToken cancellationToken)
     {

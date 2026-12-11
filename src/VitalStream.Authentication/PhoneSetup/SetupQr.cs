@@ -11,17 +11,26 @@ namespace VitalStream.Authentication.PhoneSetup;
 /// The text of the setup QR the web page shows (docs/phone-keys.md, vector <c>vs1/setup-qr.json</c>): compact JSON with
 /// exactly v, type, server, account, code and qsk, in that order; the account in lowercase, the code in base64url without
 /// padding, and qsk the fingerprint of the instance's queue-signing key in lowercase hex. No identity key fingerprint: the
-/// account has none yet.
+/// account has none yet. The recovery QR (<see cref="RecoveryType"/>, vector <c>vs1/recovery-qr.json</c>) has the same
+/// shape, with a code that enrols a recovery device.
 /// </summary>
 public static class SetupQr
 {
     public const string Type = "vs-setup";
 
+    public const string RecoveryType = "vs-recovery";
+
     /// <summary>The length of a key fingerprint.</summary>
     public const int FingerprintBytes = 32;
 
-    public static string Text(string serverOrigin, Guid userId, ReadOnlySpan<byte> code, ReadOnlySpan<byte> queueSigningFingerprint)
+    public static string Text(
+        string serverOrigin, Guid userId, ReadOnlySpan<byte> code, ReadOnlySpan<byte> queueSigningFingerprint, string type = Type)
     {
+        if (type is not (Type or RecoveryType))
+        {
+            throw new ArgumentException("The type is vs-setup or vs-recovery.", nameof(type));
+        }
+
         if (!IsOrigin(serverOrigin))
         {
             throw new ArgumentException("The server must be a bare https origin.", nameof(serverOrigin));
@@ -42,7 +51,7 @@ public static class SetupQr
         {
             writer.WriteStartObject();
             writer.WriteNumber("v", 1);
-            writer.WriteString("type", Type);
+            writer.WriteString("type", type);
             writer.WriteString("server", serverOrigin);
             writer.WriteString("account", userId.ToString("D"));
             writer.WriteString("code", Base64Url.EncodeToString(code));

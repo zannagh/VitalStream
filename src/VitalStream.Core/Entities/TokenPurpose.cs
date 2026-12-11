@@ -12,4 +12,7 @@ public enum TokenPurpose
 
     /// <summary>The code of a setup QR: enrols the first phone of an account that waits for one.</summary>
     PhoneSetup,
+
+    /// <summary>The code of a recovery QR: enrols a new iPhone as the recovery device of an account whose phone holds its keys.</summary>
+    RecoveryDevice,
 }

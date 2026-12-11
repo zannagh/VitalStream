@@ -178,7 +178,7 @@ public sealed partial class ResetWorker(
         await context.CredentialGrants.ExecuteDeleteAsync(cancellationToken);
         await context.ApiCredentials.ExecuteDeleteAsync(cancellationToken);
         await context.OneTimeTokens
-            .Where(t => t.Purpose == TokenPurpose.Pairing || t.Purpose == TokenPurpose.PhoneSetup)
+            .Where(t => t.Purpose == TokenPurpose.Pairing || t.Purpose == TokenPurpose.PhoneSetup || t.Purpose == TokenPurpose.RecoveryDevice)
             .ExecuteDeleteAsync(cancellationToken);
         await context.BrowserGrantWraps.ExecuteDeleteAsync(cancellationToken);
         await context.BrowserGrants.ExecuteDeleteAsync(cancellationToken);

@@ -1,8 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Buffers.Text;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
@@ -23,8 +21,7 @@ public sealed class PhoneSetupCodes(
     BoundContextFactory contexts,
     ManifestAnchors anchors,
     DeviceGrants grants,
-    TokenHashes hashes,
-    OneTimeTokenIntegrity tokenRows,
+    SingleUseCodes codes,
     TimeProvider time)
 {
     /// <summary>
@@ -60,16 +57,9 @@ public sealed class PhoneSetupCodes(
             return null;
         }
 
-        await context.OneTimeTokens
-            .Where(t => t.Purpose == TokenPurpose.PhoneSetup && t.UsedAt == null)
-            .ExecuteUpdateAsync(u => u.SetProperty(t => t.UsedAt, now), cancellationToken);
-
-        var code = RandomNumberGenerator.GetBytes(PhoneSetupPolicy.CodeBytes);
-        var row = tokenRows.Issue(hashes.Code(Base64Url.EncodeToString(code)), TokenPurpose.PhoneSetup, userId, now + PhoneSetupPolicy.CodeLifetime);
-        context.OneTimeTokens.Add(row);
-        await context.SaveChangesAsync(cancellationToken);
+        var issued = await codes.ReplaceAsync(context, TokenPurpose.PhoneSetup, userId, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new IssuedSetupCode(code, row.ExpiresAt);
+        return issued;
     }
 
     // Under the account lock. The grants go before the commit: a phone whose unpairing does not commit has no grant left.

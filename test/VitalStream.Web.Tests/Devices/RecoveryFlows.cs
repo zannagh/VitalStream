@@ -2,10 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using NSec.Cryptography;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 using VitalStream.Crypto.PhoneKeys;
@@ -19,24 +17,25 @@ internal static class RecoveryFlows
 {
     public const string RecoveryPath = "/sync/v1/recovery";
 
-    /// <summary>A recovery device added through the moved account's session.</summary>
+    public const string QrPath = "/account/recovery-device/qr";
+
+    /// <summary>A recovery device enrolled with the code of a recovery QR from the moved account's session.</summary>
     public static async Task<SyntheticPhone> AddRecoveryDeviceAsync(IdentityHost host, MovedWithClients moved)
     {
-        var secret = RandomNumberGenerator.GetBytes(32);
-        using var added = await moved.Browser.PostAsync("/account/recovery-device", Body(secret));
+        var phone = SyntheticPhone.Unenrolled(host);
+        using var added = await phone.EnrolForRecoveryAsync(await CodeAsync(moved.Browser));
         Assert.Equal(HttpStatusCode.OK, added.StatusCode);
-        return SyntheticPhone.Forged(host, (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid(), secret);
+        return phone;
     }
 
-    public static object Body(byte[] secret)
+    /// <summary>The recovery QR's fields, from a browser whose passkey step-up holds.</summary>
+    public static async Task<JsonElement> QrAsync(Browser browser)
     {
-        using var key = Key.Create(KeyAgreementAlgorithm.X25519);
-        return new
-        {
-            publicKey = key.PublicKey.Export(KeyBlobFormat.RawPublicKey), secretHash = SHA256.HashData(secret),
-            model = "SyntheticPhone2,1", osVersion = "0.0",
-        };
+        var view = await browser.PostForJsonAsync(QrPath);
+        return JsonDocument.Parse(view.GetProperty("qr").GetString()!).RootElement.Clone();
     }
+
+    public static async Task<string> CodeAsync(Browser browser) => (await QrAsync(browser)).GetProperty("code").GetString()!;
 
     /// <summary>
     /// The change 4 after the change 2, cross-signed by the old identity key, naming <paramref name="deviceId"/> as the

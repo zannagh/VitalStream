@@ -75,6 +75,11 @@ The QR the web page shows at setup to enrol the account's first phone, written b
 C# builder writes the first accepted payload byte for byte, and also the one with a port; the phone's reader must read
 every accepted one and refuse every refused one.
 
+## Recovery QR (`vs1/recovery-qr.json`)
+
+The QR the web page shows to make a new iPhone the account's recovery device, written by
+`test/vectors/tools/recovery_qr.py`. The shape of the setup QR with type `vs-recovery`; checked the same way.
+
 ## Move test read (`vs1/move-samples.json`)
 
 The answer of the test read at the move, written by `test/vectors/tools/move_samples.py` from `data-key.json` and
