@@ -45,6 +45,9 @@ public sealed class PhoneResetTests
             Assert.Null(user.PhonePin);
             Assert.Null(user.ResetDueAt);
             Assert.Equal(KeyAuthority.Phone, user.KeyAuthority);
+
+            // With phone setup off, the ready account stays ready, as before.
+            Assert.Equal(AccountState.Ready, user.AccountState);
             Assert.Equal(0, await context.PhoneManifests.CountAsync());
             Assert.Equal(0, await context.BrowserReaderRequests.CountAsync());
         }

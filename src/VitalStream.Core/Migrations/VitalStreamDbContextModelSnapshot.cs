@@ -1423,6 +1423,10 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("delete_due_at");
 
+                    b.Property<DateTimeOffset?>("FirstReadyAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_ready_at");
+
                     b.Property<byte[]>("IdentityPublicKey")
                         .HasColumnType("bytea")
                         .HasColumnName("identity_public_key");

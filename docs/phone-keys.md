@@ -162,7 +162,10 @@ phone without a server time sign more future-dated manifests than one correction
   the owner's "yes, this account was reset" (at most 10 minutes old), the old
   slot, readable or not, is renamed to `<slot>.<ms>-<id>.archived` and a new account's slot takes its place. Archived
   files are kept and never read by the store. The owner's "yes" (`OwnerResetConfirmation`) can only be made by a
-  successful device-owner authentication (Face ID, Touch ID or the passcode, through the app's authenticator).
+  successful device-owner authentication (Face ID, Touch ID or the passcode, through the app's authenticator). The
+  setup screen asks for it when a setup QR is for an account whose slot this phone still holds from before the reset,
+  and sets the slot aside right after the signed "no manifest" was checked. Sync state belongs to the device id, so the
+  new pairing syncs what HealthKit holds from the start.
 - **A key that never opens.** Only a Secure Enclave key the Secure Enclave cannot open or decode counts, and only while
   the phone is unlocked and its protected data is available; a key file that cannot be read does not. After 3 such
   failures, the first and last at least 24 hours apart, the key, and every slot sealed to it, counts as lost
@@ -1131,7 +1134,8 @@ bytes: the same genesis (the same counter, hash and pin hash) is taken, any othe
 retry must resend the genesis alone, byte-identical, never with manifests signed after it; a run that started with a
 genesis and ended with a correction is resent as the same run, byte-identical. Anything else names another head than the
 one the anchor holds, and gets 503 until the recovery path. A reset clears an opt-in that was used (a manifest was
-anchored), so a genesis after such a reset needs an opt-in recorded after it; an opt-in never used stays. Only the newest stored manifest is served, since only it
+anchored), so a genesis after such a reset needs an opt-in recorded after it; an opt-in never used stays, and so does one
+of an account the reset sends back to setup (see Reset). Only the newest stored manifest is served, since only it
 is vouched for by the anchor; older ones only through the chain below.
 
 ### `GET /chain?after=N`: older manifests
@@ -1152,7 +1156,11 @@ phone can cancel it within the 72 hours). The reset's transaction also deletes t
 pin and its browser readers (requests, grants and their wraps); the account stays one whose phone holds the keys. Once it
 committed, the anchor forgets the phone chain and its proposals and records the keys as gone, as for server-made keys. So
 a chain put back into the database is never vouched for again (503), and `GET` gives the signed "no manifest". The reset
-also clears the opt-in: a new genesis needs an opt-in recorded after it. An account that opted in at creation and never
+also clears the opt-in: a new genesis needs an opt-in recorded after it. With phone setup on
+(`VitalStream:PhoneSetup:Enabled`), a ready account goes back to `awaiting_phone` instead (phone and kit lost), its state
+time set to the reset. It was ready once (`first_ready_at`), so the 7-day sweep of unfinished setups never deletes it.
+Its phones are unpaired in the same step and their grants withdrawn right after, and the anchor keeps its opt-in (or records one at the reset), so no server manifest is ever taken for it.
+`/setup` then shows a new setup QR, and the phone that scans it makes a new genesis as at first setup. An account that opted in at creation and never
 anchored a manifest keeps its opt-in through a reset, so it can still enrol its first phone and never takes a server
 manifest. A due time set in the database alone never resets
 an account whose anchor holds a phone chain; that needs a request anchored through this server, as for server-made keys.
