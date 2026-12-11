@@ -28,12 +28,17 @@ public sealed partial class ManifestAnchors
                 }
             });
 
-    /// <summary>The key epoch of the account's newest committed manifest in the anchor; null when none is anchored.</summary>
+    /// <summary>
+    /// The account's key epoch as the anchor vouches for it: that of its newest committed server manifest; for an account
+    /// set up with phone keys, which never had one, 0 (the epoch its row starts at and keeps) while the anchor holds its
+    /// committed phone chain; null otherwise.
+    /// </summary>
     public long? AnchoredKeyEpoch(Guid userId)
     {
         lock (gate)
         {
-            return Load().GetValueOrDefault(userId)?.Committed?.KeyEpoch;
+            var entry = Load().GetValueOrDefault(userId);
+            return entry?.Committed?.KeyEpoch ?? (entry?.PhoneCommitted is not null ? 0 : null);
         }
     }
 

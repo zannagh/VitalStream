@@ -18,10 +18,7 @@ namespace VitalStream.Web.Tests.Devices;
 /// <summary>A webhook under phone keys sends, manual redeliveries too, only while its grant is listed and has not expired.</summary>
 public sealed class CredentialGrantDeliveryTests
 {
-    // WebhookGate.Allows compares the account's key epoch with the anchored server manifest's, which an account made by
-    // phone setup never has, so its hooks are stopped at the first attempt. Moved accounts had one; setup-made ones need
-    // the gate fixed before this runs again.
-    [PostgresFact(Skip = "A hook of an account made by phone setup is stopped by WebhookGate.Allows (no anchored server key epoch).")]
+    [PostgresFact]
     public async Task ARedelivery_GoesOnlyWhileTheGrantIsListedAndInForce()
     {
         var sender = new RecordingSender();
