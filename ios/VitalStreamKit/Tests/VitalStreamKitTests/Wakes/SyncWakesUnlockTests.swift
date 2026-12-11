@@ -68,44 +68,48 @@ struct SyncWakesUnlockTests {
         #expect(wakes.skippedWhileLocked)
     }
 
-    @Test func aPassThatHealthFindsLockedWaitsAndRetriesOnce() async {
+    @Test func aPassThatHealthFindsLockedIsRetriedUntilHealthOpens() async {
         unlocked.withLock { $0 = true }
         engine.fail(with: .healthLocked)
         engine.upload(4)
+        // Health opens before the third try, two gaps after the first.
+        let opens = 1 + 2 * SyncWakes.retryGap
         let wakes = wakes(wait: { [waits, engine] _ in
-            if waits.withLock({ $0.count }) > 1 {
+            if waits.withLock({ $0.count }) == opens {
                 engine.fail(with: nil)
             }
         })
         #expect(await wakes.wake(.observer) == .uploaded(4))
-        #expect(engine.runs == 2)
-        #expect(polls == 1)
+        #expect(engine.runs == 3)
+        #expect(polls == 2 * SyncWakes.retryGap)
         #expect(log.entries.first?.status == "Uploaded 4 after unlock")
         #expect(lockedCalls.withLock { $0 } == 0)
     }
 
     @Test func theRetryUsesWhatIsLeftOfTheSameWait() async {
         engine.fail(with: .healthLocked)
-        // Data protection lifts at the last poll, but Health stays locked: no time is left to retry.
-        let lastPoll = 1 + Int(SyncWakes.unlockWait)
+        // Data protection lifts 5 polls before the end and Health stays locked: one retry fits, a second does not.
+        let lifts = 1 + Int(SyncWakes.unlockWait) - 5
         let wakes = wakes(wait: { [waits, unlocked] _ in
-            if waits.withLock({ $0.count }) == lastPoll {
+            if waits.withLock({ $0.count }) == lifts {
                 unlocked.withLock { $0 = true }
             }
         })
         #expect(await wakes.wake(.observer) == .locked)
         #expect(polls == Int(SyncWakes.unlockWait))
-        #expect(engine.runs == 1)
+        #expect(engine.runs == 2)
         #expect(lockedCalls.withLock { $0 } == 1)
     }
 
-    @Test func aPassThatHealthFindsLockedRetriesOnlyOnce() async {
+    @Test func aHealthThatStaysLockedGivesUpWithinTheLimit() async {
         unlocked.withLock { $0 = true }
         engine.fail(with: .healthLocked)
         let wakes = wakes()
         #expect(await wakes.wake(.observer) == .locked)
-        #expect(engine.runs == 2)
-        #expect(polls == 1)
+        #expect(engine.runs == 1 + SyncWakes.healthRetries)
+        #expect(polls == SyncWakes.healthRetries * SyncWakes.retryGap)
+        #expect(polls <= Int(SyncWakes.unlockWait))
+        #expect(lockedCalls.withLock { $0 } == 1)
     }
 
     @Test func theWaitLeavesTheLastBackgroundSecondsForThePass() async {
