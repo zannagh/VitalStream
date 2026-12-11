@@ -1,5 +1,5 @@
-// A source of series: a function from a range and an abort signal to an answer. This one asks the server, which
-// decrypts there; a source that decrypts in the browser can take its place without the chart noticing.
+// A source of series: a function from a range and an abort signal to an answer. The browser reader's source opens the
+// samples in this browser; the chart does not notice where they come from.
 
 export class SourceError extends Error {
   constructor(status) {
@@ -25,26 +25,6 @@ const whole = (us, round) => (us === null ? null : Math.min(Number.MAX_SAFE_INTE
 
 /** A time domain as a request's range, in whole microseconds. */
 export const rangeOf = ([low, high]) => ({ fromUs: whole(low, Math.floor), beforeUs: whole(high, Math.ceil) });
-
-/** The server's series of one type. Type and range travel in the body of a POST, never in an address. */
-export function serverSource({ url, type, token, fetch }) {
-  return async ({ fromUs, beforeUs }, signal) => {
-    const response = await fetch(url, {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      redirect: "error",
-      headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token },
-      body: JSON.stringify({ type, fromUs, beforeUs }),
-      signal,
-    });
-    if (!response.ok) {
-      throw new SourceError(response.status);
-    }
-
-    return response.json();
-  };
-}
 
 /** The longest range a browser reader charts from samples alone: 31 days. */
 export const MAX_SEALED_US = 31 * 86_400_000_000;

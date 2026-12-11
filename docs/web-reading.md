@@ -287,10 +287,10 @@ Every other account keeps the passphrase pages unchanged.
   Its clears listen before the reader opens, so a lock while it opens still empties the page. Without a grant, with an
   ended one or after an error it says so and shows nothing. On the lock broadcast and on `pageshow` with `persisted` it
   empties the table and the type list and closes the reader.
-- **Charts.** The data page's chart explorer gets its series from `sealedSource` instead of the server: the browser
+- **Charts.** The data page's chart explorer gets its series from `sealedSource`: the browser
   reader reads the type's samples over the range page by page, signed, at most 50,000, and hands each page to its Worker
-  as it arrives, under the read's own id; the Worker keeps only each record's time and number and at the end sums them up as the server does for
-  passphrase accounts (every number as a point up to 3,000, else at most 600 buckets of minimum, maximum and mean; read
+  as it arrives, under the read's own id; the Worker keeps only each record's time and number and at the end sums them up
+  (every number as a point up to 3,000, else at most 600 buckets of minimum, maximum and mean; read
   newest first, ties by uuid, the newest number's unit wins, others are counted). The shared vector
   `test/vectors/series-buckets.json` holds the bucketing, with C# `SeriesBucketing` as the reference. A refusal keeps its
   status: 401 clears the chart, 429 asks to wait a minute. Choosing another type or range aborts the read under way: it
