@@ -22,7 +22,7 @@ public sealed class PhoneSetupRetryTests
     [PostgresFact]
     public async Task FailureBeforeTheCommit_LeavesTheSetupGrant_AndTheSameRequestSucceedsAfterwards()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
         using var chain = new SyntheticPhoneChain(userId, phone.DeviceId);
@@ -47,7 +47,7 @@ public sealed class PhoneSetupRetryTests
     [PostgresFact]
     public async Task CommittedButNotPromoted_IsPromotedByTheRetry()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
         using var chain = new SyntheticPhoneChain(userId, phone.DeviceId);
@@ -70,7 +70,7 @@ public sealed class PhoneSetupRetryTests
     [PostgresFact]
     public async Task LostReply_ThePhonesManifestRead_PromotesIt()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, phone, _) = await CompletedButNotPromotedAsync(host);
 
         using var read = await phone.GetAsync(PhoneAccounts.ManifestRead);
@@ -83,7 +83,7 @@ public sealed class PhoneSetupRetryTests
     [PostgresFact]
     public async Task LostReply_AnyCompleteFromThePinnedPhone_PromotesIt_AndAnotherPhoneGetsNothing()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, phone, chain) = await CompletedButNotPromotedAsync(host);
 
         // A new signature over the same genesis is other bytes, and an empty body carries none: both get the stored head.
@@ -100,7 +100,7 @@ public sealed class PhoneSetupRetryTests
     [PostgresFact]
     public async Task PairedAccountWithoutALivePhone_GetsANewCode_AtOnce()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var gone = await PhoneSetupFlows.EnrolledAsync(host, browser);
         await using (var context = host.Contexts.For(userId))
@@ -117,7 +117,7 @@ public sealed class PhoneSetupRetryTests
     [PostgresFact]
     public async Task PhoneQuietForAnHour_IsUnpairedByANewQr_AndAnotherPhoneEnrols()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var quiet = await PhoneSetupFlows.EnrolledAsync(host, browser);
         using var tooEarly = await browser.PostAsync("/account/setup/qr");
@@ -140,7 +140,7 @@ public sealed class PhoneSetupRetryTests
     [PostgresFact]
     public async Task ConsentOfAnOlderVersion_GetsNoCode_UntilTheCurrentOneIsGiven()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         await using (var context = host.Contexts.For(userId))
         {

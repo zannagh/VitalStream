@@ -7,11 +7,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
-using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
@@ -21,7 +19,7 @@ using static VitalStream.Web.Tests.Devices.PhoneManifestChainTests;
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
-/// With phone setup on, the reset of a ready account whose phone holds the keys (phone and kit lost) sends it back to
+/// The reset of a ready account whose phone holds the keys (phone and kit lost) sends it back to
 /// awaiting its phone: the phones go, no server manifest can be taken, and a new phone makes a new genesis.
 /// </summary>
 [Trait("Db", "Postgres")]
@@ -30,7 +28,7 @@ public sealed class PhoneSetupReadyResetTests
     [PostgresFact]
     public async Task Reset_SendsTheReadyAccountBackToSetup_AndANewPhoneMakesANewGenesis()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, _, phone) = await ReadyAsync(host);
         await ResetAsync(host, userId);
 
@@ -66,7 +64,7 @@ public sealed class PhoneSetupReadyResetTests
     [PostgresFact]
     public async Task ResetOwner_WasReadyOnce_IsNeverSwept_EvenThirtyDaysLater()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, _, _) = await ReadyAsync(host);
         await ResetAsync(host, userId);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
@@ -84,15 +82,12 @@ public sealed class PhoneSetupReadyResetTests
     }
 
     [PostgresFact]
-    public async Task MovedAccount_ResetWithPhoneSetupOn_RefusesServerManifests_AndTakesANewGenesis()
+    public async Task MovedAccount_Reset_RefusesServerManifests_AndTakesANewGenesis()
     {
         await using var host = IdentityHost.Start();
         var moved = await CredentialGrantFlows.MovedWithClientsAsync(host);
         var userId = moved.UserId;
         var (counter, epoch) = await ServerHeadAsync(host, userId);
-
-        // The operator turns phone setup on after the move, as for an account moved before it existed.
-        host.Factory.Services.GetRequiredService<IOptions<PhoneSetupOptions>>().Value.Enabled = true;
         await ResetAsync(host, userId);
 
         Assert.Equal(AccountState.AwaitingPhone, (await PhoneSetupAccountTests.UserAsync(host, userId)).AccountState);

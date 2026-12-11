@@ -1,14 +1,5 @@
 @page "/setup"
-@inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
-@inject PassphraseOffers Offers
-@inject KdfQueue Queue
-@inject KdfPolicy Kdf
-@inject InstanceKeys Instance
-@inject PendingSetups Pending
-@inject SetupStartChecks Checks
-@inject PageActions Actions
-@inject Microsoft.Extensions.Options.IOptions<VitalStream.Authentication.PhoneSetup.PhoneSetupOptions> PhoneSetup
 
 <PageTitle>Account setup · VitalStream</PageTitle>
 
@@ -16,102 +7,22 @@
 @if (phoneSetup)
 {
     <PhoneSetupSteps />
-    return;
-}
-
-<Alert Text="@error" />
-@if (recoveryCode is not null)
-{
-    <RecoveryCodeStep Code="@recoveryCode" ConfirmAction="/setup/confirm" />
 }
 else
 {
-    @if (view is { Required: false })
-    {
-        <p>This account already has its keys. <a href="/">Go to the overview.</a></p>
-    }
-    <form method="post" @formname="setup" @onsubmit="StartAsync">
-        <AntiforgeryToken />
-        @if (view is { Required: true })
-        {
-            <label for="name">Your name</label>
-            <input id="name" name="Name" value="@(Name ?? view.Name)" autocomplete="name" maxlength="64" required />
-            <fieldset>
-                <legend>Consent to processing health data</legend>
-                <p>@view.ConsentText</p>
-                <input type="hidden" name="ConsentVersion" value="@view.ConsentVersion" />
-                <label class="check"><input type="checkbox" name="Consent" value="true" /> <span>I agree.</span></label>
-            </fieldset>
-            <NewPassphraseFields Suggested="@(Choice?.Suggested ?? view.OfferedPassphrase)" OfferToken="@(Choice?.OfferToken ?? view.OfferToken)" />
-            <p class="hint">Next you get a recovery code. Have something to write it down with.</p>
-            <button type="submit" class="primary">Create my keys</button>
-        }
-    </form>
+    <p>This account was made before setup moved to the phone; there is nothing to set up here. <a href="/">Go to the overview.</a></p>
 }
 
 @code {
-    private SetupView? view;
     private bool phoneSetup;
-    private string? recoveryCode;
-    private string? error;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
 
-    [SupplyParameterFromForm(Name = "Name", FormName = "setup")]
-    private string? Name { get; set; }
-
-    [SupplyParameterFromForm(Name = "Consent", FormName = "setup")]
-    private bool Consent { get; set; }
-
-    [SupplyParameterFromForm(Name = "ConsentVersion", FormName = "setup")]
-    private string? ConsentVersion { get; set; }
-
-    [SupplyParameterFromForm(Name = "Choice", FormName = "setup")]
-    private NewPassphraseForm? Choice { get; set; }
-
+    // Only an account under phone keys is set up here: its phone makes the keys, and there is no passphrase.
     protected override async Task OnInitializedAsync()
     {
-        // With phone setup on, an account under phone keys never gets a passphrase (nor ConfirmSetup): its phone makes the keys.
-        if (PhoneSetup.Value.Enabled)
-        {
-            await using var context = await Contexts.CreateDbContextAsync(Http.RequestAborted);
-            phoneSetup = await VitalStream.Web.PhoneSetup.PhoneSetupEndpoints.IsPhoneSetupAsync(context, Http.RequestAborted);
-            if (phoneSetup)
-            {
-                return;
-            }
-        }
-
-        var result = await AccountSetupEndpoints.ViewAsync(Http, Viewer, Contexts, Offers, Http.RequestAborted);
-        view = PageOutcome.From(result).Value as SetupView;
+        await using var context = await Contexts.CreateDbContextAsync(Http.RequestAborted);
+        phoneSetup = await VitalStream.Web.PhoneSetup.PhoneSetupEndpoints.IsPhoneSetupAsync(context, Http.RequestAborted);
     }
-
-    private async Task StartAsync()
-    {
-        if (Choice is null || !Choice.TryChoose(out var passphrase, out var token))
-        {
-            error = CommonMessages.ChoosePassphrase;
-            return;
-        }
-
-        var body = new SetupStart(Name, Consent, ConsentVersion, passphrase, token);
-        var outcome = await Actions.PostAsync(
-            Http,
-            () => AccountSetupEndpoints.StartAsync(Http, body, Viewer, Offers, Queue, Kdf, Instance, Pending, Checks, Http.RequestAborted));
-        recoveryCode = (outcome.Value as SetupStarted)?.RecoveryCode;
-        if (recoveryCode is null)
-        {
-            error = Explain(outcome.Status);
-        }
-    }
-
-    private static string Explain(int status) => status switch
-    {
-        StatusCodes.Status400BadRequest => "Enter your name, agree to the consent and choose a passphrase.",
-        StatusCodes.Status403Forbidden => CommonMessages.FreshSignIn,
-        StatusCodes.Status409Conflict => "This account already has keys, or another session is setting it up.",
-        StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,
-        _ => CommonMessages.For(status),
-    };
 }

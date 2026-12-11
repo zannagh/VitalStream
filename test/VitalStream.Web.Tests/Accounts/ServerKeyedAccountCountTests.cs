@@ -20,7 +20,7 @@ public sealed class ServerKeyedAccountCountTests
     [PostgresFact]
     public async Task Count_IsOnlyServerKeyedAccountsThatStillHoldWrappedKeys()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, _) = await PhoneSetupFlows.OwnerAsync(host);
         var counter = host.Factory.Services.GetServices<IHostedService>().OfType<ServerKeyedAccountCount>().Single();
         byte[] wrapped = [1, 2, 3];
@@ -38,7 +38,7 @@ public sealed class ServerKeyedAccountCountTests
     [PostgresFact]
     public async Task Startup_LogsTheCountOnce_AndNothingPerAccount()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, _) = await PhoneSetupFlows.OwnerAsync(host);
 
         var text = host.Logs.Text;

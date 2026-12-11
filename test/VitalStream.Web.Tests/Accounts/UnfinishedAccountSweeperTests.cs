@@ -22,7 +22,7 @@ public sealed class UnfinishedAccountSweeperTests
     [PostgresFact]
     public async Task UnfinishedOwnerClaim_IsDeletedAfterSevenDays_NotBefore_AndTheInstanceIsClaimableAgain()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
 
@@ -51,7 +51,7 @@ public sealed class UnfinishedAccountSweeperTests
     [PostgresFact]
     public async Task ReadyAccounts_AreNeverSwept_HoweverOld()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, _) = await PhoneSetupFlows.OwnerAsync(host);
         await using (var context = host.Contexts.For(userId))
         {
@@ -69,7 +69,7 @@ public sealed class UnfinishedAccountSweeperTests
     [PostgresFact]
     public async Task OldAccount_ThatWentBackToSetupRecently_IsNotSwept()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, _) = await PhoneSetupFlows.OwnerAsync(host);
         host.Clock.Advance(TimeSpan.FromDays(29));
         await using (var context = host.Contexts.For(userId))
@@ -90,7 +90,7 @@ public sealed class UnfinishedAccountSweeperTests
     [PostgresFact]
     public async Task PendingAccount_CanDeleteItself_ThroughTheSetupGuard()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
         Assert.Equal(HttpStatusCode.Conflict, (await browser.GetAsync("/account/webhooks")).StatusCode);
 

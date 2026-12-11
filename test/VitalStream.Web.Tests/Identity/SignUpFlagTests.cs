@@ -34,9 +34,9 @@ public sealed class SignUpFlagTests
         using var key = new SoftwareAuthenticator();
 
         using var response = await InviteTests.SignUpAsync(browser, key, code: null);
+        await InviteTests.ReadyAsync(host, response);
         using var invite = await browser.PostAsync("/auth/invites");
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, invite.StatusCode);
     }
 

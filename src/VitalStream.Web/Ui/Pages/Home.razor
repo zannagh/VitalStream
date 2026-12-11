@@ -16,11 +16,10 @@
 
 <h1>Hello, <bdi>@name</bdi></h1>
 <Alert Text="@error" />
-<Alert Text="@(Done == "setup" ? "Your keys are saved. Unlock with your passphrase when you want to read data." : null)" Success="true" />
 @if (needsSetup)
 {
-    <p>This account has no keys yet.</p>
-    <p><a class="button primary" href="/setup">Set up the account</a></p>
+    <p>This account has no keys. It was made before setup moved to the phone, and this server no longer makes keys for it.</p>
+    <p><a class="button primary" href="/security/delete">Delete the account</a>, then create a new one and set it up with the app.</p>
 }
 
 else
@@ -81,9 +80,6 @@ else
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
-
-    [SupplyParameterFromQuery]
-    private string? Done { get; set; }
 
     [SupplyParameterFromForm(Name = "Notice", FormName = "mark-read")]
     private Guid Notice { get; set; }

@@ -78,7 +78,8 @@ public sealed class InviteTests
         using var owner = await OwnerAsync(host);
         using var member = host.NewBrowser();
         using var key = new SoftwareAuthenticator();
-        (await SignUpAsync(member, key, await InviteAsync(owner))).EnsureSuccessStatusCode();
+        using var signedUp = await SignUpAsync(member, key, await InviteAsync(owner));
+        await ReadyAsync(host, signedUp);
 
         using var asMember = await member.PostAsync("/auth/invites");
         using var anonymous = await host.NewBrowser().PostAsync("/auth/invites");
@@ -103,12 +104,23 @@ public sealed class InviteTests
         Assert.Equal(HttpStatusCode.BadRequest, inviteAsSetup.StatusCode);
     }
 
+    /// <summary>The owner who claimed the instance, ready as if its phone had finished setup (only a ready owner invites).</summary>
     internal static async Task<Browser> OwnerAsync(IdentityHost host, string? setupToken = null)
     {
         using var key = new SoftwareAuthenticator();
         var browser = host.NewBrowser();
-        (await PasskeyFlows.ClaimAsync(browser, key, setupToken ?? await host.SetupTokenAsync())).EnsureSuccessStatusCode();
+        using var claimed = await PasskeyFlows.ClaimAsync(browser, key, setupToken ?? await host.SetupTokenAsync());
+        await ReadyAsync(host, claimed);
         return browser;
+    }
+
+    /// <summary>Marks the account a passkey ceremony just made ready, as if its phone had finished setup.</summary>
+    internal static async Task ReadyAsync(IdentityHost host, HttpResponseMessage created)
+    {
+        created.EnsureSuccessStatusCode();
+        var userId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await using var context = host.Contexts.For(userId);
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.AccountState, AccountState.Ready));
     }
 
     internal static async Task<string> InviteAsync(Browser owner)

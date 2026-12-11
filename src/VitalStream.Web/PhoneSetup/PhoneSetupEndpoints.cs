@@ -19,12 +19,14 @@ namespace VitalStream.Web.PhoneSetup;
 /// Setup under phone keys on the web (docs/phone-keys.md): <c>POST /account/setup/consent</c> records the health-data
 /// consent, <c>POST /account/setup/qr</c> mints a setup code for the QR (a passkey sign-in at most 10 minutes old, an
 /// account that waits for its phone and has consented), and <c>GET /account/setup</c> answers with
-/// <see cref="StateAsync"/> for the page to poll. All answer 404 while <see cref="PhoneSetupOptions.Enabled"/> is off.
+/// <see cref="StateAsync"/> for the page to poll. Setup under phone keys is the only setup: a new account never gets a
+/// passphrase.
 /// </summary>
 public static class PhoneSetupEndpoints
 {
     public static void MapPhoneSetup(this RouteGroupBuilder account)
     {
+        account.MapGet("/setup", ViewAsync);
         account.MapPost("/setup/qr", QrAsync);
         account.MapPost("/setup/consent", ConsentAsync);
     }
@@ -32,6 +34,22 @@ public static class PhoneSetupEndpoints
     /// <summary>Whether the signed-in account is one setup under phone keys is for: phone keys, and no server-made keys.</summary>
     public static Task<bool> IsPhoneSetupAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
         context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone && u.IdentityPublicKey == null, cancellationToken);
+
+    /// <summary><see cref="StateAsync"/> for a signed-in account; 401 without one.</summary>
+    internal static async Task<IResult> ViewAsync(
+        HttpContext http,
+        RequestUser user,
+        IDbContextFactory<VitalStreamDbContext> contexts,
+        CancellationToken cancellationToken)
+    {
+        if (user.UserId is null)
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Unauthorized();
+        }
+
+        return await StateAsync(http, contexts, cancellationToken);
+    }
 
     /// <summary>The account's setup state, the consent to give, and the phone that enrolled (model and time), if any.</summary>
     internal static async Task<IResult> StateAsync(
@@ -60,15 +78,9 @@ public static class PhoneSetupEndpoints
         SetupConsent body,
         RequestUser user,
         IDbContextFactory<VitalStreamDbContext> contexts,
-        IOptions<PhoneSetupOptions> options,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        if (!options.Value.Enabled)
-        {
-            return Results.NotFound();
-        }
-
         if (user.UserId is null)
         {
             return Results.Unauthorized();
@@ -91,18 +103,12 @@ public static class PhoneSetupEndpoints
         RequestUser user,
         PhoneSetupCodes codes,
         InstanceKeys instance,
-        IOptions<PhoneSetupOptions> options,
         IOptions<HostingOptions> hosting,
         TimeProvider time,
         HttpContext http,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!options.Value.Enabled)
-        {
-            return Results.NotFound();
-        }
-
         if (user.UserId is not { } userId)
         {
             return Results.Unauthorized();

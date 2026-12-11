@@ -29,7 +29,6 @@ public static class AccountEndpoints
         HttpContext http,
         RequestUser user,
         SessionStore sessions,
-        PendingSetups setups,
         PendingRotations rotations,
         KeyVault vault,
         CancellationToken cancellationToken)
@@ -40,7 +39,6 @@ public static class AccountEndpoints
         await sessions.EndAsync(current, cancellationToken);
         if (user.SessionId is { } sessionId)
         {
-            setups.DropSession(sessionId);
             rotations.DropSession(sessionId);
             vault.Lock(sessionId);
         }
@@ -68,7 +66,6 @@ public static class AccountEndpoints
         HttpContext http,
         RequestUser user,
         SessionStore sessions,
-        PendingSetups setups,
         PendingRotations rotations,
         KeyVault vault,
         CancellationToken cancellationToken)
@@ -83,7 +80,6 @@ public static class AccountEndpoints
             return Results.NotFound();
         }
 
-        setups.DropSession(id);
         rotations.DropSession(id);
         vault.Lock(id);
 

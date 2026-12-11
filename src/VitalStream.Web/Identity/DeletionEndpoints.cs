@@ -42,7 +42,7 @@ public static class DeletionEndpoints
             return Results.Unauthorized();
         }
 
-        if (!vault.HasRecentPassphrase(sessionId, userId) && time.GetUtcNow() - signedInAt >= PendingSetups.RecentSignIn)
+        if (!vault.HasRecentPassphrase(sessionId, userId) && time.GetUtcNow() - signedInAt >= RecentSignIn.Window)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
@@ -72,7 +72,7 @@ public static class DeletionEndpoints
         }
 
         if (!await StatusStepUp.AllowsAsync(user, vault, phoneKeyed, time)
-            && !(await HasNoKeysAsync(anchors, contexts, userId, cancellationToken) && time.GetUtcNow() - signedInAt < PendingSetups.RecentSignIn))
+            && !(await HasNoKeysAsync(anchors, contexts, userId, cancellationToken) && time.GetUtcNow() - signedInAt < RecentSignIn.Window))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

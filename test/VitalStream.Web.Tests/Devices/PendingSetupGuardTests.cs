@@ -24,14 +24,12 @@ public sealed class PendingSetupGuardTests
         ("POST", "/account/export"),
         ("POST", "/account/reset"),
         ("POST", "/auth/invites"),
-        ("POST", "/account/setup"),
-        ("POST", "/account/setup/confirm"),
     ];
 
     [PostgresFact]
     public async Task PendingAccount_GetsSetupRefusals_AndPagesSendItToSetup_UntilItIsReady()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
 
         foreach (var (method, path) in Held)
@@ -43,7 +41,6 @@ public sealed class PendingSetupGuardTests
 
         Assert.Equal("/setup", (await browser.OpenAsync("/")).Location);
         Assert.Equal("/setup", (await browser.OpenAsync("/devices")).Location);
-        Assert.Equal("/setup", (await browser.OpenAsync("/setup/confirm")).Location);
         Assert.Equal(HttpStatusCode.OK, (await browser.OpenAsync("/setup")).Status);
         Assert.Equal(HttpStatusCode.OK, (await browser.OpenAsync("/security/passkeys")).Status);
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/account/passkeys")).StatusCode);
@@ -60,7 +57,7 @@ public sealed class PendingSetupGuardTests
     [PostgresFact]
     public async Task SetupPage_AsksForConsent_ThenShowsTheAppAndAFreshQr_AndOffersASecondPasskey()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled, ("VitalStream:PhoneSetup:AppLink", "https://testflight.apple.com/join/example"));
+        await using var host = IdentityHost.Start(("VitalStream:PhoneSetup:AppLink", "https://testflight.apple.com/join/example"));
         using var key = new SoftwareAuthenticator();
         using var browser = host.NewBrowser();
         (await PasskeyFlows.ClaimAsync(browser, key, await host.SetupTokenAsync())).EnsureSuccessStatusCode();

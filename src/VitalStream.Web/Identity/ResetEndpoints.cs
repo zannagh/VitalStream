@@ -53,7 +53,7 @@ public static class ResetEndpoints
             return Results.Unauthorized();
         }
 
-        if (time.GetUtcNow() - signedInAt >= PendingSetups.RecentSignIn)
+        if (time.GetUtcNow() - signedInAt >= RecentSignIn.Window)
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

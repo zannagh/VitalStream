@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Ui;
@@ -16,7 +17,7 @@ public sealed class MovePageTests
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await browser.SetUpThroughPagesAsync();
+        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
         await browser.UnlockThroughPageAsync(passphrase, "/unlock?next=security/move");
         var closed = await browser.OpenAsync("/security/move");
         var security = await browser.OpenAsync("/security");

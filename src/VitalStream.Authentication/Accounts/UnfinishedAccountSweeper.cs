@@ -5,15 +5,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using VitalStream.Authentication.PhoneSetup;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
-/// With phone setup on, deletes accounts whose setup never finished (never ready, <see cref="User.FirstReadyAt"/> null) for <see cref="Lifetime"/>, counted from when their state last changed. An account that was ever ready, also one a reset sent back to setup, is never swept. It requests
+/// Deletes accounts whose setup never finished (never ready, <see cref="User.FirstReadyAt"/> null) for <see cref="Lifetime"/>, counted from when their state last changed. An account that was ever ready, also one a reset sent back to setup, is never swept. It requests
 /// their deletion as due, and <see cref="DeletionWorker"/> removes everything of them (user, passkeys, sessions, phones
 /// with their grants, setup codes) and leaves the anchor's tombstone. The invite they used stays used. An unfinished
 /// owner claim goes the same way; the instance is then unclaimed, and <see cref="SetupTokenIssuer"/> writes a new token.
@@ -21,7 +19,6 @@ namespace VitalStream.Authentication.Accounts;
 /// </summary>
 public sealed partial class UnfinishedAccountSweeper(
     IServiceScopeFactory scopes,
-    IOptions<PhoneSetupOptions> options,
     TimeProvider time,
     ILogger<UnfinishedAccountSweeper> logger) : BackgroundService
 {
@@ -64,11 +61,6 @@ public sealed partial class UnfinishedAccountSweeper(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.Value.Enabled)
-        {
-            return;
-        }
-
         while (!stoppingToken.IsCancellationRequested)
         {
             try

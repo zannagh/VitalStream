@@ -39,7 +39,7 @@ public static class PhoneMoveEndpoints
             return Results.Unauthorized();
         }
 
-        if (time.GetUtcNow() - signedInAt >= PendingSetups.RecentSignIn || !vault.HasRecentPassphrase(sessionId, userId))
+        if (time.GetUtcNow() - signedInAt >= RecentSignIn.Window || !vault.HasRecentPassphrase(sessionId, userId))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }

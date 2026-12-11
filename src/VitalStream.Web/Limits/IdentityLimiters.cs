@@ -18,9 +18,6 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Sign-up starts per client and hour, invited or not.</summary>
     public const int SignUpsPerHour = 10;
 
-    /// <summary>Account setup starts per account and window, each one a 128 MiB Argon2id run.</summary>
-    public const int SetupStartsPerWindow = 5;
-
     /// <summary>Unlock attempts per client and window, right or wrong.</summary>
     public const int UnlockAttemptsPerWindow = 20;
 
@@ -93,9 +90,6 @@ public sealed class IdentityLimiters(TimeProvider time)
 
     /// <summary>Gets the per-account limit of wrong recovery codes; its keys are <see cref="AccountKey"/>s.</summary>
     public ClientLimiter RecoveryFailures { get; } = new(UnlockFailuresPerWindow, AccountWindow, MaxClients, time);
-
-    /// <summary>Gets the per-account limit of setup starts; its keys are <see cref="AccountKey"/>s.</summary>
-    public ClientLimiter SetupStarts { get; } = new(SetupStartsPerWindow, AccountWindow, MaxClients, time);
 
     public ClientLimiter Enrollments { get; } = new(EnrollmentsPerWindow, AccountWindow, MaxClients, time);
 

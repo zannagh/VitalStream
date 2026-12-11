@@ -14,7 +14,7 @@ public sealed class SetupPhoneScopeTests
     [PostgresFact]
     public async Task SetupPhone_ReadsTheNoManifestAnswerAndNotices()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (_, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
 
@@ -46,7 +46,7 @@ public sealed class SetupPhoneScopeTests
     [InlineData("POST", "/sync/v1/credential-grants")]
     public async Task SetupPhone_IsRefusedEverythingElse(string method, string path)
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var (_, browser) = await PhoneSetupFlows.OwnerAsync(host);
         using var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
 

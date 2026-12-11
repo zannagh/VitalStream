@@ -71,9 +71,7 @@ public static class AuthenticationSetup
         services.AddHostedService<SetupTokenIssuer>();
 
         services.AddSingleton<PassphraseOffers>();
-        services.AddSingleton<PendingSetups>();
         services.AddSingleton<PendingRotations>();
-        services.AddScoped<AccountSetupWriter>();
 
         services.AddScoped<PairingCodes>();
         services.AddSingleton<DeviceTokenKeys>();

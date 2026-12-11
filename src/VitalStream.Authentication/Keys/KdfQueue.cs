@@ -6,16 +6,12 @@ namespace VitalStream.Authentication.Keys;
 /// <summary>
 /// Runs Argon2id work fairly: at most <see cref="Slots"/> jobs at once in the process, at most one job per account
 /// waiting or running, and at most <see cref="WaitBudget"/> of waiting for a slot. Waiters are served strictly in
-/// arrival order among those that may run: setup jobs (<see cref="KdfJob.Setup"/>) never hold more than
-/// <see cref="SetupSlots"/>, so a flood of new accounts cannot keep existing ones from unlocking, and an unlock may pass
-/// a setup that is waiting for the setup slot. One account holds at most one place in line.
+/// arrival order. One account holds at most one place in line.
 /// </summary>
 public sealed class KdfQueue(TimeSpan waitBudget)
 {
     /// <summary>Two concurrent Argon2id runs of 128 MiB (256 MiB at the ceiling) fit a 1 GiB server.</summary>
     public const int Slots = 2;
-
-    public const int SetupSlots = 1;
 
     private readonly Lock gate = new();
 
@@ -24,8 +20,6 @@ public sealed class KdfQueue(TimeSpan waitBudget)
     private readonly HashSet<Guid> accounts = [];
 
     private int running;
-
-    private int runningSetups;
 
     public KdfQueue()
         : this(TimeSpan.FromSeconds(10))
@@ -73,7 +67,6 @@ public sealed class KdfQueue(TimeSpan waitBudget)
                 lock (gate)
                 {
                     running--;
-                    runningSetups -= kind == KdfJob.Setup ? 1 : 0;
                     Grant();
                 }
             }
@@ -116,21 +109,14 @@ public sealed class KdfQueue(TimeSpan waitBudget)
         }
     }
 
-    // Called under the gate: hands free slots to waiters in arrival order, skipping setups while the setup slot is taken.
+    // Called under the gate: hands free slots to waiters in arrival order.
     private void Grant()
     {
-        for (var node = waiters.First; node is not null && running < Slots;)
+        while (waiters.First is { } node && running < Slots)
         {
-            var next = node.Next;
-            if (node.Value.Kind == KdfJob.Unlock || runningSetups < SetupSlots)
-            {
-                waiters.Remove(node);
-                running++;
-                runningSetups += node.Value.Kind == KdfJob.Setup ? 1 : 0;
-                node.Value.Granted.SetResult();
-            }
-
-            node = next;
+            waiters.Remove(node);
+            running++;
+            node.Value.Granted.SetResult();
         }
     }
 }

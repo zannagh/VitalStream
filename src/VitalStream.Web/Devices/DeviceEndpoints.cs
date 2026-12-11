@@ -45,7 +45,6 @@ public static class DeviceEndpoints
         PairingCodes codes,
         InstanceKeys instance,
         SessionStore sessions,
-        PendingSetups setups,
         PendingRotations rotations,
         KeyVault vault,
         IOptions<HostingOptions> hosting,
@@ -67,7 +66,6 @@ public static class DeviceEndpoints
         {
             var sessionId = user.SessionId!.Value;
             await sessions.RevokeAsync(userId, sessionId, cancellationToken);
-            setups.DropSession(sessionId);
             rotations.DropSession(sessionId);
             vault.Lock(sessionId);
             SessionCookie.Clear(http.Response);

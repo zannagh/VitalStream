@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.PhoneSetup;
@@ -12,7 +11,7 @@ namespace VitalStream.Web.PhoneSetup;
 /// <summary>
 /// The phone's side of setup under phone keys (docs/phone-keys.md): <c>POST /sync/v1/setup/enrol</c> with the code from the
 /// setup QR (no device credential yet), and <c>POST /sync/v1/setup/complete</c> with the genesis, its key seals and the
-/// recovery seal. Both answer 404 while <see cref="PhoneSetupOptions.Enabled"/> is off.
+/// recovery seal.
 /// </summary>
 public static class PhoneSetupDeviceEndpoints
 {
@@ -24,16 +23,10 @@ public static class PhoneSetupDeviceEndpoints
     internal static async Task<IResult> EnrolAsync(
         EnrollRequest body,
         PhoneSetupEnrollment enrollment,
-        IOptions<PhoneSetupOptions> options,
         HttpContext http,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!options.Value.Enabled)
-        {
-            return Results.NotFound();
-        }
-
         if (body.Code is null || body.PublicKey is null || body.SecretHash is null
             || !DevicePolicy.IsDeviceText(body.Model) || !DevicePolicy.IsDeviceText(body.OsVersion))
         {
@@ -52,14 +45,8 @@ public static class PhoneSetupDeviceEndpoints
         SetupCompleteBody body,
         DeviceCaller caller,
         PhoneSetupCompletion completion,
-        IOptions<PhoneSetupOptions> options,
         CancellationToken cancellationToken)
     {
-        if (!options.Value.Enabled)
-        {
-            return Results.NotFound();
-        }
-
         var result = await completion.CompleteAsync(
             caller.UserId, caller.DeviceId, body.Manifest, body.Seals, body.Recovery, cancellationToken);
         return result.Outcome switch

@@ -14,14 +14,14 @@ using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>Accounts made with phone setup on: awaiting their phone, with the opt-in in the anchor before they exist.</summary>
+/// <summary>New accounts: awaiting their phone, with the opt-in in the anchor before they exist.</summary>
 [Trait("Db", "Postgres")]
 public sealed class PhoneSetupAccountTests
 {
     [PostgresFact]
     public async Task ClaimAndSignUp_MakeAccountsAwaitingTheirPhone_ThatTakeNoServerManifest()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled, ("VitalStream:SignUp:PublicEnabled", "true"));
+        await using var host = IdentityHost.Start(("VitalStream:SignUp:PublicEnabled", "true"));
         var (owner, _) = await PhoneSetupFlows.OwnerAsync(host);
         using var browser = host.NewBrowser();
         using var key = new SoftwareAuthenticator();
@@ -42,26 +42,9 @@ public sealed class PhoneSetupAccountTests
     }
 
     [PostgresFact]
-    public async Task WithoutTheFlag_AccountsAreMadeAsBefore_AndTheSetupEndpointsAnswer404()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host, consent: false);
-        using var phone = SyntheticPhone.Unenrolled(host);
-
-        using var qr = await browser.PostAsync("/account/setup/qr");
-        using var enrol = await phone.EnrolForSetupAsync("AAAAAAAAAAAAAAAAAAAAAA");
-
-        var user = await UserAsync(host, userId);
-        Assert.Equal((KeyAuthority.Server, AccountState.Ready), (user.KeyAuthority, user.AccountState));
-        Assert.False(host.Factory.Services.GetRequiredService<ManifestAnchors>().HoldsNoManifest(userId));
-        Assert.Equal(HttpStatusCode.NotFound, qr.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, enrol.StatusCode);
-    }
-
-    [PostgresFact]
     public async Task AccountFlippedInTheDatabase_GetsNoSetupCode_WithoutTheAnchorsOptIn()
     {
-        await using var host = IdentityHost.Start(PhoneSetupFlows.Enabled);
+        await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         await using (var context = host.Contexts.For(userId))
         {

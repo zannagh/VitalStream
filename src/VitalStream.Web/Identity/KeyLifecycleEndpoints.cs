@@ -52,8 +52,8 @@ public static class KeyLifecycleEndpoints
         {
             PassphraseChangeOutcome.Changed => Results.NoContent(),
             PassphraseChangeOutcome.TooWeak => Results.UnprocessableEntity(),
-            PassphraseChangeOutcome.AccountBusy => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
-            PassphraseChangeOutcome.TimedOut => AccountSetupEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
+            PassphraseChangeOutcome.AccountBusy => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.AccountBusy, queue),
+            PassphraseChangeOutcome.TimedOut => UnlockEndpoints.QueueRefusal(http, KdfQueueStatus.TimedOut, queue),
             _ => Results.Conflict(),
         };
     }

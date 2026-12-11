@@ -108,7 +108,7 @@ else
     {
         var outcome = await Actions.PostAsync(
             Http,
-            () => PhoneSetupEndpoints.ConsentAsync(new SetupConsent(Consent, ConsentVersion), Viewer, Contexts, Options, Time, Http.RequestAborted));
+            () => PhoneSetupEndpoints.ConsentAsync(new SetupConsent(Consent, ConsentVersion), Viewer, Contexts, Time, Http.RequestAborted));
         error = outcome.Status switch
         {
             StatusCodes.Status204NoContent => null,
@@ -130,7 +130,7 @@ else
             return;
         }
 
-        var outcome = PageOutcome.From(await PhoneSetupEndpoints.QrAsync(Viewer, Codes, Instance, Options, Hosting, Time, Http, Http.RequestAborted));
+        var outcome = PageOutcome.From(await PhoneSetupEndpoints.QrAsync(Viewer, Codes, Instance, Hosting, Time, Http, Http.RequestAborted));
         if (outcome.Value is SetupQrView view)
         {
             (qr, validUntil) = (PairingQrCode.ForText(view.Qr), view.ExpiresAt);

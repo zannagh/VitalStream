@@ -73,7 +73,7 @@ else
     // The handler answers 403 both for an old sign-in and for a wrong code.
     private string Explain(int status) => status switch
     {
-        StatusCodes.Status403Forbidden when Time.GetUtcNow() - Viewer.SignedInAt >= PendingSetups.RecentSignIn => CommonMessages.FreshSignIn,
+        StatusCodes.Status403Forbidden when Time.GetUtcNow() - Viewer.SignedInAt >= RecentSignIn.Window => CommonMessages.FreshSignIn,
         StatusCodes.Status403Forbidden => "That recovery code is not right. After five wrong tries you have to wait.",
         StatusCodes.Status400BadRequest => "Check the recovery code and choose a passphrase.",
         StatusCodes.Status422UnprocessableEntity => CommonMessages.WeakPassphrase,

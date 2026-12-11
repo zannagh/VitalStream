@@ -148,7 +148,6 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Map:TileUrl` | none (off) | Background tiles of the location map, loaded by the viewer's browser; that host learns which areas are viewed. `https://tile.openstreetmap.org/{z}/{x}/{y}.png` turns on OpenStreetMap's. See [context data](docs/context-data.md#the-map) |
 | `VitalStream:Map:Attribution` | none | The map's credit; required for a tile host other than OpenStreetMap's |
 | `VitalStream:SignUp:PublicEnabled` | `false` | Open sign-up for people the owner did not invite (see Sign-in) |
-| `VitalStream:PhoneSetup:Enabled` | `false` | New accounts get their keys from the phone, with no passphrase (see [phone keys](docs/phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start)). Off, new accounts are made with a passphrase as before |
 | `VitalStream:PhoneSetup:AppLink` | none | Where the setup page sends the owner to get the app (https only) |
 | `VitalStream:Telemetry:OtlpEndpoint` | none (no export) | OTLP/gRPC collector for traces and metrics. Use only one you run yourself |
 | `VitalStream:Telemetry:OtlpEndpointIsInCluster` | `false` | The collector address must be https unless this says it is reached inside the cluster or on the same host |
@@ -188,7 +187,7 @@ redirect starts at the root.
 | --- | --- |
 | `/signin` | Passkey sign-in, account creation and claiming a new server |
 | `/` | Overview: security notices and cancelling a pending reset or account deletion |
-| `/setup`, `/setup/confirm` | Account setup: consent, passphrase, recovery code |
+| `/setup` | Account setup: consent and the setup QR for the app |
 | `/unlock` | Unlocking and locking the session's keys. Every page's header shows the state, and a banner a pending reset |
 | `/data` | The account's sample types and, for a chosen type and days, the newest 200 samples as a table and a chart drawn on the server. Needs an unlocked session. The choice is sent as a form, so it never appears in an address. The type picker shows the unit each type's newest sample is stored in, when it carries a number with one: the phone's upload unit, which is not always the [write catalogue's](test/vectors/upload-units.json). The type list shows each type's count, first and last sample start, and when its newest sample was uploaded, so a type whose uploads stalled stands out; building it may take 5 seconds at most (a message replaces it after that). Listing the types counts against the per-client limit; a sample whose ciphertext is over 8 KiB is not loaded and is shown as too large. With JavaScript the chart is [interactive](docs/data-chart.md): drag to select a range or to scale an axis, covering every sample of the range |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
@@ -406,24 +405,17 @@ Passphrases and request bodies pass through the managed heap, which is not locke
 
 ## Account setup
 
-After the first passkey sign-in an account has no keys yet. `GET /account/setup` returns whether setup is needed,
-the health-data consent text with its version, and a generated six-word passphrase from the EFF large wordlist
-(about 77 bits) with an offer token. `POST /account/setup` takes the name, the consent (`consent: true` and the
-version shown), and a passphrase that zxcvbn scores 4, or the offered phrase with its token. The server then makes the
-keys: a random root key wrapped under the passphrase (Argon2id, 128 MiB, 3 passes, then HKDF with the pepper) and under
-a recovery code (160 bits, no pepper, so it still works after losing the pepper), an identity key and one key pair per
-type group sealed under the root key, and answers with the recovery code. It is shown this once. Nothing is saved until
-`POST /account/setup/confirm` receives the code's last group, re-typed; then the keys, the consent (version and time)
-and the first signed key manifest (its counter is `max(previous + 1, unix milliseconds)`) are saved in one transaction.
-Five wrong answers, 15 minutes or a restart drop the setup, which then starts again with a new code.
+After the first passkey sign-in an account has no keys yet. Its phone makes them: the page `/setup` asks for the
+health-data consent and shows a setup QR that the app scans, and the phone shows the recovery kit. There is no
+passphrase, and the server never holds a key of the account. See
+[phone keys](docs/phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start). `GET /account/setup` returns the
+setup state for the page to poll.
 
-Setup starts only from a session whose passkey sign-in is at most 10 minutes old (403 otherwise), at most 5 times per
-account and 15 minutes (429), and a setup belongs to the session that started it: another session of the same account
-can neither replace nor confirm it (409 and 410) until it is done or dropped.
+The passphrase, unlock and key changes below are for accounts made before setup moved to the phone. They go once no such
+account is left.
 
-Argon2id runs in a queue: two jobs at once for the whole instance, of which setups of new accounts may take only one,
-one job per account (a second one gets 429), first come first served, and at most 10 seconds of waiting (then 503 with
-`Retry-After`).
+Argon2id runs in a queue: two jobs at once for the whole instance, one job per account (a second one gets 429), first
+come first served, and at most 10 seconds of waiting (then 503 with `Retry-After`).
 
 The consent wording is a placeholder until the final text is written.
 
@@ -961,10 +953,9 @@ their passkey. Without a code the page says the server is invite-only and points
 for people you did not invite, is a flag (`VitalStream:SignUp:PublicEnabled`, off by default, with limits per client and
 per hour). The app reads which of the two a server uses from `GET /auth/instance`.
 
-With `VitalStream:PhoneSetup:Enabled` on, the new person then finishes setup by scanning a QR from the web page with
-the app, and the phone makes their keys; there is no passphrase. An account that does not finish within 7 days is
-deleted, and its invite stays used, so make a new one. Without the flag, new accounts still use a passphrase. For
-reaching the server from a phone, see "On a tailnet" above.
+The new person then finishes setup by scanning a QR from the web page with the app, and the phone makes their keys;
+there is no passphrase. An account that does not finish within 7 days is deleted, and its invite stays used, so make a
+new one. For reaching the server from a phone, see "On a tailnet" above.
 
 ## Deployment
 

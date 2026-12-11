@@ -108,7 +108,7 @@ public sealed class KeyRotationTests
     {
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, code) = await SetUpAsync(browser);
+        var (passphrase, code) = await SetUpAsync(host, userId);
         return (userId, browser, passphrase, code);
     }
 
