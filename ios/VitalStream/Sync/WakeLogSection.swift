@@ -29,26 +29,21 @@ struct WakeLogSection: View {
         } header: {
             Label("Background wakes", systemImage: "moon.zzz")
         } footer: {
-            Text("A wake answers the Health updates that arrive with it. \"Not finished\" means iOS ended the app before the wake was done.")
+            Text("A wake answers the Health updates that arrive with it: the number after × counts those updates, not uploads. A wake that finds the iPhone locked waits a little for the unlock. \"Not finished\" means iOS ended the app before the wake was done.")
         }
     }
 
     private func row(_ entry: WakeLogEntry) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(entry.trigger.label)
+                Text(entry.title)
                 Spacer()
-                Text(entry.outcome?.text ?? "Not finished")
+                Text(entry.status)
                     .foregroundStyle(entry.outcome.map(Self.isGood) ?? false ? Color.secondary : Color.orange)
             }
-            HStack {
-                Text(entry.date, format: .dateTime.day().month().hour().minute().second())
-                if entry.wakes > 1 {
-                    Text("· \(entry.wakes) updates")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            Text(entry.date, format: .dateTime.day().month().hour().minute().second())
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

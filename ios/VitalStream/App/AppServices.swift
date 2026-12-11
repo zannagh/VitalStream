@@ -114,7 +114,10 @@ final class AppServices {
             isEnabled: { consent.isGiven })
         let wakes = SyncWakes(
             coordinator: coordinator, log: WakeLog(defaults: .standard),
-            protectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable }, holdTime: BackgroundTimeHold.hold)
+            protectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable }, holdTime: BackgroundTimeHold.hold,
+            timeLeft: { UIApplication.shared.backgroundTimeRemaining },
+            // A refresh soon, so that one is likely to run shortly after the unlock.
+            onLocked: { AppServices.shared.background.scheduleRefreshSoon() })
         self.wakes = wakes
         background = BackgroundSync(coordinator: coordinator, wakes: wakes, scheduler: SystemBackgroundScheduler())
         health = HealthAccess(store: store)

@@ -40,6 +40,11 @@ public final class WakeLog {
         update(id) { $0.wakes += 1 }
     }
 
+    /// The wake found the iPhone locked and waited until it was unlocked.
+    func unlocked(_ id: UUID) {
+        update(id) { $0.afterUnlock = true }
+    }
+
     /// The first outcome stays: a wake whose time ran out stays cut short when its pass ends later.
     func finish(_ id: UUID, _ outcome: WakeOutcome) {
         update(id) { entry in
