@@ -13,8 +13,8 @@ using VitalStream.Core.Tests;
 using VitalStream.Crypto.Keys;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
-using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 

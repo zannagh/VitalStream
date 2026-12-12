@@ -8,7 +8,6 @@ using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
@@ -73,24 +72,6 @@ public sealed class CredentialRevocationAnchorTests
                 KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
             }));
             await context.SaveChangesAsync();
-        }
-
-        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
-    }
-
-    [PostgresFact]
-    public async Task AUsersRowPutBackWithAnOlderKeyEpoch_DoesNotReviveStoppedCredentials()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
-        var (_, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
-        var code = await KeyRotationTests.StartAsync(browser, "/account/keys/rotate", new { passphrase = KeyLifecycleTests.NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
-        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
-
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyEpoch, 1));
         }
 
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));

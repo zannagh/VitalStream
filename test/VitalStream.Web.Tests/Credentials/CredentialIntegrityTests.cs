@@ -3,16 +3,12 @@
 
 using System.Net;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
-using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
-using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
 namespace VitalStream.Web.Tests.Credentials;
@@ -89,21 +85,5 @@ public sealed class CredentialIntegrityTests
         }
 
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, ApiCredentialToken.Format(id, secret)));
-    }
-
-    [PostgresFact]
-    public async Task FullKeyRotation_WithoutLiveCredentials_RaisesNoStaleNotice()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
-        var (id, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
-        Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
-
-        var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = LastGroup(code) })).StatusCode);
-
-        Assert.DoesNotContain("CredentialStopped", await NoticeKindsAsync(browser));
-        var listed = (await ListedAsync(browser)).EnumerateArray().Single();
-        Assert.Equal(JsonValueKind.False, listed.GetProperty("stale").ValueKind);
     }
 }

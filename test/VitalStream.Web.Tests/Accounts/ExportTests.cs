@@ -33,7 +33,7 @@ public sealed class ExportTests
     public async Task Export_NeedsTheStepUp_AndOpensOfflineWithTheRecoveryCodeAlone()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, recoveryCode) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (userId, browser, passphrase, recoveryCode) = await AccountSetupFlows.SetUpAccountAsync(host);
         using var stale = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         using var phone = await SyntheticPhone.PairAsync(host, browser);
@@ -69,7 +69,7 @@ public sealed class ExportTests
     public async Task AccountWithoutData_ExportsItsAccountFileOnly()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (userId, browser, passphrase, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
 
         using var answer = await browser.PostAsync("/account/export");
@@ -103,7 +103,7 @@ public sealed class ExportTests
             services => services.ConfigureDbContext<VitalStreamDbContext>(options => options.AddInterceptors(new HeldSnapshots())),
             ("VitalStream:Export:Deadline", "00:00:00"),
             ("VitalStream:Export:DailyExports", "3"));
-        var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (userId, browser, passphrase, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
 
         // A deadline already passed ends each export before its first byte; each still counts against the day.

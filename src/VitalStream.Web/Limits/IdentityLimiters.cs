@@ -18,12 +18,6 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Sign-up starts per client and hour, invited or not.</summary>
     public const int SignUpsPerHour = 10;
 
-    /// <summary>Unlock attempts per client and window, right or wrong.</summary>
-    public const int UnlockAttemptsPerWindow = 20;
-
-    /// <summary>Wrong passphrases per account and window; after that the account waits for the window to end.</summary>
-    public const int UnlockFailuresPerWindow = 5;
-
     /// <summary>Enrollment attempts per client and window, with a pairing code right or wrong.</summary>
     public const int EnrollmentsPerWindow = 10;
 
@@ -63,19 +57,14 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Client keys each limiter tracks at most.</summary>
     public const int MaxClients = 50_000;
 
-    /// <summary>The window of the per-account limits and of the per-client unlock limit.</summary>
+    /// <summary>The window of the per-client and per-device failure limits.</summary>
     public static readonly TimeSpan AccountWindow = TimeSpan.FromMinutes(15);
 
     public ClientLimiter Auth { get; } = new(AuthRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
 
     public ClientLimiter SignUps { get; } = new(SignUpsPerHour, TimeSpan.FromHours(1), MaxClients, time);
 
-    public ClientLimiter UnlockAttempts { get; } = new(UnlockAttemptsPerWindow, AccountWindow, MaxClients, time);
-
     public ClientLimiter SessionLookups { get; } = new(SessionLookupsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);
-
-    /// <summary>Gets the per-account limit of wrong recovery codes; its keys are <see cref="AccountKey"/>s.</summary>
-    public ClientLimiter RecoveryFailures { get; } = new(UnlockFailuresPerWindow, AccountWindow, MaxClients, time);
 
     public ClientLimiter Enrollments { get; } = new(EnrollmentsPerWindow, AccountWindow, MaxClients, time);
 
@@ -124,7 +113,4 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>The keys of one device at one client address, finest first like the address's own keys.</summary>
     public static IReadOnlyList<string> DeviceAtClientKey(Guid deviceId, IReadOnlyList<string> client) =>
         [.. client.Select(key => "device:" + deviceId.ToString("N") + "@" + key)];
-
-    /// <summary>The limiter key of an account, distinct from every client address key.</summary>
-    public static IReadOnlyList<string> AccountKey(Guid userId) => ["account:" + userId.ToString("N")];
 }

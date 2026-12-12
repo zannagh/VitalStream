@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NSec.Cryptography;
 using VitalStream.Authentication.Keys;
@@ -15,8 +14,8 @@ using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 namespace VitalStream.Web.Tests.Accounts;
 
 /// <summary>
-/// Runs an offer and a group rotation with all log levels on. No passphrase, offer token, and no byte of the root,
-/// identity or group keys (the new group key included) reaches a log line, a span or a response.
+/// Runs a group rotation with all log levels on. No passphrase and no byte of the root, identity or group keys (the new
+/// group key included) reaches a log line, a span or a response.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class KeyLifecycleCanaryTests
@@ -31,8 +30,6 @@ public sealed class KeyLifecycleCanaryTests
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         var responses = new StringBuilder();
         await UnlockAsync(host, userId, browser);
-        var offerText = await (await browser.GetAsync("/account/passphrase/offer")).Content.ReadAsStringAsync();
-        var offer = JsonSerializer.Deserialize<JsonElement>(offerText);
         responses.Append(await (await browser.PostAsync("/account/groups/vitals/rotate")).Content.ReadAsStringAsync());
         responses.Append(await (await browser.GetAsync("/account/notices")).Content.ReadAsStringAsync());
         var keyBytes = Export(host, userId);
@@ -40,8 +37,7 @@ public sealed class KeyLifecycleCanaryTests
 
         string[] secrets =
         [
-            Passphrase, offer.GetProperty("offeredPassphrase").GetString()!,
-            offer.GetProperty("offerToken").GetString()!,
+            Passphrase,
             .. keyBytes.SelectMany(b => new[] { Convert.ToHexString(b), Convert.ToBase64String(b) }),
         ];
         foreach (var secret in secrets)
@@ -51,7 +47,6 @@ public sealed class KeyLifecycleCanaryTests
             Assert.DoesNotContain(secret, responses.ToString(), StringComparison.OrdinalIgnoreCase);
         }
 
-        Assert.Contains("/account/passphrase/offer", host.Logs.Text, StringComparison.Ordinal);
         Assert.Contains("/account/groups/{group}/rotate", host.Spans.Text, StringComparison.Ordinal);
     }
 

@@ -12,8 +12,7 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
-using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -23,34 +22,6 @@ namespace VitalStream.Web.Tests.Devices;
 /// </summary>
 public sealed class HeldUnpairingTests
 {
-    [PostgresFact]
-    [Trait("Db", "Postgres")]
-    public async Task KeyRotation_EndingTheReset_CompletesTheHeldBackUnpairing()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _, phone) = await HeldBackAsync(host);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-
-        var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
-
-        await AssertUnpairedAsync(host, userId, phone);
-    }
-
-    [PostgresFact]
-    [Trait("Db", "Postgres")]
-    public async Task Recovery_EndingTheReset_CompletesTheHeldBackUnpairing()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, _, _, recoveryCode, phone) = await HeldBackAsync(host);
-        using var fresh = await IdentityFlows.SignedInAsync(host, userId);
-
-        var newCode = await StartAsync(fresh, "/account/recover", new { recoveryCode, passphrase = NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await fresh.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(newCode) })).StatusCode);
-
-        await AssertUnpairedAsync(host, userId, phone);
-    }
-
     [PostgresFact]
     [Trait("Db", "Postgres")]
     public async Task CarriedOutReset_CompletesTheHeldBackUnpairing()

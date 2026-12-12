@@ -20,8 +20,6 @@ namespace VitalStream.Web.Tests.Accounts;
 [Trait("Db", "Postgres")]
 public sealed class KeyLifecycleTests
 {
-    internal const string NewPassphrase = "plum Orbit-77 kettle ##swerve quietly";
-
     [PostgresFact]
     public async Task GroupRotation_NeedsAFreshPasskeySignIn()
     {

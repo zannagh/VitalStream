@@ -52,8 +52,8 @@ public sealed class TokenSpliceTests
     public async Task OwnPairingCodeMovedToAnotherAccount_EnrollsNoPhoneThere()
     {
         await using var host = IdentityHost.Start();
-        var (attackerId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
-        var (victimId, _, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (attackerId, browser, passphrase, _) = await AccountSetupFlows.SetUpAccountAsync(host);
+        var (victimId, _, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await AccountSetupFlows.UnlockAsync(host, attackerId, browser, passphrase);
         var code = (await browser.PostForJsonAsync("/account/devices/pairing")).GetProperty("code").GetString()!;
         await MoveTokenAsync(host, attackerId, row => row.UserId = victimId);

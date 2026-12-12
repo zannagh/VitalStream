@@ -195,8 +195,6 @@ redirect starts at the root.
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
 | `/context` | Location and device events of one day, in the browser's time zone, as a list and the locations on a map, read and opened in this browser by the [browser reader](docs/web-reading.md); the server renders only the frame and sees no position. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Without JavaScript nothing is shown |
 | `/security` | Links to the security pages |
-| `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
-| `/security/recover` | Recovery with the recovery code |
 | `/security/reset` | Asking for the delayed reset |
 | `/security/delete` | Asking for the account's deletion |
 | `/security/export` | Downloading the account's data, as stored (encrypted) |
@@ -416,9 +414,6 @@ setup state for the page to poll.
 The passphrase, unlock and key changes below are for accounts made before setup moved to the phone. They go once no such
 account is left.
 
-Argon2id runs in a queue: two jobs at once for the whole instance, one job per account (a second one gets 429), first
-come first served, and at most 10 seconds of waiting (then 503 with `Retry-After`).
-
 The consent text (`ConsentText`, [privacy](docs/privacy.md)) says what the server stores and sees, with the
 operator's details from `VitalStream:Consent`. The account records the version it agreed to. A new wording gets a new
 version: an account in setup is asked again before its QR, and a ready account under phone keys sees a note on the overview that links
@@ -433,38 +428,18 @@ none.
 ## Key changes
 
 These need an unlocked session and a passkey sign-in at most 10 minutes old (403 otherwise). There is no passphrase
-change any more; if the passphrase may have leaked, rotate all keys (see below).
+change, full rotation or recovery with the recovery code any more.
 
 * **Group rotation**, `POST /account/groups/{group}/rotate`: the group gets a new key epoch, and a new key manifest lists
   it. New data is sealed to the new key. Older keys of the group stay, sealed under the root key, so data sealed to them
   stays readable; whoever already holds an old key keeps what it could read, but not what comes later. The account's
   other sessions are locked.
 
-* **Full rotation**, `POST /account/keys/rotate` with a new passphrase, when the passphrase may have leaked: a new root
-  key, a new identity key in the next key epoch, signed by the previous one, a new key epoch for every group, every
-  existing group key sealed again under the new root key (so older data stays readable), and new passphrase and
-  recovery wraps. The new manifest is marked "for cause": phones follow the cross-signature only after their owner
-  confirms on the device.
-
-**Recovery.** With a lost passphrase, `POST /account/recover` with the recovery code and a new passphrase, from a session
-whose passkey sign-in is at most 10 minutes old. The recovery code opens the root key and the same full rotation follows,
-cross-signed by the previous identity key, so phones follow it on their own and the account gets a notice. A wrong code
-counts like a wrong passphrase (5 per account and 15 minutes) and leaves a notice. Whoever holds the recovery code and a passkey of the
-account can therefore re-key it, with only the notice to show for it. Since a recovery also cancels a pending reset,
-such a person can keep cancelling the owner's resets by recovering again, and the owner, without the code, cannot wipe
-the account while that passkey exists. There is no remedy in v1: removing someone else's passkey needs the owner to be
-able to act on the account, which after their recovery they cannot without the new code. Keep the recovery code as
-safe as the passphrase.
-
-Rotation and recovery both answer with a new recovery code, shown once, and change nothing until
-`POST /account/keys/confirm` receives its last group (5 tries, 15 minutes, only from the session that started it, which
-then holds the new keys; the account's other sessions are locked). The old recovery code stops working.
-
 **Reset.** With both the passphrase and the recovery code lost, the account can be reset. Asking needs **no passphrase**
 (that is the point), only a session whose passkey sign-in is at most 10 minutes old and the word typed out:
 `POST /account/reset` with `{"confirm":"erase"}` answers 202 with the due time, 72 hours later. Until then any session of
 the account with a passkey sign-in at most 10 minutes old (and, with pairing, any enrolled device) can cancel it with
-`DELETE /account/reset`; an older session or an Apple sign-in cannot. A full rotation or recovery also cancels it. `GET /account/reset` and the notice
+`DELETE /account/reset`; an older session or an Apple sign-in cannot. `GET /account/reset` and the notice
 feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
 (tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, pairing codes, key
 wraps, group keys, identity key and manifest, and its sessions are locked. The account, its passkeys, sessions, devices

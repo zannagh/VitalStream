@@ -4,15 +4,9 @@
 <PageTitle>Security · VitalStream</PageTitle>
 
 <h1>Security</h1>
-<Alert Text="@(Done == "keys" ? "Your new keys and recovery code are saved. The old recovery code no longer works." : null)" Success="true" />
 
 <ul class="links" role="list">
-    @if (!phoneKeyed)
-    {
-    <li><a href="/security/keys">Replace keys</a>, for one data group or all of them</li>
-    <li><a href="/security/recover">Use the recovery code</a> if you lost the passphrase</li>
-    }
-    <li><a href="/security/reset">Erase the account</a> if you lost both</li>
+    <li><a href="/security/reset">Erase the account</a> if you lost both your phone and your recovery kit</li>
     <li><a href="/security/passkeys">Passkeys</a>: add one, or remove one you lost</li>
     @if (!phoneKeyed)
     {
@@ -38,9 +32,6 @@
 }
 
 @code {
-    [SupplyParameterFromQuery]
-    private string? Done { get; set; }
-
     private bool phoneKeyed;
 
     protected override async Task OnInitializedAsync() => phoneKeyed = await PhoneKeyed.IsAsync();

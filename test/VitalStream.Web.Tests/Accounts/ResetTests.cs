@@ -15,8 +15,8 @@ using VitalStream.Core.Tests;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Manifest;
 using VitalStream.Web.Tests.Identity;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
-using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
 
 namespace VitalStream.Web.Tests.Accounts;
 
@@ -135,7 +135,7 @@ public sealed class ResetTests
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         await RequestAsync(browser);
-        var (stale, ticket) = await StaleKeyTests.ReadOldKeysAsync(host, userId, passphrase);
+        var (stale, ticket) = await AccountSetupFlows.ReadOldKeysAsync(host, userId, passphrase);
 
         host.Clock.Advance(AccountReset.Delay);
         await RunWorkerAsync(host);
@@ -144,23 +144,6 @@ public sealed class ResetTests
         Assert.False(vault.Store(Guid.NewGuid(), userId, stale, ticket));
         vault.EndUnlock(ticket);
         Assert.Empty(vault.Sessions());
-    }
-
-    [PostgresFact]
-    public async Task FullRotation_CancelsAPendingReset()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        await RequestAsync(browser);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
-        await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) });
-
-        Assert.Null((await UserAsync(host, userId)).ResetDueAt);
-        Assert.Contains("ResetCancelled", await NoticeKindsAsync(browser));
-        host.Clock.Advance(AccountReset.Delay);
-        await RunWorkerAsync(host);
-        Assert.NotNull((await UserAsync(host, userId)).IdentityPublicKey);
     }
 
     private static async Task<DateTimeOffset> RequestAsync(Browser browser)

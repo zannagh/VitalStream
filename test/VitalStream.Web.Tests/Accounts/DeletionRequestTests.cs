@@ -13,8 +13,8 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
-using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
 
 namespace VitalStream.Web.Tests.Accounts;
 
@@ -130,20 +130,6 @@ public sealed class DeletionRequestTests
         // Someone clears the request outside the server's paths: the phone may no longer even cancel.
         Anchors(host).CancelDelete(userId);
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/deletion")).StatusCode);
-    }
-
-    [PostgresFact]
-    public async Task FullRotation_DoesNotCancelTheDeletion()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        var due = await RequestAsync(browser);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        var code = await StartAsync(browser, "/account/keys/rotate", new { passphrase = NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
-
-        Assert.Equal(due, (await UserAsync(host, userId)).DeleteDueAt);
-        Assert.True(Anchors(host).HasDeleteRequest(userId));
     }
 
     [PostgresFact]
