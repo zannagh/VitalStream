@@ -38,11 +38,6 @@
     <PackageVersion Include="Fido2" Version="4.3.3" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Account setup: passphrase strength estimate (C# port of Dropbox's zxcvbn) -->
-    <PackageVersion Include="zxcvbn-core" Version="7.0.92" />
-  </ItemGroup>
-
   <!-- Cryptography: libsodium through NSec (X25519, Ed25519, ChaCha20-Poly1305, XChaCha20-Poly1305). -->
   <ItemGroup>
     <PackageVersion Include="NSec.Cryptography" Version="25.4.0" />

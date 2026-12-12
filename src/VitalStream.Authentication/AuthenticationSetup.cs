@@ -16,7 +16,6 @@ using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Export;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
-using VitalStream.Authentication.Passphrases;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Authentication.PhoneRecovery;
@@ -68,9 +67,6 @@ public static class AuthenticationSetup
         services.AddScoped<SetupTokens>();
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);
         services.AddHostedService<SetupTokenIssuer>();
-
-        services.AddSingleton<PassphraseOffers>();
-        services.AddSingleton<PendingRotations>();
 
         services.AddScoped<PairingCodes>();
         services.AddSingleton<DeviceTokenKeys>();
@@ -138,7 +134,7 @@ public static class AuthenticationSetup
     }
 
     /// <summary>
-    /// The instance keys and the Argon2id queue. The key file and memory locking are checked with the other settings at
+    /// The instance keys and the key services. The key file and memory locking are checked with the other settings at
     /// start, so a host without them stops before it serves anything.
     /// </summary>
     private static void AddVitalStreamKeys(this IServiceCollection services)
@@ -148,13 +144,11 @@ public static class AuthenticationSetup
         services.AddSingleton(provider => InstanceKeys.Load(provider.GetRequiredService<IOptions<InstanceKeyOptions>>().Value.File));
         services.AddHostedService<KeyFileWarnings>();
         services.TryAddSingleton(_ => new KdfPolicy());
-        services.AddSingleton(_ => new KdfQueue());
         services.AddSingleton<KeyVault>();
         services.AddSingleton<ManifestAnchors>();
         services.AddHostedService<AnchorFileCheck>();
         services.AddHostedService<KeyVaultSweeper>();
         services.AddScoped<KeyManifestUpdates>();
-        services.AddScoped<RotationWriter>();
         services.AddScoped<PhoneManifestIntake>();
         services.AddScoped<PhoneMoveHead>();
         services.AddScoped<BrowserReaderRequests>();
@@ -179,7 +173,6 @@ public static class AuthenticationSetup
         services.AddScoped<BrowserReaderGrants>();
         services.AddScoped<BrowserReaderAccess>();
         services.AddScoped<PhoneKeyedAccount>();
-        services.AddScoped<KeyRotations>();
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();
         services.AddOptions<ExportOptions>().BindConfiguration(ExportOptions.SectionName);

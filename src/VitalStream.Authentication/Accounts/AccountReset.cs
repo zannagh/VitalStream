@@ -13,9 +13,9 @@ namespace VitalStream.Authentication.Accounts;
 /// The delayed reset for an account whose passphrase and recovery code are both lost. It needs no passphrase (that is
 /// its point), only a fresh sign-in and an explicit confirmation, and is carried out <see cref="Delay"/> later by the
 /// <see cref="ResetWorker"/>. Until then an unlocked session of the account can cancel it (and, later, an enrolled
-/// device), never a session that only signed in; a full rotation or recovery also cancels it. Every step leaves a
-/// notice. Each change is one transaction inside the execution strategy, safe to repeat. The request time is also
-/// recorded in the manifest anchor (outside Postgres): as an intent before the commit, confirmed after it. The worker
+/// device), never a session that only signed in. Every step leaves a notice. Each change is one transaction inside the
+/// execution strategy, safe to repeat. The request time is also recorded in the manifest anchor (outside Postgres): as an
+/// intent before the commit, confirmed after it. The worker
 /// carries a reset out only once a confirmed request is <see cref="Delay"/> old, so a due time set in the database alone
 /// resets nothing, and a request whose commit failed leaves nothing that counts.
 /// </summary>

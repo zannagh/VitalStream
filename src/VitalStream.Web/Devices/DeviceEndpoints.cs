@@ -3,7 +3,6 @@
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
@@ -46,7 +45,6 @@ public static class DeviceEndpoints
         PairingCodes codes,
         InstanceKeys instance,
         SessionStore sessions,
-        PendingRotations rotations,
         KeyVault vault,
         PhoneKeyedAccount phoneKeyed,
         IOptions<HostingOptions> hosting,
@@ -73,7 +71,6 @@ public static class DeviceEndpoints
         {
             var sessionId = user.SessionId!.Value;
             await sessions.RevokeAsync(userId, sessionId, cancellationToken);
-            rotations.DropSession(sessionId);
             vault.Lock(sessionId);
             SessionCookie.Clear(http.Response);
         }
