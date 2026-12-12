@@ -10,7 +10,6 @@ using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.ApiReads;
 using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.BrowserReaders;
-using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.CredentialGrants;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
@@ -93,7 +92,6 @@ public static class AuthenticationSetup
         services.AddScoped<DeviceDeletes>();
         services.AddScoped<OwnerDeletes>();
         services.AddScoped<VitalStream.Authentication.Context.ContextData>();
-        services.AddScoped<SampleBrowser>();
         services.AddHostedService<DeletedSamplePurge>();
 
         services.AddSingleton<CredentialIntegrity>();

@@ -4,7 +4,6 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using VitalStream.Authentication.Browsing;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
@@ -214,38 +213,6 @@ public sealed class ContextDataTests
     {
         // FileContextEventLog.retention on the phone is 21 days.
         Assert.True(DeletedSamplePurge.TombstoneLifetime - DeviceDeletes.UndoWindow > TimeSpan.FromDays(21));
-    }
-
-    [PostgresFact]
-    public async Task APageBoundaryInsideOneTime_NeverSkipsOrRepeatsARow()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
-        var uuids = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
-
-        // Five samples at the same time: only the uuid tells them apart.
-        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, uuids, span: (60_000_000, 60_000_000));
-        using var owned = dataKey;
-        await UploadAsync(phone, batch);
-        await using var context = host.Contexts.For(userId);
-        var all = await SampleBrowser.Rows(context, userId, new SampleQuery(SyntheticBatch.StepType)).ToListAsync();
-        var seen = new List<Guid>();
-
-        var cursor = (Us: 0L, Uuid: (Guid?)null);
-        while (true)
-        {
-            var page = (await SampleBrowser.Rows(context, userId, new SampleQuery(SyntheticBatch.StepType, AfterUs: cursor.Us, AfterUuid: cursor.Uuid)).ToListAsync()).Take(2).ToList();
-            if (page.Count == 0)
-            {
-                break;
-            }
-
-            seen.AddRange(page.Select(r => r.Uuid));
-            cursor = (page[^1].StartUs, page[^1].Uuid);
-        }
-
-        Assert.Equal(all.Select(r => r.Uuid), seen);
-        Assert.Equal(5, seen.Distinct().Count());
     }
 
     [PostgresFact]
