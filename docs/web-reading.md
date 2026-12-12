@@ -277,7 +277,7 @@ reuses the TypeScript client's sources.
 
 For an account whose phone holds the keys (`key_authority = Phone`, no server manifest; one rule, `PhoneKeyedAccount`,
 read once per request) the server renders frames only.
-On the data page every other account sees that the server cannot open its data.
+On the data and location pages every other account sees that the server cannot open its data.
 
 - **Data.** The server renders a form and an empty table (`SealedData`; its parts are named `sealed-…`, apart from
   the chart's own) with the account id, the reader module (with
@@ -340,8 +340,8 @@ On the data page every other account sees that the server cannot open its data.
     changed within the range. The shared fixture `test/vectors/vs1/hourly-summary.json`
     (`test/vectors/tools/hourly_summary.mjs`) holds the exact texts the phone writes and the texts a reader refuses;
     the browser's reader checks both, and the phone's writer (W8b) the written ones.
-- **Location (`/context`).** The server renders a day form, a `<template>` of the map's frame (`MapFrame`, shared with
-  its own map) and an empty timeline (`SealedContext`). `wwwroot/js/sealed/context.page.js` reads one day
+- **Location (`/context`).** The server renders a day form, a `<template>` of the map's frame (`MapFrame`)
+  and an empty timeline (`SealedContext`). `wwwroot/js/sealed/context.page.js` reads one day
   (`context.day.js`): the location and device types the server lists (visits, workout start and end, locations, track
   points, Wi-Fi, charging), page by page, at most 2,000 records of each; opens on the day of the newest position or
   route, else of the newest event; and draws the timeline rows and the map points with the server's texts

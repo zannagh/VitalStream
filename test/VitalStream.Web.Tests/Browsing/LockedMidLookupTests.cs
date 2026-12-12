@@ -7,7 +7,6 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
-using VitalStream.Web.Tests.Ui;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Browsing;
@@ -16,8 +15,6 @@ namespace VitalStream.Web.Tests.Browsing;
 [Trait("Db", "Postgres")]
 public sealed class LockedMidLookupTests
 {
-    private const string Latitude = "0.1234567";
-
     private const string Unit = "vs-canary-unit";
 
     [PostgresTheory]
@@ -46,30 +43,6 @@ public sealed class LockedMidLookupTests
         Assert.Null(answer);
     }
 
-    // Reads of the samples while the page opens, in order: the newest start, then the day's three types and its map.
-    [PostgresTheory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(5)]
-    public async Task OpeningTheLocationPage_SaysLocked_AndShowsNothingOfTheDay(int read)
-    {
-        var interceptor = new LockMidLookup();
-        await using var host = IdentityHost.Start(interceptor.Register);
-        var (userId, browser, phone) = await PairedAsync(host);
-        await UploadLocationAsync(host, userId, browser, phone);
-        var (vault, session) = Session(host, userId);
-        interceptor.Arm(read, () => vault.Lock(session));
-
-        var page = await browser.OpenAsync("/context");
-
-        Assert.True(interceptor.Ran);
-        Assert.Contains("This server cannot open your data", page.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Nothing recorded", page.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("1970-01-01", page.Html, StringComparison.Ordinal);
-        Assert.DoesNotContain(Latitude, page.Html, StringComparison.Ordinal);
-        Assert.DoesNotContain(Latitude, host.Logs.Text, StringComparison.Ordinal);
-    }
-
     private static (KeyVault Vault, Guid Session) Session(IdentityHost host, Guid userId)
     {
         var vault = host.Factory.Services.GetRequiredService<KeyVault>();
@@ -80,21 +53,6 @@ public sealed class LockedMidLookupTests
     {
         var (batch, dataKey) = await SyntheticBatch.SealAsync(
             host, userId, [Guid.NewGuid()], payload: _ => $$"""{"value":1,"unit":"{{Unit}}"}""");
-        using var owned = dataKey;
-        await UploadTests.UploadAsync(phone, batch);
-    }
-
-    private static async Task UploadLocationAsync(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone)
-    {
-        using var enabled = await browser.PostAsync("/account/context/enable");
-        enabled.EnsureSuccessStatusCode();
-        var (batch, dataKey) = await SyntheticBatch.SealAsync(
-            host,
-            userId,
-            [Guid.NewGuid()],
-            group: "location",
-            type: "VitalStreamContextLocation",
-            payload: _ => $$$"""{"location":{"latitude":{{{Latitude}}},"longitude":-30.5}}""");
         using var owned = dataKey;
         await UploadTests.UploadAsync(phone, batch);
     }

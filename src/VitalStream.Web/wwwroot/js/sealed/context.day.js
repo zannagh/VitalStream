@@ -1,5 +1,5 @@
 // One day of the location page, read through the browser reader: the location and device records of the types this
-// browser may read, and the day's workout routes as the server's DayRouteReader reads them (a listing from a day before,
+// browser may read, and the day's workout routes as the server's page read them (a listing from a day before,
 // each series whole when the listing was cut, the workouts for their labels). Records are opened in the reader's Worker;
 // this keeps their text only for the page.
 import { pointOf, timeOf } from "./context.js";
@@ -10,7 +10,7 @@ export const LOCATION_TYPES = ["VitalStreamContextVisit", "VitalStreamContextWor
 export const TYPES = [...LOCATION_TYPES, "VitalStreamContextWifi", "VitalStreamContextCharging"];
 /** The most records of one type and day the page reads, as the server's map (10 pages of 200). */
 export const MAX_RECORDS = 2000;
-/** The records of one series read whole, as the server's SampleBrowser.MaxWholeRows. */
+/** The records of one series read whole, as the server's page read them. */
 const MAX_WHOLE = 65;
 /** The most route records listed before the newest MAX_LISTED are kept; far more than two days of routes hold. */
 const MAX_LISTING = 5000;

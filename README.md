@@ -193,7 +193,7 @@ redirect starts at the root.
 | `/consent` | The consent and privacy text, to read again; agreeing to a newer version of it (see Account setup) |
 | `/data` | The account's sample types and, for a chosen type and days, the first 200 samples as a table and an [interactive chart](docs/data-chart.md), read and opened in this browser by the [browser reader](docs/web-reading.md); the server renders only the frame and opens nothing. Without JavaScript nothing is shown |
 | `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
-| `/context` | Location and device events of one day (in the browser's time zone, which a script names in the cookie `__Host-vs_zone`, over plain HTTP `vs_zone`; else UTC) as a list and, with JavaScript, the locations on a map. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Needs an unlocked session; the day is sent as a form |
+| `/context` | Location and device events of one day, in the browser's time zone, as a list and the locations on a map, read and opened in this browser by the [browser reader](docs/web-reading.md); the server renders only the frame and sees no position. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Without JavaScript nothing is shown |
 | `/security` | Links to the security pages |
 | `/security/keys`, `/security/keys/confirm` | A new key for one data group, or all keys with a new recovery code |
 | `/security/recover` | Recovery with the recovery code |
