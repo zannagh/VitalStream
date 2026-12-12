@@ -57,7 +57,7 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Client keys each limiter tracks at most.</summary>
     public const int MaxClients = 50_000;
 
-    /// <summary>The window of the per-client and per-device failure limits.</summary>
+    /// <summary>The window of the enrollment and failure limits.</summary>
     public static readonly TimeSpan AccountWindow = TimeSpan.FromMinutes(15);
 
     public ClientLimiter Auth { get; } = new(AuthRequestsPerMinute, TimeSpan.FromMinutes(1), MaxClients, time);

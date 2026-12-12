@@ -584,17 +584,17 @@ removes their entries from the file (or the whole file) while the host is stoppe
 restored manifest as on first use. Phones still refuse any manifest older than the one they pinned.
 
 **Identity key anchor.** The anchor also records the identity key of each anchored manifest, so the account's keys are
-pinned outside Postgres the way a phone pins them. Keys are opened (unlock, recovery, the end of a rotation) and a
-pairing code is handed out, or a phone enrolled, only when the account's stored identity key and key epoch are those of
-its stored manifest and the anchor vouches for that manifest. A root key, identity key, group keys or a recovery or
-passphrase wrap someone planted in the database therefore unlock nothing, however well they open, and a phone never
-pins a planted identity key. A new manifest is anchored only if it follows an anchored one as a phone would accept it:
-the same identity key with a higher counter, or a new identity key cross-signed by the anchored one (full rotation,
-recovery). The one other way to a new identity key is a reset. Its request is recorded in the anchor as an intent
+pinned outside Postgres the way a phone pins them. The server no longer opens an account's keys. A pairing code is
+handed out, or a phone enrolled, only when the account's stored identity key and key epoch are those of its stored
+manifest and the anchor vouches for that manifest, so a phone never pins an identity key, root key, group keys or a
+recovery or passphrase wrap someone planted in the database. A new manifest is anchored only if it follows an anchored
+one as a phone would accept it: the same identity key with a higher counter, or a new identity key cross-signed by the
+anchored one (as full rotation and recovery made them; both are removed, and no server path makes one now). The one
+other way to a new identity key is a reset. Its request is recorded in the anchor as an intent
 before its transaction commits and confirmed after; the worker carries a reset out only once a confirmed request is 72
 hours old (a due time set in the database alone does nothing), again as an intent before the commit, finished after.
 Intents whose commit failed are settled at the next worker run against the database and dropped unless it shows the
-step (fail closed). Cancelling, a rotation and a recovery clear the anchored request first, whatever the database says.
+step (fail closed). Cancelling clears the anchored request first, whatever the database says.
 A finished reset gives a single allowance, bound to that reset and valid for 14 days, to anchor one new identity key
 without a cross-signature; it is used up the moment a manifest with a new identity key becomes the committed one,
 whether that happens at the commit or at the next check. Anchor entries written before identity keys were recorded are completed at start (and at the
@@ -719,9 +719,10 @@ credentials a key change stopped. While the anchor is lost
 (`IsLost`: the file was missing with accounts present, until the operator deletes the marker) no credential
 authenticates at all, since what the file knew of revocations is gone.
 
-**Full rotation and recovery** give the account a new root key and **stop every credential**. The same transaction drops
-every group wrap; the row stays as a stopped credential (refused, `stale: true` in the list), and one `CredentialStopped`
-notice names each. The owner makes a replacement from the API access page: **Create a replacement** takes the groups from
+**Stopped credentials.** Full rotation and recovery, both removed, gave the account a new root key and stopped every
+credential: the same transaction dropped every group wrap, the row stayed as a stopped credential (refused, `stale: true`
+in the list), and one `CredentialStopped` notice named each. No key change on the server stops credentials any more;
+rows stopped before stay listed as stopped. The owner makes a replacement from the API access page: **Create a replacement** takes the groups from
 the integrity-checked row, asks for the client's public key, needs a passkey sign-in at most 10 minutes old and the owner's
 confirmation, and makes a new credential and revokes the stopped one.
 
