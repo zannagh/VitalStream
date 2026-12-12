@@ -541,8 +541,7 @@
         "dependencies": {
           "Fido2": "[4.3.3, )",
           "VitalStream.Contracts": "[0.0.1, )",
-          "VitalStream.Core": "[0.0.1, )",
-          "zxcvbn-core": "[7.0.92, )"
+          "VitalStream.Core": "[0.0.1, )"
         }
       },
       "vitalstream.client": {
@@ -718,12 +717,6 @@
         "dependencies": {
           "OpenTelemetry.Api.ProviderBuilderExtensions": "[1.21.0, 2.0.0)"
         }
-      },
-      "zxcvbn-core": {
-        "type": "CentralTransitive",
-        "requested": "[7.0.92, )",
-        "resolved": "7.0.92",
-        "contentHash": "3CKGKJe4SnFrks38EuF4iq1DT6IqsyNu/zMQp9GOpaipb7qdZndjjTXQa1/dkNh/OoxD0/aTcIBrRrbD4ALeGQ=="
       }
     }
   }

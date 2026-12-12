@@ -22,12 +22,6 @@
           "StyleCop.Analyzers.Unstable": "1.2.0.556"
         }
       },
-      "zxcvbn-core": {
-        "type": "Direct",
-        "requested": "[7.0.92, )",
-        "resolved": "7.0.92",
-        "contentHash": "3CKGKJe4SnFrks38EuF4iq1DT6IqsyNu/zMQp9GOpaipb7qdZndjjTXQa1/dkNh/OoxD0/aTcIBrRrbD4ALeGQ=="
-      },
       "Fido2.Models": {
         "type": "Transitive",
         "resolved": "4.3.3",

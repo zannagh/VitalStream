@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -27,7 +26,6 @@ public static class AccountEndpoints
         HttpContext http,
         RequestUser user,
         SessionStore sessions,
-        PendingRotations rotations,
         KeyVault vault,
         CancellationToken cancellationToken)
     {
@@ -37,7 +35,6 @@ public static class AccountEndpoints
         await sessions.EndAsync(current, cancellationToken);
         if (user.SessionId is { } sessionId)
         {
-            rotations.DropSession(sessionId);
             vault.Lock(sessionId);
         }
 
@@ -64,7 +61,6 @@ public static class AccountEndpoints
         HttpContext http,
         RequestUser user,
         SessionStore sessions,
-        PendingRotations rotations,
         KeyVault vault,
         CancellationToken cancellationToken)
     {
@@ -78,7 +74,6 @@ public static class AccountEndpoints
             return Results.NotFound();
         }
 
-        rotations.DropSession(id);
         vault.Lock(id);
 
         if (id == user.SessionId)

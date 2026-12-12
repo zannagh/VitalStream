@@ -10,7 +10,6 @@
 
   <ItemGroup>
     <PackageReference Include="Fido2" />
-    <PackageReference Include="zxcvbn-core" />
   </ItemGroup>
 
   <ItemGroup>
@@ -23,7 +22,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Passphrases/eff-large-wordlist.txt" LogicalName="VitalStream.Authentication.eff-large-wordlist.txt" />
     <EmbeddedResource Include="Writes/vs1-writable-types.json" LogicalName="VitalStream.Authentication.vs1-writable-types.json" />
   </ItemGroup>
 

@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -13,14 +12,13 @@ namespace VitalStream.Authentication.Keys;
 
 /// <summary>
 /// Every <see cref="Interval"/>, ends vault entries that are idle, too old, or whose session no longer exists (signed
-/// out elsewhere, revoked, expired, or ended by a newer sign-in) or whose account's phone holds the keys now, and drops
-/// expired key changes. So keys outlive their session, or a move to phone keys, by at most one interval, however the
-/// session ended.
+/// out elsewhere, revoked, expired, or ended by a newer sign-in) or whose account's phone holds the keys now. So keys
+/// outlive their session by at most one interval, however the session ended. Since unlock was removed, nothing in
+/// production fills the vault; the server-keyed tests do.
 /// </summary>
 public sealed partial class KeyVaultSweeper(
     IServiceScopeFactory scopes,
     KeyVault vault,
-    PendingRotations rotations,
     TimeProvider time,
     ILogger<KeyVaultSweeper> logger) : BackgroundService
 {
@@ -30,7 +28,6 @@ public sealed partial class KeyVaultSweeper(
 
     public async Task SweepOnceAsync(CancellationToken cancellationToken)
     {
-        rotations.Sweep();
         vault.Sweep();
         var held = vault.Sessions();
         if (held.Count == 0)
