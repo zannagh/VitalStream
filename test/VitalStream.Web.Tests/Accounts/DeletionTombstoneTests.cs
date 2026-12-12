@@ -29,8 +29,8 @@ public sealed class DeletionTombstoneTests
     public async Task ColumnCleared_StillDeletesOnTime_AndColumnSetToNow_DoesNotHastenIt()
     {
         await using var host = IdentityHost.Start();
-        var (cleared, clearedBrowser, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
-        var (hastened, hastenedBrowser, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (cleared, clearedBrowser, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
+        var (hastened, hastenedBrowser, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await DeletionRequestTests.RequestAsync(clearedBrowser);
         await DeletionRequestTests.RequestAsync(hastenedBrowser);
         await SetColumnAsync(host, cleared, null);

@@ -8,7 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
@@ -58,20 +57,6 @@ public sealed class ManagementKeyEndTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await agent.SendAsync(HttpMethod.Get, ApiPath)).StatusCode);
         Assert.True(await WebhookFlows.MayDeliverAsync(stage.Host, stage.UserId, id));
-    }
-
-    [PostgresFact]
-    public async Task AFullRotation_StopsTheKey()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
-        var (keyId, key) = await KeyAsync(browser, ["sleep"]);
-        var code = await KeyRotationTests.StartAsync(browser, "/account/keys/rotate", new { passphrase = KeyLifecycleTests.NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
-
-        using var agent = new SyntheticConsumer(host, key);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await agent.SendAsync(HttpMethod.Get, ApiPath)).StatusCode);
-        Assert.Empty(await CredentialFlows.WrapsAsync(host, userId, keyId));
     }
 
     [PostgresFact]

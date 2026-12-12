@@ -3,18 +3,23 @@
 
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
+using VitalStream.Crypto.Keys;
+using VitalStream.Crypto.Manifest;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
 namespace VitalStream.Web.Tests.Credentials;
 
-/// <summary>A revoked credential's rows put back from a backup authenticate nothing: the revocation is anchored outside Postgres.</summary>
+/// <summary>
+/// A revoked credential's rows put back from a backup authenticate nothing: the revocation is anchored outside Postgres.
+/// Nor does a credential of a key epoch older than the anchored one, whatever epoch the users row shows.
+/// </summary>
 [Trait("Db", "Postgres")]
 public sealed class CredentialRevocationAnchorTests
 {
@@ -84,14 +89,10 @@ public sealed class CredentialRevocationAnchorTests
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await UnlockedAccountAsync(host);
         var (_, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
-        var code = await KeyRotationTests.StartAsync(browser, "/account/keys/rotate", new { passphrase = KeyLifecycleTests.NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
-        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
+        Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
 
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyEpoch, 1));
-        }
+        // The anchor holds a key change to the next epoch; the users row (as if put back from a backup) still shows the older one.
+        await AnchorNextKeyEpochAsync(host, userId);
 
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
     }
@@ -166,5 +167,25 @@ public sealed class CredentialRevocationAnchorTests
         {
             File.Delete(file);
         }
+    }
+
+    // Anchors a manifest of the next key epoch, with a new identity key cross-signed by the account's unlocked one, as a
+    // key change did; the database is left as it was.
+    private static async Task AnchorNextKeyEpochAsync(IdentityHost host, Guid userId)
+    {
+        await using var context = host.Contexts.For(userId);
+        var user = await context.Users.AsNoTracking().SingleAsync();
+        var stored = ManifestSigner.Decode(user.Manifest!);
+        using var next = SigningKeys.Create();
+        var nextPublic = SigningKeys.PublicKeyBytes(next);
+        var epoch = user.KeyEpoch + 1;
+        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
+        var session = vault.Sessions().Single();
+        Assert.True(vault.TryUse(session, userId, k => ManifestSigner.CrossSign(k.IdentityKey!, userId, nextPublic, epoch, forCause: false), out var crossSigned));
+        var manifest = new KeyManifest(userId, epoch, stored.Counter + 1, nextPublic, stored.QueueSigningPublicKey, stored.Groups, user.IdentityPublicKey, crossSigned);
+        var signed = ManifestSigner.Sign(manifest, next);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        anchors.Propose(userId, signed);
+        anchors.Confirm(userId, signed);
     }
 }

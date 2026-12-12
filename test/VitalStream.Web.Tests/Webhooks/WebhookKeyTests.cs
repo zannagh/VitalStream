@@ -8,7 +8,6 @@ using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
@@ -155,27 +154,6 @@ public sealed class WebhookKeyTests
         await using var context = host.Contexts.For(userId);
         Assert.Empty(await context.KeyWraps.Where(w => w.CredentialId == CredentialId(leakedSecret)).ToListAsync());
         Assert.False(await context.Webhooks.AnyAsync(h => h.Id == leaked));
-    }
-
-    [PostgresFact]
-    public async Task AFullRotation_StopsTheHook_AndANewSecretStartsItAgain()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
-        var (id, _) = await CreatedAsync(browser, "sleep", "vitals");
-        var code = await KeyRotationTests.StartAsync(browser, "/account/keys/rotate", new { passphrase = KeyLifecycleTests.NewPassphrase });
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/keys/confirm", new { lastGroup = AccountSetupFlows.LastGroup(code) })).StatusCode);
-
-        Assert.False(await MayDeliverAsync(host, userId, id));
-        Assert.Equal("stopped", await StateAsync(browser, id));
-        Assert.Empty(await CredentialFlows.WrapsAsync(host, userId, (await RowsAsync(host, userId, id)).Credential.Id));
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, KeyLifecycleTests.NewPassphrase);
-        await RotatedAsync(browser, id);
-
-        Assert.True(await MayDeliverAsync(host, userId, id));
-        Assert.Equal([TypeGroup.Vitals, TypeGroup.Sleep], (await OpenedAsync(host, userId, id)).Select(o => o.Group).Distinct().Order());
-        await using var context = host.Contexts.For(userId);
-        Assert.Contains(NoticeKind.WebhookStopped, await context.Notices.Select(n => n.Kind).ToListAsync());
     }
 
     [PostgresFact]

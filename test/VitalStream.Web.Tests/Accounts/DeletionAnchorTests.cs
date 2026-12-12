@@ -11,8 +11,8 @@ using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Push;
 using VitalStream.Web.Tests.Ui;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
-using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
 
 namespace VitalStream.Web.Tests.Accounts;
 

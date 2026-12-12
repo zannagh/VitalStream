@@ -11,15 +11,15 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.KeyRotationTests;
+using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 
 namespace VitalStream.Web.Tests.Accounts;
 
 /// <summary>
 /// Someone who can write the database but not read the key file cannot get an unlocked session or a phone into an
-/// account: a passkey row they add signs nobody in; keys and a recovery wrap they plant (their own root key, identity key,
-/// group keys) neither unlock nor recover, since the identity key is not the anchored one; pairing refuses a planted
-/// identity key; a reset due only in the database resets nothing.
+/// account: a passkey row they add signs nobody in; pairing refuses keys and a recovery wrap they plant (their own root
+/// key, identity key, group keys), since the identity key is not the anchored one; a reset due only in the database resets
+/// nothing.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class KeyAnchorTests
@@ -79,33 +79,16 @@ public sealed class KeyAnchorTests
     }
 
     [PostgresFact]
-    public async Task PlantedKeysAndRecoveryWrap_NeitherRecoverNorLetAPhonePair()
+    public async Task PlantedKeysAndRecoveryWrap_DoNotLetAPhonePair()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        var code = await PlantAsync(host, userId, plantManifest: false);
-        using var attacker = await IdentityFlows.SignedInAsync(host, userId);
+        await PlantAsync(host, userId);
 
-        using var recover = await RecoverAsync(attacker, code, AttackerPassphrase);
         using var pairing = await browser.PostAsync("/account/devices/pairing");
 
-        Assert.False(recover.IsSuccessStatusCode);
         Assert.False(pairing.IsSuccessStatusCode);
-        await AssertNoDeviceAsync(host, userId);
-    }
-
-    [PostgresFact]
-    public async Task PlantedKeysWithAManifestTheySigned_AreRefusedToo()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, _, _, _) = await SetUpAccountAsync(host);
-        var code = await PlantAsync(host, userId, plantManifest: true);
-        using var attacker = await IdentityFlows.SignedInAsync(host, userId);
-
-        using var recover = await RecoverAsync(attacker, code, AttackerPassphrase);
-
-        Assert.False(recover.IsSuccessStatusCode);
         await AssertNoDeviceAsync(host, userId);
     }
 
@@ -149,7 +132,7 @@ public sealed class KeyAnchorTests
     }
 
     // Replaces the account's keys with a root key, identity key, group keys and recovery wrap of the attacker's own.
-    private static async Task<string> PlantAsync(IdentityHost host, Guid userId, bool plantManifest)
+    private static async Task PlantAsync(IdentityHost host, Guid userId)
     {
         var (rootKey, made, groups) = SyntheticKeys.Create(userId);
         using var owned = rootKey;
@@ -165,16 +148,10 @@ public sealed class KeyAnchorTests
             .SetProperty(x => x.IdentityPublicKey, made.IdentityPublicKey)
             .SetProperty(x => x.WrappedIdentityKey, made.WrappedIdentityKey)
             .SetProperty(x => x.KeyEpoch, 1));
-        if (plantManifest)
-        {
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, made.Manifest));
-        }
-
         context.GroupKeys.AddRange(groups);
         context.KeyWraps.Add(Wrap(userId, recoveryId, KeyWrapKind.Recovery, KdfPolicy.RecoveryJson, null, recovery));
         context.KeyWraps.Add(Wrap(userId, passphraseId, KeyWrapKind.Passphrase, KdfPolicy.ToJson(KdfParameters.Floor), instance.Pepper.Id, phrase));
         await context.SaveChangesAsync();
-        return code.Format();
     }
 
     private static KeyWrap Wrap(Guid userId, Guid id, KeyWrapKind kind, string kdf, string? pepperId, WrappedKey wrapped) => new()

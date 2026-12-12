@@ -31,7 +31,6 @@ public sealed class PhoneKeyedWebTests
         await using var host = IdentityHost.Start();
         var moved = await MovedWithClientsAsync(host);
         using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
-        await AssertPhoneKeysAsync(await browser.PostAsync("/account/keys/rotate", new { }));
 
         var notice = NoticeRows.New(moved.UserId, NoticeKind.PasskeyAdded, host.Clock.GetUtcNow());
         var noticeId = notice.Id;

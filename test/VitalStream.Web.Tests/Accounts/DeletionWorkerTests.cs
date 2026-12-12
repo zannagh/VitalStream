@@ -74,7 +74,7 @@ public sealed class DeletionWorkerTests
     public async Task DueOnlyInTheDatabase_DeletesNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (userId, _, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await using (var context = host.Contexts.For(userId))
         {
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.DeleteDueAt, host.Clock.GetUtcNow() - TimeSpan.FromDays(30)));
@@ -90,7 +90,7 @@ public sealed class DeletionWorkerTests
     public async Task CancelledDeletion_IsNotCarriedOut()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (userId, browser, passphrase, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await DeletionRequestTests.RequestAsync(browser);
         await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/deletion")).StatusCode);
@@ -142,8 +142,8 @@ public sealed class DeletionWorkerTests
     public async Task OneAccountFailing_DoesNotHoldUpTheNext()
     {
         await using var host = IdentityHost.Start();
-        var (stuck, stuckBrowser, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
-        var (next, nextBrowser, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (stuck, stuckBrowser, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
+        var (next, nextBrowser, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await DeletionRequestTests.RequestAsync(stuckBrowser);
         await DeletionRequestTests.RequestAsync(nextBrowser);
         await using (var admin = host.Database.CreateContextWithoutRetries(null))
@@ -168,7 +168,7 @@ public sealed class DeletionWorkerTests
     public async Task LostCommitReply_IsFinishedFromTheDatabase_AtTheNextTick()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _, _) = await KeyRotationTests.SetUpAccountAsync(host);
+        var (userId, browser, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
         await DeletionRequestTests.RequestAsync(browser);
         host.Clock.Advance(AccountDeletion.Delay);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();

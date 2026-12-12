@@ -79,7 +79,7 @@ delete every webhook afterwards, and change the keys of the groups they had.
   session and code rows: sign in again and issue new codes.
 - **Every phone is signed out** when moving to the version with keyed device secrets: **pair them again**.
 - **Every API credential is invalid** when moving to the version that tags the credential's name: **create them
-  again**. Replacing the pepper does the same; after a full rotation or recovery, credentials are stale.
+  again**. Replacing the pepper does the same.
 - Phones paired before the device grant file existed get **no writes until paired again**.
 - The first start with passkey row tags tags every existing passkey and Apple link; until that finishes they cannot
   sign in. It **cannot tell a genuine row from one added to the database before**. After upgrading, **the operator
