@@ -12,12 +12,22 @@ import Testing
         return FileContextEventLog(url: directory.appendingPathComponent("events.json"), now: { now })
     }
 
-    static func place(_ time: Date = Date()) -> ContextEvent {
+    private static let lastTime = Locked(Date.distantPast)
+
+    /// Now, but never the same millisecond twice: the log takes two events with the same time and place for one repeat.
+    static func uniqueNow() -> Date {
+        lastTime.withLock { last in
+            last = max(Date(), last.addingTimeInterval(0.002))
+            return last
+        }
+    }
+
+    static func place(_ time: Date = uniqueNow()) -> ContextEvent {
         ContextEvent(time: time, location: LocationPayload(latitude: 1.234567, longitude: 2.345678, accuracyMeters: 20.4, source: .significantChange))
     }
 
     static func wifi(_ event: DeviceEventPayload.Event = .wifiConnected) -> ContextEvent {
-        ContextEvent(time: Date(), device: DeviceEventPayload(event: event, network: "ab12cd34ef56", networkIsName: false))
+        ContextEvent(time: uniqueNow(), device: DeviceEventPayload(event: event, network: "ab12cd34ef56", networkIsName: false))
     }
 
     // MARK: log
