@@ -13,7 +13,6 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
-using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Apple;
 
@@ -29,8 +28,8 @@ public sealed class AppleRevokeRetryTests
     public async Task Revocation_RunsBeforeTheDeletionLocksTheAccountRow()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         await DeletionRequestTests.RequestAsync(browser);
         var rowFree = false;
         apple.Apple.OnRevoke = async () =>
@@ -52,8 +51,8 @@ public sealed class AppleRevokeRetryTests
     public async Task RefusedRevocation_IsRetriedWithPauses_UntilAppleAcceptsIt()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         apple.Apple.RevokeFails = true;
         await DeletionRequestTests.RequestAsync(browser);
         apple.Host.Clock.Advance(AccountDeletion.Delay);
@@ -82,8 +81,8 @@ public sealed class AppleRevokeRetryTests
     public async Task RefusedForSevenDays_IsForgotten()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         apple.Apple.RevokeFails = true;
         await DeletionRequestTests.RequestAsync(browser);
         apple.Host.Clock.Advance(AccountDeletion.Delay);
@@ -109,8 +108,8 @@ public sealed class AppleRevokeRetryTests
     public async Task DeletionFoundCommittedLater_StillLeavesTheRevocationPending()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         await DeletionRequestTests.RequestAsync(browser);
         apple.Host.Clock.Advance(AccountDeletion.Delay);
 
@@ -136,8 +135,8 @@ public sealed class AppleRevokeRetryTests
     public async Task EventsWithoutAnEventTime_AreDedupedOnTheirPayloadOnly()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, passphrase) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         string subject;
         await using (var context = apple.Host.Contexts.For(userId))
         {
@@ -146,7 +145,6 @@ public sealed class AppleRevokeRetryTests
 
         var first = Payload(apple, subject);
         Assert.Equal(HttpStatusCode.OK, (await PostAsync(apple, first)).StatusCode);
-        await AccountSetupFlows.UnlockAsync(apple.Host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/deletion")).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await PostAsync(apple, first)).StatusCode);
@@ -166,10 +164,10 @@ public sealed class AppleRevokeRetryTests
     public async Task UnreadableAppleKey_DoesNotStopAnyDeletion_AndKeepsTheRevocationsPending()
     {
         await using var apple = AppleHost.Start();
-        var (first, firstBrowser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        var (second, secondBrowser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, firstBrowser);
-        await LinkAsync(apple, secondBrowser);
+        var (first, firstBrowser) = await CredentialFlows.AccountAsync(apple.Host);
+        var (second, secondBrowser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(first);
+        await apple.LinkedWithTokenAsync(second);
         await DeletionRequestTests.RequestAsync(firstBrowser);
         await DeletionRequestTests.RequestAsync(secondBrowser);
 
@@ -194,8 +192,8 @@ public sealed class AppleRevokeRetryTests
     public async Task CancelAfterTheRevocation_KeepsTheAccount_AndAsksToLinkAppleAgain()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         await DeletionRequestTests.RequestAsync(browser);
         apple.Apple.OnRevoke = async () =>
         {
@@ -216,21 +214,13 @@ public sealed class AppleRevokeRetryTests
     public async Task DeletionNoLongerDue_IsNotRevoked()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         var hook = apple.Host.Factory.Services.GetServices<IAccountDeletionHook>().OfType<AppleDeletionHook>().Single();
 
         Assert.Null(await hook.BeforeDeleteAsync(userId, () => false, CancellationToken.None));
         Assert.Empty(apple.Apple.RevokeRequests);
         Assert.NotNull(Tokens(apple).Open(userId));
-    }
-
-    private static async Task LinkAsync(AppleHost apple, Browser browser)
-    {
-        await AppleHost.UseAntiforgeryAsync(browser);
-        var (state, nonce) = await AppleHost.StartAsync(browser, "/auth/apple/link/start");
-        using var callback = await AppleHost.CallbackAsync(browser, state, apple.Code(AppleHost.NewSubject(), nonce));
-        Assert.Equal("linked", AppleHost.Outcome(callback));
     }
 
     // An account-delete event without event_time; each call is a new payload (its own jti).

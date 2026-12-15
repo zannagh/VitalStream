@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
@@ -21,7 +22,7 @@ public sealed class MalformedRowTests
     public async Task OneBadRow_IsSkippedAndShown_AndStopsNothing(string scopes)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (hook, secret) = await CreatedAsync(browser, "sleep");
         var bad = CredentialId(secret);
         var (other, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["activity"]));
@@ -57,7 +58,7 @@ public sealed class MalformedRowTests
     public async Task AColumnNobodyCanRead_StopsNoKeyChangeListOrExport(string column, string value)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (hook, secret) = await CreatedAsync(browser, "sleep");
         var (api, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
         var (other, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["activity"]));
@@ -99,7 +100,7 @@ public sealed class MalformedRowTests
     public async Task AHookRowNobodyCanRead_IsListedAsTampered_AndCanBeDeleted(string column)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (hook, _) = await CreatedAsync(browser, "sleep");
         var (fine, _) = await CreatedAsync(browser, "sleep");
         await DamageAsync(host, userId, "webhooks", column, "99999-01-01 00:00:00+00", [hook]);

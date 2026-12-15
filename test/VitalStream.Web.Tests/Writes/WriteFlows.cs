@@ -10,6 +10,7 @@ using VitalStream.Crypto.Devices;
 using VitalStream.Crypto.Hpke;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Payload;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
@@ -46,7 +47,7 @@ internal sealed class WriteFlows : IAsyncDisposable
 
     public static async Task<WriteFlows> StartAsync(IdentityHost host, bool pairPhone = true)
     {
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var key = GroupKeys.Create();
         var phone = pairPhone ? await SyntheticPhone.PairAsync(host, browser, key) : SyntheticPhone.Unenrolled(host);
         return new WriteFlows(host, userId, browser, phone, key);

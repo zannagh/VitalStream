@@ -23,7 +23,7 @@ public sealed class CredentialCanaryTests
     public async Task Credentials_LeaveNoSecretOrKeyInLogsSpansOrOtherResponses()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser, Body(read: ["vitals"]));
         var (leakedId, leaked) = await CreatedAsync(browser, Body(read: ["vitals"]));
         var markers = await MarkersAsync(host, userId, id, credential);

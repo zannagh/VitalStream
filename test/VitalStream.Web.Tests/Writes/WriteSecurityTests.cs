@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Writes.WriteFlows;
@@ -40,7 +41,7 @@ public sealed class WriteSecurityTests
     public async Task GroupWithoutStandardTypes_CannotBeGranted_AndBlockedTypesNeverCanBe()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
 
         using var reproductive = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: [], writes: ["reproductive"]));
         using var insulin = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: [], writes: [Insulin], consent: [Insulin]));

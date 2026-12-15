@@ -25,11 +25,11 @@ namespace VitalStream.Web.Tests.Apple;
 public sealed class AppleDeletionTests
 {
     [PostgresFact]
-    public async Task WebLink_KeepsTheRefreshTokenSealed_AndTheDeletionRevokesIt()
+    public async Task LinkedAccount_KeepsTheRefreshTokenSealed_AndTheDeletionRevokesIt()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        var code = await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        var code = await apple.LinkedWithTokenAsync(userId);
         var refreshToken = FakeApple.RefreshTokenFor(code);
         var file = Path.Combine(Path.GetDirectoryName(apple.Host.AnchorFile)!, AppleRefreshTokens.FileName);
         Assert.DoesNotContain(refreshToken, await File.ReadAllTextAsync(file), StringComparison.Ordinal);
@@ -52,8 +52,8 @@ public sealed class AppleDeletionTests
     public async Task FailedRevocation_DoesNotHoldTheDeletionUp()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         apple.Apple.RevokeFails = true;
 
         await DeletionRequestTests.RequestAsync(browser);
@@ -69,8 +69,8 @@ public sealed class AppleDeletionTests
     public async Task RefreshTokenEntry_MovedToAnotherAccount_DoesNotOpen()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         var otherId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
         var file = Path.Combine(Path.GetDirectoryName(apple.Host.AnchorFile)!, AppleRefreshTokens.FileName);
         var text = await File.ReadAllTextAsync(file);
@@ -88,8 +88,8 @@ public sealed class AppleDeletionTests
     public async Task ConsentRevoked_UnlinksAndSignsOut_DeletesNothing()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         var subject = await SubjectAsync(apple, userId);
 
         using var answer = await NotifyAsync(apple, "consent-revoked", subject);
@@ -110,8 +110,8 @@ public sealed class AppleDeletionTests
     public async Task AccountDelete_AsksForTheDeletionWithItsGrace_OnceOnly()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, passphrase) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         var subject = await SubjectAsync(apple, userId);
         var payload = Payload(apple, "account-delete", subject, eventTime: 42);
 
@@ -126,7 +126,6 @@ public sealed class AppleDeletionTests
 
         // Never at once: the worker leaves it until the grace has run, and the owner can cancel it.
         await RunWorkerAsync(apple);
-        await AccountSetupFlows.UnlockAsync(apple.Host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/deletion")).StatusCode);
 
         // The same notification again, or the same event signed anew, does not ask again.
@@ -145,8 +144,8 @@ public sealed class AppleDeletionTests
     public async Task StaleNotification_IsRefused_AndUnknownSubjectsChangeNothing()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
-        await LinkAsync(apple, browser);
+        var (userId, browser) = await CredentialFlows.AccountAsync(apple.Host);
+        await apple.LinkedWithTokenAsync(userId);
         var subject = await SubjectAsync(apple, userId);
         var stale = Payload(apple, "account-delete", subject, eventTime: 1, issuedAt: apple.Host.Clock.Now - AppleNotifications.MaxAge - TimeSpan.FromSeconds(1));
 
@@ -172,16 +171,6 @@ public sealed class AppleDeletionTests
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         await using var context = apple.Host.Contexts.For(userId);
         Assert.Null((await context.Users.SingleAsync()).DeleteDueAt);
-    }
-
-    private static async Task<string> LinkAsync(AppleHost apple, Browser browser)
-    {
-        await AppleHost.UseAntiforgeryAsync(browser);
-        var (state, nonce) = await AppleHost.StartAsync(browser, "/auth/apple/link/start");
-        var code = apple.Code(AppleHost.NewSubject(), nonce);
-        using var callback = await AppleHost.CallbackAsync(browser, state, code);
-        Assert.Equal("linked", AppleHost.Outcome(callback));
-        return code;
     }
 
     private static async Task<string> SubjectAsync(AppleHost apple, Guid userId)

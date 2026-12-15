@@ -65,6 +65,14 @@ internal static class AccountSetupFlows
         return (userId, browser, passphrase, code);
     }
 
+    /// <summary>An account set up with keys and a session unlocked with its passphrase.</summary>
+    public static async Task<(Guid UserId, Browser Browser, string Passphrase)> UnlockedAccountAsync(IdentityHost host)
+    {
+        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
+        await UnlockAsync(host, userId, browser, passphrase);
+        return (userId, browser, passphrase);
+    }
+
     /// <summary>Opens the account's keys with <paramref name="passphrase"/> into the vault, for the session of <paramref name="browser"/>.</summary>
     public static async Task UnlockAsync(IdentityHost host, Guid userId, Browser browser, string passphrase = Passphrase)
     {

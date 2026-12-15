@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
@@ -23,7 +24,7 @@ public sealed class WebhookDeletionTests
     public async Task PointedAtAnOlderKey_TheLiveKeyEndsToo(bool wholeOldRow)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         var (before, _) = await RowsAsync(host, userId, id);
         await RotatedAsync(browser, id);
@@ -47,7 +48,7 @@ public sealed class WebhookDeletionTests
     public async Task AHiddenLiveKey_PutBackAfterTheDeletion_GetsNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         var (before, _) = await RowsAsync(host, userId, id);
         await RotatedAsync(browser, id);
@@ -79,7 +80,7 @@ public sealed class WebhookDeletionTests
     public async Task AnOlderKeyAndItsHookPutBack_DeletedAsLeaked_ChangesEveryGroup()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         var (oldHook, oldKey) = await RowsAsync(host, userId, id);
         var old = await RestoredRows.CopyAsync(host, userId, oldKey.Id);
@@ -115,7 +116,7 @@ public sealed class WebhookDeletionTests
     public async Task AnUntouchedHook_LeakedChangesEveryGroup(bool byItsKey)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, secret) = await CreatedAsync(browser, "sleep");
 
         using var answer = byItsKey ? await CredentialFlows.RevokeAsync(browser, CredentialId(secret), "leaked") : await DeleteAsync(browser, id, "leaked");
@@ -132,7 +133,7 @@ public sealed class WebhookDeletionTests
     public async Task ARowUnderAMadeUpId_IsNoSuccess(string reason)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         var (_, live) = await RowsAsync(host, userId, id);
         var made = Guid.NewGuid();
@@ -157,7 +158,7 @@ public sealed class WebhookDeletionTests
     public async Task ARoutineDeletion_KeepsTheOwnersPause()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         await browser.PostAsync($"/account/webhooks/{id}/pause", new { });
 
@@ -170,7 +171,7 @@ public sealed class WebhookDeletionTests
     public async Task WhileTheAnchorIsLost_NoHookIsMadeRolledOrResumed()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         host.Factory.Services.GetRequiredService<ManifestAnchors>().MarkLost();
 

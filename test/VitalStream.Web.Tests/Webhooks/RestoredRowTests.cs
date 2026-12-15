@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
@@ -21,7 +22,7 @@ public sealed class RestoredRowTests
     public async Task ARevokedApiKey_PutBackWithAPlantedWrap_GetsNoNewKey()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
         var copy = await RestoredRows.CopyAsync(host, userId, id);
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, id, "leaked")).StatusCode);
@@ -36,7 +37,7 @@ public sealed class RestoredRowTests
     public async Task ADeletedWebhooksKey_PutBackWithAPlantedWrap_GetsNoNewKey()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, secret) = await CreatedAsync(browser, "sleep");
         var copy = await RestoredRows.CopyAsync(host, userId, CredentialId(secret));
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, id, "leaked")).StatusCode);
@@ -51,7 +52,7 @@ public sealed class RestoredRowTests
     public async Task WhileTheAnchorIsLost_NobodyGetsANewKey()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (_, secret) = await CreatedAsync(browser, "sleep");
         host.Factory.Services.GetRequiredService<ManifestAnchors>().MarkLost();
 
@@ -64,7 +65,7 @@ public sealed class RestoredRowTests
     public async Task AWrapPlantedForAnotherGroup_EarnsNothing_AndAMissingOneCostsNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (_, secret) = await CreatedAsync(browser, "sleep");
         var id = CredentialId(secret);
         await using (var context = host.Contexts.For(userId))

@@ -5,9 +5,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using VitalStream.Authentication.Credentials;
-using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
+using VitalStream.Crypto.Keys;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
@@ -21,12 +21,11 @@ public sealed class CredentialManagementTests
     public async Task Create_NeedsAFreshPasskeySignIn_AndShowsTheCredentialOnce()
     {
         await using var host = IdentityHost.Start();
-        var (userId, stale, passphrase) = await UnlockedAccountAsync(host);
-        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        var (userId, stale) = await AccountAsync(host);
+        host.Clock.Advance(RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1));
         Assert.Equal(HttpStatusCode.Forbidden, (await CreateAsync(stale)).StatusCode);
 
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var (id, credential) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"], days: 30));
 
         Assert.Matches("^vs_[0-9a-f]{32}_[A-Za-z0-9_-]{43}$", credential);
@@ -43,7 +42,7 @@ public sealed class CredentialManagementTests
     public async Task Create_RefusesUnknownBlockedAndUnconsentedScopes_AndLongLifetimes()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         const string Glucose = "HKQuantityTypeIdentifierBloodGlucose";
 
         foreach (var body in new[]
@@ -62,8 +61,16 @@ public sealed class CredentialManagementTests
             Assert.Equal(HttpStatusCode.BadRequest, (await CreateAsync(browser, body)).StatusCode);
         }
 
-        var (id, credential) = await CreatedAsync(browser, Body(read: [], writes: ["vitals", Glucose], consent: [Glucose]));
-        Assert.Equal(new[] { "write:" + Glucose, "write:vitals" }, (await RowAsync(host, userId, id)).Scopes);
+        // A phone-keyed account takes a writer of the standard types only, and its client brings the key it signs with.
+        using var signer = SigningKeys.Create();
+        var signingKey = Convert.ToBase64String(SigningKeys.PublicKeyBytes(signer));
+        using (var restricted = await CreateAsync(browser, WriterBody(["vitals", Glucose], signingKey, [Glucose])))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, restricted.StatusCode);
+        }
+
+        var (id, _) = await CreatedAsync(browser, WriterBody(["vitals"], signingKey));
+        Assert.Equal(new[] { "write:vitals" }, (await RowAsync(host, userId, id)).Scopes);
         Assert.Empty(await ReadableGroupsAsync(host, userId, id));
     }
 
@@ -71,8 +78,8 @@ public sealed class CredentialManagementTests
     public async Task OtherAccounts_CannotListRevokeOrSeeACredential()
     {
         await using var host = IdentityHost.Start();
-        var (userId, alice, _) = await UnlockedAccountAsync(host);
-        var (_, bob, _) = await UnlockedAccountAsync(host);
+        var (userId, alice) = await AccountAsync(host);
+        var (_, bob) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(alice);
 
         var bobs = await (await bob.GetAsync("/account/credentials")).Content.ReadFromJsonAsync<JsonElement>();
@@ -86,13 +93,13 @@ public sealed class CredentialManagementTests
     }
 
     [PostgresFact]
-    public async Task Revoke_IsImmediate_RemovesKeyMaterial_AndNeedsAReason()
+    public async Task Revoke_IsImmediate_AndNeedsAReason()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser);
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, credential));
-        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        host.Clock.Advance(RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1));
 
         Assert.Equal(HttpStatusCode.BadRequest, (await RevokeAsync(browser, id, "because")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await RevokeAsync(browser, id, "leaked")).StatusCode);
@@ -103,7 +110,6 @@ public sealed class CredentialManagementTests
         var row = await RowAsync(host, userId, id);
         Assert.NotNull(row.RevokedAt);
         Assert.False(row.RevokedForCause);
-        Assert.Empty(await WrapsAsync(host, userId, id));
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "CredentialRevoked"));
     }
 
@@ -111,7 +117,7 @@ public sealed class CredentialManagementTests
     public async Task ExpiredCredential_IsRefused()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (_, credential) = await CreatedAsync(browser, Body(days: 1));
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, credential));
 
@@ -119,4 +125,7 @@ public sealed class CredentialManagementTests
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, credential));
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, ApiCredentialToken.Format(Guid.Parse(credential[3..35]), new byte[32])));
     }
+
+    private static object WriterBody(string[] writes, string signingKey, string[]? consent = null) =>
+        new { name = "Synthetic writer", readGroups = Array.Empty<string>(), writes, readsOwnWrites = false, consentedRestrictedTypes = consent, signingKey };
 }

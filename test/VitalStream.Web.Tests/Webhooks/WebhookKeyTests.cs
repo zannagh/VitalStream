@@ -8,6 +8,7 @@ using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
@@ -22,7 +23,7 @@ public sealed class WebhookKeyTests
     public async Task TheReceiversKey_OpensExactlyTheChosenGroups_AndNobodyElseDoes()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
 
         var (id, _) = await CreatedAsync(browser, "sleep", "vitals");
 
@@ -38,7 +39,7 @@ public sealed class WebhookKeyTests
     public async Task EveryGroupOfTheCatalogue_CanBeChosen()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var all = Enum.GetValues<TypeGroup>();
 
         var (id, _) = await CreatedAsync(browser, [.. all.Select(Core.Data.TypeGroupNames.NameOf)]);
@@ -50,7 +51,7 @@ public sealed class WebhookKeyTests
     public async Task TheSecret_NeverAuthenticatesAnApiRequest_AndTheHookIsNoApiCredential()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, secret) = await CreatedAsync(browser);
         var asApi = ApiCredentialToken.Prefix + secret[WebhookToken.Prefix.Length..];
 
@@ -73,7 +74,7 @@ public sealed class WebhookKeyTests
     public async Task AnApiCredentialRequest_CannotAskForHookScopes()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
 
         var refused = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: ["hook:vitals"]));
 
@@ -84,7 +85,7 @@ public sealed class WebhookKeyTests
     public async Task Creating_NeedsARecentPassphrase_AndValidInput()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         foreach (var body in new object[]
         {
             Body(), Body("unknown"), new { name = "x", url = "http://hooks.example.test/", publicKey = ReceiverKey.PublicText, groups = new[] { "vitals" } },
@@ -107,7 +108,7 @@ public sealed class WebhookKeyTests
     public async Task AnAccount_HasAtMostTenWebhooks_AndNeverSeesAnothers()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var last = Guid.Empty;
         for (var i = 0; i < WebhookPolicy.MaxPerAccount; i++)
         {
@@ -126,7 +127,7 @@ public sealed class WebhookKeyTests
     public async Task ANewSecret_KeepsTheHook_AndRetiresTheOldKeys()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, old) = await CreatedAsync(browser, "sleep");
 
         var (same, secret) = await RotatedAsync(browser, id);
@@ -144,7 +145,7 @@ public sealed class WebhookKeyTests
     public async Task AGroupRotation_GivesTheHookTheNewKey_UnlessItWasDeletedAsLeaked()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (kept, _) = await CreatedAsync(browser, "sleep");
         var (leaked, leakedSecret) = await CreatedAsync(browser, "sleep");
 
@@ -160,7 +161,7 @@ public sealed class WebhookKeyTests
     public async Task ANewReceiverKey_ReplacesTheOldOne()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         var next = new ReceiverKey();
 
@@ -175,7 +176,7 @@ public sealed class WebhookKeyTests
     public async Task LocationAndDeviceData_NeedTheOwnersConfirmation()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         foreach (var group in new[] { "location", "device" })
         {
             object Asking(string[]? confirmedGroups) =>

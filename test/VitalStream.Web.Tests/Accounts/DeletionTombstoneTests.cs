@@ -29,8 +29,8 @@ public sealed class DeletionTombstoneTests
     public async Task ColumnCleared_StillDeletesOnTime_AndColumnSetToNow_DoesNotHastenIt()
     {
         await using var host = IdentityHost.Start();
-        var (cleared, clearedBrowser, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
-        var (hastened, hastenedBrowser, _, _) = await AccountSetupFlows.SetUpAccountAsync(host);
+        var (cleared, clearedBrowser, _, _) = await PhoneSetupFlows.ReadyAsync(host);
+        var (hastened, hastenedBrowser, _, _) = await PhoneSetupFlows.ReadyAsync(host);
         await DeletionRequestTests.RequestAsync(clearedBrowser);
         await DeletionRequestTests.RequestAsync(hastenedBrowser);
         await SetColumnAsync(host, cleared, null);
@@ -50,7 +50,7 @@ public sealed class DeletionTombstoneTests
     public async Task RowsRestoredAfterTheDeletion_SignNobodyIn()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await CredentialRotationTests.PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         using var authenticator = new SoftwareAuthenticator();
         await PasskeyFlows.AddPasskeyAsync(host, userId, authenticator, tagged: true);
         var (_, secret) = await CredentialFlows.CreatedAsync(browser);
@@ -78,7 +78,7 @@ public sealed class DeletionTombstoneTests
     public async Task FailedAttempt_ThenCancelled_TellsTheOwnerToPairAndMakeWriteCredentialsAgain()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, phone) = await CredentialRotationTests.PairedWithPassphraseAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         await DeletionRequestTests.RequestAsync(browser);
         await using (var admin = host.Database.CreateContextWithoutRetries(null))
         {
@@ -92,7 +92,6 @@ public sealed class DeletionTombstoneTests
         host.Clock.Advance(AccountDeletion.Delay);
         await RunWorkerAsync(host);
         using var owner = await IdentityFlows.SignedInAsync(host, userId);
-        await AccountSetupFlows.UnlockAsync(host, userId, owner, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync("/account/deletion")).StatusCode);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.SendAsync(HttpMethod.Get, "/sync/v1/notices")).StatusCode);

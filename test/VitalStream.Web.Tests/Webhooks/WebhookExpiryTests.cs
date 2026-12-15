@@ -18,7 +18,7 @@ public sealed class WebhookExpiryTests
     public async Task ADeletedWebhook_StaysRefused_ForGood()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         var (webhook, credential) = await RowsAsync(host, userId, id);
         await DeleteAsync(browser, id);

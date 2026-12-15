@@ -13,7 +13,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
+using static VitalStream.Web.Tests.Devices.PhoneSetupFlows;
 
 namespace VitalStream.Web.Tests.Accounts;
 
@@ -95,7 +95,7 @@ public sealed class SpliceTests
     public async Task CredentialRenamedInTheDatabase_IsRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var (id, credential) = await CredentialFlows.CreatedAsync(browser);
         Assert.Equal(CredentialAuthOutcome.Accepted, await CredentialFlows.AuthenticateAsync(host, credential));
         await using (var context = host.Contexts.For(userId))

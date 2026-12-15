@@ -145,7 +145,7 @@ public sealed class ManagementApiTests
     public async Task MakingAKey_NeedsTheStepUp_ValidInput_AndAtMostSevenDays()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var publicKey = ReceiverKey.PublicText;
         foreach (var body in new object[]
         {

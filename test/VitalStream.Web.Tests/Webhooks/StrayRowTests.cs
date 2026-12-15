@@ -5,7 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Credentials;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
@@ -23,7 +23,7 @@ public sealed class StrayRowTests
     public async Task ARealState_KeepsTheRowsTag(WebhookState state)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (hook, _) = await CreatedAsync(browser, "sleep");
         await StateOfAsync(host, userId, hook, state.ToString());
 
@@ -38,7 +38,7 @@ public sealed class StrayRowTests
     public async Task AStateNobodyKnows_IsListedAsTampered_AndTheLeakedDeletionChangesEveryGroup(string state)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (hook, _) = await CreatedAsync(browser, "sleep");
         var (fine, _) = await CreatedAsync(browser, "sleep");
         await StateOfAsync(host, userId, hook, state);

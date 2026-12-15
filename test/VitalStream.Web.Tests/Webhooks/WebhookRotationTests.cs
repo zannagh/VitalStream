@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Credentials;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
@@ -21,7 +21,7 @@ public sealed class WebhookRotationTests
     public async Task TheOldSecret_IsAnchoredForGood_WithTheNewOne()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, old) = await CreatedAsync(browser, "sleep");
 
         await RotatedAsync(browser, id);
@@ -37,7 +37,7 @@ public sealed class WebhookRotationTests
     public async Task IfTheAnchorCannotBeWritten_NothingChanges()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, old) = await CreatedAsync(browser, "sleep");
         File.Delete(host.AnchorFile);
         Directory.CreateDirectory(host.AnchorFile);
@@ -54,7 +54,7 @@ public sealed class WebhookRotationTests
     public async Task AHookRevokedMeanwhile_GetsNoNewSecret()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, old) = await CreatedAsync(browser, "sleep");
 
         // The database was put back, but the anchor remembers the revocation.
@@ -69,7 +69,7 @@ public sealed class WebhookRotationTests
     public async Task AWebhook_DoesNotExpire_UnlessAskedTo()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (forever, _) = await CreatedAsync(browser, "sleep");
         Assert.Equal(HttpStatusCode.OK, (await browser.PostAsync("/account/webhooks", new { name = "limited", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "sleep" }, expiresInDays = 30 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/webhooks", new { name = "x", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "sleep" }, expiresInDays = 0 })).StatusCode);

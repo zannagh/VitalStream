@@ -4,6 +4,10 @@
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Keys;
+using VitalStream.Core.Entities;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Tests.Identity;
 
@@ -58,6 +62,28 @@ internal static class PhoneSetupFlows
 
     public static async Task<string> CodeAsync(Browser browser) => (await QrAsync(browser)).GetProperty("code").GetString()!;
 
+    /// <summary>
+    /// An account made by phone setup with its phone's genesis committed: the fixture for tests that only need an account with
+    /// keys. The returned phone is the one that finished setup, <c>Genesis</c> what it keeps. The first account of an
+    /// instance is its owner (<paramref name="owner"/>); any other account is seeded, as a member is.
+    /// </summary>
+    public static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone, MovedChange2 Genesis)> ReadyAsync(IdentityHost host, bool owner = false)
+    {
+        var (userId, browser) = owner ? await OwnerAsync(host) : await SeededAsync(host);
+        var phone = await EnrolledAsync(host, browser);
+        var genesis = PhoneKeyFlows.SignedGenesis(userId, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
+        using var done = await CompleteAsync(phone, genesis.Body);
+        Assert.Equal(System.Net.HttpStatusCode.OK, done.StatusCode);
+        return (userId, browser, phone, genesis);
+    }
+
+    /// <summary><see cref="ReadyAsync"/> without the genesis: the account, its signed-in browser and the phone that finished setup.</summary>
+    public static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone)> PairedAsync(IdentityHost host)
+    {
+        var (userId, browser, phone, _) = await ReadyAsync(host);
+        return (userId, browser, phone);
+    }
+
     /// <summary>A phone enrolled with a fresh setup code from <paramref name="browser"/>.</summary>
     public static async Task<SyntheticPhone> EnrolledAsync(IdentityHost host, Browser browser)
     {
@@ -65,5 +91,23 @@ internal static class PhoneSetupFlows
         using var enrolled = await phone.EnrolForSetupAsync(await CodeAsync(browser));
         enrolled.EnsureSuccessStatusCode();
         return phone;
+    }
+
+    private static async Task<(Guid UserId, Browser Browser)> SeededAsync(IdentityHost host)
+    {
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Users.ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.KeyAuthority, KeyAuthority.Phone)
+                .SetProperty(x => x.AccountState, AccountState.AwaitingPhone));
+        }
+
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        await anchors.StartCheck;
+        Assert.True(anchors.RecordPhoneOptIn(userId, host.Clock.GetUtcNow()));
+        var browser = await IdentityFlows.SignedInAsync(host, userId);
+        await ConsentAsync(browser);
+        return (userId, browser);
     }
 }

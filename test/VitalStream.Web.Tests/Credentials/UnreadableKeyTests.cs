@@ -28,7 +28,7 @@ public sealed class UnreadableKeyTests
     public async Task IsAnsweredAsAnInvalidKey(string column, string value)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var (id, key) = await CredentialFlows.CreatedAsync(browser);
         using var consumer = new SyntheticConsumer(host, key);
         await DamageAsync(host, userId, id, column, value);
@@ -44,7 +44,7 @@ public sealed class UnreadableKeyTests
     public async Task ItIsLogged_OnlyForItsOwnSecret_WithinTheFailureLimit()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var (id, key) = await CredentialFlows.CreatedAsync(browser);
         using var consumer = new SyntheticConsumer(host, key[..^43] + new string('A', 43));
         await DamageAsync(host, userId, id, "created_at", "99999-01-01 00:00:00+00");
@@ -73,7 +73,7 @@ public sealed class UnreadableKeyTests
     public async Task ItsUseIsNotNoted(string column, string value)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var (id, _) = await CredentialFlows.CreatedAsync(browser);
         var seen = await CredentialFlows.RowAsync(host, userId, id);
         await DamageAsync(host, userId, id, column, value);

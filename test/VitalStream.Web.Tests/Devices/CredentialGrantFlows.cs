@@ -31,14 +31,7 @@ internal static class CredentialGrantFlows
     /// </summary>
     public static async Task<MovedWithClients> MovedWithClientsAsync(IdentityHost host)
     {
-        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
-        var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
-        var genesis = SignedGenesis(userId, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
-        using (var done = await PhoneSetupFlows.CompleteAsync(phone, genesis.Body))
-        {
-            Assert.Equal(HttpStatusCode.OK, done.StatusCode);
-        }
-
+        var (userId, browser, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host, owner: true);
         var (readerId, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["vitals"]));
         var (hookId, secret) = await WebhookFlows.CreatedAsync(browser);
         return new MovedWithClients(userId, browser, phone, readerId, hookId, WebhookFlows.CredentialId(secret), genesis);

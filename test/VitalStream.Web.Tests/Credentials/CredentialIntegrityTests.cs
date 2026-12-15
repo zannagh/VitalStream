@@ -25,7 +25,7 @@ public sealed class CredentialIntegrityTests
     public async Task ExtendedExpiry_WidenedScopes_OrChangedKeyEpoch_AreRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         var (extended, extendedText) = await CreatedAsync(browser, Body(read: ["sleep"]));
         var (widened, widenedText) = await CreatedAsync(browser, Body(read: ["sleep"]));
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, extendedText));
@@ -46,7 +46,7 @@ public sealed class CredentialIntegrityTests
     public async Task RevokedCredentialRevivedInTheDatabase_IsRefused_AndAReplayedOldRowReadsNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser, Body(read: ["sleep"]));
         var before = await RowAsync(host, userId, id);
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
@@ -70,7 +70,7 @@ public sealed class CredentialIntegrityTests
     public async Task CredentialMintedInTheDatabase_IsRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _) = await UnlockedAccountAsync(host);
+        var (userId, _) = await AccountAsync(host);
         var id = Guid.NewGuid();
         var secret = RandomNumberGenerator.GetBytes(ApiCredentialToken.SecretBytes);
         await using (var context = host.Contexts.For(userId))
