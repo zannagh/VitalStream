@@ -78,7 +78,8 @@ public static class DeletionEndpoints
 
     // The anchor decides: an account whose anchor holds a manifest has keys, whatever the database row says. Only when the
     // anchor holds none (an account never set up, or one from before the anchor) does the row get a say, and only to
-    // make the answer stricter.
+    // make the answer stricter: an account whose phone holds the keys, or whose row names an identity key, is never
+    // keyless, even before its phone's first manifest is anchored.
     private static async Task<bool> HasNoKeysAsync(ManifestAnchors anchors, BoundContextFactory contexts, Guid userId, CancellationToken cancellationToken)
     {
         if (anchors.HasAnchoredKeys(userId))
@@ -87,7 +88,9 @@ public static class DeletionEndpoints
         }
 
         await using var context = contexts.For(userId);
-        return await context.Users.Select(u => u.IdentityPublicKey == null).SingleAsync(cancellationToken);
+        return await context.Users
+            .Select(u => u.IdentityPublicKey == null && u.KeyAuthority == KeyAuthority.Server)
+            .SingleAsync(cancellationToken);
     }
 
     private static IResult View(RequestUser user, AccountDeletion deletion) =>

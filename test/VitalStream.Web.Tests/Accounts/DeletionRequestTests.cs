@@ -56,6 +56,21 @@ public sealed class DeletionRequestTests
     }
 
     [PostgresFact]
+    public async Task PhoneKeyedAccount_AFreshAppleSessionCannotCancel_AFreshPasskeyStillCan()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, _, _) = await PhoneSetupFlows.ReadyAsync(host);
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
+        using var passkey = await IdentityFlows.SignedInAsync(host, userId);
+        await RequestAsync(browser);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await apple.DeleteAsync("/account/deletion")).StatusCode);
+        Assert.True(Anchors(host).HasDeleteRequest(userId));
+        Assert.Equal(HttpStatusCode.NoContent, (await passkey.DeleteAsync("/account/deletion")).StatusCode);
+        Assert.False(Anchors(host).HasDeleteRequest(userId));
+    }
+
+    [PostgresFact]
     public async Task AccountWithoutKeys_AsksAndCancelsWithAFreshSignIn()
     {
         await using var host = IdentityHost.Start();
