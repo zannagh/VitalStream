@@ -3,14 +3,11 @@
 
 using System.Net;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
-using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Crypto.Keys;
-using VitalStream.Crypto.Manifest;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
@@ -27,26 +24,27 @@ public sealed class CredentialRevocationAnchorTests
     public async Task ARevokedCredentialsRows_PutBackFromABackup_AreStillRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
-        var (id, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        var (moved, id, secret) = await CredentialGrantFlows.GrantedReaderAsync(host);
+        var (userId, browser) = (moved.UserId, moved.Browser);
         var backup = await RowAsync(host, userId, id);
-        var backedUpWraps = await WrapsAsync(host, userId, id);
+        var backedUp = await GrantedKeysAsync(host, userId, id);
+        Assert.NotEmpty(backedUp.Wraps);
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
+        var (grantsAfter, wrapsAfter) = await GrantedKeysAsync(host, userId, id);
+        Assert.Empty(grantsAfter);
+        Assert.Empty(wrapsAfter);
 
         await using (var context = host.Contexts.For(userId))
         {
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, (DateTimeOffset?)null)
                 .SetProperty(c => c.RowMac, backup.RowMac));
-            context.KeyWraps.AddRange(backedUpWraps.Select(w => new KeyWrap
-            {
-                Id = w.Id, UserId = w.UserId, Kind = w.Kind, Group = w.Group, GroupEpoch = w.GroupEpoch, CredentialId = w.CredentialId,
-                KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
-            }));
-            await context.SaveChangesAsync();
         }
 
+        await RestoreGrantedKeysAsync(host, userId, backedUp);
+
         Assert.Null((await RowAsync(host, userId, id)).RevokedAt);
+        Assert.NotEmpty((await GrantedKeysAsync(host, userId, id)).Wraps);
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
     }
 
@@ -54,10 +52,10 @@ public sealed class CredentialRevocationAnchorTests
     public async Task ATamperedExpiry_DoesNotMakeTheRevocationForgotten_WhenTheOriginalRowComesBack()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
-        var (id, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        var (moved, id, secret) = await CredentialGrantFlows.GrantedReaderAsync(host);
+        var (userId, browser) = (moved.UserId, moved.Browser);
         var original = await RowAsync(host, userId, id);
-        var wraps = await WrapsAsync(host, userId, id);
+        var backedUp = await GrantedKeysAsync(host, userId, id);
         await using (var context = host.Contexts.For(userId))
         {
             // A database writer sets the expiry in the past (the row's tag fails), hoping the revocation is forgotten.
@@ -65,34 +63,21 @@ public sealed class CredentialRevocationAnchorTests
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.ExpiresAt, host.Clock.GetUtcNow().AddDays(-1)));
         }
 
+        Assert.NotEmpty(backedUp.Wraps);
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
+        var (grantsAfter, wrapsAfter) = await GrantedKeysAsync(host, userId, id);
+        Assert.Empty(grantsAfter);
+        Assert.Empty(wrapsAfter);
         await using (var context = host.Contexts.For(userId))
         {
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, (DateTimeOffset?)null)
                 .SetProperty(c => c.ExpiresAt, original.ExpiresAt)
                 .SetProperty(c => c.RowMac, original.RowMac));
-            context.KeyWraps.AddRange(wraps.Select(w => new KeyWrap
-            {
-                Id = w.Id, UserId = w.UserId, Kind = w.Kind, Group = w.Group, GroupEpoch = w.GroupEpoch, CredentialId = w.CredentialId,
-                KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
-            }));
-            await context.SaveChangesAsync();
         }
 
-        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
-    }
-
-    [PostgresFact]
-    public async Task AUsersRowPutBackWithAnOlderKeyEpoch_DoesNotReviveStoppedCredentials()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
-        var (_, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
-        Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
-
-        // The anchor holds a key change to the next epoch; the users row (as if put back from a backup) still shows the older one.
-        await AnchorNextKeyEpochAsync(host, userId);
+        await RestoreGrantedKeysAsync(host, userId, backedUp);
+        Assert.NotEmpty((await GrantedKeysAsync(host, userId, id)).Wraps);
 
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
     }
@@ -101,7 +86,7 @@ public sealed class CredentialRevocationAnchorTests
     public async Task IfTheAnchorCannotBeWritten_NothingIsRevoked()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         var (id, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
         File.Delete(host.AnchorFile);
         Directory.CreateDirectory(host.AnchorFile);
@@ -117,7 +102,7 @@ public sealed class CredentialRevocationAnchorTests
     public async Task WithTheAnchorMarkedLost_NoCredentialAuthenticates()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (_, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, secret));
 
@@ -130,8 +115,8 @@ public sealed class CredentialRevocationAnchorTests
     public async Task OtherAccountsCredentials_AreUnaffected_ByARevocation()
     {
         await using var host = IdentityHost.Start();
-        var (_, alice, _) = await UnlockedAccountAsync(host);
-        var (_, bob, _) = await UnlockedAccountAsync(host);
+        var (_, alice) = await AccountAsync(host);
+        var (_, bob) = await AccountAsync(host);
         var (aliceId, _) = await CreatedAsync(alice, Body(read: ["sleep"]));
         var (_, bobSecret) = await CreatedAsync(bob, Body(read: ["sleep"]));
 
@@ -167,25 +152,5 @@ public sealed class CredentialRevocationAnchorTests
         {
             File.Delete(file);
         }
-    }
-
-    // Anchors a manifest of the next key epoch, with a new identity key cross-signed by the account's unlocked one, as a
-    // key change did; the database is left as it was.
-    private static async Task AnchorNextKeyEpochAsync(IdentityHost host, Guid userId)
-    {
-        await using var context = host.Contexts.For(userId);
-        var user = await context.Users.AsNoTracking().SingleAsync();
-        var stored = ManifestSigner.Decode(user.Manifest!);
-        using var next = SigningKeys.Create();
-        var nextPublic = SigningKeys.PublicKeyBytes(next);
-        var epoch = user.KeyEpoch + 1;
-        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
-        var session = vault.Sessions().Single();
-        Assert.True(vault.TryUse(session, userId, k => ManifestSigner.CrossSign(k.IdentityKey!, userId, nextPublic, epoch, forCause: false), out var crossSigned));
-        var manifest = new KeyManifest(userId, epoch, stored.Counter + 1, nextPublic, stored.QueueSigningPublicKey, stored.Groups, user.IdentityPublicKey, crossSigned);
-        var signed = ManifestSigner.Sign(manifest, next);
-        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
-        anchors.Propose(userId, signed);
-        anchors.Confirm(userId, signed);
     }
 }

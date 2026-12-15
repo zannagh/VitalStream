@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
@@ -19,7 +20,7 @@ public sealed class ManagementLimitsTests
     public async Task ARevokedManagementKey_PutBackWithAPlantedWrap_GetsNoNewKey()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await KeyAsync(browser, ["sleep"]);
         var copy = await RestoredRows.CopyAsync(host, userId, id);
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, id, "leaked")).StatusCode);

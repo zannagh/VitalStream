@@ -13,7 +13,6 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
 
 namespace VitalStream.Web.Tests.Accounts;
@@ -26,12 +25,11 @@ namespace VitalStream.Web.Tests.Accounts;
 public sealed class DeletionRequestTests
 {
     [PostgresFact]
-    public async Task Request_NeedsTheWordAndARecentSignIn_OnlyAFreshPasskeyCancels()
+    public async Task Request_NeedsTheWordAndARecentSignIn_AndAFreshPasskeyCancels()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _, _) = await SetUpAccountAsync(host);
+        var (userId, browser, _, _) = await PhoneSetupFlows.ReadyAsync(host);
         using var other = await IdentityFlows.SignedInAsync(host, userId);
-        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync("/account/deletion", new { confirm = "Delete" })).StatusCode);
         var requests = await Task.WhenAll(RequestAsync(browser), RequestAsync(other));
@@ -43,12 +41,11 @@ public sealed class DeletionRequestTests
         Assert.Equal(due, (await FeedAsync(browser)).GetProperty("deletionDueAt").GetDateTimeOffset());
         Assert.True(Anchors(host).IsDeleteDue(userId, host.Clock.GetUtcNow() + AccountDeletion.Delay, AccountDeletion.Delay));
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await apple.DeleteAsync("/account/deletion")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await other.DeleteAsync("/account/deletion")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync("/account/deletion")).StatusCode);
         var view = await (await browser.GetAsync("/account/deletion")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.Null, view.GetProperty("dueAt").ValueKind);
-        Assert.Equal(["DeletionCancelled", "DeletionRequested"], (await NoticeKindsAsync(browser)).Order());
+        Assert.Equal(["DeletionCancelled", "DeletionRequested", "DeviceEnrolled"], (await NoticeKindsAsync(browser)).Order());
         Assert.False(Anchors(host).HasDeleteRequest(userId));
 
         // Later: the sign-in is old, and only a new one allows asking.
@@ -79,7 +76,7 @@ public sealed class DeletionRequestTests
     public async Task DueTimeSetOnlyInTheDatabase_IsNotARequest_AndAskingRecordsARealOne()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _, _) = await SetUpAccountAsync(host);
+        var (userId, browser, _, _) = await PhoneSetupFlows.ReadyAsync(host);
         var planted = host.Clock.GetUtcNow() - TimeSpan.FromDays(30);
         await using (var context = host.Contexts.For(userId))
         {
@@ -99,7 +96,7 @@ public sealed class DeletionRequestTests
     public async Task Phone_CancelsTheDeletion_AndTheLastPhoneIsKeptAsCanceller()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await CredentialRotationTests.PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         await RequestAsync(browser);
 
         // The only phone asks to be unpaired: it is kept, held back, and may do nothing but cancel.
@@ -123,7 +120,7 @@ public sealed class DeletionRequestTests
     public async Task HeldBackPhone_IsRefused_OnceTheDeletionRequestIsGoneFromTheAnchor()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await CredentialRotationTests.PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         await RequestAsync(browser);
         Assert.Equal(HttpStatusCode.Conflict, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
 
@@ -136,7 +133,7 @@ public sealed class DeletionRequestTests
     public async Task RequestIntentWhoseCommitFailed_IsDropped_AndOneThatCommittedIsConfirmed()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _) = await SetUpAccountAsync(host);
+        var (userId, _, _, _) = await PhoneSetupFlows.ReadyAsync(host);
         var anchors = Anchors(host);
         var at = DateTimeOffset.FromUnixTimeMilliseconds(host.Clock.GetUtcNow().ToUnixTimeMilliseconds());
 

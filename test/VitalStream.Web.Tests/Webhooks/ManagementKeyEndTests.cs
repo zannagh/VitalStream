@@ -63,7 +63,7 @@ public sealed class ManagementKeyEndTests
     public async Task RevokedRows_PutBackFromABackup_AreRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var (keyId, key) = await KeyAsync(browser, ["sleep"]);
         var backup = await CredentialFlows.RowAsync(host, userId, keyId);
         await CredentialFlows.RevokeAsync(browser, keyId);

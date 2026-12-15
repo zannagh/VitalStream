@@ -20,7 +20,7 @@ public sealed class ApiAuthTests
     public async Task Api_IgnoresSessionCookies_AndNeedsNoOrigin()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser);
         var cookie = SessionPolicy.CookieName + "=" + browser.Session;
 
@@ -42,7 +42,7 @@ public sealed class ApiAuthTests
     public async Task DeviceCredentials_AndMalformedOnes_AreUnknownHere()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser);
         var secret = SecretText(credential);
 
@@ -64,7 +64,7 @@ public sealed class ApiAuthTests
     public async Task WrongSecrets_AreLimitedPerCredential_ButTheRightOneStillWorks()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser);
         using var guesser = new SyntheticConsumer(host, ApiCredentialToken.Format(id, RandomNumberGenerator.GetBytes(32)));
 
@@ -82,7 +82,7 @@ public sealed class ApiAuthTests
     public async Task AcceptedRequests_AreLimitedPerCredential()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (_, first) = await CreatedAsync(browser);
         var (_, second) = await CreatedAsync(browser);
         using var busy = new SyntheticConsumer(host, first);
@@ -111,7 +111,7 @@ public sealed class ApiAuthTests
     public async Task FirstUse_AndEachNewNetwork_RaiseOneNotice_AndLastUseIsKept()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser);
         using var consumer = new SyntheticConsumer(host, credential);
 

@@ -31,17 +31,26 @@ internal static class CredentialGrantFlows
     /// </summary>
     public static async Task<MovedWithClients> MovedWithClientsAsync(IdentityHost host)
     {
-        var (userId, browser) = await PhoneSetupFlows.OwnerAsync(host);
-        var phone = await PhoneSetupFlows.EnrolledAsync(host, browser);
-        var genesis = SignedGenesis(userId, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
-        using (var done = await PhoneSetupFlows.CompleteAsync(phone, genesis.Body))
-        {
-            Assert.Equal(HttpStatusCode.OK, done.StatusCode);
-        }
-
+        var (userId, browser, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host, owner: true);
         var (readerId, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["vitals"]));
         var (hookId, secret) = await WebhookFlows.CreatedAsync(browser);
         return new MovedWithClients(userId, browser, phone, readerId, hookId, WebhookFlows.CredentialId(secret), genesis);
+    }
+
+    /// <summary>
+    /// A phone-setup account (not the owner, so several can share a host) with a reader of vitals that its phone has granted:
+    /// the grant listed in the manifest and its wrap uploaded, so the credential holds key material to lose when revoked.
+    /// </summary>
+    public static async Task<(MovedWithClients Moved, Guid Id, string Credential)> GrantedReaderAsync(IdentityHost host)
+    {
+        var (userId, browser, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host);
+        var moved = new MovedWithClients(userId, browser, phone, Guid.Empty, Guid.Empty, Guid.Empty, genesis);
+        var (id, credential) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["vitals"]));
+        var grant = Grant(moved, id, host.Clock.GetUtcNow());
+        await ListAsync(host, moved, grant);
+        using var uploaded = await PostAsync(moved, Upload(moved, id, grant));
+        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        return (moved, id, credential);
     }
 
     /// <summary>

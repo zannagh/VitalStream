@@ -7,7 +7,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Credentials;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Apple;
@@ -22,7 +22,7 @@ public sealed class AppleLinkTests
     public async Task Link_WithTokenAndStepUp_LinksBySubjectAndSignsInLater()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(apple.Host);
         using var owner = browser;
         await AppleHost.UseAntiforgeryAsync(owner);
         var subject = AppleHost.NewSubject();
@@ -49,7 +49,7 @@ public sealed class AppleLinkTests
     public async Task LinkWithoutAntiforgeryToken_IsRefused()
     {
         await using var apple = AppleHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(apple.Host);
         using var owner = browser;
 
         using var missing = await owner.PostAsync(LinkStart);
@@ -92,7 +92,7 @@ public sealed class AppleLinkTests
     public async Task LinkByGet_DoesNotExist()
     {
         await using var apple = AppleHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(apple.Host);
         using var owner = browser;
 
         using var response = await owner.GetAsync(LinkStart);
@@ -104,7 +104,7 @@ public sealed class AppleLinkTests
     public async Task LinkAfterTheStartingSessionEnded_IsRefused()
     {
         await using var apple = AppleHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(apple.Host);
         using var owner = browser;
         await AppleHost.UseAntiforgeryAsync(owner);
         var (state, nonce) = await AppleHost.StartAsync(owner, LinkStart);
@@ -124,7 +124,7 @@ public sealed class AppleLinkTests
         var otherId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
         var subject = AppleHost.NewSubject();
         await apple.LinkDirectlyAsync(otherId, subject);
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(apple.Host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(apple.Host);
         using var owner = browser;
         await AppleHost.UseAntiforgeryAsync(owner);
 

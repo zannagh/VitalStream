@@ -8,6 +8,7 @@ using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
@@ -24,7 +25,7 @@ public sealed class SwappedKeyTests
     public async Task AnotherHooksKey_EndsThatHookOnlyAsLeaked(string reason)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (mine, _) = await CreatedAsync(browser, "sleep");
         var (other, live) = await FreedKeyAsync(host, userId, browser);
         await PointAsync(host, userId, mine, live);
@@ -47,7 +48,7 @@ public sealed class SwappedKeyTests
     public async Task AnApiKey_EndsOnlyAsLeaked(string reason)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (mine, _) = await CreatedAsync(browser, "sleep");
         var (api, credential) = await CredentialFlows.CreatedAsync(browser);
         await PointAsync(host, userId, mine, api);
@@ -62,7 +63,7 @@ public sealed class SwappedKeyTests
     public async Task AnApiKey_ShownByAHookWithNoKeyOfItsOwn_Ends_AndTheDeletionIsNoSuccess()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (mine, secret) = await CreatedAsync(browser, "sleep");
         var (api, credential) = await CredentialFlows.CreatedAsync(browser);
         await PointAsync(host, userId, mine, api);
@@ -79,7 +80,7 @@ public sealed class SwappedKeyTests
     public async Task AKeyOfAHookThatIsGone_EndsWithIt()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (mine, _) = await CreatedAsync(browser, "sleep");
         var (other, live) = await FreedKeyAsync(host, userId, browser);
         await using (var context = host.Contexts.For(userId))
@@ -98,7 +99,7 @@ public sealed class SwappedKeyTests
     public async Task WithNoKeyOfItsOwn_TheShownKeyEnds_AndTheDeletionIsNoSuccess()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (mine, secret) = await CreatedAsync(browser, "sleep");
         var own = CredentialId(secret);
         var (other, live) = await FreedKeyAsync(host, userId, browser);

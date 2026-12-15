@@ -10,7 +10,7 @@ using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
-using VitalStream.Web.Tests.Accounts;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
 
@@ -19,12 +19,11 @@ namespace VitalStream.Web.Tests.Credentials;
 /// <summary>Accounts with keys, and credentials made through the web endpoints.</summary>
 internal static class CredentialFlows
 {
-    /// <summary>An account set up with keys and a session unlocked with its passphrase.</summary>
-    public static async Task<(Guid UserId, Browser Browser, string Passphrase)> UnlockedAccountAsync(IdentityHost host)
+    /// <summary>An account whose phone holds the keys (phone setup done), signed in on the web.</summary>
+    public static async Task<(Guid UserId, Browser Browser)> AccountAsync(IdentityHost host)
     {
-        var (userId, browser, passphrase, _) = await AccountSetupFlows.SetUpAccountAsync(host);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        return (userId, browser, passphrase);
+        var (userId, browser, _, _) = await PhoneSetupFlows.ReadyAsync(host);
+        return (userId, browser);
     }
 
     public static object Body(string[]? read = null, string[]? writes = null, string[]? consent = null, int? days = null, string name = "Synthetic consumer") =>
@@ -102,5 +101,23 @@ internal static class CredentialFlows
     {
         await using var context = host.Contexts.For(userId);
         return await context.KeyWraps.AsNoTracking().Where(w => w.CredentialId == id).ToListAsync();
+    }
+
+    /// <summary>The grants the phone signed for a credential: the rows, and the wraps of group keys they carry.</summary>
+    public static async Task<(List<CredentialGrantRow> Grants, List<CredentialGrantWrap> Wraps)> GrantedKeysAsync(IdentityHost host, Guid userId, Guid id)
+    {
+        await using var context = host.Contexts.For(userId);
+        var grants = await context.CredentialGrants.AsNoTracking().Where(g => g.CredentialId == id).ToListAsync();
+        var ids = grants.Select(g => g.Id).ToList();
+        return (grants, await context.CredentialGrantWraps.AsNoTracking().Where(w => ids.Contains(w.GrantId)).ToListAsync());
+    }
+
+    /// <summary>Puts the rows of <see cref="GrantedKeysAsync"/> back, as a database restored from a backup would.</summary>
+    public static async Task RestoreGrantedKeysAsync(IdentityHost host, Guid userId, (List<CredentialGrantRow> Grants, List<CredentialGrantWrap> Wraps) backup)
+    {
+        await using var context = host.Contexts.For(userId);
+        context.CredentialGrants.AddRange(backup.Grants);
+        context.CredentialGrantWraps.AddRange(backup.Wraps);
+        await context.SaveChangesAsync();
     }
 }

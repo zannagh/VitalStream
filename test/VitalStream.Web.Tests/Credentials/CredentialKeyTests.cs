@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
@@ -25,7 +26,7 @@ public sealed class CredentialKeyTests
     public async Task Credential_HoldsWrapsOfItsGroupsOnly_AndTheServerKeepsNothingThatOpensThem()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, credential) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"]));
 
         var wraps = await WrapsAsync(host, userId, id);
@@ -42,7 +43,7 @@ public sealed class CredentialKeyTests
     public async Task ScopeAddedInTheDatabase_GrantsNoKey()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
         await using (var context = host.Contexts.For(userId))
         {
@@ -57,7 +58,7 @@ public sealed class CredentialKeyTests
     public async Task ScopeAddedInTheDatabase_EarnsNoWrapAtTheNextRotation()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
         await SetScopesAsync(host, userId, id, ["read:sleep", "read:vitals"]);
 
@@ -71,7 +72,7 @@ public sealed class CredentialKeyTests
     public async Task ScopeRemovedInTheDatabase_LeakedRevokeStillRotatesThatGroup()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"]));
         await SetScopesAsync(host, userId, id, ["read:sleep"]);
 
@@ -85,7 +86,7 @@ public sealed class CredentialKeyTests
     public async Task ScopeRemovedInTheDatabase_RoutineThenLeakedRevokeStillRotatesThatGroup()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
         await SetScopesAsync(host, userId, id, ["read:sleep"]);
 
@@ -99,7 +100,7 @@ public sealed class CredentialKeyTests
     public async Task AChangedPublicKeyOfOneCredential_IsSkippedAndNoticed_AndTheRotationGoesOn()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (brokenId, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
         var (goodId, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
         await using (var context = host.Contexts.For(userId))
@@ -120,7 +121,7 @@ public sealed class CredentialKeyTests
     public async Task GroupRotation_WrapsTheNewKeyForLiveCredentialsOfThatGroup()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (vitalsId, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
         var (sleepId, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
 
@@ -135,7 +136,7 @@ public sealed class CredentialKeyTests
     public async Task RevokeAsLeaked_RotatesItsGroups_AndOnlyTheOthersGetTheNewKeys()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (leakedId, _) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"]));
         var (otherId, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
         var (unrelatedId, _) = await CreatedAsync(browser, Body(read: ["body"]));
@@ -166,7 +167,7 @@ public sealed class CredentialKeyTests
     public async Task RoutineRevoke_ThenLeaked_RotatesOnEveryLeakedRevoke()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
 
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
@@ -182,7 +183,7 @@ public sealed class CredentialKeyTests
     public async Task LeakedMarkSetByADatabaseWriter_LeakedRevokeStillRotatesAndDeletesWraps()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
         await using (var context = host.Contexts.For(userId))
         {

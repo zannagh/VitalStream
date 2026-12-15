@@ -4,6 +4,7 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Apple;
 using VitalStream.Core.Entities;
@@ -103,6 +104,21 @@ internal sealed class AppleHost : IAsyncDisposable
         await using var context = Host.Contexts.For(userId);
         context.AppleAccounts.Add(link);
         await context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Links a new Apple account to <paramref name="userId"/> and keeps its refresh token, as a link made on the web does;
+    /// returns the code the token came with. For accounts that cannot start a link on the web (the phone holds their keys).
+    /// </summary>
+    public async Task<string> LinkedWithTokenAsync(Guid userId)
+    {
+        var subject = NewSubject();
+        var code = Code(subject, "seeded");
+        await LinkDirectlyAsync(userId, subject);
+        await using var context = Host.Contexts.For(userId);
+        var link = await context.AppleAccounts.AsNoTracking().SingleAsync();
+        Host.Factory.Services.GetRequiredService<AppleRefreshTokens>().Keep(link, FakeApple.RefreshTokenFor(code));
+        return code;
     }
 
     public async ValueTask DisposeAsync()

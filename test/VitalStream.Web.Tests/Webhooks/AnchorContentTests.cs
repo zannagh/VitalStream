@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 
@@ -24,7 +25,7 @@ public sealed class AnchorContentTests
     public async Task ARevokedKeyPutBack_GetsNothing_AndTheFileIsLost(string content)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
         var copy = await RestoredRows.CopyAsync(host, userId, id);
         (await CredentialFlows.RevokeAsync(browser, id, "leaked")).EnsureSuccessStatusCode();

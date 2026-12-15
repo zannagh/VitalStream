@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Credentials;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
@@ -20,7 +20,7 @@ public sealed class WebhookTamperTests
     public async Task AChangedAddressSigningKeyOrScope_StopsTheHook_AndItCannotGetANewSecret()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         Func<VitalStreamDbContext, Task<int>>[] changes =
         [
             c => c.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(h => h.Url, "https://evil.example.test/")),
@@ -48,7 +48,7 @@ public sealed class WebhookTamperTests
     public async Task ADeletedHooksRows_PutBackFromABackup_DeliverNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser, "sleep");
         var (webhook, credential) = await RowsAsync(host, userId, id);
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, id)).StatusCode);
@@ -70,7 +70,7 @@ public sealed class WebhookTamperTests
     public async Task PausingNeedsOnlyASignIn_ResumingNeedsTheStepUp()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var (id, _) = await CreatedAsync(browser);
         host.Clock.Advance(TimeSpan.FromMinutes(11));
 

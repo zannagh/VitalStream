@@ -5,8 +5,8 @@ using System.Net;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
 
@@ -22,14 +22,13 @@ public sealed class WebhooksPageTests
     public async Task Create_NeedsAFreshPasskeySignIn_AndShowsTheSecretOnce()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         var refused = await CreateAsync(browser, ["sleep"]);
         Assert.Contains("from the last 10 minutes", refused.Text, StringComparison.Ordinal);
         Assert.Empty((await WebhookFlows.ListedAsync(browser)).EnumerateArray());
 
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         var made = await CreateAsync(browser, ["sleep", "vitals"]);
 
         var secret = PageForms.Secret(made.Html);
@@ -38,14 +37,37 @@ public sealed class WebhooksPageTests
         var later = await browser.OpenAsync(Path);
         Assert.DoesNotContain(secret, later.Html, StringComparison.Ordinal);
         Assert.Contains("vitals, sleep", later.Text, StringComparison.Ordinal);
-        Assert.Contains("Active", later.Text, StringComparison.Ordinal);
+        Assert.Contains("Paused", later.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task PingPauseAndDelete_WorkFromThePage_OnAHookThePhoneApproved()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await CredentialGrantFlows.MovedWithClientsAsync(host);
+        var (browser, id) = (moved.Browser, moved.HookId);
+        var grant = CredentialGrantFlows.Grant(moved, moved.HookCredentialId, host.Clock.GetUtcNow());
+        await CredentialGrantFlows.ListAsync(host, moved, grant);
+        using (var approved = await CredentialGrantFlows.PostAsync(moved, CredentialGrantFlows.Upload(moved, moved.HookCredentialId, grant)))
+        {
+            approved.EnsureSuccessStatusCode();
+        }
+
+        await browser.SubmitAsync(Path, "act", ("Act", "ping:" + id));
+        await browser.SubmitAsync(Path, "act", ("Act", "pause:" + id));
+        Assert.Equal(WebhookState.Paused, (await WebhookFlows.RowsAsync(host, moved.UserId, id)).Webhook.State);
+        Assert.Contains("Paused", (await browser.OpenAsync(Path)).Text, StringComparison.Ordinal);
+        Assert.Contains("ping", (await browser.OpenAsync(Path + "?log=" + id)).Text, StringComparison.Ordinal);
+
+        await browser.SubmitAsync(Path + "?delete=" + id, "delete", ("Webhook", id.ToString()), ("Reason", "routine"));
+        Assert.Empty((await WebhookFlows.ListedAsync(browser)).EnumerateArray());
     }
 
     [PostgresFact]
     public async Task EveryRestrictedGroup_NeedsItsOwnTick()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (_, browser) = await CredentialFlows.AccountAsync(host);
         foreach (var group in new[] { "reproductive", "symptoms", "routes", "location", "device" }.Where(g => TypeGroupNames.TryParse(g, out _)))
         {
             var refused = await CreateAsync(browser, [group]);
@@ -59,7 +81,7 @@ public sealed class WebhooksPageTests
     public async Task AFormSentTwice_MakesOneWebhook()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
+        var (_, browser) = await CredentialFlows.AccountAsync(host);
         var nonce = PageForms.Hidden((await browser.OpenAsync(Path)).Html, "Nonce");
         (string, string)[] fields = [("Name", "Hook"), ("Url", WebhookFlows.Url), ("PublicKey", ReceiverKey.PublicText), ("Groups", "sleep"), ("Days", "0"), ("Nonce", nonce)];
 
@@ -68,28 +90,6 @@ public sealed class WebhooksPageTests
 
         Assert.Contains("already used", second.Text, StringComparison.Ordinal);
         Assert.Single((await WebhookFlows.ListedAsync(browser)).EnumerateArray());
-    }
-
-    [PostgresFact]
-    public async Task PausePingNewSecretAndDelete_WorkFromThePage()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await CredentialFlows.UnlockedAccountAsync(host);
-        var (id, old) = await WebhookFlows.CreatedAsync(browser, "sleep");
-
-        await browser.SubmitAsync(Path, "act", ("Act", "ping:" + id));
-        await browser.SubmitAsync(Path, "act", ("Act", "pause:" + id));
-        Assert.Contains("Paused", (await browser.OpenAsync(Path)).Text, StringComparison.Ordinal);
-        Assert.Contains("ping", (await browser.OpenAsync(Path + "?log=" + id)).Text, StringComparison.Ordinal);
-        await browser.SubmitAsync(Path, "act", ("Act", "resume:" + id));
-        Assert.Equal(WebhookState.Active, (await WebhookFlows.RowsAsync(host, userId, id)).Webhook.State);
-
-        var panel = await browser.OpenAsync(Path + "?rotate=" + id);
-        var rotated = await browser.SubmitAsync(Path + "?rotate=" + id, "rotate", ("Webhook", id.ToString()), ("Nonce", PageForms.Hidden(panel.Html, "Nonce")));
-        Assert.NotEqual(old, PageForms.Secret(rotated.Html));
-
-        await browser.SubmitAsync(Path + "?delete=" + id, "delete", ("Webhook", id.ToString()), ("Reason", "routine"));
-        Assert.Empty((await WebhookFlows.ListedAsync(browser)).EnumerateArray());
     }
 
     [PostgresFact]

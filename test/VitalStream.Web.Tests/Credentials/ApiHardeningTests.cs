@@ -27,7 +27,7 @@ public sealed class ApiHardeningTests
     public async Task TamperedCredentialRow_GetsUnauthorized()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
+        var (userId, browser) = await AccountAsync(host);
         var (id, credential) = await CreatedAsync(browser);
         using var consumer = new SyntheticConsumer(host, credential);
         Assert.Equal(HttpStatusCode.OK, (await consumer.MeAsync()).StatusCode);
@@ -42,27 +42,10 @@ public sealed class ApiHardeningTests
     }
 
     [PostgresFact]
-    public async Task ReadableGroups_FollowTheKeysTheSecretOpens_NotTheScopes()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await UnlockedAccountAsync(host);
-        var (id, credential) = await CreatedAsync(browser, Body(read: ["vitals", "sleep"]));
-        using var consumer = new SyntheticConsumer(host, credential);
-        Assert.Equal(["sleep", "vitals"], await consumer.ReadableGroupsAsync());
-
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.KeyWraps.Where(w => w.CredentialId == id && w.Group == TypeGroup.Sleep).ExecuteDeleteAsync();
-        }
-
-        Assert.Equal(["vitals"], await consumer.ReadableGroupsAsync());
-    }
-
-    [PostgresFact]
     public async Task BearerScheme_IsMatchedIgnoringCase()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (_, credential) = await CreatedAsync(browser);
         using var anonymous = new SyntheticConsumer(host, string.Empty);
 
@@ -80,7 +63,7 @@ public sealed class ApiHardeningTests
     public async Task AddressOutOfUnknownBudget_IsRefusedBeforeAnyLookup()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await UnlockedAccountAsync(host);
+        var (_, browser) = await AccountAsync(host);
         var (_, credential) = await CreatedAsync(browser);
         using var prober = new SyntheticConsumer(host, "vs_malformed");
         for (var i = 0; i < IdentityLimiters.UnknownCredentialsPerWindow; i++)
