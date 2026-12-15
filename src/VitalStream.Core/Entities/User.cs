@@ -49,7 +49,7 @@ public sealed class User
     /// </summary>
     public bool ContextDataEnabled { get; set; }
 
-    /// <summary>Who makes and holds the account's keys; <see cref="KeyAuthority.Server"/> unless the account opted in.</summary>
+    /// <summary>Who makes and holds the account's keys; <see cref="KeyAuthority.Phone"/> for accounts created now, <see cref="KeyAuthority.Server"/> for older ones that have not opted in.</summary>
     public KeyAuthority KeyAuthority { get; set; }
 
     /// <summary>How far setup has come; <see cref="AccountState.Ready"/> for every account made before phone keys at setup.</summary>

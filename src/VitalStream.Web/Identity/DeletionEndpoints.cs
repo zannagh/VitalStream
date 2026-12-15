@@ -11,11 +11,11 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Web.Identity;
 
 /// <summary>
-/// Deleting the account, after a grace of seven days. Asking needs the word "delete" and either the passphrase typed
-/// within 10 minutes or, for an owner who lost both passphrase and recovery code, a passkey sign-in within 10 minutes.
-/// Cancelling needs an unlocked session (or an enrolled phone, on the sync API), never one that only signed in, so
-/// someone holding only a passkey cannot keep the owner's deletion from happening; an account without keys, which
-/// cannot be unlocked, cancels with a fresh sign-in. Every step leaves a notice.
+/// Deleting the account, after a grace of seven days. Asking needs the word "delete" and a sign-in
+/// of any kind within 10 minutes. Cancelling needs the passkey step-up (or an enrolled phone, on the sync API), never a
+/// session that only signed in some other way, such as with Apple, so someone holding only that cannot keep the owner's
+/// deletion from happening; a server-keyed account without keys, which has no step-up to give, cancels with a fresh
+/// sign-in. Every step leaves a notice.
 /// </summary>
 public static class DeletionEndpoints
 {

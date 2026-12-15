@@ -92,7 +92,8 @@ internal static class PhoneSetupFlows
         return phone;
     }
 
-    private static async Task<(Guid UserId, Browser Browser)> SeededAsync(IdentityHost host)
+    /// <summary>A seeded account that opted in to phone keys but has no phone manifest yet (awaiting its phone), with a signed-in browser.</summary>
+    public static async Task<(Guid UserId, Browser Browser)> SeededAsync(IdentityHost host)
     {
         // As AccountCreator does: the opt-in is anchored before the user row commits.
         var userId = Guid.NewGuid();
