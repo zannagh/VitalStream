@@ -59,12 +59,12 @@ public sealed partial class ManifestAnchors
         }
     }
 
-    /// <summary>Whether the anchor holds a manifest (committed or proposed) for the account, so the account has keys.</summary>
+    /// <summary>Whether the anchor holds a manifest (committed or proposed, the server's or the phone's) for the account, so the account has keys.</summary>
     public bool HasAnchoredKeys(Guid userId)
     {
         lock (gate)
         {
-            return Load().GetValueOrDefault(userId) is { } entry && (entry.Committed is not null || entry.Pending.Count > 0);
+            return Load().GetValueOrDefault(userId) is { } entry && HoldsKeys(entry);
         }
     }
 
