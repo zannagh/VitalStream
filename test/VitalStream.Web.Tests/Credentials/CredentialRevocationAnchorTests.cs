@@ -77,6 +77,7 @@ public sealed class CredentialRevocationAnchorTests
         }
 
         await RestoreGrantedKeysAsync(host, userId, backedUp);
+        Assert.NotEmpty((await GrantedKeysAsync(host, userId, id)).Wraps);
 
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
     }

@@ -204,6 +204,7 @@ public sealed class DeletionWorkerTests
         // The anchor no longer names the account, yet never vouches for its old manifest again.
         Assert.True(anchors.IsDeleted(userId));
         Assert.False(anchors.CheckPhone(userId, head));
+        Assert.Throws<InvalidOperationException>(() => anchors.ProposePhone(userId, head, head));
         Assert.DoesNotContain(userId.ToString(), await File.ReadAllTextAsync(host.AnchorFile), StringComparison.OrdinalIgnoreCase);
         Assert.False(anchors.HasDeleteRequest(userId));
     }
