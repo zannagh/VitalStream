@@ -45,7 +45,7 @@ public sealed class DeletionRequestTests
         Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync("/account/deletion")).StatusCode);
         var view = await (await browser.GetAsync("/account/deletion")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.Null, view.GetProperty("dueAt").ValueKind);
-        Assert.Equal(["DeletionCancelled", "DeletionRequested"], (await NoticeKindsAsync(browser)).Where(k => k.StartsWith("Deletion", StringComparison.Ordinal)).Order());
+        Assert.Equal(["DeletionCancelled", "DeletionRequested", "DeviceEnrolled"], (await NoticeKindsAsync(browser)).Order());
         Assert.False(Anchors(host).HasDeleteRequest(userId));
 
         // Later: the sign-in is old, and only a new one allows asking.

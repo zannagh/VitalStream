@@ -102,4 +102,22 @@ internal static class CredentialFlows
         await using var context = host.Contexts.For(userId);
         return await context.KeyWraps.AsNoTracking().Where(w => w.CredentialId == id).ToListAsync();
     }
+
+    /// <summary>The grants the phone signed for a credential: the rows, and the wraps of group keys they carry.</summary>
+    public static async Task<(List<CredentialGrantRow> Grants, List<CredentialGrantWrap> Wraps)> GrantedKeysAsync(IdentityHost host, Guid userId, Guid id)
+    {
+        await using var context = host.Contexts.For(userId);
+        var grants = await context.CredentialGrants.AsNoTracking().Where(g => g.CredentialId == id).ToListAsync();
+        var ids = grants.Select(g => g.Id).ToList();
+        return (grants, await context.CredentialGrantWraps.AsNoTracking().Where(w => ids.Contains(w.GrantId)).ToListAsync());
+    }
+
+    /// <summary>Puts the rows of <see cref="GrantedKeysAsync"/> back, as a database restored from a backup would.</summary>
+    public static async Task RestoreGrantedKeysAsync(IdentityHost host, Guid userId, (List<CredentialGrantRow> Grants, List<CredentialGrantWrap> Wraps) backup)
+    {
+        await using var context = host.Contexts.For(userId);
+        context.CredentialGrants.AddRange(backup.Grants);
+        context.CredentialGrantWraps.AddRange(backup.Wraps);
+        await context.SaveChangesAsync();
+    }
 }

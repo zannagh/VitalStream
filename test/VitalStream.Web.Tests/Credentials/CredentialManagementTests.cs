@@ -8,6 +8,7 @@ using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Keys;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
@@ -93,11 +94,11 @@ public sealed class CredentialManagementTests
     }
 
     [PostgresFact]
-    public async Task Revoke_IsImmediate_AndNeedsAReason()
+    public async Task Revoke_IsImmediate_RemovesKeyMaterial_AndNeedsAReason()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser) = await AccountAsync(host);
-        var (id, credential) = await CreatedAsync(browser);
+        var (moved, id, credential) = await CredentialGrantFlows.GrantedReaderAsync(host);
+        var (userId, browser) = (moved.UserId, moved.Browser);
         Assert.Equal(CredentialAuthOutcome.Accepted, await AuthenticateAsync(host, credential));
         host.Clock.Advance(RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1));
 
@@ -110,6 +111,7 @@ public sealed class CredentialManagementTests
         var row = await RowAsync(host, userId, id);
         Assert.NotNull(row.RevokedAt);
         Assert.False(row.RevokedForCause);
+        Assert.Empty((await GrantedKeysAsync(host, userId, id)).Wraps);
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "CredentialRevoked"));
     }
 

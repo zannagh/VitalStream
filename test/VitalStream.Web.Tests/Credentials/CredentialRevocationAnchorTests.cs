@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
-using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
@@ -24,26 +24,27 @@ public sealed class CredentialRevocationAnchorTests
     public async Task ARevokedCredentialsRows_PutBackFromABackup_AreStillRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser) = await AccountAsync(host);
-        var (id, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        var (moved, id, secret) = await CredentialGrantFlows.GrantedReaderAsync(host);
+        var (userId, browser) = (moved.UserId, moved.Browser);
         var backup = await RowAsync(host, userId, id);
-        var backedUpWraps = await WrapsAsync(host, userId, id);
+        var backedUp = await GrantedKeysAsync(host, userId, id);
+        Assert.NotEmpty(backedUp.Wraps);
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
+        var (grantsAfter, wrapsAfter) = await GrantedKeysAsync(host, userId, id);
+        Assert.Empty(grantsAfter);
+        Assert.Empty(wrapsAfter);
 
         await using (var context = host.Contexts.For(userId))
         {
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, (DateTimeOffset?)null)
                 .SetProperty(c => c.RowMac, backup.RowMac));
-            context.KeyWraps.AddRange(backedUpWraps.Select(w => new KeyWrap
-            {
-                Id = w.Id, UserId = w.UserId, Kind = w.Kind, Group = w.Group, GroupEpoch = w.GroupEpoch, CredentialId = w.CredentialId,
-                KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
-            }));
-            await context.SaveChangesAsync();
         }
 
+        await RestoreGrantedKeysAsync(host, userId, backedUp);
+
         Assert.Null((await RowAsync(host, userId, id)).RevokedAt);
+        Assert.NotEmpty((await GrantedKeysAsync(host, userId, id)).Wraps);
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
     }
 
@@ -51,10 +52,10 @@ public sealed class CredentialRevocationAnchorTests
     public async Task ATamperedExpiry_DoesNotMakeTheRevocationForgotten_WhenTheOriginalRowComesBack()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser) = await AccountAsync(host);
-        var (id, secret) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        var (moved, id, secret) = await CredentialGrantFlows.GrantedReaderAsync(host);
+        var (userId, browser) = (moved.UserId, moved.Browser);
         var original = await RowAsync(host, userId, id);
-        var wraps = await WrapsAsync(host, userId, id);
+        var backedUp = await GrantedKeysAsync(host, userId, id);
         await using (var context = host.Contexts.For(userId))
         {
             // A database writer sets the expiry in the past (the row's tag fails), hoping the revocation is forgotten.
@@ -62,20 +63,20 @@ public sealed class CredentialRevocationAnchorTests
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.ExpiresAt, host.Clock.GetUtcNow().AddDays(-1)));
         }
 
+        Assert.NotEmpty(backedUp.Wraps);
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
+        var (grantsAfter, wrapsAfter) = await GrantedKeysAsync(host, userId, id);
+        Assert.Empty(grantsAfter);
+        Assert.Empty(wrapsAfter);
         await using (var context = host.Contexts.For(userId))
         {
             await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.RevokedAt, (DateTimeOffset?)null)
                 .SetProperty(c => c.ExpiresAt, original.ExpiresAt)
                 .SetProperty(c => c.RowMac, original.RowMac));
-            context.KeyWraps.AddRange(wraps.Select(w => new KeyWrap
-            {
-                Id = w.Id, UserId = w.UserId, Kind = w.Kind, Group = w.Group, GroupEpoch = w.GroupEpoch, CredentialId = w.CredentialId,
-                KeyEpoch = w.KeyEpoch, Kdf = w.Kdf, Nonce = w.Nonce, Ciphertext = w.Ciphertext,
-            }));
-            await context.SaveChangesAsync();
         }
+
+        await RestoreGrantedKeysAsync(host, userId, backedUp);
 
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, secret));
     }

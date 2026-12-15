@@ -8,6 +8,7 @@ using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
@@ -46,10 +47,14 @@ public sealed class CredentialIntegrityTests
     public async Task RevokedCredentialRevivedInTheDatabase_IsRefused_AndAReplayedOldRowReadsNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser) = await AccountAsync(host);
-        var (id, credential) = await CreatedAsync(browser, Body(read: ["sleep"]));
+        var (moved, id, credential) = await CredentialGrantFlows.GrantedReaderAsync(host);
+        var (userId, browser) = (moved.UserId, moved.Browser);
         var before = await RowAsync(host, userId, id);
+        Assert.NotEmpty((await GrantedKeysAsync(host, userId, id)).Wraps);
         Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(browser, id)).StatusCode);
+        var (grantsAfter, wrapsAfter) = await GrantedKeysAsync(host, userId, id);
+        Assert.Empty(grantsAfter);
+        Assert.Empty(wrapsAfter);
 
         await using (var context = host.Contexts.For(userId))
         {
@@ -63,6 +68,7 @@ public sealed class CredentialIntegrityTests
 
         // The revocation is anchored outside Postgres, so even the row as it was is refused.
         Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, credential));
+        Assert.Empty((await GrantedKeysAsync(host, userId, id)).Wraps);
         Assert.Empty(await ReadableGroupsAsync(host, userId, id));
     }
 

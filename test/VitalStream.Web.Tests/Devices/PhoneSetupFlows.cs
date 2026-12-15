@@ -4,7 +4,6 @@
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
@@ -95,17 +94,26 @@ internal static class PhoneSetupFlows
 
     private static async Task<(Guid UserId, Browser Browser)> SeededAsync(IdentityHost host)
     {
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.Users.ExecuteUpdateAsync(u => u
-                .SetProperty(x => x.KeyAuthority, KeyAuthority.Phone)
-                .SetProperty(x => x.AccountState, AccountState.AwaitingPhone));
-        }
-
+        // As AccountCreator does: the opt-in is anchored before the user row commits.
+        var userId = Guid.NewGuid();
+        var now = host.Clock.GetUtcNow();
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         await anchors.StartCheck;
-        Assert.True(anchors.RecordPhoneOptIn(userId, host.Clock.GetUtcNow()));
+        Assert.True(anchors.RecordPhoneOptIn(userId, now));
+        await using (var context = host.Contexts.For(userId))
+        {
+            context.Users.Add(new User
+            {
+                Id = userId,
+                Name = "Synthetic Member",
+                CreatedAt = now,
+                KeyAuthority = KeyAuthority.Phone,
+                AccountState = AccountState.AwaitingPhone,
+                AccountStateSince = now,
+            });
+            await context.SaveChangesAsync();
+        }
+
         var browser = await IdentityFlows.SignedInAsync(host, userId);
         await ConsentAsync(browser);
         return (userId, browser);

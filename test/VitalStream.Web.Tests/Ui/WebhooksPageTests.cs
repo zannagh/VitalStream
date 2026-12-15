@@ -3,8 +3,10 @@
 
 using System.Net;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Credentials;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
 
@@ -36,6 +38,29 @@ public sealed class WebhooksPageTests
         Assert.DoesNotContain(secret, later.Html, StringComparison.Ordinal);
         Assert.Contains("vitals, sleep", later.Text, StringComparison.Ordinal);
         Assert.Contains("Paused", later.Text, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task PingPauseAndDelete_WorkFromThePage_OnAHookThePhoneApproved()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await CredentialGrantFlows.MovedWithClientsAsync(host);
+        var (browser, id) = (moved.Browser, moved.HookId);
+        var grant = CredentialGrantFlows.Grant(moved, moved.HookCredentialId, host.Clock.GetUtcNow());
+        await CredentialGrantFlows.ListAsync(host, moved, grant);
+        using (var approved = await CredentialGrantFlows.PostAsync(moved, CredentialGrantFlows.Upload(moved, moved.HookCredentialId, grant)))
+        {
+            approved.EnsureSuccessStatusCode();
+        }
+
+        await browser.SubmitAsync(Path, "act", ("Act", "ping:" + id));
+        await browser.SubmitAsync(Path, "act", ("Act", "pause:" + id));
+        Assert.Equal(WebhookState.Paused, (await WebhookFlows.RowsAsync(host, moved.UserId, id)).Webhook.State);
+        Assert.Contains("Paused", (await browser.OpenAsync(Path)).Text, StringComparison.Ordinal);
+        Assert.Contains("ping", (await browser.OpenAsync(Path + "?log=" + id)).Text, StringComparison.Ordinal);
+
+        await browser.SubmitAsync(Path + "?delete=" + id, "delete", ("Webhook", id.ToString()), ("Reason", "routine"));
+        Assert.Empty((await WebhookFlows.ListedAsync(browser)).EnumerateArray());
     }
 
     [PostgresFact]

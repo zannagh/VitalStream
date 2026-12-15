@@ -51,7 +51,7 @@ public sealed class WebhookKeyTests
     public async Task TheSecret_NeverAuthenticatesAnApiRequest_AndTheHookIsNoApiCredential()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         var (id, secret) = await CreatedAsync(browser);
         var asApi = ApiCredentialToken.Prefix + secret[WebhookToken.Prefix.Length..];
 
@@ -74,7 +74,7 @@ public sealed class WebhookKeyTests
     public async Task AnApiCredentialRequest_CannotAskForHookScopes()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
+        var (_, browser) = await CredentialFlows.AccountAsync(host);
 
         var refused = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: ["hook:vitals"]));
 
@@ -82,10 +82,10 @@ public sealed class WebhookKeyTests
     }
 
     [PostgresFact]
-    public async Task Creating_NeedsARecentPassphrase_AndValidInput()
+    public async Task Creating_NeedsARecentSignIn_AndValidInput()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
         foreach (var body in new object[]
         {
             Body(), Body("unknown"), new { name = "x", url = "http://hooks.example.test/", publicKey = ReceiverKey.PublicText, groups = new[] { "vitals" } },
@@ -108,7 +108,7 @@ public sealed class WebhookKeyTests
     public async Task AnAccount_HasAtMostTenWebhooks_AndNeverSeesAnothers()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
+        var (_, browser) = await CredentialFlows.AccountAsync(host);
         var last = Guid.Empty;
         for (var i = 0; i < WebhookPolicy.MaxPerAccount; i++)
         {
@@ -176,7 +176,7 @@ public sealed class WebhookKeyTests
     public async Task LocationAndDeviceData_NeedTheOwnersConfirmation()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
+        var (_, browser) = await CredentialFlows.AccountAsync(host);
         foreach (var group in new[] { "location", "device" })
         {
             object Asking(string[]? confirmedGroups) =>
