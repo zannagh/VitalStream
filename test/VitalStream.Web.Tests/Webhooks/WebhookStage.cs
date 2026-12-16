@@ -65,20 +65,25 @@ internal sealed class WebhookStage : IAsyncDisposable
     }
 
     /// <summary>
-    /// On a phone-keyed stage, the phone grants <paramref name="credentialId"/> <paramref name="groups"/> for a year, so tests
-    /// that move the clock on weeks see the hook, not the grant, run out.
+    /// On a phone-keyed stage, the phone grants <paramref name="credentialId"/> <paramref name="groups"/> for
+    /// <paramref name="days"/> days, a year unless named, so tests that move the clock on weeks see the hook, not the
+    /// grant, run out. A reader's grant may not outlive its key.
     /// </summary>
-    public async Task GrantAsync(Guid credentialId, IReadOnlyList<string> groups)
+    public async Task GrantAsync(Guid credentialId, IReadOnlyList<string> groups, int days = 365)
     {
         if (account is not null)
         {
-            await account.GrantAsync(Host, credentialId, groups, days: 365);
+            await account.GrantAsync(Host, credentialId, groups, days);
         }
     }
 
     /// <summary>The phone rotates its keys: every group one epoch up, and every grant waits to be given again.</summary>
     public Task RotateKeysAsync() =>
         (account ?? throw new InvalidOperationException("A server-keyed stage has no phone keys to rotate.")).RotateAsync(Host);
+
+    /// <summary>The phone turns context data on or off, in its next manifest.</summary>
+    public Task SetContextAsync(bool on) =>
+        (account ?? throw new InvalidOperationException("A server-keyed stage has no phone to turn context data on.")).SetContextAsync(Host, on);
 
     public Task<int> RunAsync() => Host.Factory.Services.GetRequiredService<WebhookWorker>().RunOnceAsync(CancellationToken.None);
 

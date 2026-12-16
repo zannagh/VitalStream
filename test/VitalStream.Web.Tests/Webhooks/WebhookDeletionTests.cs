@@ -70,7 +70,7 @@ public sealed class WebhookDeletionTests
             await context.SaveChangesAsync();
         }
 
-        await browser.PostAsync("/account/groups/sleep/rotate");
+        await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep);
         Assert.DoesNotContain(await CredentialFlows.WrapsAsync(host, userId, live.Id), w => w.GroupEpoch > 1);
         Assert.False(await MayDeliverAsync(host, userId, id));
         Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync($"/account/webhooks/{id}/rotate", new { })).StatusCode);

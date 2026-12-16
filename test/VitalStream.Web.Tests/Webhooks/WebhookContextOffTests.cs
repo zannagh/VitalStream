@@ -7,19 +7,20 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Api;
 using static VitalStream.Web.Tests.Webhooks.ContextFlows;
-using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>While the account has context data off, a hook passes over stored location and device records for good.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ServerKeyedWebhookContextOffTests
+public sealed class WebhookContextOffTests
 {
     [PostgresFact]
     public async Task OffWhenTheRangeIsChosen_ContextRecordsAreSkipped_AndHealthRecordsStillGo()
     {
         await using var stage = await ContextStageAsync();
-        await CreatedAsync(stage.Browser, "activity", "vitals", "location", "device");
+
+        // Off leaves the device group out of the phone's manifest, which ends a grant naming it: the hook carries location.
+        await stage.CreatedAsync("activity", "vitals", "location");
         await stage.UploadAsync(2, "location", LocationType);
         await stage.UploadAsync(1, "device", WifiType);
         await SwitchAsync(stage, on: false);
@@ -38,7 +39,7 @@ public sealed class ServerKeyedWebhookContextOffTests
     public async Task OffBetweenQueueingAndSending_TheQueuedDeliveryLeavesThemOut_AlsoWhenRetriedAfterItIsOnAgain()
     {
         await using var stage = await ContextStageAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity", "location");
+        var (id, _) = await stage.CreatedAsync("activity", "location");
         await stage.UploadAsync(2, "location", LocationType);
         var steps = await stage.UploadAsync(1);
         await QueueAsync(stage, id);
@@ -62,11 +63,11 @@ public sealed class ServerKeyedWebhookContextOffTests
     public async Task WhileOff_TheDeletionOfAContextRecord_StillGoes_WithoutItsData()
     {
         await using var stage = await ContextStageAsync();
-        await CreatedAsync(stage.Browser, "location");
+        await stage.CreatedAsync("location");
         var places = await stage.UploadAsync(1, "location", LocationType);
         Assert.Equal(1, await stage.RunAsync());
         await SwitchAsync(stage, on: false);
-        await stage.Browser.PostForJsonAsync("/account/context/delete");
+        await DeleteStoredAsync(stage);
 
         Assert.Equal(1, await stage.RunAsync());
 
@@ -80,7 +81,7 @@ public sealed class ServerKeyedWebhookContextOffTests
     public async Task TurningItOnAgain_DoesNotSendWhatWasSkipped_NotEvenAfterAResync()
     {
         await using var stage = await ContextStageAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity", "location");
+        var (id, _) = await stage.CreatedAsync("activity", "location");
         await stage.UploadAsync(2, "location", LocationType);
         await SwitchAsync(stage, on: false);
         Assert.Equal(0, await stage.RunAsync());

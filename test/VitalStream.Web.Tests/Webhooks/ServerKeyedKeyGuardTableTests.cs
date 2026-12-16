@@ -5,7 +5,9 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
@@ -52,7 +54,7 @@ public sealed class ServerKeyedKeyGuardTableTests
         Check("create-management-key", await CreateAsync(stage, "/account/management-keys", new { name = "Synthetic", manage = true, groups = new[] { "vitals" }, publicKey = ReceiverKey.PublicText }), mayCreate);
         var page = await (await stage.Browser.GetAsync("/api-access?replace=" + reader)).Content.ReadAsStringAsync();
         Check("replace", page.Contains("replace-title", StringComparison.Ordinal) ? HttpStatusCode.OK : HttpStatusCode.Conflict, healthy);
-        await stage.Browser.PostAsync("/account/groups/activity/rotate", new { });
+        await AccountSetupFlows.RotateGroupAsync(stage.Host, stage.UserId, stage.Browser, TypeGroup.Activity);
         Check("key-change", (await EpochsAsync(stage, reader, manager)).Except(before).Any() ? HttpStatusCode.OK : HttpStatusCode.Conflict, healthy);
 
         Assert.True(wrong.Count == 0, state + "\n" + string.Join('\n', wrong));

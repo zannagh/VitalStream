@@ -17,7 +17,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>Which location records a hook sends: by type, in order, forward only, with deletions and the context switch as before.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ServerKeyedWebhookLocationEventsTests
+public sealed class WebhookLocationEventsTests
 {
     private const string VisitType = "VitalStreamContextVisit";
 
@@ -130,7 +130,7 @@ public sealed class ServerKeyedWebhookLocationEventsTests
         await CreateAsync(stage, ["visit"]);
         var tracks = await stage.UploadAsync(1, "location", TrackType);
         Assert.Equal(0, await stage.RunAsync());
-        await stage.Browser.PostForJsonAsync("/account/context/delete");
+        await DeleteStoredAsync(stage);
 
         Assert.Equal(1, await stage.RunAsync());
 
@@ -282,7 +282,9 @@ public sealed class ServerKeyedWebhookLocationEventsTests
     private static async Task<Guid> CreateAsync(WebhookStage stage, string[]? events, int collect, params string[] groups)
     {
         using var response = await stage.Browser.PostAsync("/account/webhooks", Request(events, collect, groups));
-        return (await IssuedAsync(response)).Id;
+        var (id, secret) = await IssuedAsync(response);
+        await stage.GrantAsync(CredentialId(secret), groups.Length == 0 ? ["location"] : groups);
+        return id;
     }
 
     private static async Task<HttpStatusCode> CreateStatusAsync(WebhookStage stage, string[] events, int collect, string group)

@@ -17,13 +17,13 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>The edges of the context switch for webhooks: races, a switch nobody vouches for, and a marker a writer resets.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ServerKeyedWebhookContextSwitchTests
+public sealed class WebhookContextSwitchTests
 {
     [PostgresFact]
     public async Task ARecordStoredAfterTheSwitchCameBackOn_IsNeverPassedOver_ByARangeChosenWhileItWasOff()
     {
         await using var stage = await ContextStageAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity", "location");
+        var (id, _) = await stage.CreatedAsync("activity", "location");
         await stage.UploadAsync(1, "location", LocationType);
         await using var context = stage.Host.Contexts.For(stage.UserId);
         var webhook = await context.Webhooks.AsNoTracking().SingleAsync(h => h.Id == id);
@@ -48,42 +48,45 @@ public sealed class ServerKeyedWebhookContextSwitchTests
     [PostgresFact]
     public async Task FlagOn_WithAManifestNobodyVouchesFor_HoldsAContextHook_WithoutPassingAnythingOver()
     {
-        await using var stage = await WebhookStage.ServerKeyedAsync();
-        var older = await ManifestAsync(stage);
+        await using var stage = await WebhookStage.StartAsync();
+        var older = await HeadAsync(stage);
         await SwitchAsync(stage, on: true);
-        var current = await ManifestAsync(stage);
-        var (held, _) = await CreatedAsync(stage.Browser, "activity", "location");
-        await CreatedAsync(stage.Browser, "activity");
+        var (held, _) = await stage.CreatedAsync("activity", "location");
+        await stage.CreatedAsync("activity");
         var places = await stage.UploadAsync(1, "location", LocationType);
         var steps = await stage.UploadAsync(1);
-        await SetManifestAsync(stage, older);
+        var current = await HeadAsync(stage);
+        await SetHeadAsync(stage, older);
 
-        Assert.Equal(1, await stage.RunAsync());
-        Assert.Equal(steps, Uuids(stage, 0));
+        // A phone head nobody vouches for also leaves every grant out of force, so the health-only hook waits too.
+        Assert.Equal(0, await stage.RunAsync());
+        Assert.Empty(stage.Sender.Messages);
         Assert.Equal(0, await SkippedThroughAsync(stage, held));
 
-        await SetManifestAsync(stage, current);
-        Assert.Equal(1, await stage.RunAsync());
-        Assert.Equal(places.Concat(steps).Order(), Uuids(stage, 1).Order());
+        await SetHeadAsync(stage, current);
+        Assert.Equal(2, await stage.RunAsync());
+        var sent = Enumerable.Range(0, 2).Select(i => Uuids(stage, i)).ToList();
+        Assert.Contains(sent, uuids => uuids.Order().SequenceEqual(places.Concat(steps).Order()));
+        Assert.Contains(sent, uuids => uuids.SequenceEqual(steps));
     }
 
     [PostgresFact]
     public async Task AHookHeldForAnUnconfirmedSwitch_SaysSoToItsOwner_AndAHealthOnlyHookDoesNot()
     {
-        await using var stage = await WebhookStage.ServerKeyedAsync();
-        var older = await ManifestAsync(stage);
+        await using var stage = await WebhookStage.StartAsync();
+        var older = await HeadAsync(stage);
         await SwitchAsync(stage, on: true);
-        var current = await ManifestAsync(stage);
-        var (held, _) = await CreatedAsync(stage.Browser, "activity", "location");
-        var (health, _) = await CreatedAsync(stage.Browser, "activity");
+        var (held, _) = await stage.CreatedAsync("activity", "location");
+        var (health, _) = await stage.CreatedAsync("activity");
+        var current = await HeadAsync(stage);
         Assert.Null(await WaitingForAsync(stage, held));
 
-        await SetManifestAsync(stage, older);
+        await SetHeadAsync(stage, older);
         Assert.Equal(WebhookView.ContextUnconfirmed, await WaitingForAsync(stage, held));
         Assert.Null(await WaitingForAsync(stage, health));
         Assert.Contains("health records included", (await stage.Browser.OpenAsync("/webhooks")).Text, StringComparison.Ordinal);
 
-        await SetManifestAsync(stage, current);
+        await SetHeadAsync(stage, current);
         Assert.Null(await WaitingForAsync(stage, held));
         Assert.DoesNotContain("health records included", (await stage.Browser.OpenAsync("/webhooks")).Text, StringComparison.Ordinal);
 
@@ -92,10 +95,10 @@ public sealed class ServerKeyedWebhookContextSwitchTests
     }
 
     [PostgresFact]
-    public async Task FlagOn_WhileTheSignedManifestListsNoContextGroups_IsOff()
+    public async Task FlagOn_WhileTheSignedManifestLacksAContextGroup_IsOff()
     {
         await using var stage = await ContextStageAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity", "location");
+        var (id, _) = await stage.CreatedAsync("activity", "location");
         await stage.UploadAsync(1, "location", LocationType);
         await SwitchAsync(stage, on: false);
         var steps = await stage.UploadAsync(1);
@@ -113,14 +116,17 @@ public sealed class ServerKeyedWebhookContextSwitchTests
     public async Task OnWhenTheBodyIsBuilt_OffBeforeItIsSent_SendsNothing_AndTheNextAttemptLeavesThemOut()
     {
         await using var stage = await ContextStageAsync();
-        await CreatedAsync(stage.Browser, "activity", "location");
+        await stage.CreatedAsync("activity", "location");
         await stage.UploadAsync(1, "location", LocationType);
         var steps = await stage.UploadAsync(1);
+        var head = await HeadAsync(stage);
 
-        // Counting the attempt's bytes happens after the body is built and before the last check: the owner turns it off then.
-        const string offMidAttempt = """
+        // Counting the attempt's bytes happens after the body is built and before the last check. The switch is no longer
+        // on then: the newest phone manifest row is gone, so the stored head disagrees with its pin and nobody vouches for
+        // it. The head is put back afterwards and the phone turns context data off.
+        var offMidAttempt = $"""
             CREATE FUNCTION test_context_off() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS
-              $$ BEGIN UPDATE users SET context_data_enabled = false; RETURN NEW; END $$;
+              $$ BEGIN DELETE FROM phone_manifests WHERE user_id = '{stage.UserId}' AND counter = {head.Rows[^1].Counter}; RETURN NEW; END $$;
             CREATE TRIGGER test_context_off AFTER INSERT OR UPDATE ON webhook_usage FOR EACH ROW
               WHEN (NEW.meter = 'BytesPerDay') EXECUTE FUNCTION test_context_off();
             """;
@@ -129,6 +135,8 @@ public sealed class ServerKeyedWebhookContextSwitchTests
         Assert.Empty(stage.Sender.Messages);
 
         await AsSuperuserAsync(stage.Host, "DROP TRIGGER test_context_off ON webhook_usage; DROP FUNCTION test_context_off();");
+        await SetHeadAsync(stage, head);
+        await SwitchAsync(stage, on: false);
         Assert.Equal(1, await stage.RunAsync());
         Assert.Equal(steps, Uuids(stage, 0));
     }
@@ -143,16 +151,22 @@ public sealed class ServerKeyedWebhookContextSwitchTests
     }
 
     [PostgresFact]
-    public async Task TheMarkerIsUnderTheRowTag_ANewSecretKeepsIt_AndAWriterWhoResetsItStopsTheHook()
+    public async Task TheMarkerIsUnderTheRowTag_ALocationChoiceChangeKeepsIt_AndAWriterWhoResetsItStopsTheHook()
     {
         await using var stage = await ContextStageAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity", "location");
+        var (id, _) = await stage.CreatedAsync("activity", "location");
         await stage.UploadAsync(1, "location", LocationType);
         await SwitchAsync(stage, on: false);
         await stage.RunAsync();
         Assert.True(await SkippedThroughAsync(stage, id) > 0);
 
-        await RotatedAsync(stage.Browser, id);
+        // A phone-keyed hook gets no new secret, so the re-tag on a new secret is not reachable here; a narrower location
+        // choice leaves the marker as it is.
+        using (var narrowed = await stage.Browser.PostAsync($"/account/webhooks/{id}/location-events", new { locationEvents = new[] { "visit" }, collectMinutes = 0 }))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.NoContent, narrowed.StatusCode);
+        }
+
         var steps = await stage.UploadAsync(1);
         Assert.Equal(1, await stage.RunAsync());
         Assert.Equal(steps, Uuids(stage, 0));

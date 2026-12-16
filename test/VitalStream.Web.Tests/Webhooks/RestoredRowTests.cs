@@ -28,7 +28,7 @@ public sealed class RestoredRowTests
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, id, "leaked")).StatusCode);
 
         await copy.PutBackAsync(host, 2);
-        await RotateAsync(browser);
+        await RotateAsync(host, userId, browser);
 
         Assert.DoesNotContain(3, await EpochsAsync(host, userId, id));
     }
@@ -43,7 +43,7 @@ public sealed class RestoredRowTests
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, id, "leaked")).StatusCode);
 
         await copy.PutBackAsync(host, 2);
-        await RotateAsync(browser);
+        await RotateAsync(host, userId, browser);
 
         Assert.DoesNotContain(3, await EpochsAsync(host, userId, CredentialId(secret)));
     }
@@ -56,7 +56,7 @@ public sealed class RestoredRowTests
         var (_, secret) = await CreatedAsync(browser, "sleep");
         host.Factory.Services.GetRequiredService<ManifestAnchors>().MarkLost();
 
-        await browser.PostAsync("/account/groups/sleep/rotate");
+        await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep);
 
         Assert.Equal([1], await EpochsAsync(host, userId, CredentialId(secret)));
     }
@@ -78,16 +78,16 @@ public sealed class RestoredRowTests
             await context.SaveChangesAsync();
         }
 
-        await RotateAsync(browser);
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+        await RotateAsync(host, userId, browser);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Vitals));
 
         var wraps = await CredentialFlows.WrapsAsync(host, userId, id);
         Assert.Equal([2], wraps.Where(w => w.Group == TypeGroup.Sleep).Select(w => w.GroupEpoch!.Value));
         Assert.Equal([1], wraps.Where(w => w.Group == TypeGroup.Vitals).Select(w => w.GroupEpoch!.Value));
     }
 
-    private static async Task RotateAsync(Browser browser) =>
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/sleep/rotate")).StatusCode);
+    private static async Task RotateAsync(IdentityHost host, Guid userId, Browser browser) =>
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep));
 
     private static async Task<List<int>> EpochsAsync(IdentityHost host, Guid userId, Guid id) =>
         [.. (await CredentialFlows.WrapsAsync(host, userId, id)).Select(w => w.GroupEpoch!.Value).Order()];

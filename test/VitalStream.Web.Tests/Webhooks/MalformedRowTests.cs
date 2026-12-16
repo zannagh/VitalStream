@@ -32,7 +32,7 @@ public sealed class MalformedRowTests
         }
 
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, other, "leaked")).StatusCode);
-        (await browser.PostAsync("/account/groups/sleep/rotate")).EnsureSuccessStatusCode();
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep));
 
         Assert.Equal(2, await EpochAsync(host, userId, TypeGroup.Activity));
         Assert.Equal(2, await EpochAsync(host, userId, TypeGroup.Sleep));
@@ -65,7 +65,7 @@ public sealed class MalformedRowTests
         Guid[] bad = [CredentialId(secret), api];
         await DamageAsync(host, userId, "api_credentials", column, value, bad);
 
-        (await browser.PostAsync("/account/groups/sleep/rotate")).EnsureSuccessStatusCode();
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep));
         await DamageAsync(host, userId, "api_credentials", column, value, bad);
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, other, "leaked")).StatusCode);
         Assert.Equal(2, await EpochAsync(host, userId, TypeGroup.Activity));

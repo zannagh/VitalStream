@@ -13,7 +13,7 @@ namespace VitalStream.Web.Tests.Api;
 
 /// <summary>API reads of location and device data follow the account's context switch.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ServerKeyedApiContextReadTests
+public sealed class ApiContextReadTests
 {
     [PostgresFact]
     public async Task WhileOff_ContextPagesAndSamplesAre423_TheFeedKeepsOnlyTheirDeletions_AndHealthReadsGoOn()
@@ -41,23 +41,29 @@ public sealed class ServerKeyedApiContextReadTests
     }
 
     [PostgresFact]
-    public async Task WhileNotVouchedFor_ContextPagesAre423()
+    public async Task WhileNotVouchedFor_ContextPagesAreRefused()
     {
-        await using var stage = await WebhookStage.ServerKeyedAsync();
-        var older = await ManifestAsync(stage);
+        await using var stage = await WebhookStage.StartAsync();
+        var older = await HeadAsync(stage);
         await SwitchAsync(stage, on: true);
         var (_, consumer) = await ContextConsumerAsync(stage, "location");
         await stage.UploadAsync(1, "location", LocationType);
-        await SetManifestAsync(stage, older);
+        var current = await HeadAsync(stage);
+        await SetHeadAsync(stage, older);
 
-        Assert.Equal(HttpStatusCode.Locked, await StatusAsync(consumer, SamplesPath(LocationType)));
+        // The reader's grant is checked against the same phone head, which nobody vouches for: no grant is in force, so the
+        // read is refused before the switch is asked (the 423 of a server-held manifest).
+        Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(consumer, SamplesPath(LocationType)));
+
+        await SetHeadAsync(stage, current);
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(consumer, SamplesPath(LocationType)));
     }
 
     [PostgresFact]
     public async Task TypesAndSyncStatus_ListContextGroupsOnlyWhileTheSwitchIsOn()
     {
         await using var stage = await ContextStageAsync();
-        var (_, consumer) = await ContextConsumerAsync(stage, "location", "device", "activity");
+        var (id, consumer) = await ContextConsumerAsync(stage, "location", "device", "activity");
         await stage.UploadAsync(1, "location", LocationType);
         await stage.UploadAsync(1, "device", WifiType);
         await stage.UploadAsync(1);
@@ -66,23 +72,26 @@ public sealed class ServerKeyedApiContextReadTests
         Assert.Equal(all.Order(StringComparer.Ordinal), await TypesAsync(consumer));
         Assert.Equal(["activity", "device", "location"], await GroupsAsync(consumer));
 
+        // Off leaves the device group out of the phone's manifest, so the phone grants the reader the rest again.
         await SwitchAsync(stage, on: false);
+        await stage.GrantAsync(id, ["activity", "location"], days: 30);
         Assert.Equal([StepType], await TypesAsync(consumer));
         Assert.Equal(["activity"], await GroupsAsync(consumer));
 
         await SwitchAsync(stage, on: true);
+        await stage.GrantAsync(id, ["activity", "device", "location"], days: 30);
         Assert.Equal(all.Order(StringComparer.Ordinal), await TypesAsync(consumer));
     }
 
     [PostgresFact]
     public async Task TypesAndSyncStatus_LeaveContextGroupsOut_WhileNotVouchedFor()
     {
-        await using var stage = await WebhookStage.ServerKeyedAsync();
-        var older = await ManifestAsync(stage);
+        await using var stage = await WebhookStage.StartAsync();
+        var older = await HeadAsync(stage);
         await SwitchAsync(stage, on: true);
         var (_, consumer) = await ContextConsumerAsync(stage, "location");
         await stage.UploadAsync(1, "location", LocationType);
-        await SetManifestAsync(stage, older);
+        await SetHeadAsync(stage, older);
 
         Assert.Empty(await TypesAsync(consumer));
         Assert.Empty(await GroupsAsync(consumer));
@@ -94,7 +103,7 @@ public sealed class ServerKeyedApiContextReadTests
     private static async Task<List<string?>> GroupsAsync(SyntheticConsumer consumer) =>
         [.. (await OkAsync(consumer, "/api/v1/sync-status")).GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("group").GetString())];
 
-    // A read credential for context groups needs the owner's confirmation of them, as the web form asks.
+    // A read credential for context groups needs the owner's confirmation of them, as the web form asks, and the phone's grant.
     private static async Task<(Guid Id, SyntheticConsumer Consumer)> ContextConsumerAsync(WebhookStage stage, params string[] groups)
     {
         var body = new
@@ -103,6 +112,7 @@ public sealed class ServerKeyedApiContextReadTests
             readsOwnWrites = false, publicKey = ReceiverKey.PublicText,
         };
         var (id, credential) = await CredentialFlows.CreatedAsync(stage.Browser, body);
+        await stage.GrantAsync(id, groups, days: 30);
         return (id, new SyntheticConsumer(stage.Host, credential));
     }
 

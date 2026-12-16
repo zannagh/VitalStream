@@ -10,24 +10,16 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Context;
 
 /// <summary>
-/// The account-level switch for context data: the location and device groups. It is off for every account until its
-/// owner turns it on; while off, uploads of those groups are refused (<see cref="UploadOutcome.ContextOff"/>). Turning
-/// it off keeps what is stored until the owner deletes it too; deletion marks the samples deleted with no undo window,
-/// so the purge drops their ciphertext within the hour. Both changes run under the account lock, like uploads.
+/// Context data: the location and device groups. Uploads of them are refused while the account's switch
+/// (<see cref="ContextSwitch"/>) is off (<see cref="UploadOutcome.ContextOff"/>). Deleting what is stored marks the
+/// samples deleted with no undo window, so the purge drops their ciphertext within the hour; it runs under the account
+/// lock, like uploads. No route calls it now: the web's switch and delete went with the server-held keys.
 /// </summary>
 public sealed class ContextData(BoundContextFactory contexts, TimeProvider time)
 {
     public static readonly IReadOnlyList<string> Groups = ["location", "device"];
 
     public static bool IsContextGroup(string? group) => group is "location" or "device";
-
-    public async Task<ContextDataState> StateAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        await using var context = contexts.For(userId);
-        var enabled = await context.Users.Select(u => u.ContextDataEnabled).SingleAsync(cancellationToken);
-        var stored = await ContextSamples(context).CountAsync(cancellationToken);
-        return new ContextDataState(enabled, stored);
-    }
 
     /// <summary>Deletes the stored location points and device events. Returns how many there were.</summary>
     public Task<int> DeleteStoredAsync(Guid userId, CancellationToken cancellationToken)

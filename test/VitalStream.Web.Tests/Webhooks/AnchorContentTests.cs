@@ -5,6 +5,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Keys;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
@@ -34,7 +35,7 @@ public sealed class AnchorContentTests
         Forget(anchors);
         await File.WriteAllTextAsync(host.AnchorFile, content);
 
-        await Record.ExceptionAsync(() => browser.PostAsync("/account/groups/sleep/rotate"));
+        await Record.ExceptionAsync(() => AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep));
 
         Assert.DoesNotContain(await CredentialFlows.WrapsAsync(host, userId, id), w => w.GroupEpoch > 1);
         Assert.True(anchors.IsLost);

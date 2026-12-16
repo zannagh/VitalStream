@@ -6,13 +6,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
+using VitalStream.Web.Tests.Api;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
+using static VitalStream.Web.Tests.Devices.PhoneKeyFlows;
 using static VitalStream.Web.Tests.Devices.UploadTests;
 
 namespace VitalStream.Web.Tests.Context;
@@ -27,19 +27,23 @@ public sealed class ContextDataTests
     [InlineData("VitalStreamContextVisit")]
     [InlineData("VitalStreamContextTrack")]
     [InlineData("VitalStreamContextWorkout")]
-    public async Task ANewAccount_RefusesContextUploads_UntilTheOwnerTurnsThemOn_AndAgainAfterTurningThemOff(string type)
+    public async Task ANewAccount_RefusesContextUploads_UntilThePhoneTurnsThemOn_AndAgainAfterTurningThemOff(string type)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
+        var account = await ApiReadFlows.AccountAsync(host);
+        var (userId, _, phone) = account;
+        var (early, earlyKey) = SyntheticBatch.SealTo(
+            userId, (int)account.Moved.Change2.Manifest.KeyEpoch, "location", 1, PublicOf(NewX25519Private()), [Guid.NewGuid()], type);
+        using var ownedEarly = earlyKey;
+
+        Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, early)).StatusCode);
+        await account.SetContextAsync(host, on: true);
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: type);
         using var owned = dataKey;
-
-        Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, batch)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
-        Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/disable")).StatusCode);
         var (second, secondKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: type);
         using var alsoOwned = secondKey;
+        Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
+        await account.SetContextAsync(host, on: false);
 
         Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, second)).StatusCode);
         await using var context = host.Contexts.For(userId);
@@ -50,8 +54,7 @@ public sealed class ContextDataTests
     public async Task ARecordSentAgainUnderAnotherLocationType_IsListedAsRejected_AndTheRestOfTheBatchIsStored()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
+        var (userId, phone) = await ContextOnAsync(host);
         var known = Guid.NewGuid();
         var (first, firstKey) = await SyntheticBatch.SealAsync(host, userId, [known], group: "location", type: LocationType);
         using var owned = firstKey;
@@ -70,26 +73,10 @@ public sealed class ContextDataTests
     }
 
     [PostgresFact]
-    public async Task TheSwitchIsOffByDefault_AndHealthGroupsAreNeverAffectedByIt()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
-        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
-        using var owned = dataKey;
-
-        var state = await host.Factory.Services.CreateScope().ServiceProvider.GetRequiredService<ContextData>()
-            .StateAsync(userId, CancellationToken.None);
-
-        Assert.False(state.Enabled);
-        Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
-    }
-
-    [PostgresFact]
     public async Task Deleting_MarksEveryContextSampleDeletedPastTheUndoWindow_AndLeavesHealthSamples()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
-        await browser.PostAsync("/account/context/enable");
+        var (userId, phone) = await ContextOnAsync(host);
         var (health, healthKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
         var (place, placeKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid(), Guid.NewGuid()], group: "location", type: LocationType);
         var (event1, eventKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "device", type: "VitalStreamContextWifi");
@@ -98,12 +85,13 @@ public sealed class ContextDataTests
         using var k3 = eventKey;
         foreach (var batch in new[] { health, place, event1 })
         {
-            await UploadAsync(phone, batch);
+            Assert.Equal(batch.Samples.Count, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
         }
 
-        var answer = await browser.PostForJsonAsync("/account/context/delete");
+        using var scope = host.Factory.Services.CreateScope();
+        var deleted = await scope.ServiceProvider.GetRequiredService<ContextData>().DeleteStoredAsync(userId, CancellationToken.None);
 
-        Assert.Equal(3, answer.GetProperty("deleted").GetInt32());
+        Assert.Equal(3, deleted);
         await using var context = host.Contexts.For(userId);
         var rows = await context.Samples.AsNoTracking().ToListAsync();
         Assert.Equal(3, rows.Count(s => s.DeletedAt is not null));
@@ -111,129 +99,11 @@ public sealed class ContextDataTests
         Assert.Single(rows, s => s.DeletedAt is null);
     }
 
-    [PostgresFact]
-    public async Task TheSignedManifestIsTheSwitch_ListedOnlyWhileOn_AndADatabaseWriterCannotTurnItOn()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
-        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: LocationType);
-        using var owned = dataKey;
-        async Task<string[]> ListedAsync()
-        {
-            await using var read = host.Contexts.For(userId);
-            return [.. ManifestRows.Stored(await read.Users.AsNoTracking().SingleAsync())!.Groups.Select(g => g.Group)];
-        }
-
-        Assert.DoesNotContain("location", await ListedAsync());
-        await using (var writer = host.Contexts.For(userId))
-        {
-            // A database writer sets the flag without the owner: the signed manifest still lacks the group, so the switch
-            // reads as off and nothing is stored.
-            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
-        }
-
-        Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, batch)).StatusCode);
-        await using (var writer = host.Contexts.For(userId))
-        {
-            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, false));
-        }
-
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
-        Assert.Contains("location", await ListedAsync());
-        Assert.Contains("device", await ListedAsync());
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/disable")).StatusCode);
-        Assert.DoesNotContain("location", await ListedAsync());
-    }
-
-    [PostgresFact]
-    public async Task ADatabaseFlag_IsNeverSignedInByLaterKeyChanges()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await PairedAsync(host);
-        await using (var writer = host.Contexts.For(userId))
-        {
-            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
-        }
-
-        // The owner's next single-group rotation publishes a manifest: it still lacks the context groups.
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
-
-        await using var read = host.Contexts.For(userId);
-        var user = await read.Users.AsNoTracking().SingleAsync();
-        var groups = ManifestRows.Stored(user)!.Groups.Select(g => g.Group).ToList();
-        Assert.DoesNotContain("location", groups);
-        Assert.DoesNotContain("device", groups);
-        var keys = await read.GroupKeys.AsNoTracking().ToListAsync();
-
-        // The same holds for any other path through the builder (the queue-key refresh uses it).
-        var built = ManifestRows.Build(user, user.ManifestCounter + 1, new byte[32], keys, ManifestRows.Stored(user));
-        Assert.DoesNotContain(built.Groups, g => g.Group is "location" or "device");
-    }
-
-    [PostgresFact]
-    public async Task ATamperedStoredManifest_StopsTheNextRotation()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await PairedAsync(host);
-        async Task<byte[]> StoredAsync()
-        {
-            await using var read = host.Contexts.For(userId);
-            return (await read.Users.AsNoTracking().SingleAsync()).Manifest!;
-        }
-
-        async Task PlantAsync(byte[] manifest)
-        {
-            await using var writer = host.Contexts.For(userId);
-            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, manifest));
-        }
-
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
-        var whileOn = await StoredAsync();
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/disable")).StatusCode);
-        var whileOff = await StoredAsync();
-        var forged = whileOff.ToArray();
-        forged[^1] ^= 1;
-
-        // An older genuine manifest that lists location, then one with a broken signature.
-        foreach (var planted in new[] { whileOn, forged })
-        {
-            await PlantAsync(planted);
-
-            Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
-            Assert.Equal(planted, await StoredAsync());
-        }
-
-        await PlantAsync(whileOff);
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
-    }
-
     [Fact]
     public void ADeletionsTombstoneOutlivesThePhonesSendWindow()
     {
         // FileContextEventLog.retention on the phone is 21 days.
         Assert.True(DeletedSamplePurge.TombstoneLifetime - DeviceDeletes.UndoWindow > TimeSpan.FromDays(21));
-    }
-
-    [PostgresFact]
-    public async Task AnAccountWithoutTheContextKeys_GetsThemWhenTheOwnerTurnsItOn()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await PairedWithPassphraseAsync(host);
-        await using (var old = host.Contexts.For(userId))
-        {
-            // As an account made before context data: no keys for the two groups.
-            await old.GroupKeys.Where(g => g.Group == Core.Entities.TypeGroup.Location || g.Group == Core.Entities.TypeGroup.Device).ExecuteDeleteAsync();
-        }
-
-        // Unlocked afresh: such an account's session never held keys for the two groups.
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/context/enable")).StatusCode);
-
-        await using var read = host.Contexts.For(userId);
-        var groups = ManifestRows.Stored(await read.Users.AsNoTracking().SingleAsync())!.Groups.Select(g => g.Group).ToList();
-        Assert.Contains("location", groups);
-        Assert.Contains("device", groups);
-        Assert.Equal(2, await read.GroupKeys.CountAsync(g => g.Group == Core.Entities.TypeGroup.Location || g.Group == Core.Entities.TypeGroup.Device));
     }
 
     [PostgresFact]
@@ -262,5 +132,14 @@ public sealed class ContextDataTests
     {
         Assert.True(WriteTiers.IsBlocked(type));
         Assert.False(WriteTiers.IsStandard(type));
+    }
+
+    // An account made by phone setup whose phone then turns context data on: its next manifest lists the location and
+    // device groups beside the health groups, at the same key epoch.
+    private static async Task<(Guid UserId, SyntheticPhone Phone)> ContextOnAsync(IdentityHost host)
+    {
+        var account = await ApiReadFlows.AccountAsync(host);
+        await account.SetContextAsync(host, on: true);
+        return (account.UserId, account.Phone);
     }
 }

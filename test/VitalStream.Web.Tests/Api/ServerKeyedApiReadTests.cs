@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
@@ -30,7 +31,7 @@ public sealed class ServerKeyedApiReadTests
         var (_, credential) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["activity"]));
         using var consumer = new SyntheticConsumer(host, credential);
         var before = await UploadAsync(host, userId, phone, 1, marker: "before");
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Activity));
         var after = await UploadAsync(host, userId, phone, 1, marker: "after");
 
         var page = await OkAsync(consumer, SamplesPath());

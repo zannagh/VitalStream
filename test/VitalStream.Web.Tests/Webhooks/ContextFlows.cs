@@ -1,34 +1,40 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using VitalStream.Authentication.Context;
+using VitalStream.Core.Entities;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
-/// <summary>Steps of the context data tests: the owner's switch, and reading what a message carried.</summary>
+/// <summary>
+/// Steps of the context data tests on an account made by phone setup: the phone's switch (its manifest lists the context
+/// groups or not), a database put back to an older phone head, and reading what a message carried.
+/// </summary>
 internal static class ContextFlows
 {
     public const string LocationType = "VitalStreamContextLocation";
 
     public const string WifiType = "VitalStreamContextWifi";
 
-    /// <summary>A stage whose account has context data on, so location and device records can be stored and hooks made for them.</summary>
+    /// <summary>A stage whose phone has turned context data on, so location and device records can be stored and hooks made for them.</summary>
     public static async Task<WebhookStage> ContextStageAsync()
     {
-        var stage = await WebhookStage.ServerKeyedAsync();
-        await SwitchAsync(stage.Browser, on: true);
+        var stage = await WebhookStage.StartAsync();
+        await stage.SetContextAsync(on: true);
         return stage;
     }
 
-    public static Task SwitchAsync(WebhookStage stage, bool on) => SwitchAsync(stage.Browser, on);
+    public static Task SwitchAsync(WebhookStage stage, bool on) => stage.SetContextAsync(on);
 
-    public static async Task SwitchAsync(Browser browser, bool on)
+    /// <summary>Deletes every stored location point and device event of the account.</summary>
+    public static async Task DeleteStoredAsync(WebhookStage stage)
     {
-        using var response = await browser.PostAsync(on ? "/account/context/enable" : "/account/context/disable");
-        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var scope = stage.Host.Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ContextData>().DeleteStoredAsync(stage.UserId, CancellationToken.None);
     }
 
     public static List<Guid> Uuids(WebhookStage stage, int index) =>
@@ -46,17 +52,27 @@ internal static class ContextFlows
         return await context.Samples.Where(s => s.Uuid == uuid).Select(s => s.ChangeSeq).SingleAsync();
     }
 
-    public static async Task<byte[]> ManifestAsync(WebhookStage stage)
+    /// <summary>The account's phone head as stored now: its pin and every phone manifest row.</summary>
+    public static async Task<(byte[] Pin, List<PhoneManifestRow> Rows)> HeadAsync(WebhookStage stage)
     {
         await using var context = stage.Host.Contexts.For(stage.UserId);
-        return (await context.Users.Select(u => u.Manifest).SingleAsync())!;
+        var pin = (await context.Users.Select(u => u.PhonePin).SingleAsync())!;
+        return (pin, await context.PhoneManifests.AsNoTracking().OrderBy(r => r.Counter).ToListAsync());
     }
 
-    /// <summary>Puts a stored manifest, as a database writer or a restore would.</summary>
-    public static async Task SetManifestAsync(WebhookStage stage, byte[] manifest)
+    /// <summary>
+    /// Puts a head read before back, as a database writer or a restore would: the anchor outside Postgres vouches only for
+    /// the newest head it saw, so an older one is vouched for by nobody until the newest is put back too.
+    /// </summary>
+    public static async Task SetHeadAsync(WebhookStage stage, (byte[] Pin, List<PhoneManifestRow> Rows) head)
     {
         await using var context = stage.Host.Contexts.For(stage.UserId);
-        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, manifest));
+        var counters = head.Rows.Select(r => r.Counter).ToList();
+        await context.PhoneManifests.Where(r => !counters.Contains(r.Counter)).ExecuteDeleteAsync();
+        var kept = await context.PhoneManifests.Select(r => r.Counter).ToListAsync();
+        context.PhoneManifests.AddRange(head.Rows.Where(r => !kept.Contains(r.Counter)).Select(Copy));
+        await context.SaveChangesAsync();
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.PhonePin, head.Pin));
     }
 
     /// <summary>Runs SQL as the database's superuser, as a database writer (or a test's trigger) would.</summary>
@@ -67,4 +83,7 @@ internal static class ContextFlows
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync();
     }
+
+    private static PhoneManifestRow Copy(PhoneManifestRow row) =>
+        new() { UserId = row.UserId, Counter = row.Counter, Signed = row.Signed, Hash = row.Hash, ReceivedAt = row.ReceivedAt };
 }

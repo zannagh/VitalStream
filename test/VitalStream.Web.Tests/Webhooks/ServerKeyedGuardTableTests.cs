@@ -5,6 +5,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
@@ -153,7 +154,7 @@ public sealed class ServerKeyedGuardTableTests
             return "put back after a success, it delivers";
         }
 
-        await stage.Browser.PostAsync("/account/groups/activity/rotate");
+        await AccountSetupFlows.RotateGroupAsync(stage.Host, stage.UserId, stage.Browser, TypeGroup.Activity);
         if ((await WrapsAsync(stage, subject)).Except(before).Any())
         {
             return "put back after a success, it got the next group key";
@@ -183,7 +184,7 @@ public sealed class ServerKeyedGuardTableTests
                 case "revoke-key" or "revoke-key-leaked":
                     return (await CredentialFlows.RevokeAsync(stage.Browser, subject.Key.Credential.Id, operation == "revoke-key" ? "routine" : "leaked")).StatusCode;
                 case "key-change":
-                    return await PostAsync(stage, "/account/groups/activity/rotate", new { });
+                    return await AccountSetupFlows.RotateGroupAsync(stage.Host, stage.UserId, stage.Browser, TypeGroup.Activity) ? HttpStatusCode.NoContent : HttpStatusCode.Conflict;
                 case "deliver":
                     return HttpStatusCode.OK;
                 case "agent-roll":
