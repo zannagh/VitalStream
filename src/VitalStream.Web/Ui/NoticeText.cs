@@ -70,6 +70,9 @@ public static class NoticeText
         [NoticeKind.DeletionRequestedByApple] = "Apple reported that the linked Apple account was deleted, so deleting this account was requested. Cancel it if you want to keep the account.",
         [NoticeKind.AppleRelinkNeeded] = "The deletion was cancelled after Sign in with Apple had already been revoked. Sign in with Apple cannot be set up again; sign in with a passkey.",
         [NoticeKind.AppleConsentRevoked] = "Sign in with Apple was stopped for this app. The Apple link was removed and all sessions were signed out.",
+        [NoticeKind.PhoneUnpairRequested] = "Unpairing your phone that holds the keys was asked on the web. It takes effect in 24 hours unless that phone refuses it. If that was not you, someone has your passkey: refuse it on the phone (Notices, Keep this iPhone paired) and remove the passkey.",
+        [NoticeKind.PhoneUnpairRefused] = "Your phone that holds the keys refused to be unpaired. It stays paired.",
+        [NoticeKind.PhoneUnpairDone] = "Your phone that holds the keys was unpaired, 24 hours after it was asked on the web. To read your data again, recover your keys on a new iPhone with your recovery kit.",
         [NoticeKind.ContextDataDeleted] = "The stored location points and device events were deleted on the web. If that was not you, someone signed in with your passkey: remove the ones you do not know.",
     };
 

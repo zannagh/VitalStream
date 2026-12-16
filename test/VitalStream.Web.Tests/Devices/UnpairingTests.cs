@@ -14,7 +14,8 @@ namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
 /// Unpairing a phone of an account whose phone holds the keys: from the web with a fresh passkey sign-in (a lost or stolen
-/// phone), or by the phone itself; never the last phone that can cancel a pending reset.
+/// phone; the phone that holds the keys is held instead, see <see cref="KeyPhoneUnpairTests"/>), or by the phone itself;
+/// never the last phone that can cancel a pending reset.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class UnpairingTests
@@ -23,7 +24,8 @@ public sealed class UnpairingTests
     public async Task WebUnpairing_NeedsAFreshPasskeySignIn_StopsTheCredential_AndRaisesANotice()
     {
         await using var host = IdentityHost.Start();
-        var (userId, stale, phone) = await PhoneSetupFlows.PairedAsync(host);
+        var (userId, stale, _) = await PhoneSetupFlows.PairedAsync(host);
+        using var phone = await SyntheticPhone.SeededAsync(host, userId);
         var (strangerId, _, strangerPhone) = await PhoneSetupFlows.PairedAsync(host);
         var path = "/account/devices/" + phone.DeviceId;
         host.Clock.Advance(RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1));
@@ -59,8 +61,8 @@ public sealed class UnpairingTests
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
 
         var both = await Task.WhenAll(
-            browser.DeleteAsync("/account/devices/" + first.DeviceId),
-            second.SendAsync(HttpMethod.Delete, "/sync/v1/device"));
+            first.SendAsync(HttpMethod.Delete, "/sync/v1/device"),
+            browser.DeleteAsync("/account/devices/" + second.DeviceId));
 
         Assert.Single(both, r => r.StatusCode == HttpStatusCode.NoContent);
         Assert.Single(both, r => r.StatusCode == HttpStatusCode.Conflict);

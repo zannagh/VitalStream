@@ -79,7 +79,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
 
     /// <summary>
     /// Whether the account's stored identity key and key epoch are those of its stored manifest, and the anchor vouches
-    /// for that manifest. Keys are opened, and pairing codes handed out, only then: an identity key, group keys or wraps
+    /// for that manifest. Server-held keys are opened only then: an identity key, group keys or wraps
     /// someone planted in the database do not match the anchored manifest.
     /// </summary>
     public bool VouchesFor(User user)
@@ -197,6 +197,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         RecoveryBlockedUntil = entry?.RecoveryBlockedUntil,
         RecoveryWebCancelUsed = entry?.RecoveryWebCancelUsed ?? false,
         KitRenewal = entry?.KitRenewal,
+        PhoneUnpair = entry?.PhoneUnpair,
         MovedAtCounter = entry?.MovedAtCounter,
         MovedAt = entry?.MovedAt,
         DeleteRequestedAt = entry?.DeleteRequestedAt,

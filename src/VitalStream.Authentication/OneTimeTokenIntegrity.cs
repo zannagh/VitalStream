@@ -10,7 +10,7 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Authentication;
 
 /// <summary>
-/// Tags and checks every column a setup token, invite or pairing code lookup trusts, <c>canon("VS1", "token-row",
+/// Tags and checks every column a setup token, invite, or phone setup or recovery code lookup trusts, <c>canon("VS1", "token-row",
 /// id_hash, purpose, user_id, expires_at_ms)</c>, under the pepper-derived row key. A valid code of one's own moved to
 /// another account, turned into another purpose, or given a later expiry fails it. Whether it was used is not covered:
 /// putting back a used row with its earlier tag would pass anyway, and reusing a code needs its secret, which only its

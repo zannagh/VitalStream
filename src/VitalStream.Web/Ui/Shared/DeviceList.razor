@@ -19,12 +19,16 @@ else
                     {
                         <span>Unpaired <Moment At="unpaired" />.</span>
                     }
+                    else if (Held is { } waiting && waiting.DeviceId == device.Id)
+                    {
+                        <span>Holds your keys. It will be unpaired after <Moment At="waiting.DueAt" /> unless it refuses.</span>
+                    }
                     else
                     {
                         <span>Access ends <Moment At="device.ExpiresAt" /> unless the phone renews it.</span>
                     }
                 </p>
-                @if (device.UnpairedAt is null)
+                @if (device.UnpairedAt is null && Held?.DeviceId != device.Id)
                 {
                     <button type="submit" name="Device" value="@device.Id">Unpair this phone</button>
                 }
@@ -37,9 +41,14 @@ else
     [Parameter, EditorRequired]
     public IReadOnlyList<DeviceView> Devices { get; set; } = [];
 
+    /// <summary>The phone whose unpairing is held, and when it takes effect; null when none waits.</summary>
+    [Parameter]
+    public (Guid DeviceId, DateTimeOffset DueAt)? Held { get; set; }
+
     private string State(DeviceView device) => device switch
     {
         { UnpairedAt: not null } => "Unpaired",
+        _ when Held?.DeviceId == device.Id => "Unpairing held",
         _ when device.ExpiresAt <= Time.GetUtcNow() => "Expired",
         { NeedsConfirmation: true } => "Stopped by a reset",
         _ => "Paired",

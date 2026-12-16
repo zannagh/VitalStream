@@ -178,9 +178,13 @@ public sealed class PhoneSuccessors(
 
         // Only now, with the owner's proof checked: the earlier recovery seals go.
         var now = time.GetUtcNow();
+        if (!await OnlyPhone.MakeAsync(context, grants, userId, deviceId, now, cancellationToken))
+        {
+            return false;
+        }
+
         await context.PhoneKeySeals.Where(s => s.IsRecovery && s.KeyEpoch < pin.KeyEpoch).ExecuteDeleteAsync(cancellationToken);
         context.PhoneKeySeals.AddRange(rows);
-        await OnlyPhone.MakeAsync(context, grants, userId, deviceId, now, cancellationToken);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.PhoneReplaced, now, deviceId: deviceId));
         return true;
     }

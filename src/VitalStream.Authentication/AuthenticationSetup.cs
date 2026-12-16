@@ -76,6 +76,7 @@ public static class AuthenticationSetup
         services.AddSingleton<DeviceGrantSweep>();
         services.AddHostedService(provider => provider.GetRequiredService<DeviceGrantSweep>());
         services.AddScoped<DeviceUnpairing>();
+        services.AddScoped<KeyPhoneUnpairs>();
         services.AddScoped<DeviceAuthenticator>();
         services.AddScoped<BatchUploads>();
         services.AddScoped<PhoneHistory>();

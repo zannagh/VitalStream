@@ -19,8 +19,9 @@ namespace VitalStream.Authentication.PhoneRecovery;
 /// Carries out a recovery whose 24 hours are over, as the anchor counts them (<see cref="PhoneRecoveries"/>). The intake
 /// takes the change 4 under the account's lock; in its transaction the request is read again and must still be the one
 /// the anchor recorded (whole request and device), its proof must still match the current verifier (a code the phone
-/// rotated kills it), and only then are the new seals stored, the recovery device made the phone and every other phone
-/// unpaired. A cancel committed first wins: the request is gone, so nothing is taken. What no longer fits is dropped with
+/// rotated kills it), the recovery device must still be paired (one unpaired meanwhile recovers nothing, and no other
+/// phone is unpaired for it), and only then are the new seals stored, the recovery device made the phone and every other
+/// phone unpaired. A cancel committed first wins: the request is gone, so nothing is taken. What no longer fits is dropped with
 /// a notice; the anchor forgets the recovery either way.
 /// </summary>
 public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAnchors anchors, DeviceGrants grants, PhoneManifestIntake intake, TimeProvider time)
@@ -76,8 +77,13 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
             return false;
         }
 
+        // A recovery device unpaired meanwhile (its secret reused, say) recovers nothing: every other phone stays paired.
+        if (!await OnlyPhone.MakeAsync(context, grants, userId, due.DeviceId, now, cancellationToken))
+        {
+            return false;
+        }
+
         context.PhoneKeySeals.AddRange(rows);
-        await OnlyPhone.MakeAsync(context, grants, userId, due.DeviceId, now, cancellationToken);
 
         await context.PhoneRecoveries.ExecuteDeleteAsync(cancellationToken);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.RecoveryDone, now, deviceId: due.DeviceId));

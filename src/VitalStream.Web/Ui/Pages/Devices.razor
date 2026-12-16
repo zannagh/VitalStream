@@ -3,7 +3,7 @@
 @using VitalStream.Web.Devices
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
-@inject DeviceUnpairing Unpairing
+@inject KeyPhoneUnpairs Unpairs
 @inject VitalStream.Authentication.Uploads.OwnerDeletes Deletes
 @inject PageActions Actions
 @inject NavigationManager Navigation
@@ -16,9 +16,15 @@
 <Alert Text="@DoneText" Success="true" />
 
 <p>Unpair a phone you lost or that was stolen: it stops syncing at once. Unpairing needs a passkey sign-in at most 10 minutes old.</p>
+<p>
+    The phone that holds your keys is unpaired only 24 hours after you ask, and until then that phone can refuse it (behind
+    Face ID). You and the phone get a notice when it is asked, refused or done. While a recovery waits, it cannot be asked:
+    cancel the recovery under Freeze the phone keys on the Security page instead. A device that a recovery waits from is not
+    unpaired here either; cancelling the recovery or removing the recovery device there is the way.
+</p>
 <form method="post" @formname="unpair" @onsubmit="UnpairAsync">
     <AntiforgeryToken />
-    <DeviceList Devices="devices" />
+    <DeviceList Devices="devices" Held="held" />
 </form>
 
 @if (pending.Count > 0)
@@ -43,6 +49,7 @@
 
 @code {
     private IReadOnlyList<DeviceView> devices = [];
+    private (Guid DeviceId, DateTimeOffset DueAt)? held;
     private List<(DeviceView Device, int Count)> pending = [];
     private string? error;
     private bool stepUpNeeded;
@@ -62,6 +69,7 @@
     private string? DoneText => Done switch
     {
         "unpaired" => "The phone was unpaired.",
+        "held" => "This phone holds your keys: it will be unpaired in 24 hours unless it refuses.",
         "deleted" => "The waiting samples were deleted.",
         _ => null,
     };
@@ -77,6 +85,11 @@
 
         foreach (var device in devices)
         {
+            if (Unpairs.DueAt(userId, device.Id) is { } due && device.UnpairedAt is null)
+            {
+                held = (device.Id, due);
+            }
+
             if (await Deletes.PendingCountAsync(userId, device.Id, Http.RequestAborted) is > 0 and var count)
             {
                 pending.Add((device, count));
@@ -99,16 +112,21 @@
 
     private async Task UnpairAsync()
     {
-        var outcome = await Actions.StepUpAsync(Http, () => DeviceEndpoints.UnpairAsync(Device, Viewer, Unpairing, Http.RequestAborted));
+        var outcome = await Actions.StepUpAsync(Http, () => DeviceEndpoints.UnpairAsync(Device, Viewer, Unpairs, Http.RequestAborted));
         if (outcome.Succeeded)
         {
-            Navigation.NavigateTo("/devices?done=unpaired");
+            Navigation.NavigateTo(outcome.Status == StatusCodes.Status202Accepted ? "/devices?done=held" : "/devices?done=unpaired");
             return;
         }
 
-        Refuse(outcome, outcome.Status == StatusCodes.Status409Conflict
-            ? "This is the last phone while a reset or deletion is pending. It stays paired so that it can cancel it."
-            : CommonMessages.For(outcome.Status));
+        Refuse(outcome, outcome switch
+        {
+            { Value: UnpairView { Reason: UnpairView.RecoveryPending } } =>
+                "A recovery of your keys waits, so this phone stays paired. Cancel the recovery, or remove the recovery device, under Freeze the phone keys on the Security page.",
+            { Status: StatusCodes.Status409Conflict } =>
+                "This is the last phone while a reset or deletion is pending. It stays paired so that it can cancel it.",
+            _ => CommonMessages.For(outcome.Status),
+        });
     }
 
     private void Refuse(PageOutcome outcome, string message)

@@ -214,4 +214,13 @@ public enum NoticeKind
 
     /// <summary>The stored location points and device events were deleted on the web.</summary>
     ContextDataDeleted,
+
+    /// <summary>Unpairing the phone that holds the keys was asked on the web: it takes effect in 24 hours unless that phone refuses it.</summary>
+    PhoneUnpairRequested,
+
+    /// <summary>The phone that holds the keys refused its unpairing asked on the web; it stays paired.</summary>
+    PhoneUnpairRefused,
+
+    /// <summary>The phone that holds the keys was unpaired, 24 hours after it was asked on the web.</summary>
+    PhoneUnpairDone,
 }

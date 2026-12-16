@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Devices;
 
 namespace VitalStream.Web.Tests.Identity;
 
@@ -44,6 +45,23 @@ public sealed class TokenSpliceTests
         }
 
         Assert.False((await browser.GetAsync("/auth/me")).IsSuccessStatusCode);
+    }
+
+    [PostgresFact]
+    public async Task OwnSetupCodeMovedToAnotherAccount_EnrolsNoPhoneThere()
+    {
+        await using var host = IdentityHost.Start();
+        var (attackerId, browser) = await PhoneSetupFlows.SeededAsync(host);
+        var (victimId, _) = await PhoneSetupFlows.SeededAsync(host);
+        var code = await PhoneSetupFlows.CodeAsync(browser);
+        await MoveTokenAsync(host, attackerId, row => row.UserId = victimId);
+
+        using var phone = SyntheticPhone.Unenrolled(host);
+        using var enrolled = await phone.EnrolForSetupAsync(code);
+
+        Assert.Equal(HttpStatusCode.Forbidden, enrolled.StatusCode);
+        await using var check = host.Contexts.For(victimId);
+        Assert.Equal(0, await check.Devices.CountAsync());
     }
 
     [PostgresFact]

@@ -7,7 +7,7 @@ using VitalStream.Crypto.Encoding;
 namespace VitalStream.Crypto.Wraps;
 
 /// <summary>
-/// The stored form of a random token handed to a browser, a phone or the operator (session ids, pairing codes, invite
+/// The stored form of a random token handed to a browser, a phone or the operator (session ids, setup and recovery codes, invite
 /// codes, the setup token): <c>HMAC-SHA256(key = HKDF(ikm = pepper, salt = none, info = canon("VS1", "token-hash")),
 /// canon(purpose, token text))</c>, with purpose <c>session</c> or <c>code</c>, so a hash of one kind never matches the
 /// other. The pepper lives outside Postgres and its backups, so someone who can only write the database

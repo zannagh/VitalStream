@@ -28,6 +28,8 @@ namespace VitalStream.Authentication.PhoneRecovery;
 public sealed class PhoneRecoveries(
     BoundContextFactory contexts, ManifestAnchors anchors, DeviceGrants grants, TimeProvider time)
 {
+    public const string UnpairPendingReason = "unpair_pending";
+
     public static readonly TimeSpan Wait = TimeSpan.FromHours(24);
 
     public async Task<RecoveryResult> RequestAsync(Guid userId, Guid deviceId, RecoveryRequest? request, CancellationToken cancellationToken)
@@ -82,6 +84,10 @@ public sealed class PhoneRecoveries(
 
         // The phone's 7-day block does not hold while a new kit made without the code waits: the owner's kit stops it.
         reason ??= anchors.RecoveryBlockedUntil(userId, now) is not null && anchors.KitRenewalOf(userId) is null ? "blocked" : null;
+
+        // One waits at a time: while an unpairing of the phone is held, the phone may still refuse it, and a recovery would
+        // unpair that phone regardless.
+        reason ??= anchors.PhoneUnpairOf(userId) is not null ? UnpairPendingReason : null;
         reason ??= await ProvesCodeAsync(context, request, head.Pin.KeyEpoch, userId, cancellationToken) ? null : "code";
         reason ??= PhoneMoveSeals.Rows(userId, manifest!, request.Seals, request.Recovery) is null ? "seals" : null;
         if (reason is not null)

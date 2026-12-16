@@ -12,7 +12,7 @@ namespace VitalStream.Web.Tests.Ui;
 
 /// <summary>
 /// Unpairing through the Phones page of an account whose phone holds the keys, with the same passkey step-up as the JSON
-/// route; the page offers no pairing code.
+/// route: another phone at once, the phone that holds the keys held for 24 hours; the page offers no pairing code.
 /// </summary>
 public sealed class DevicesPageTests
 {
@@ -22,7 +22,8 @@ public sealed class DevicesPageTests
     public async Task Unpairing_NeedsAFreshPasskeySignIn()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
+        var (userId, _, keyPhone) = await PhoneSetupFlows.PairedAsync(host);
+        using var phone = await SyntheticPhone.SeededAsync(host, userId);
         using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
 
@@ -30,6 +31,8 @@ public sealed class DevicesPageTests
         var refused = await apple.SubmitAsync("/devices", "unpair", ("Device", phone.DeviceId.ToString()));
         Assert.Null(await UnpairedAtAsync(host, userId, phone.DeviceId));
         var unpaired = await browser.SubmitAsync("/devices", "unpair", ("Device", phone.DeviceId.ToString()));
+        var held = await browser.SubmitAsync("/devices", "unpair", ("Device", keyPhone.DeviceId.ToString()));
+        var after = await browser.OpenAsync("/devices");
 
         Assert.Contains("Unpair this phone", page.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("pairing code", page.Text, StringComparison.OrdinalIgnoreCase);
@@ -39,6 +42,12 @@ public sealed class DevicesPageTests
         Assert.Equal("devices?done=unpaired", unpaired.Location?.TrimStart('/'));
         Assert.NotNull(await UnpairedAtAsync(host, userId, phone.DeviceId));
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
+
+        Assert.Equal("devices?done=held", held.Location?.TrimStart('/'));
+        Assert.Null(await UnpairedAtAsync(host, userId, keyPhone.DeviceId));
+        Assert.Contains("Unpairing held", after.Text, StringComparison.Ordinal);
+        Assert.Contains("unless it refuses", after.Text, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, (await keyPhone.GetAsync("/sync/v1/notices")).StatusCode);
     }
 
     [PostgresFact]

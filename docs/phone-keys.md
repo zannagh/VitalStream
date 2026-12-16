@@ -624,8 +624,35 @@ manifest to sign on, and a recovery without them is refused.
 again only lengthens it. Meanwhile the manifest intake refuses any run whose newest pin has another identity key or
 another phone (`409 {"reason":"Frozen"}`), also from the phone itself; change 0 manifests still go through. It writes
 the notice `PhoneKeysFrozen`. **A freeze does not stop a recovery:** what stops one is below. Nor does it stop a
-stolen phone from syncing: the owner unpairs it on the Phones page (`DELETE /account/devices/{id}`, a passkey sign-in
-at most ten minutes old), which ends its credential at once.
+stolen phone from syncing: the owner unpairs it on the Phones page (below).
+
+**Unpairing from the web.** `DELETE /account/devices/{id}` (the Phones page) needs a passkey sign-in at most ten minutes
+old. Every check runs under the account's lock, which a recovery request takes too.
+
+- **Any phone but the one that holds the keys** is unpaired at once (204): its credential stops and the notice
+  `DeviceUnpaired` is written.
+- **The phone that holds the keys** (the one the vouched pin names; every phone while the server cannot vouch for the
+  account's phone keys) is **held**: 202 `{dueAt}`, 24 hours later, recorded in the anchor file with the device and the
+  time, so the database alone neither shortens the wait nor makes one up. A repeat answers the same `dueAt`. Meanwhile
+  the phone keeps syncing, and **it may refuse**: `DELETE /sync/v1/unpairing` from that phone ends it (404 from any
+  other device, or when none waits); the app asks for Face ID first ("Keep this iPhone paired" in
+  Notices), as for its other key actions. When the 24 hours are over the worker unpairs it, unless it was refused. The
+  notices `PhoneUnpairRequested`, `PhoneUnpairRefused` and `PhoneUnpairDone` tell the owner on the web and the phone; the
+  web's notice feed and the Phones page show `phoneUnpairDueAt`, and the phone's own feed shows it only to the phone
+  concerned. A stolen passkey alone therefore cannot cut the owner off from their keys: the phone sees the notice and
+  refuses. A thief who can unlock the phone can refuse too; then the owner recovers on a new iPhone, which unpairs the
+  old phone when it is carried out.
+- **One waits at a time.** While a recovery waits, the phone that holds the keys is not held (409
+  `{"reason":"recovery_pending"}`), and while a held unpairing waits, a recovery request is refused
+  (`unpair_pending`). The owner who wants both cancels the one that waits: the phone refuses its unpairing, or the
+  recovery is cancelled.
+- **A device a recovery waits from** is not unpaired from the web (409 `recovery_pending`): it stays paired, and the
+  recovery is cancelled instead, on the phone or under the web's one cancel ("Freeze the phone keys"). Otherwise an
+  unpairing on the web would get round that one-cancel limit. If such a device is unpaired another way (its secret
+  reused, say), the recovery is not carried out when due: a recovery whose device is no longer paired is dropped with
+  `RecoveryStale`, and no other phone is unpaired for it.
+
+The phone's own `DELETE /sync/v1/device` still unpairs it at once.
 
 **Who may change the keys.** Outside a recovery, a run that changes the identity key or the phone (change 3 or 4) is
 taken only from the pinned phone's own device (`409 {"reason":"NotThePhone"}` otherwise).
@@ -641,7 +668,8 @@ A database reader who has the verifier can make such a MAC, but not the change 4
 which only RK opens, and RK only the code.
 
 `POST /sync/v1/recovery` `{manifest, proof, seals, recovery}` is refused with 409 and a reason, storing nothing, unless the
-device is a recovery device (`not_recovery_device`), no recovery is blocked (`blocked`, below), the change 4 follows the
+device is a recovery device (`not_recovery_device`), no recovery is blocked (`blocked`, below), no held unpairing of
+the phone waits (`unpair_pending`, above), the change 4 follows the
 newest manifest the anchor vouches for (the shared verifier's reasons), is a change 4 (`change`) naming that device as
 the phone (`phone`), the proof matches the verifier stored for the current key epoch (`code`), and the seals fit
 (`seals`). One recovery waits at a time (`pending`); the same request again answers the same `dueAt`. Every start writes

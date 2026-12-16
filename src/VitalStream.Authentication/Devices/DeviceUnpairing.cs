@@ -17,11 +17,21 @@ namespace VitalStream.Authentication.Devices;
 /// locked for the check, and a reset request takes the same lock, so the check cannot race a request or a second unpair.
 /// The device's entry in <see cref="DeviceGrants"/> is held back first (<see cref="DeviceGrants.SuspendForUnpair"/>: no
 /// writes, and the phone may sign in only to cancel the reset) and removed when the unpairing proceeds; when it is refused
-/// because the device is the last canceller, it stays held back until the reset ends, which withdraws it.
+/// because the device is the last canceller, it stays held back until the reset ends, which withdraws it. A caller may
+/// pass a guard, run under the account lock before anything else: an outcome from it is the answer, and whatever it added
+/// to the context is committed; null lets the unpairing go ahead.
 /// </summary>
 public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, ManifestAnchors anchors, TimeProvider time)
 {
-    public async Task<UnpairOutcome> UnpairAsync(Guid userId, Guid deviceId, NoticeKind notice, CancellationToken cancellationToken)
+    public Task<UnpairOutcome> UnpairAsync(Guid userId, Guid deviceId, NoticeKind notice, CancellationToken cancellationToken) =>
+        UnpairAsync(userId, deviceId, notice, guard: null, cancellationToken);
+
+    public async Task<UnpairOutcome> UnpairAsync(
+        Guid userId,
+        Guid deviceId,
+        NoticeKind notice,
+        Func<VitalStreamDbContext, CancellationToken, Task<UnpairOutcome?>>? guard,
+        CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -39,6 +49,13 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
             if (pending.Count == 1 && anchors.HasDeleteRequest(userId))
             {
                 pending[0] = true;
+            }
+
+            if (pending.Count == 1 && guard is not null && await guard(context, cancellationToken) is { } guarded)
+            {
+                await context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return guarded;
             }
 
             var device = await context.Devices.AsNoTracking()

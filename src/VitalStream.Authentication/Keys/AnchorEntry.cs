@@ -115,6 +115,12 @@ public sealed class AnchorEntry
     public PhoneRecoveryAnchor? KitRenewal { get; set; }
 
     /// <summary>
+    /// Gets or sets the unpairing of the phone that holds the keys, asked on the web and held 24 hours, during which the
+    /// phone may refuse it; null when none waits.
+    /// </summary>
+    public HeldPhoneUnpair? PhoneUnpair { get; set; }
+
+    /// <summary>
     /// Gets or sets the counter of the last server manifest when the account moved to phone keys; null while it has not.
     /// Kept for good (only a reset clears it): no server-format manifest is anchored or vouched for again, and
     /// <c>GET /sync/v1/manifest</c> answers 410. The move's transaction also erased the old identity seed and every group's

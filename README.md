@@ -192,7 +192,7 @@ redirect starts at the root.
 | `/setup` | Account setup: consent and the setup QR for the app |
 | `/consent` | The consent and privacy text, to read again; agreeing to a newer version of it (see Account setup) |
 | `/data` | The account's sample types and, for a chosen type and days, the first 200 samples as a table and an [interactive chart](docs/data-chart.md), read and opened in this browser by the [browser reader](docs/web-reading.md); the server renders only the frame and opens nothing. Without JavaScript nothing is shown |
-| `/devices` | Paired phones, unpairing (a passkey sign-in at most 10 minutes old), and deletes over a phone's daily limit |
+| `/devices` | Paired phones, unpairing (a passkey sign-in at most 10 minutes old; the phone that holds the keys only after 24 hours, unless it refuses), and deletes over a phone's daily limit |
 | `/context` | Location and device events of one day, in the browser's time zone, as a list and the locations on a map, read and opened in this browser by the [browser reader](docs/web-reading.md); the server renders only the frame and sees no position. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Without JavaScript nothing is shown |
 | `/security` | Links to the security pages |
 | `/security/reset` | Asking for the delayed reset |
@@ -252,7 +252,7 @@ expiry. A valid session or code of one's own moved to another account, turned in
 setup token) or made younger fails it, and every lookup and redemption checks it. Whether a code was used is not
 covered: a used row put back with its earlier tag would pass anyway, and reusing a code needs its secret, which only its
 issuer has. **Upgrading to this version ends every session and voids every unused invite and
-pairing code** (sign in again and ask for new codes); the setup token of an unclaimed instance is issued anew at every
+phone code** (sign in again and ask for new codes); the setup token of an unclaimed instance is issued anew at every
 start anyway. Replacing the pepper has the same effect.
 
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
@@ -431,10 +431,10 @@ recovery code any more.
 **Reset.** With both the passphrase and the recovery code lost, the account can be reset. Asking needs **no passphrase**
 (that is the point), only a session whose passkey sign-in is at most 10 minutes old and the word typed out:
 `POST /account/reset` with `{"confirm":"erase"}` answers 202 with the due time, 72 hours later. Until then any session of
-the account with a passkey sign-in at most 10 minutes old (and, with pairing, any enrolled device) can cancel it with
+the account with a passkey sign-in at most 10 minutes old (and any paired phone) can cancel it with
 `DELETE /account/reset`; an older session or an Apple sign-in cannot. `GET /account/reset` and the notice
 feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
-(tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, pairing codes, key
+(tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, unused setup and recovery codes, key
 wraps, group keys, identity key and manifest, and its sessions are locked. The account, its passkeys, sessions, devices
 and notices stay; its devices no longer upload. Setup then makes new keys in
 the next key epoch; **whoever signs in first after the wipe sets it up**, so a passkey held by someone else would let them
@@ -536,7 +536,8 @@ key and its own clock. No new move from server keys to phone keys starts; `GET p
 that holds the keys the account's newest phone manifest. `GET phone-manifest`, `GET phone-manifest/chain` and `POST phone-manifest` answer only accounts whose phone holds the keys
 (none so far; every other account gets 404): the newest phone-signed manifest or a signed "no manifest" statement, the
 older ones on the anchored chain, and taking new phone-signed manifests (see docs/phone-keys.md). `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
-`DELETE device` unpairs the device itself.
+`DELETE device` unpairs the device itself, and `DELETE unpairing` lets the phone that holds the keys refuse its held
+unpairing.
 
 **Manifest anchor.** The server keeps, per account, the counter and hash of the newest manifest it signed, with its key
 and group epochs, in `VitalStream:Keys:AnchorFile`, outside Postgres. Each manifest is recorded there before its
@@ -629,11 +630,14 @@ an unpairing cleared there therefore gets nothing sealed to it. A missing file g
 this file existed, or after the data volume was lost, keep syncing but get no writes until they enrol again (a recovery QR)**
 (there is no backfill: the database alone cannot prove which key is genuine).
 
-**Unpairing.** `DELETE /account/devices/{id}` (the Phones page) needs a passkey sign-in at most 10 minutes old, also
-when the phone holds the keys, so the owner can unpair a lost or stolen phone; the device's credential stops at once and
-a notice is raised. Another account's device gets 404, and a repeat 204. Someone holding the owner's passkey can
-therefore also unpair the phone that holds the keys; the account then needs a recovery (the recovery code and its
-wait), as it does after a lost phone. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
+**Unpairing.** `DELETE /account/devices/{id}` (the Phones page) needs a passkey sign-in at most 10 minutes old, so the
+owner can unpair a lost or stolen phone; another phone's credential stops at once (204) and a notice is raised. Another
+account's device gets 404, and a repeat 204. **The phone that holds the keys is held:** the answer is 202 with
+`dueAt`, 24 hours later; until then that phone keeps working and may refuse it with `DELETE /sync/v1/unpairing` (the
+app asks for Face ID first), and the notices `PhoneUnpairRequested`, `PhoneUnpairRefused` and `PhoneUnpairDone` tell the
+owner what happened. A stolen passkey alone therefore cannot cut the owner off from their keys. A device a recovery waits
+from is not unpaired from the web (409 `recovery_pending`): cancelling the recovery is the way. Details in
+docs/phone-keys.md (unpairing from the web). While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
 neither from the web nor by itself nor by a replaced secret, so one device that can cancel it remains. A device whose
 credential expired does not count.
 
