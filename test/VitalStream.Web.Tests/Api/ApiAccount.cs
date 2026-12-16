@@ -26,7 +26,7 @@ internal sealed class ApiAccount
         counter = moved.Change2.Manifest.Counter;
     }
 
-    public MovedWithClients Moved { get; }
+    public MovedWithClients Moved { get; private set; }
 
     public Guid UserId => Moved.UserId;
 
@@ -48,5 +48,16 @@ internal sealed class ApiAccount
         head = await CredentialGrantFlows.ListAfterAsync(host, Moved, counter, head, [.. grants]);
         using var uploaded = await CredentialGrantFlows.PostAsync(Moved, CredentialGrantFlows.UploadWithKeys(Moved, credentialId, grant, groups));
         Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+    }
+
+    /// <summary>
+    /// The phone rotates its keys after the newest manifest it sent: every group one epoch up, with new group keys it keeps.
+    /// A grant is for one key epoch, so the rotation lists none and each reader waits for the phone to grant it again.
+    /// </summary>
+    public async Task RotateAsync(IdentityHost host)
+    {
+        Moved = await CredentialGrantFlows.RotatedAsync(host, Moved, counter + 1, head);
+        (head, counter) = (Moved.Change2.Signed, Moved.Change2.Manifest.Counter);
+        grants.Clear();
     }
 }

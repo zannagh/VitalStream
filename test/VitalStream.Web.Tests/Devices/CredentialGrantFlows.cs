@@ -55,12 +55,15 @@ internal static class CredentialGrantFlows
 
     /// <summary>
     /// The account after a routine rotation through the kit endpoint: every group one epoch up, so what was stored before
-    /// is older history. The returned change holds the new keys' seeds and the new recovery code.
+    /// is older history. The rotation follows the change 2 unless <paramref name="counter"/> and <paramref name="previous"/>
+    /// name a later manifest. The returned change holds the new keys' seeds, the new group keys and the new recovery code.
     /// </summary>
-    public static async Task<MovedWithClients> RotatedAsync(IdentityHost host, MovedWithClients moved)
+    public static async Task<MovedWithClients> RotatedAsync(IdentityHost host, MovedWithClients moved, long? counter = null, byte[]? previous = null)
     {
         var (identitySeed, uploadSeed) = (RandomNumberGenerator.GetBytes(32), RandomNumberGenerator.GetBytes(32));
-        var rotation = Rotation(host, moved, moved.Change2.Manifest.Counter + 1, moved.Change2.Signed, identitySeed: identitySeed, uploadSeed: uploadSeed);
+        var groupKeys = moved.Change2.Manifest.Groups.ToDictionary(g => g.Group, _ => NewX25519Private());
+        var rotation = Rotation(
+            host, moved, counter ?? moved.Change2.Manifest.Counter + 1, previous ?? moved.Change2.Signed, identitySeed: identitySeed, uploadSeed: uploadSeed, groupKeys: groupKeys);
         var (next, _, _, _) = PhoneManifestCodec.Parse(rotation);
         var seals = next.Groups.Select(g => Seal(g.Group, g.GroupEpoch, g.PublicKey)).Prepend(Seal("identity", 0, next.IdentityPublicKey)).ToList();
         var (recovery, code, recoveryId) = KnownRecovery(moved.UserId);
@@ -71,7 +74,7 @@ internal static class CredentialGrantFlows
             Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
         }
 
-        return moved with { Change2 = new MovedChange2(body, rotation, next, identitySeed, uploadSeed, code, recoveryId) };
+        return moved with { Change2 = new MovedChange2(body, rotation, next, identitySeed, uploadSeed, code, recoveryId, groupKeys) };
     }
 
     /// <summary>A batch of <paramref name="uuids"/> sealed to the group key the account's current manifest lists.</summary>
@@ -172,10 +175,17 @@ internal static class CredentialGrantFlows
 
     /// <summary>
     /// The change 3 that <see cref="RotateAsync"/> sends, as signed and co-signed bytes; with <paramref name="to"/>, the change
-    /// that moves the keys to that phone.
+    /// that moves the keys to that phone; with <paramref name="groupKeys"/> (raw private keys by group), the new group keys.
     /// </summary>
     public static byte[] Rotation(
-        IdentityHost host, MovedWithClients moved, long counter, byte[] previous, Guid? to = null, byte[]? identitySeed = null, byte[]? uploadSeed = null)
+        IdentityHost host,
+        MovedWithClients moved,
+        long counter,
+        byte[] previous,
+        Guid? to = null,
+        byte[]? identitySeed = null,
+        byte[]? uploadSeed = null,
+        IReadOnlyDictionary<string, byte[]>? groupKeys = null)
     {
         var manifest = moved.Change2.Manifest;
         using var oldIdentity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
@@ -190,7 +200,7 @@ internal static class CredentialGrantFlows
             KeyEpoch = manifest.KeyEpoch + 1, Counter = counter, SignedAtMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds(), SigningPhoneId = phoneId,
             PreviousHash = SHA256.HashData(previous), Change = KeyChange.Rotation, IdentityPublicKey = SigningKeys.PublicKeyBytes(newIdentity),
             PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = [], Phones = [phone],
-            Groups = [.. manifest.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, X25519()))],
+            Groups = [.. manifest.Groups.Select(g => new ManifestGroupKey(g.Group, g.GroupEpoch + 1, groupKeys is null ? X25519() : PublicOf(groupKeys[g.Group])))],
         };
         var (_, body, signature, _) = PhoneManifestCodec.Parse(PhoneManifestSigner.Sign(next, newIdentity, oldIdentity));
         using var upload = SigningKeys.FromSeed(moved.Change2.UploadSeed);
