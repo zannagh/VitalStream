@@ -16,7 +16,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 /// records or gets a group key it did not have.
 /// </summary>
 [Trait("Db", "Postgres")]
-public sealed class GuardTableTests
+public sealed class ServerKeyedGuardTableTests
 {
     private static readonly string[] Gives = ["roll", "roll-new-key", "resume", "redeliver", "ping", "agent-roll", "agent-resume", "agent-redeliver", "agent-ping", "agent-list", "agent-log"];
 
@@ -66,7 +66,7 @@ public sealed class GuardTableTests
 
     private static async Task<List<string>> RunAsync(GuardState state, string[] operations)
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         using var agent = new SyntheticConsumer(stage.Host, (await KeyAsync(stage.Browser, ["activity", "vitals"])).Key);
         var (leakable, leakableKey) = await KeyAsync(stage.Browser, ["activity"]);
         using var leakableAgent = new SyntheticConsumer(stage.Host, leakableKey);

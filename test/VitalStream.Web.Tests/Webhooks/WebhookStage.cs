@@ -13,12 +13,18 @@ using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
-/// <summary>A host whose deliveries are recorded and whose worker runs only when the test says so, with one account and a paired phone.</summary>
+/// <summary>
+/// A host whose deliveries are recorded and whose worker runs only when the test says so, with one account and its phone:
+/// made by phone setup, whose phone grants each hook it is told of, unless the stage is server-keyed.
+/// </summary>
 internal sealed class WebhookStage : IAsyncDisposable
 {
-    private WebhookStage(IdentityHost host, RecordingSender sender, Guid userId, Browser browser, SyntheticPhone phone)
+    // The account's phone and what it has listed; null on a server-keyed stage.
+    private readonly ApiAccount? account;
+
+    private WebhookStage(IdentityHost host, RecordingSender sender, Guid userId, Browser browser, SyntheticPhone phone, ApiAccount? account)
     {
-        (Host, Sender, UserId, Browser, Phone) = (host, sender, userId, browser, phone);
+        (Host, Sender, UserId, Browser, Phone, this.account) = (host, sender, userId, browser, phone, account);
     }
 
     public IdentityHost Host { get; }
@@ -31,15 +37,48 @@ internal sealed class WebhookStage : IAsyncDisposable
 
     public SyntheticPhone Phone { get; }
 
+    /// <summary>A stage whose account was made by phone setup: its phone holds the keys and grants each hook.</summary>
     public static async Task<WebhookStage> StartAsync()
     {
-        var sender = new RecordingSender();
-        var host = IdentityHost.Start(
-            services => services.Replace(ServiceDescriptor.Singleton<IWebhookSender>(sender)),
-            ("VitalStream:Webhooks:Deliver", "false"));
-        var (userId, browser, phone) = await CredentialRotationTests.PairedAsync(host);
-        return new WebhookStage(host, sender, userId, browser, phone);
+        var (host, sender) = Started();
+        var account = await ApiReadFlows.AccountAsync(host);
+        return new WebhookStage(host, sender, account.UserId, account.Browser, account.Phone, account);
     }
+
+    /// <summary>A stage whose account's server holds the keys, for what only such an account does.</summary>
+    public static async Task<WebhookStage> ServerKeyedAsync()
+    {
+        var (host, sender) = Started();
+        var (userId, browser, phone) = await CredentialRotationTests.PairedAsync(host);
+        return new WebhookStage(host, sender, userId, browser, phone, account: null);
+    }
+
+    /// <summary>
+    /// A hook of <paramref name="groups"/> (vitals unless named) made on the web; on a phone-keyed stage the phone then grants
+    /// its credential those groups, with wraps of the keys it holds for the hook's receiver key.
+    /// </summary>
+    public async Task<(Guid Id, string Secret)> CreatedAsync(params string[] groups)
+    {
+        var made = await WebhookFlows.CreatedAsync(Browser, groups);
+        await GrantAsync(WebhookFlows.CredentialId(made.Secret), groups.Length == 0 ? ["vitals"] : groups);
+        return made;
+    }
+
+    /// <summary>
+    /// On a phone-keyed stage, the phone grants <paramref name="credentialId"/> <paramref name="groups"/> for a year, so tests
+    /// that move the clock on weeks see the hook, not the grant, run out.
+    /// </summary>
+    public async Task GrantAsync(Guid credentialId, IReadOnlyList<string> groups)
+    {
+        if (account is not null)
+        {
+            await account.GrantAsync(Host, credentialId, groups, days: 365);
+        }
+    }
+
+    /// <summary>The phone rotates its keys: every group one epoch up, and every grant waits to be given again.</summary>
+    public Task RotateKeysAsync() =>
+        (account ?? throw new InvalidOperationException("A server-keyed stage has no phone keys to rotate.")).RotateAsync(Host);
 
     public Task<int> RunAsync() => Host.Factory.Services.GetRequiredService<WebhookWorker>().RunOnceAsync(CancellationToken.None);
 
@@ -66,4 +105,13 @@ internal sealed class WebhookStage : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => Host.DisposeAsync();
+
+    private static (IdentityHost Host, RecordingSender Sender) Started()
+    {
+        var sender = new RecordingSender();
+        var host = IdentityHost.Start(
+            services => services.Replace(ServiceDescriptor.Singleton<IWebhookSender>(sender)),
+            ("VitalStream:Webhooks:Deliver", "false"));
+        return (host, sender);
+    }
 }

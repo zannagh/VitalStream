@@ -14,7 +14,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>What a leaked management key cannot hold on to, and what it may not undo.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ManagementLimitsTests
+public sealed class ServerKeyedManagementLimitsTests
 {
     [PostgresFact]
     public async Task ARevokedManagementKey_PutBackWithAPlantedWrap_GetsNoNewKey()
@@ -34,7 +34,7 @@ public sealed class ManagementLimitsTests
     [PostgresFact]
     public async Task APublicKeyAManagementKeySet_StaysItsOwn_WhenTheOwnerRollsTheSecret()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (keyId, key) = await KeyAsync(stage.Browser, ["activity"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         foreach (var repeated in new[] { false, true })
@@ -59,7 +59,7 @@ public sealed class ManagementLimitsTests
     [PostgresFact]
     public async Task AKeyTheOwnerSets_EndsThat_AndTheOwnersOwnKeyNeverWasTheirs()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (keyId, key) = await KeyAsync(stage.Browser, ["activity"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var (replaced, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
@@ -78,7 +78,7 @@ public sealed class ManagementLimitsTests
     [PostgresFact]
     public async Task AWebhookHiddenDuringTheLeakedRevoke_GetsNothing_WhenItsRowsComeBack()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (keyId, key) = await KeyAsync(stage.Browser, ["activity"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var (hook, _) = await HookAsync(agent, "activity");
@@ -109,7 +109,7 @@ public sealed class ManagementLimitsTests
     [PostgresFact]
     public async Task AChangedCreatorInTheDatabase_HidesNothingFromTheLeakedRevoke()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (keyId, key) = await KeyAsync(stage.Browser, ["activity"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var (hook, _) = await HookAsync(agent, "activity");
@@ -129,7 +129,7 @@ public sealed class ManagementLimitsTests
     [PostgresFact]
     public async Task OnlyTheOwner_UndoesTheOwnersPause()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (_, key) = await KeyAsync(stage.Browser, ["activity"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var (id, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
@@ -151,7 +151,7 @@ public sealed class ManagementLimitsTests
     [PostgresFact]
     public async Task AKeyThatOnlyReadsLogs_HoldsNoGroupKeys_AlsoAfterAKeyChange_AndItsLeakChangesEveryGroup()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (hook, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
         var (id, key) = await KeyAsync(stage.Browser, ["activity"], manage: false);
         using var reader = new SyntheticConsumer(stage.Host, key);

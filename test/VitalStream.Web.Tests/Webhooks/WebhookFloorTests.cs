@@ -18,7 +18,7 @@ public sealed class WebhookFloorTests
     {
         await using var stage = await WebhookStage.StartAsync();
         await stage.UploadAsync(2);
-        await CreatedAsync(stage.Browser, "activity");
+        await stage.CreatedAsync("activity");
         var mine = await stage.UploadAsync(1);
 
         await ChangeAsync(stage, c => c.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(h => h.Cursor, 0)));
@@ -32,7 +32,7 @@ public sealed class WebhookFloorTests
     {
         await using var stage = await WebhookStage.StartAsync();
         await stage.UploadAsync(2);
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
 
         await ChangeAsync(stage, c => c.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(h => h.Cursor, 0).SetProperty(h => h.StartSeq, 0)));
         await stage.RunAsync();
@@ -46,7 +46,7 @@ public sealed class WebhookFloorTests
     {
         await using var stage = await WebhookStage.StartAsync();
         await stage.UploadAsync(2);
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         var mine = await stage.UploadAsync(1);
         await stage.RunAsync();
         stage.Sender.Messages.Clear();
@@ -63,7 +63,7 @@ public sealed class WebhookFloorTests
     public async Task AnOwnersPause_UndoneInTheDatabase_SendsNothing()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await stage.Browser.PostAsync($"/account/webhooks/{id}/pause", new { });
         await stage.UploadAsync(1);
 

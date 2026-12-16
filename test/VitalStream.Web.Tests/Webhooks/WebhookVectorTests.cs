@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
-using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
@@ -20,7 +19,7 @@ public sealed class WebhookVectorTests
     public async Task TheRecordedDelivery_HasTheShapeOfALiveOne()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (_, secret) = await CreatedAsync(stage.Browser, "activity", "vitals");
+        var (_, secret) = await stage.CreatedAsync("activity", "vitals");
         var gone = await stage.UploadAsync(1, marker: "synthetic deleted ");
         await stage.UploadAsync(2, marker: "synthetic payload ");
         await stage.UploadAsync(1, "vitals", Api.ApiReadFlows.HeartType, "synthetic payload of another group, longer than one padding bucket of 64 bytes ");

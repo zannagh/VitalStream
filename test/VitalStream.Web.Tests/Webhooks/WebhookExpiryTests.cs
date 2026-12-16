@@ -36,7 +36,7 @@ public sealed class WebhookExpiryTests
     public async Task NothingDeliveredFor90Days_RaisesOneNotice_AndASuccessStartsAgain()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
 
         // Paused, so the jumps of the clock send no resync, which would be a success.
         await stage.Browser.PostAsync($"/account/webhooks/{id}/pause", new { });

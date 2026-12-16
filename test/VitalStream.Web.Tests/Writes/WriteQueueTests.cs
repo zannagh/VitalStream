@@ -20,7 +20,7 @@ public sealed class WriteQueueTests
     public async Task StandardWrite_IsSealedToThePhone_SignedWithTheQueueKey_AndNeedsFirstUseConfirmation()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (credentialId, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var start = flows.NowUs - 60_000_000;
@@ -48,32 +48,10 @@ public sealed class WriteQueueTests
     }
 
     [PostgresFact]
-    public async Task AfterAnAppliedWrite_TheSameTypeIsAutomatic_ButRestrictedTypesAlwaysNeedConfirmation()
-    {
-        await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
-        var (_, consumer) = await flows.ConsumerAsync(["body", Glucose], consent: [Glucose]);
-        using var owned = consumer;
-        var start = flows.NowUs - 60_000_000;
-        var first = (await JsonAsync(await PostAsync(consumer, Request("a", BodyMass, start, 70, "kg")))).GetProperty("id").GetGuid();
-        var sugar = (await JsonAsync(await PostAsync(consumer, Request("g1", Glucose, start, 100, "mg/dL")))).GetProperty("id").GetGuid();
-        await SetStatusAsync(flows, first, WriteStatus.Applied);
-        await SetStatusAsync(flows, sugar, WriteStatus.Applied);
-
-        var second = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("b", BodyMass, start, 71, "kg")))).GetProperty("id").GetGuid());
-        var sugarAgain = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("g2", Glucose, start, 101, "mg/dL")))).GetProperty("id").GetGuid());
-
-        Assert.Equal(ConfirmationMode.Auto, second.Confirmation);
-        Assert.Equal(WriteTier.Restricted, sugarAgain.Tier);
-        Assert.Equal(ConfirmationMode.Every, sugarAgain.Confirmation);
-        Assert.True(Signing(host).Verify(sugarAgain));
-    }
-
-    [PostgresFact]
     public async Task SameIdempotencyKey_ReturnsTheSameWrite_OrConflictsForADifferentRequest()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var body = Request("same", BodyMass, flows.NowUs, 70, "kg");
@@ -91,44 +69,10 @@ public sealed class WriteQueueTests
     }
 
     [PostgresFact]
-    public async Task WithoutAnActivePhone_NothingIsQueued()
-    {
-        await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host, pairPhone: false);
-        var (_, consumer) = await flows.ConsumerAsync(["body"]);
-        using var owned = consumer;
-
-        using var response = await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg"));
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-    }
-
-    [PostgresFact]
-    public async Task WritesGoToTheNewestActivePhone_NeverToOneWaitingForReconfirmation()
-    {
-        await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
-        host.Clock.Now += TimeSpan.FromMinutes(1);
-        using var newer = await Devices.SyntheticPhone.PairAsync(host, flows.Browser);
-        var (_, consumer) = await flows.ConsumerAsync(["body"]);
-        using var owned = consumer;
-        var toNewer = (await JsonAsync(await PostAsync(consumer, Request("1", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
-        await using (var context = host.Contexts.For(flows.UserId))
-        {
-            await context.Devices.Where(d => d.Id == newer.DeviceId).ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true));
-        }
-
-        var toOlder = (await JsonAsync(await PostAsync(consumer, Request("2", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
-
-        Assert.Equal(newer.DeviceId, (await flows.RowAsync(toNewer)).DeviceId);
-        Assert.Equal(flows.Phone.DeviceId, (await flows.RowAsync(toOlder)).DeviceId);
-    }
-
-    [PostgresFact]
     public async Task PerMinuteLimit_AnswersTooManyRequests()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         for (var i = 0; i < Limits.IdentityLimiters.CredentialWritesPerMinute; i++)
@@ -146,7 +90,7 @@ public sealed class WriteQueueTests
     public async Task DailyBudget_IsCountedInTheDatabase()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         using (var seed = await PostAsync(consumer, Request("seed", BodyMass, flows.NowUs, 70, "kg")))
@@ -167,39 +111,6 @@ public sealed class WriteQueueTests
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
     }
 
-    [PostgresFact]
-    public async Task PendingWrites_AreCappedPerCredential_RestrictedOnesTighter()
-    {
-        await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
-        var (_, consumer) = await flows.ConsumerAsync(["body", Glucose], consent: [Glucose]);
-        var (_, other) = await flows.ConsumerAsync(["body"]);
-        using var owned = consumer;
-        using var second = other;
-        for (var i = 0; i < WritePolicy.MaxPendingRestricted; i++)
-        {
-            using var accepted = await PostAsync(consumer, Request("g" + i, Glucose, flows.NowUs, 100, "mg/dL"));
-            Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
-        }
-
-        using var sixth = await PostAsync(consumer, Request("g-over", Glucose, flows.NowUs, 100, "mg/dL"));
-        using var standard = await PostAsync(consumer, Request("s", BodyMass, flows.NowUs, 70, "kg"));
-        Assert.Equal(HttpStatusCode.TooManyRequests, sixth.StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted, standard.StatusCode);
-
-        await using (var context = host.Contexts.For(flows.UserId))
-        {
-            var template = await context.WriteQueue.AsNoTracking().FirstAsync(w => w.Type == BodyMass);
-            context.WriteQueue.AddRange(Enumerable.Range(0, WritePolicy.MaxPending - WritePolicy.MaxPendingRestricted - 1).Select(i => Copy(template, "p" + i)));
-            await context.SaveChangesAsync();
-        }
-
-        using var full = await PostAsync(consumer, Request("full", BodyMass, flows.NowUs, 70, "kg"));
-        using var others = await PostAsync(other, Request("o", BodyMass, flows.NowUs, 70, "kg"));
-        Assert.Equal(HttpStatusCode.TooManyRequests, full.StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted, others.StatusCode);
-    }
-
     internal static WriteSigning Signing(IdentityHost host) => host.Factory.Services.GetRequiredService<WriteSigning>();
 
     internal static async Task SetStatusAsync(WriteFlows flows, Guid id, WriteStatus status)
@@ -208,7 +119,7 @@ public sealed class WriteQueueTests
         await context.WriteQueue.Where(w => w.Id == id).ExecuteUpdateAsync(u => u.SetProperty(w => w.Status, status));
     }
 
-    private static QueuedWrite Copy(QueuedWrite w, string key) => new()
+    internal static QueuedWrite Copy(QueuedWrite w, string key) => new()
     {
         Id = Guid.NewGuid(), UserId = w.UserId, DeviceId = w.DeviceId, CredentialId = w.CredentialId, IdempotencyKey = key,
         Operation = w.Operation, Type = w.Type, Tier = w.Tier, Confirmation = w.Confirmation, Status = w.Status, HpkeEnc = w.HpkeEnc,

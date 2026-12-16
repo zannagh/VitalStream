@@ -13,7 +13,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>While the account has context data off, a hook passes over stored location and device records for good.</summary>
 [Trait("Db", "Postgres")]
-public sealed class WebhookContextOffTests
+public sealed class ServerKeyedWebhookContextOffTests
 {
     [PostgresFact]
     public async Task OffWhenTheRangeIsChosen_ContextRecordsAreSkipped_AndHealthRecordsStillGo()

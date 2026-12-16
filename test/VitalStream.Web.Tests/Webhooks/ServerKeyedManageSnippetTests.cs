@@ -14,7 +14,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>The agent example of the docs seals group keys that the server accepts and the receiver opens.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ManageSnippetTests
+public sealed class ServerKeyedManageSnippetTests
 {
     private const string Driver = """
         import json, sys
@@ -33,7 +33,7 @@ public sealed class ManageSnippetTests
             return;
         }
 
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (_, key) = await KeyAsync(stage.Browser, ["activity", "vitals"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var keys = (await SendAsync(agent, HttpMethod.Get, ApiPath + "/keys")).Body;

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 using VitalStream.Crypto.DataKeys;
 using VitalStream.Crypto.Payload;
 using VitalStream.Crypto.PhoneKeys;
@@ -75,7 +76,8 @@ internal static class SyntheticBatch
 
     /// <summary>
     /// The key a phone seals <paramref name="group"/> to: on an account whose phone holds the keys, the one its newest stored
-    /// manifest lists; otherwise the server's newest group key row.
+    /// manifest lists; on an account whose server holds them, the server's newest group key row. An account set to phone
+    /// keys without a stored phone manifest has nothing a phone could seal to, whatever server key rows it still holds.
     /// </summary>
     private static async Task<(int KeyEpoch, int GroupEpoch, byte[] PublicKey)> RecipientAsync(IdentityHost host, Guid userId, string group)
     {
@@ -88,9 +90,14 @@ internal static class SyntheticBatch
             return ((int)manifest.KeyEpoch, (int)listed.GroupEpoch, listed.PublicKey);
         }
 
-        var keyEpoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync();
+        var user = await context.Users.Select(u => new { u.KeyAuthority, u.KeyEpoch }).SingleAsync();
+        if (user.KeyAuthority == KeyAuthority.Phone)
+        {
+            throw new InvalidOperationException("This account's phone holds the keys but has no stored phone manifest to seal to.");
+        }
+
         var groupKey = await context.GroupKeys.Where(g => g.Group == TypeGroupNames.Parse(group))
             .OrderByDescending(g => g.GroupEpoch).FirstAsync();
-        return (keyEpoch, groupKey.GroupEpoch, groupKey.PublicKey);
+        return (user.KeyEpoch, groupKey.GroupEpoch, groupKey.PublicKey);
     }
 }

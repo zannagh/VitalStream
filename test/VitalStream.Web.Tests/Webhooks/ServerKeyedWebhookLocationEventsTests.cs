@@ -17,7 +17,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>Which location records a hook sends: by type, in order, forward only, with deletions and the context switch as before.</summary>
 [Trait("Db", "Postgres")]
-public sealed class WebhookLocationEventsTests
+public sealed class ServerKeyedWebhookLocationEventsTests
 {
     private const string VisitType = "VitalStreamContextVisit";
 
