@@ -2,97 +2,78 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
-using VitalStream.Web.Ui;
 
 namespace VitalStream.Web.Tests.Ui;
 
-/// <summary>Pairing and unpairing through the page, with the same step-up as the JSON routes.</summary>
+/// <summary>
+/// Unpairing through the Phones page of an account whose phone holds the keys, with the same passkey step-up as the JSON
+/// route; the page offers no pairing code.
+/// </summary>
 public sealed class DevicesPageTests
 {
-    private const string QrMarker = "<svg class=\"qr\"";
+    private const string StepUpText = "from the last 10 minutes";
 
     [PostgresFact]
-    public async Task PairingAndUnpairing_NeedAFreshPasskeySignIn()
+    public async Task Unpairing_NeedsAFreshPasskeySignIn()
     {
         await using var host = IdentityHost.Start();
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        await AccountSetupFlows.SetUpAsync(host, userId);
-        var deviceId = await SeedDeviceAsync(host, userId);
 
-        var pairRefused = await apple.SubmitAsync("/devices", "pair");
-        var unpairRefused = await apple.SubmitAsync("/devices", "unpair", ("Device", deviceId.ToString()));
-        Assert.Null(await UnpairedAtAsync(host, userId, deviceId));
-        var paired = await browser.SubmitAsync("/devices", "pair");
-        var unpaired = await browser.SubmitAsync("/devices", "unpair", ("Device", deviceId.ToString()));
+        var page = await browser.OpenAsync("/devices");
+        var refused = await apple.SubmitAsync("/devices", "unpair", ("Device", phone.DeviceId.ToString()));
+        Assert.Null(await UnpairedAtAsync(host, userId, phone.DeviceId));
+        var unpaired = await browser.SubmitAsync("/devices", "unpair", ("Device", phone.DeviceId.ToString()));
 
-        Assert.All([pairRefused, unpairRefused], page => Assert.Contains("from the last 10 minutes", page.Text, StringComparison.Ordinal));
-        Assert.DoesNotContain(QrMarker, pairRefused.Html, StringComparison.Ordinal);
-        Assert.Contains(QrMarker, paired.Html, StringComparison.Ordinal);
-        Assert.Contains("class=\"fingerprint-words\"", paired.Html, StringComparison.Ordinal);
-        MarkupAssert.NothingInline(paired.Html);
-        Assert.DoesNotContain(QrMarker, (await browser.OpenAsync("/devices")).Html, StringComparison.Ordinal);
+        Assert.Contains("Unpair this phone", page.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("pairing code", page.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<svg class=\"qr\"", page.Html, StringComparison.Ordinal);
+        MarkupAssert.NothingInline(page.Html);
+        Assert.Contains(StepUpText, refused.Text, StringComparison.Ordinal);
         Assert.Equal("devices?done=unpaired", unpaired.Location?.TrimStart('/'));
-        Assert.NotNull(await UnpairedAtAsync(host, userId, deviceId));
+        Assert.NotNull(await UnpairedAtAsync(host, userId, phone.DeviceId));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
     }
 
     [PostgresFact]
     public async Task TheStepUp_EndsAfterTenMinutes()
     {
         await using var host = IdentityHost.Start();
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
 
         host.Clock.Advance(TimeSpan.FromMinutes(11));
-        var late = await browser.SubmitAsync("/devices", "pair");
-        using var json = await browser.PostAsync("/account/devices/pairing");
+        var late = await browser.SubmitAsync("/devices", "unpair", ("Device", phone.DeviceId.ToString()));
+        using var json = await browser.DeleteAsync("/account/devices/" + phone.DeviceId);
 
-        Assert.DoesNotContain(QrMarker, late.Html, StringComparison.Ordinal);
-        Assert.Contains("from the last 10 minutes", late.Text, StringComparison.Ordinal);
+        Assert.Contains(StepUpText, late.Text, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.Forbidden, json.StatusCode);
+        Assert.Null(await UnpairedAtAsync(host, userId, phone.DeviceId));
     }
 
     [PostgresFact]
-    public async Task TheQrCode_HoldsTheSameJsonAsThePairingRoute()
+    public async Task AnotherOwnersPhone_AndAFormFromAnotherOrigin_UnpairNothing()
     {
         await using var host = IdentityHost.Start();
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
+        var (strangerId, _, _) = await PhoneSetupFlows.PairedAsync(host);
+        using var stranger = await IdentityFlows.SignedInAsync(host, strangerId);
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        var (passphrase, _) = await AccountSetupFlows.SetUpAsync(host, userId);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        using var response = await browser.PostAsync("/account/devices/pairing");
-        var route = await response.Content.ReadAsStringAsync();
 
-        var offer = JsonSerializer.Deserialize<VitalStream.Web.Devices.PairingOffer>(route, JsonSerializerOptions.Web)!;
+        var foreign = await stranger.SubmitAsync("/devices", "unpair", ("Device", phone.DeviceId.ToString()));
+        browser.Origin = "https://attacker.test";
+        var crossSite = await browser.SubmitAsync("/devices", "unpair", ("Device", phone.DeviceId.ToString()));
 
-        Assert.Equal(route, PairingQrCode.Payload(offer));
-        var qr = PairingQrCode.For(offer);
-        Assert.InRange(qr.Size, 29, 185);
-        Assert.StartsWith("M", qr.Path, StringComparison.Ordinal);
-        Assert.Equal(nameof(PairingQrCode), qr.ToString());
-    }
-
-    private static async Task<Guid> SeedDeviceAsync(IdentityHost host, Guid userId)
-    {
-        var now = host.Clock.GetUtcNow();
-        var device = new Device
-        {
-            Id = Guid.NewGuid(), UserId = userId, Model = "Synthetic Phone", OsVersion = "1.0", PublicKey = new byte[32], TokenHash = new byte[32],
-            CreatedAt = now, ExpiresAt = now.AddDays(30),
-        };
-        await using var context = host.Contexts.For(userId);
-        context.Devices.Add(device);
-        await context.SaveChangesAsync();
-        return device.Id;
+        Assert.Null(foreign.Location);
+        Assert.Contains("That did not work", foreign.Text, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Forbidden, crossSite.Status);
+        Assert.Null(await UnpairedAtAsync(host, userId, phone.DeviceId));
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
     }
 
     private static async Task<DateTimeOffset?> UnpairedAtAsync(IdentityHost host, Guid userId, Guid deviceId)

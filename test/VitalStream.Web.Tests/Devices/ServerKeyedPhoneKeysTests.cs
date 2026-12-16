@@ -77,25 +77,6 @@ public sealed class ServerKeyedPhoneKeysTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, genesis)).StatusCode);
     }
 
-    [PostgresFact]
-    public async Task AccountNotReady_GetsNoPairingCode_AndAPairingCodeFromBeforeEnrolsNoPhone()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await PairedAsync(host);
-        var code = (await browser.PostForJsonAsync("/account/devices/pairing")).GetProperty("code").GetString()!;
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.AccountState, AccountState.AwaitingPhone));
-        }
-
-        using var pairing = await browser.PostAsync("/account/devices/pairing");
-        using var phone = SyntheticPhone.Unenrolled(host);
-        using var enrolled = await phone.EnrollAsync(code);
-
-        Assert.NotEqual(HttpStatusCode.OK, pairing.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, enrolled.StatusCode);
-    }
-
     private static Task<HttpResponseMessage> PostAsync(SyntheticPhone phone, byte[] manifest) =>
         phone.SendAsync(HttpMethod.Post, Path, body: new { manifests = new[] { manifest } });
 

@@ -15,9 +15,7 @@ public static class SyncPaths
 
     public const string Version = Prefix + "/v1";
 
-    public const string Enrollment = Version + "/devices";
-
-    /// <summary>Where the phone enrols with a setup code; like <see cref="Enrollment"/>, without a device credential.</summary>
+    /// <summary>Where the phone enrols with a setup code, without a device credential.</summary>
     public const string SetupEnrollment = Version + "/setup/enrol";
 
     /// <summary>Where a new iPhone enrols as the recovery device with the code of a recovery QR, without a device credential.</summary>
@@ -82,8 +80,7 @@ public static class SyncPaths
 
     public static bool IsEnrollment(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && request.Path.Value?.TrimEnd('/') is { } path
-        && (string.Equals(path, Enrollment, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(path, SetupEnrollment, StringComparison.OrdinalIgnoreCase)
+        && (string.Equals(path, SetupEnrollment, StringComparison.OrdinalIgnoreCase)
             || string.Equals(path, RecoveryEnrollment, StringComparison.OrdinalIgnoreCase));
 
     public static long BodyLimit(HttpRequest request) =>

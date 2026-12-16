@@ -6,8 +6,11 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using NSec.Cryptography;
 using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Notices;
+using VitalStream.Core.Entities;
 using VitalStream.Crypto.Keys;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Tests.Identity;
@@ -40,17 +43,32 @@ internal sealed class SyntheticPhone : IDisposable
     public string Credential => DeviceCredential.Format(DeviceId, Secret);
 
     /// <summary>
-    /// A phone that enrolled with a fresh code from <paramref name="browser"/>, which must be unlocked, with
-    /// <paramref name="deviceKey"/> as its X25519 key if given (to open what is sealed to it), a throwaway one otherwise.
+    /// A paired phone written the way enrolment records one (its row with the keyed token hash, the grant file entry and
+    /// the enrolment notice), with <paramref name="deviceKey"/> as its X25519 key if given (to open what is sealed to it),
+    /// a throwaway one otherwise. For a second phone, and for the server-keyed tests, which have no pairing route left.
     /// </summary>
-    public static async Task<SyntheticPhone> PairAsync(IdentityHost host, Browser browser, Key? deviceKey = null)
+    public static async Task<SyntheticPhone> SeededAsync(IdentityHost host, Guid userId, Key? deviceKey = null)
     {
-        var phone = new SyntheticPhone(host);
-        var offer = await browser.PostForJsonAsync("/account/devices/pairing");
-        var code = offer.GetProperty("code").GetString()!;
-        using var enrolled = await phone.EnrollAsync(code, deviceKey is null ? null : EnrollBody(code, phone.Secret, deviceKey));
-        enrolled.EnsureSuccessStatusCode();
-        phone.DeviceId = (await enrolled.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deviceId").GetGuid();
+        var phone = new SyntheticPhone(host) { DeviceId = Guid.NewGuid() };
+        using var throwaway = deviceKey is null ? GroupKeys.Create() : null;
+        var publicKey = GroupKeys.PublicKeyBytes(deviceKey ?? throwaway!);
+        var tokens = host.Factory.Services.GetRequiredService<DeviceTokenKeys>();
+        var now = host.Clock.GetUtcNow();
+        host.Factory.Services.GetRequiredService<DeviceGrants>().Grant(phone.DeviceId, userId, publicKey);
+        await using var context = host.Contexts.For(userId);
+        context.Devices.Add(new Device
+        {
+            Id = phone.DeviceId,
+            UserId = userId,
+            Model = "SyntheticPhone1,1",
+            OsVersion = "0.0",
+            PublicKey = publicKey,
+            TokenHash = tokens.Stored(phone.DeviceId, userId, DeviceCredential.Hash(phone.Secret)),
+            CreatedAt = now,
+            ExpiresAt = now + DevicePolicy.CredentialLifetime,
+        });
+        context.Notices.Add(NoticeRows.New(userId, NoticeKind.DeviceEnrolled, now, deviceId: phone.DeviceId));
+        await context.SaveChangesAsync();
         return phone;
     }
 
@@ -73,9 +91,6 @@ internal sealed class SyntheticPhone : IDisposable
         publicKey = GroupKeys.PublicKeyBytes(key),
         secretHash = DeviceCredential.Hash(secret),
     };
-
-    public Task<HttpResponseMessage> EnrollAsync(string code, object? body = null) =>
-        client.PostAsJsonAsync("/sync/v1/devices", body ?? EnrollBody(code, Secret));
 
     /// <summary>
     /// Enrols with a setup code, with <paramref name="deviceKey"/> as its X25519 key if given (to open what is sealed to it);

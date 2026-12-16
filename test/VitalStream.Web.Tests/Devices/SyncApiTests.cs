@@ -38,8 +38,7 @@ public sealed class SyncApiTests
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/Sync/V1/notices")).StatusCode);
 
         using var big = SyntheticPhone.Unenrolled(host);
-        var oversized = new { code = new string('a', (int)SyncPaths.DefaultBodyLimit) };
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await big.EnrollAsync("unused", oversized)).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await big.EnrolForSetupAsync(new string('a', (int)SyncPaths.DefaultBodyLimit))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.DeleteAsync("/sync/v1/reset")).StatusCode);
     }
 }

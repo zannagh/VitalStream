@@ -623,7 +623,9 @@ manifest to sign on, and a recovery without them is refused.
 "Freeze the phone keys") records in the anchor that nothing changes the phone or its identity key for 72 hours; freezing
 again only lengthens it. Meanwhile the manifest intake refuses any run whose newest pin has another identity key or
 another phone (`409 {"reason":"Frozen"}`), also from the phone itself; change 0 manifests still go through. It writes
-the notice `PhoneKeysFrozen`. **A freeze does not stop a recovery:** what stops one is below.
+the notice `PhoneKeysFrozen`. **A freeze does not stop a recovery:** what stops one is below. Nor does it stop a
+stolen phone from syncing: the owner unpairs it on the Phones page (`DELETE /account/devices/{id}`, a passkey sign-in
+at most ten minutes old), which ends its credential at once.
 
 **Who may change the keys.** Outside a recovery, a run that changes the identity key or the phone (change 3 or 4) is
 taken only from the pinned phone's own device (`409 {"reason":"NotThePhone"}` otherwise).

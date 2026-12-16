@@ -54,7 +54,7 @@ internal sealed class WriteFlows : IAsyncDisposable
     {
         var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
         var key = GroupKeys.Create();
-        var phone = pairPhone ? await SyntheticPhone.PairAsync(host, browser, key) : SyntheticPhone.Unenrolled(host);
+        var phone = pairPhone ? await SyntheticPhone.SeededAsync(host, userId, key) : SyntheticPhone.Unenrolled(host);
         return new WriteFlows(host, userId, browser, phone, key);
     }
 

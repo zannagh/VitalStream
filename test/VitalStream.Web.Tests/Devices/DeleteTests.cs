@@ -25,7 +25,7 @@ public sealed class DeleteTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, passphrase, phone) = await PairedWithPassphraseAsync(host);
-        using var other = await SyntheticPhone.PairAsync(host, browser);
+        using var other = await SyntheticPhone.SeededAsync(host, userId);
         var uuids = await UploadManyAsync(host, userId, phone, 100);
 
         var foreign = await DeleteAsync(other, uuids[..3]);

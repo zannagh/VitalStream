@@ -6,29 +6,28 @@ using System.Security.Cryptography;
 using System.Text;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
-/// Pairs a phone, rotates its credential, proposes a conflicting secret and presents a replaced one after its grace, with
-/// all log levels on. No pairing code and no device secret (as text, credential or hex) reaches a log line or a span, and
-/// no secret reaches a response.
+/// Sets up a phone, enrols a second one with a recovery QR's code (twice, as a retry), rotates the first one's
+/// credential, proposes a conflicting secret and presents a replaced one after its grace, with all log levels on. No
+/// enrolment code and no device secret (as text, credential or hex) reaches a log line or a span, and no secret reaches
+/// a response.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class DeviceCanaryTests
 {
     [PostgresFact]
-    public async Task Pairing_AndRotation_LeaveNoCodeOrSecretInLogsSpansOrResponses()
+    public async Task Enrolment_AndRotation_LeaveNoCodeOrSecretInLogsSpansOrResponses()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, phone) = await PairedAsync(host);
+        var (_, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var responses = new StringBuilder();
-        var offer = await browser.PostForJsonAsync("/account/devices/pairing");
-        var code = offer.GetProperty("code").GetString()!;
+        var code = await RecoveryFlows.CodeAsync(browser);
         using var second = SyntheticPhone.Unenrolled(host);
-        responses.Append(await (await second.EnrollAsync(code)).Content.ReadAsStringAsync());
-        responses.Append(await (await second.EnrollAsync(code)).Content.ReadAsStringAsync());
+        responses.Append(await (await second.EnrolForRecoveryAsync(code)).Content.ReadAsStringAsync());
+        responses.Append(await (await second.EnrolForRecoveryAsync(code)).Content.ReadAsStringAsync());
 
         var secrets = new List<byte[]> { phone.Secret, second.Secret };
         secrets.Add(await phone.RotateAsync());
@@ -52,6 +51,6 @@ public sealed class DeviceCanaryTests
         }
 
         Assert.Contains("/sync/v1/notices", host.Logs.Text, StringComparison.Ordinal);
-        Assert.Contains("/account/devices/pairing", host.Spans.Text, StringComparison.Ordinal);
+        Assert.Contains(RecoveryFlows.QrPath, host.Spans.Text, StringComparison.Ordinal);
     }
 }

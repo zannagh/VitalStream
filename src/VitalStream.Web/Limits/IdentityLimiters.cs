@@ -18,7 +18,7 @@ public sealed class IdentityLimiters(TimeProvider time)
     /// <summary>Sign-up starts per client and hour, invited or not.</summary>
     public const int SignUpsPerHour = 10;
 
-    /// <summary>Enrollment attempts per client and window, with a pairing code right or wrong.</summary>
+    /// <summary>Enrollment attempts per client and window, with a setup or recovery code right or wrong.</summary>
     public const int EnrollmentsPerWindow = 10;
 
     /// <summary>Malformed credentials, or ones naming no device, per client and window.</summary>

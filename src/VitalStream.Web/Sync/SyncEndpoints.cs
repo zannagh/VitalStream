@@ -18,9 +18,8 @@ using VitalStream.Web.PhoneSetup;
 namespace VitalStream.Web.Sync;
 
 /// <summary>
-/// <c>/sync/v1</c>: enrollment with a pairing code, and, with a device credential, the key manifest, upload, the write
-/// queue, the notice feed, confirming the device after a reset, unpairing itself and cancelling a pending reset or
-/// account deletion. Every database context is bound to the device's account, never to a session.
+/// <c>/sync/v1</c>: enrolment with a setup or recovery code, and, with a device credential, the key manifest, upload, the
+/// write queue, the notice feed, unpairing itself and cancelling a pending reset or account deletion. Every database context is bound to the device's account, never to a session.
 /// </summary>
 public static class SyncEndpoints
 {
@@ -28,7 +27,6 @@ public static class SyncEndpoints
     {
         var limiters = app.Services.GetRequiredService<IdentityLimiters>();
         var sync = app.MapGroup(SyncPaths.Version);
-        sync.MapPost("/devices", EnrollAsync).AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
         sync.MapPost("/setup/enrol", PhoneSetupDeviceEndpoints.EnrolAsync)
             .AddEndpointFilter(new ClientBudgetFilter(limiters.Enrollments, exemptSignedInReads: false));
         sync.MapPost("/recovery/enrol", PhoneRecoveryEndpoints.EnrolAsync)
@@ -46,7 +44,6 @@ public static class SyncEndpoints
         device.MapGet("/notices", NoticesAsync);
         device.MapPasskeysForPhone();
         device.MapPhoneHandoff();
-        device.MapPost("/device/confirm", ConfirmAsync);
         device.MapUploads();
         device.MapHistory();
         device.MapSyncWrites();
@@ -54,26 +51,6 @@ public static class SyncEndpoints
         device.MapDelete("/device", UnpairSelfAsync);
         device.MapDelete("/reset", CancelResetAsync);
         device.MapDelete("/deletion", CancelDeletionAsync);
-    }
-
-    private static async Task<IResult> EnrollAsync(EnrollRequest body, DeviceEnrollment enrollment, HttpContext http, CancellationToken cancellationToken)
-    {
-        http.Response.Headers.CacheControl = "no-store";
-        if (body.Code is null || body.PublicKey is null || body.SecretHash is null
-            || !DevicePolicy.IsDeviceText(body.Model) || !DevicePolicy.IsDeviceText(body.OsVersion))
-        {
-            return Results.BadRequest();
-        }
-
-        var result = await enrollment.EnrollAsync(
-            new Enrollment(body.Code, body.Model!, body.OsVersion!, body.PublicKey, body.SecretHash),
-            cancellationToken);
-        return result.Outcome switch
-        {
-            EnrollmentOutcome.Enrolled => Results.Ok(new EnrollView(result.DeviceId, result.ExpiresAt)),
-            EnrollmentOutcome.TooManyDevices => Results.Conflict(),
-            _ => Results.StatusCode(StatusCodes.Status403Forbidden),
-        };
     }
 
     private static async Task<IResult> ManifestAsync(
@@ -121,9 +98,6 @@ public static class SyncEndpoints
         await using var context = contexts.For(caller.UserId);
         return Results.Ok(await NoticeEndpoints.FeedAsync(context, anchors, cancellationToken));
     }
-
-    private static async Task<IResult> ConfirmAsync(DeviceCaller caller, DeviceConfirmation confirmation, CancellationToken cancellationToken) =>
-        await confirmation.ConfirmAsync(caller.UserId, caller.DeviceId, cancellationToken) ? Results.NoContent() : Results.Conflict();
 
     private static async Task<IResult> UnpairSelfAsync(DeviceCaller caller, DeviceUnpairing unpairing, CancellationToken cancellationToken) =>
         DeviceEndpoints.ToResult(await unpairing.UnpairAsync(caller.UserId, caller.DeviceId, NoticeKind.DeviceUnpaired, cancellationToken));

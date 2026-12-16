@@ -9,7 +9,4 @@ public enum EnrollmentOutcome
 
     /// <summary>The code is unknown, expired or used by another phone. One answer for all, so nothing can be told apart.</summary>
     Refused,
-
-    /// <summary>The account already has <see cref="DevicePolicy.MaxDevices"/> devices.</summary>
-    TooManyDevices,
 }

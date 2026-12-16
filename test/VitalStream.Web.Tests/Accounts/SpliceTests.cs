@@ -76,7 +76,6 @@ public sealed class SpliceTests
         [
             (HttpMethod.Get, "/sync/v1/manifest"),
             (HttpMethod.Get, "/sync/v1/notices"),
-            (HttpMethod.Post, "/sync/v1/device/confirm"),
             (HttpMethod.Delete, "/sync/v1/reset"),
             (HttpMethod.Post, "/sync/v1/batches"),
             (HttpMethod.Post, "/sync/v1/deletes"),

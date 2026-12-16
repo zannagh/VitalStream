@@ -22,7 +22,7 @@ public sealed class ServerKeyedWritePhoneTests
     {
         await using var host = IdentityHost.Start();
         await using var flows = await StartAsync(host);
-        using var other = await SyntheticPhone.PairAsync(host, flows.Browser);
+        using var other = await SyntheticPhone.SeededAsync(host, flows.UserId);
         await using (var context = host.Contexts.For(flows.UserId))
         {
             var older = host.Clock.Now - TimeSpan.FromDays(1);

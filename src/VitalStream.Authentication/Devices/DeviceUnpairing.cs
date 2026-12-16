@@ -47,7 +47,7 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
                 .SingleOrDefaultAsync(cancellationToken);
 
             // Outside Postgres and before anything else, whatever the row says or whether the unpairing goes ahead: the
-            // grant is held back at once, so the phone gets no more writes and confirming it cannot resume them. A phone
+            // grant is held back at once, so the phone gets no more writes. A phone
             // kept only as the last canceller of a pending reset may still sign in, for cancelling it and nothing else.
             grants.SuspendForUnpair(deviceId, userId);
             var now = time.GetUtcNow();

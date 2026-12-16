@@ -16,7 +16,7 @@ public sealed class PendingSetupGuardTests
     private static readonly (string Method, string Path)[] Held =
     [
         ("GET", "/account/devices"),
-        ("POST", "/account/devices/pairing"),
+        ("DELETE", "/account/devices/00000000-0000-0000-0000-000000000001"),
         ("POST", "/account/credentials"),
         ("POST", "/account/webhooks"),
         ("POST", "/account/management-keys"),
@@ -76,8 +76,12 @@ public sealed class PendingSetupGuardTests
         Assert.NotEqual(PathOf(consented.Html), PathOf(again.Html));
     }
 
-    private static Task<HttpResponseMessage> SendAsync(Browser browser, string method, string path) =>
-        method == "GET" ? browser.GetAsync(path) : browser.PostAsync(path, new { });
+    private static Task<HttpResponseMessage> SendAsync(Browser browser, string method, string path) => method switch
+    {
+        "GET" => browser.GetAsync(path),
+        "DELETE" => browser.DeleteAsync(path),
+        _ => browser.PostAsync(path, new { }),
+    };
 
     // The QR's drawing: a new code on every view draws another one.
     private static string PathOf(string html)

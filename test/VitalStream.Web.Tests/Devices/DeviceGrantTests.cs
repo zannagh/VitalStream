@@ -14,17 +14,16 @@ using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
-/// The device grant file outside the database: written at pairing, removed at unpairing, suspended by a reset and
-/// resumed by the owner's confirmation only for the key the phone enrolled with.
+/// The device grant file outside the database: written at enrolment, removed at unpairing, suspended by a reset.
 /// </summary>
 public sealed class DeviceGrantTests
 {
     [PostgresFact]
     [Trait("Db", "Postgres")]
-    public async Task Pairing_RecordsTheKey_AndUnpairingRemovesIt()
+    public async Task Enrolment_RecordsTheKey_AndUnpairingRemovesIt()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var grants = Grants(host);
         var device = await DeviceAsync(host, userId, phone.DeviceId);
 
@@ -45,14 +44,13 @@ public sealed class DeviceGrantTests
     public async Task UnpairingARowHiddenOrAlreadyMarkedInTheDatabase_StillRemovesTheGrant()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, phone) = await PairedWithPassphraseAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var device = await DeviceAsync(host, userId, phone.DeviceId);
         await using (var context = host.Contexts.For(userId))
         {
             await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.Now));
         }
 
-        await Accounts.AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
 
         Assert.False(Grants(host).Allows(device));
@@ -63,7 +61,7 @@ public sealed class DeviceGrantTests
     public async Task PhoneTheGrantFileDoesNotName_SignsInNowhere_ButASuspendedOneStillDoes()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var grants = Grants(host);
 
         grants.SuspendAccount(userId);
@@ -82,7 +80,7 @@ public sealed class DeviceGrantTests
     public async Task UnpairingRefusedForTheLastCanceller_LeavesItOnlyTheResetToCancel_ThenWithdrawsTheGrant()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var device = await DeviceAsync(host, userId, phone.DeviceId);
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
 
@@ -98,58 +96,6 @@ public sealed class DeviceGrantTests
         Assert.Equal(HttpStatusCode.Forbidden, notices.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
-    }
-
-    [PostgresFact]
-    [Trait("Db", "Postgres")]
-    public async Task HeldBackUnpairing_IsNeverResumedByConfirmingThePhone()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
-        var device = await DeviceAsync(host, userId, phone.DeviceId);
-        Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
-        await using (var context = host.Contexts.For(userId))
-        {
-            // A database writer marks the stolen phone as waiting for its owner's confirmation.
-            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true));
-        }
-
-        using var confirm = await phone.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm");
-        await using (var scope = host.Factory.Services.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<DeviceConfirmation>().ConfirmAsync(userId, phone.DeviceId, CancellationToken.None);
-        }
-
-        Assert.Equal(HttpStatusCode.Forbidden, confirm.StatusCode);
-        Assert.False(Grants(host).Allows(device));
-        Assert.True(Grants(host).IsUnpairPending(device.Id, userId));
-    }
-
-    [PostgresFact]
-    [Trait("Db", "Postgres")]
-    public async Task Reset_Suspends_AndConfirmationResumesOnlyTheEnrolledKey()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
-        var (otherUser, _, swapped) = await PairedAsync(host);
-        var grants = Grants(host);
-        var device = await DeviceAsync(host, userId, phone.DeviceId);
-        var other = await DeviceAsync(host, otherUser, swapped.DeviceId);
-        grants.SuspendAccount(userId);
-        grants.SuspendAccount(otherUser);
-        await NeedsReconfirmAsync(host, userId, null);
-        await NeedsReconfirmAsync(host, otherUser, new byte[32].Select((_, i) => (byte)(i + 9)).ToArray());
-
-        Assert.False(grants.Allows(device));
-        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
-
-        // The grant file names that phone with its enrolled key only, so with its key swapped it cannot even sign in.
-        Assert.Equal(HttpStatusCode.Unauthorized, (await swapped.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
-
-        Assert.True(grants.Allows(device));
-        Assert.False(grants.Allows(other));
-        Assert.False(grants.Allows(await DeviceAsync(host, otherUser, swapped.DeviceId)));
     }
 
     [Fact]
@@ -169,9 +115,9 @@ public sealed class DeviceGrantTests
     public async Task Sweep_DropsGrantsOfUnpairedLongExpiredOrNeverEnrolledPhones_AndKeepsLiveAndFreshOnes()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, live) = await PairedAsync(host);
-        using var unpaired = await SyntheticPhone.PairAsync(host, browser);
-        using var expired = await SyntheticPhone.PairAsync(host, browser);
+        var (userId, _, live) = await PhoneSetupFlows.PairedAsync(host);
+        using var unpaired = await SyntheticPhone.SeededAsync(host, userId);
+        using var expired = await SyntheticPhone.SeededAsync(host, userId);
         var grants = Grants(host);
         var neverEnrolled = Guid.NewGuid();
         grants.Grant(neverEnrolled, userId, new byte[32]);
@@ -218,15 +164,4 @@ public sealed class DeviceGrantTests
 
     private static DeviceGrants Restarted(IdentityHost host) =>
         new(Options.Create(new InstanceKeyOptions { DeviceGrantFile = host.DeviceGrantFile }), TimeProvider.System);
-
-    // Marks the account's phones as needing confirmation, as a reset does, and optionally swaps the stored key.
-    private static async Task NeedsReconfirmAsync(IdentityHost host, Guid userId, byte[]? key)
-    {
-        await using var context = host.Contexts.For(userId);
-        await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true));
-        if (key is not null)
-        {
-            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.PublicKey, key));
-        }
-    }
 }

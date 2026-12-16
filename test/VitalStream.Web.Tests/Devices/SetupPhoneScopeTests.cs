@@ -39,7 +39,6 @@ public sealed class SetupPhoneScopeTests
     [InlineData("POST", "/sync/v1/deletes")]
     [InlineData("GET", "/sync/v1/writes")]
     [InlineData("GET", "/sync/v1/recovery")]
-    [InlineData("POST", "/sync/v1/device/confirm")]
     [InlineData("PUT", "/sync/v1/push-token")]
     [InlineData("DELETE", "/sync/v1/device")]
     [InlineData("POST", "/sync/v1/handoff/change")]

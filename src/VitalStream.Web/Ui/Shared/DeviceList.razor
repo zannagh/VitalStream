@@ -4,7 +4,7 @@
 
 @if (Devices.Count == 0)
 {
-    <p class="empty">No phone is paired yet. Show a pairing code and scan it with the app.</p>
+    <p class="empty">No phone is paired. A new iPhone gets your keys on <a href="/security/new-iphone">Recover on a new iPhone</a>.</p>
 }
 else
 {
@@ -41,7 +41,7 @@ else
     {
         { UnpairedAt: not null } => "Unpaired",
         _ when device.ExpiresAt <= Time.GetUtcNow() => "Expired",
-        { NeedsConfirmation: true } => "Confirm on the phone",
+        { NeedsConfirmation: true } => "Stopped by a reset",
         _ => "Paired",
     };
 }

@@ -10,9 +10,7 @@ using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -27,7 +25,7 @@ public sealed class HeldUnpairingTests
     public async Task CarriedOutReset_CompletesTheHeldBackUnpairing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var (userId, phone) = await HeldBackAsync(host);
 
         host.Clock.Advance(AccountReset.Delay);
         await RunWorkerAsync(host);
@@ -40,7 +38,7 @@ public sealed class HeldUnpairingTests
     public async Task FailedFirstAttempt_KeepsTheGrantHeldBack_AndTheRepeatCompletesItOnce()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var (userId, phone) = await HeldBackAsync(host);
         var unpairings = host.Factory.Services.GetRequiredService<HeldUnpairings>();
         await using (var outer = host.Contexts.For(userId))
         {
@@ -70,8 +68,8 @@ public sealed class HeldUnpairingTests
     public async Task PhoneWithoutAUsableGrant_DoesNotCountAsAnotherCanceller()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await CredentialRotationTests.PairedAsync(host);
-        using var other = await SyntheticPhone.PairAsync(host, browser);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        using var other = await SyntheticPhone.SeededAsync(host, userId);
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
 
         // The other phone's row stays live in the database, but the grant file no longer names it: it cannot sign in.
@@ -86,7 +84,7 @@ public sealed class HeldUnpairingTests
     public async Task LostCommitReply_ThenUnpairingUndoneInTheDatabase_PhoneIsRefused_AndTheNextTickCompletesIt()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var (userId, phone) = await HeldBackAsync(host);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         var unpairings = host.Factory.Services.GetRequiredService<HeldUnpairings>();
 
@@ -102,7 +100,8 @@ public sealed class HeldUnpairingTests
                     .SetProperty(x => x.ResetDueAt, (DateTimeOffset?)null)
                     .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
                     .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
-                    .SetProperty(x => x.Manifest, (byte[]?)null));
+                    .SetProperty(x => x.Manifest, (byte[]?)null)
+                    .SetProperty(x => x.PhonePin, (byte[]?)null));
                 await unpairings.MarkAsync(context, userId, host.Clock.Now, CancellationToken.None);
                 await transaction.CommitAsync();
             });
@@ -127,7 +126,7 @@ public sealed class HeldUnpairingTests
     public async Task CancelWhoseDatabaseWriteFails_LeavesThePhoneRefused_AndTheNextTickCompletesIt()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var (userId, phone) = await HeldBackAsync(host);
         await using (var admin = host.Database.CreateContextWithoutRetries(null))
         {
             await admin.Database.ExecuteSqlRawAsync(
@@ -156,7 +155,7 @@ public sealed class HeldUnpairingTests
     public async Task AnchorDoubtfulOrLost_SettlesNothing_AndTheCancellerSurvivesUntilItIsBack()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var (userId, phone) = await HeldBackAsync(host);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         var sweep = host.Factory.Services.GetRequiredService<DeviceGrantSweep>();
 
@@ -182,7 +181,7 @@ public sealed class HeldUnpairingTests
     public async Task ResetRequestedWhileSettling_IsSeenUnderTheAccountLock_AndThePhoneIsLeftAlone()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var (userId, phone) = await HeldBackAsync(host);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         anchors.CancelReset(userId);
 
@@ -206,7 +205,7 @@ public sealed class HeldUnpairingTests
     public async Task RowMarkedMeanwhileBySomeoneElse_GetsNoNoticeFromCompleting()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _, phone) = await HeldBackAsync(host);
+        var (userId, phone) = await HeldBackAsync(host);
         host.Factory.Services.GetRequiredService<ManifestAnchors>().CancelReset(userId);
 
         // Another writer marks the row unpaired and commits only after completing has started.
@@ -226,15 +225,13 @@ public sealed class HeldUnpairingTests
     }
 
     // An account with a pending reset whose only phone asked to be unpaired and was held back as the last canceller.
-    private static async Task<(Guid UserId, Browser Browser, string Passphrase, string RecoveryCode, SyntheticPhone Phone)> HeldBackAsync(IdentityHost host)
+    private static async Task<(Guid UserId, SyntheticPhone Phone)> HeldBackAsync(IdentityHost host)
     {
-        var (userId, browser, passphrase, recoveryCode) = await SetUpAccountAsync(host);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        var phone = await SyntheticPhone.PairAsync(host, browser);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
         Assert.True(Grants(host).IsUnpairPending(phone.DeviceId, userId));
-        return (userId, browser, passphrase, recoveryCode, phone);
+        return (userId, phone);
     }
 
     private static async Task AssertUnpairedAsync(IdentityHost host, Guid userId, SyntheticPhone phone)

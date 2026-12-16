@@ -6,10 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Accounts;
-using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 
@@ -17,15 +15,12 @@ namespace VitalStream.Web.Tests.Accounts;
 
 /// <summary>
 /// Someone who can write the database but not read the key file cannot get an unlocked session or a phone into an
-/// account: a passkey row they add signs nobody in; pairing refuses keys and a recovery wrap they plant (their own root
-/// key, identity key, group keys), since the identity key is not the anchored one; a reset due only in the database resets
-/// nothing.
+/// account: a passkey row they add signs nobody in, a device row they add signs in nowhere, and a reset due only in the
+/// database resets nothing.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class KeyAnchorTests
 {
-    private const string AttackerPassphrase = "planted synthetic passphrase that is long enough";
-
     [PostgresFact]
     public async Task PlantedPasskeyRow_SignsNobodyIn_ButATaggedOneDoes()
     {
@@ -79,20 +74,6 @@ public sealed class KeyAnchorTests
     }
 
     [PostgresFact]
-    public async Task PlantedKeysAndRecoveryWrap_DoNotLetAPhonePair()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        await PlantAsync(host, userId);
-
-        using var pairing = await browser.PostAsync("/account/devices/pairing");
-
-        Assert.False(pairing.IsSuccessStatusCode);
-        await AssertNoDeviceAsync(host, userId);
-    }
-
-    [PostgresFact]
     public async Task ResetDueOnlyInTheDatabase_ResetsNothing()
     {
         await using var host = IdentityHost.Start();
@@ -131,45 +112,9 @@ public sealed class KeyAnchorTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    // Replaces the account's keys with a root key, identity key, group keys and recovery wrap of the attacker's own.
-    private static async Task PlantAsync(IdentityHost host, Guid userId)
-    {
-        var (rootKey, made, groups) = SyntheticKeys.Create(userId);
-        using var owned = rootKey;
-        using var instance = InstanceKeys.Load(TestKeyFile.Path);
-        var code = RecoveryCode.Create();
-        var (recoveryId, passphraseId) = (Guid.NewGuid(), Guid.NewGuid());
-        var recovery = RootKeyWraps.WrapWithRecoveryCode(rootKey, new WrapHeader(userId, recoveryId, 1), code);
-        var phrase = RootKeyWraps.WrapWithPassphrase(rootKey, new WrapHeader(userId, passphraseId, 1), AttackerPassphrase, instance.Pepper, KdfParameters.Floor);
-        await using var context = host.Contexts.For(userId);
-        await context.KeyWraps.ExecuteDeleteAsync();
-        await context.GroupKeys.ExecuteDeleteAsync();
-        await context.Users.ExecuteUpdateAsync(u => u
-            .SetProperty(x => x.IdentityPublicKey, made.IdentityPublicKey)
-            .SetProperty(x => x.WrappedIdentityKey, made.WrappedIdentityKey)
-            .SetProperty(x => x.KeyEpoch, 1));
-        context.GroupKeys.AddRange(groups);
-        context.KeyWraps.Add(Wrap(userId, recoveryId, KeyWrapKind.Recovery, KdfPolicy.RecoveryJson, null, recovery));
-        context.KeyWraps.Add(Wrap(userId, passphraseId, KeyWrapKind.Passphrase, KdfPolicy.ToJson(KdfParameters.Floor), instance.Pepper.Id, phrase));
-        await context.SaveChangesAsync();
-    }
-
-    private static KeyWrap Wrap(Guid userId, Guid id, KeyWrapKind kind, string kdf, string? pepperId, WrappedKey wrapped) => new()
-    {
-        Id = id, UserId = userId, Kind = kind, KeyEpoch = 1, Kdf = kdf, PepperId = pepperId,
-        Salt = wrapped.Salt, Nonce = wrapped.Nonce, Ciphertext = wrapped.Ciphertext,
-    };
-
     private static async Task<User> UserAsync(IdentityHost host, Guid userId)
     {
         await using var context = host.Contexts.For(userId);
         return await context.Users.AsNoTracking().SingleAsync();
-    }
-
-    private static async Task AssertNoDeviceAsync(IdentityHost host, Guid userId)
-    {
-        await using var context = host.Contexts.For(userId);
-        Assert.Equal(0, await context.Devices.CountAsync());
-        Assert.Equal(0, await context.OneTimeTokens.CountAsync(t => t.Purpose == TokenPurpose.Pairing));
     }
 }
