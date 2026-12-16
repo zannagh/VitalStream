@@ -560,7 +560,7 @@ The web then shows the phone's model and when it enrolled, so the owner can spot
 
 **While the account is not `ready`.** The account can sign in, see `/setup`, mint a new QR, sign out, manage passkeys and
 delete itself. Everything else answers `409 {"reason":"setup"}` and the pages redirect to `/setup`: devices, API keys,
-webhooks, readers, export, invites (an owner whose setup is unfinished cannot invite yet) and reset. Sync refuses any
+webhooks, readers, invites (an owner whose setup is unfinished cannot invite yet) and reset. Sync refuses any
 device that is not the setup phone.
 
 **Resuming.** Signing in again and asking for a QR works. If a phone enrolled and then never completed (`phone_paired`
