@@ -9,7 +9,7 @@ using VitalStream.Crypto.Wraps;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using VitalStream.Web.Tests.Webhooks;
-using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
+using static VitalStream.Web.Tests.Accounts.NoticeTests;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
 namespace VitalStream.Web.Tests.Credentials;
@@ -62,7 +62,7 @@ public sealed class CredentialKeyTests
         var (id, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
         await SetScopesAsync(host, userId, id, ["read:sleep", "read:vitals"]);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Vitals));
 
         Assert.DoesNotContain(await WrapsAsync(host, userId, id), w => w.Group == TypeGroup.Vitals);
         Assert.DoesNotContain("vitals", await ReadableGroupsAsync(host, userId, id));
@@ -109,7 +109,7 @@ public sealed class CredentialKeyTests
                 .ExecuteUpdateAsync(u => u.SetProperty(c => c.PublicKey, new ReceiverKey().PublicBytes));
         }
 
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Vitals));
 
         Assert.Equal([1], (await WrapsAsync(host, userId, brokenId)).Select(w => w.GroupEpoch!.Value));
         Assert.Equal([1, 2], (await WrapsAsync(host, userId, goodId)).Select(w => w.GroupEpoch!.Value).Order());
@@ -125,7 +125,7 @@ public sealed class CredentialKeyTests
         var (vitalsId, _) = await CreatedAsync(browser, Body(read: ["vitals"]));
         var (sleepId, _) = await CreatedAsync(browser, Body(read: ["sleep"]));
 
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/vitals/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Vitals));
 
         Assert.Equal([1, 2], (await WrapsAsync(host, userId, vitalsId)).Select(w => w.GroupEpoch!.Value).Order());
         Assert.Single(await WrapsAsync(host, userId, sleepId));

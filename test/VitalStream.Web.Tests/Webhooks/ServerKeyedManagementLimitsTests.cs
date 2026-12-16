@@ -26,7 +26,7 @@ public sealed class ServerKeyedManagementLimitsTests
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, id, "leaked")).StatusCode);
 
         await copy.PutBackAsync(host, 2);
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/sleep/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep));
 
         Assert.DoesNotContain(3, (await CredentialFlows.WrapsAsync(host, userId, id)).Select(w => w.GroupEpoch!.Value));
     }
@@ -101,7 +101,7 @@ public sealed class ServerKeyedManagementLimitsTests
             await context.SaveChangesAsync();
         }
 
-        Assert.Equal(HttpStatusCode.NoContent, (await stage.Browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(stage.Host, stage.UserId, stage.Browser, TypeGroup.Activity));
         Assert.DoesNotContain(3, (await CredentialFlows.WrapsAsync(stage.Host, stage.UserId, credential.Id)).Select(w => w.GroupEpoch!.Value));
         Assert.False(await WebhookFlows.MayDeliverAsync(stage.Host, stage.UserId, hook));
     }
@@ -148,7 +148,7 @@ public sealed class ServerKeyedManagementLimitsTests
         var (hook, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
         var (id, key) = await KeyAsync(stage.Browser, ["activity"], manage: false);
         using var reader = new SyntheticConsumer(stage.Host, key);
-        Assert.Equal(HttpStatusCode.NoContent, (await stage.Browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(stage.Host, stage.UserId, stage.Browser, TypeGroup.Activity));
 
         Assert.Empty(await CredentialFlows.WrapsAsync(stage.Host, stage.UserId, id));
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(reader, HttpMethod.Get, $"{ApiPath}/{hook}/deliveries")).Status);

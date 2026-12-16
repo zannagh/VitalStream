@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
+using static VitalStream.Web.Tests.Accounts.NoticeTests;
 using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;

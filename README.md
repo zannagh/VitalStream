@@ -427,13 +427,8 @@ none.
 
 ## Key changes
 
-These need an unlocked session and a passkey sign-in at most 10 minutes old (403 otherwise). There is no passphrase
-change, full rotation or recovery with the recovery code any more.
-
-* **Group rotation**, `POST /account/groups/{group}/rotate`: the group gets a new key epoch, and a new key manifest lists
-  it. New data is sealed to the new key. Older keys of the group stay, sealed under the root key, so data sealed to them
-  stays readable; whoever already holds an old key keeps what it could read, but not what comes later. The account's
-  other sessions are locked.
+Keys change on the phone. The web has no passphrase change, full rotation, group rotation or recovery with the
+recovery code any more.
 
 **Reset.** With both the passphrase and the recovery code lost, the account can be reset. Asking needs **no passphrase**
 (that is the point), only a session whose passkey sign-in is at most 10 minutes old and the word typed out:
@@ -703,8 +698,7 @@ minutes, because the server seals the group keys from the unlocked session. `POS
 `reason` `routine` needs only a sign-in, so a credential can be stopped at once; `leaked` needs the passphrase within 10
 minutes. Revoking deletes every group wrap, so the private key opens nothing in a later backup either. As `leaked`, every group it could read is rotated: data uploaded afterwards is sealed to keys it never
 had, and the remaining credentials of those groups get the new keys. What it could already read stays readable to whoever
-holds the private key and an older backup. If a rotation fails, the request gets 409 and asking again rotates again. A group
-rotated by hand (`POST /account/groups/{group}/rotate`) also carries the credentials of that group along. Creation,
+holds the private key and an older backup. If a rotation fails, the request gets 409 and asking again rotates again. Creation,
 revocation and the first use from a network (the very first use included) raise a notice naming the credential.
 
 **Revocations are anchored.** Revoking a credential first records its id and expiry in the manifest anchor file

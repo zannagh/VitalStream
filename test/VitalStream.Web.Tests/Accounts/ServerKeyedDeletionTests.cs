@@ -11,7 +11,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
+using static VitalStream.Web.Tests.Accounts.NoticeTests;
 
 namespace VitalStream.Web.Tests.Accounts;
 

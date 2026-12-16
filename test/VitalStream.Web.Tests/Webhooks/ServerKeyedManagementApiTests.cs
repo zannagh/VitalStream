@@ -4,6 +4,7 @@
 using System.Net;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
@@ -70,7 +71,7 @@ public sealed class ServerKeyedManagementApiTests
     public async Task WrapsThatAreMissingDoubledMisSizedOrTaken_AreRefused()
     {
         await using var stage = await WebhookStage.ServerKeyedAsync();
-        Assert.Equal(HttpStatusCode.NoContent, (await stage.Browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
+        Assert.True(await AccountSetupFlows.RotateGroupAsync(stage.Host, stage.UserId, stage.Browser, TypeGroup.Activity));
         var (_, key) = await KeyAsync(stage.Browser, ["activity", "vitals"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         await HookAsync(agent, "activity");

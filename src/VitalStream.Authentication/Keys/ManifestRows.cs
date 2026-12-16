@@ -41,21 +41,20 @@ public static class ManifestRows
     /// <summary>
     /// The manifest for <paramref name="counter"/>: the newest key of each group in <paramref name="groupKeys"/>, and
     /// the cross-signature of <paramref name="stored"/> when that is a manifest of the same key epoch. The context groups
-    /// are listed only if <paramref name="stored"/> lists them (or <paramref name="contextData"/> says so).
+    /// are listed only if <paramref name="stored"/> lists them.
     /// </summary>
     public static KeyManifest Build(
         User user,
         long counter,
         byte[] queueSigningPublicKey,
         IEnumerable<GroupKey> groupKeys,
-        KeyManifest? stored,
-        bool? contextData = null)
+        KeyManifest? stored)
     {
         var carried = stored is not null && stored.KeyEpoch == user.KeyEpoch ? stored : null;
 
         // The context state comes from the signed manifest being replaced, never from the database flag, which a database
-        // writer could set: only the owner's switch (<paramref name="contextData"/>) changes it.
-        var listsContext = contextData ?? carried?.Groups.Any(g => Context.ContextData.IsContextGroup(g.Group)) ?? false;
+        // writer could set.
+        var listsContext = carried?.Groups.Any(g => Context.ContextData.IsContextGroup(g.Group)) ?? false;
 
         // Context groups (location, device) are listed only while the owner has context data on: the signed manifest is
         // the switch the phone and the server's anchor check, so a database writer cannot turn it on.

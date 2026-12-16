@@ -109,11 +109,9 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - API reads: unless it is on, a page or a single sample of either group answers **423**, the type list and sync status
   leave both groups out, and the change feed leaves out their stored rows but keeps their deletions. The feed marks
   nothing: a page read gets the data once it is on.
-- The owner turns it on or off on `/security/context`; every change needs a passkey sign-in at most 10 minutes old.
-  Turning it off keeps stored data and offers deletion. Deleting marks every location and device sample deleted
-  with no undo window, so the hourly purge drops their ciphertext (the change feed only carries a tombstone).
-- Existing accounts get the two group keys when the owner turns context data on (or by key rotation); phones skip a
-  group without a key. Deploy the server before a phone build that sends these types.
+- The web has no switch and no deletion of stored context data any more: on an account whose phone holds the keys, the
+  phone's manifest is the switch. Turning it off keeps stored data.
+- Phones skip a group without a key. Deploy the server before a phone build that sends these types.
 - `/context` lists points and events for one day in time order, read and opened in a browser the phone approved by
   the [browser reader](web-reading.md); the server renders only the frame and sees no position. Days and times are in
   the browser's own time zone, which the page's script reads from `Intl` and does not send. A time of day that comes

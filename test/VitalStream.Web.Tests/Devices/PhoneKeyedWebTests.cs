@@ -68,9 +68,6 @@ public sealed class PhoneKeyedWebTests
     [PostgresTheory]
     [InlineData("DELETE", "/account/devices/{device}")]
     [InlineData("POST", "/account/devices/{device}/discard")]
-    [InlineData("POST", "/account/context/enable")]
-    [InlineData("POST", "/account/context/disable")]
-    [InlineData("POST", "/account/context/delete")]
     [InlineData("POST", "/account/export")]
     [InlineData("POST", "/account/webhooks/{hook}/rotate")]
     [InlineData("POST", "/account/webhooks/{hook}/resume")]
@@ -85,6 +82,22 @@ public sealed class PhoneKeyedWebTests
         await AssertPhoneKeysAsync(method == "DELETE"
             ? await browser.DeleteAsync(path)
             : await browser.PostAsync(path, new { since = host.Clock.GetUtcNow() }));
+    }
+
+    [PostgresTheory]
+    [InlineData("/account/context/enable")]
+    [InlineData("/account/context/disable")]
+    [InlineData("/account/context/delete")]
+    [InlineData("/account/groups/vitals/rotate")]
+    public async Task WhatWentWithTheServerKeys_IsNotFound(string path)
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
+
+        using var response = await browser.PostAsync(path, new { });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [PostgresFact]

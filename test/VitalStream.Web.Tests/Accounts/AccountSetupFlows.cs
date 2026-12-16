@@ -78,9 +78,8 @@ internal static class AccountSetupFlows
     {
         var vault = host.Factory.Services.GetRequiredService<KeyVault>();
         var instance = host.Factory.Services.GetRequiredService<InstanceKeys>();
-        var hash = host.TokenHashes.Session(browser.Session!);
+        var sessionId = await SessionIdAsync(host, userId, browser);
         await using var context = host.Contexts.For(userId);
-        var sessionId = await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
         var user = await context.Users.AsNoTracking().SingleAsync();
         var wrap = await context.KeyWraps.AsNoTracking().SingleAsync(w => w.Kind == KeyWrapKind.Passphrase && w.KeyEpoch == user.KeyEpoch);
         var groups = await context.GroupKeys.AsNoTracking().ToListAsync();
@@ -101,6 +100,18 @@ internal static class AccountSetupFlows
         {
             vault.EndUnlock(ticket);
         }
+    }
+
+    /// <summary>
+    /// Rotates <paramref name="group"/> with the keys the session of <paramref name="browser"/> unlocked, as revoking a
+    /// leaked credential does; there is no web route for it any more. False when the session is not unlocked or the
+    /// keys changed meanwhile.
+    /// </summary>
+    public static async Task<bool> RotateGroupAsync(IdentityHost host, Guid userId, Browser browser, TypeGroup group)
+    {
+        var sessionId = await SessionIdAsync(host, userId, browser);
+        using var scope = host.Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<KeyManifestUpdates>().RotateGroupAsync(userId, sessionId, group, CancellationToken.None);
     }
 
     /// <summary>What an unlock that started now would have read and opened, with its ticket.</summary>
@@ -125,6 +136,13 @@ internal static class AccountSetupFlows
 
     /// <summary>Takes the keys out of the vault for every session of the account, as locking did.</summary>
     public static void Lock(IdentityHost host, Guid userId) => host.Factory.Services.GetRequiredService<KeyVault>().LockUser(userId);
+
+    private static async Task<Guid> SessionIdAsync(IdentityHost host, Guid userId, Browser browser)
+    {
+        var hash = host.TokenHashes.Session(browser.Session!);
+        await using var context = host.Contexts.For(userId);
+        return await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
+    }
 
     private static GroupKey SealedGroup(RootKey rootKey, Guid userId, int epoch, TypeGroup group)
     {

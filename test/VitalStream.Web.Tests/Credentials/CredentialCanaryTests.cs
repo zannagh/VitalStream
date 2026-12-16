@@ -36,7 +36,6 @@ public sealed class CredentialCanaryTests
         responses.Append(await (await consumer.MeAsync()).Content.ReadAsStringAsync());
         consumer.Credential = ApiCredentialToken.Format(id, wrong);
         responses.Append(await (await consumer.MeAsync()).Content.ReadAsStringAsync());
-        responses.Append(await (await browser.PostAsync("/account/groups/vitals/rotate")).Content.ReadAsStringAsync());
         responses.Append(await (await RevokeAsync(browser, leakedId, "leaked")).Content.ReadAsStringAsync());
         consumer.Credential = leaked;
         responses.Append(await (await consumer.MeAsync()).Content.ReadAsStringAsync());

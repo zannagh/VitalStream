@@ -8,7 +8,7 @@ using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
+using static VitalStream.Web.Tests.Accounts.NoticeTests;
 using static VitalStream.Web.Tests.Credentials.CredentialFlows;
 
 namespace VitalStream.Web.Tests.Credentials;
