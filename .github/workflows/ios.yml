@@ -44,16 +44,20 @@ jobs:
         with:
           persist-credentials: false
 
-      # The hosted image keeps Xcode 27.2 as Xcode_27.2.app, the dispatcher's host as Xcode.app; either must be 27.2.
-      - name: Select Xcode 27.2
+      # Any Xcode 27.x from 27.2 on: the hosted image keeps it as Xcode_27.N.app, the self-hosted Macs as Xcode.app, and
+      # those Macs do not all carry the same patch release.
+      - name: Select Xcode 27.2 or newer 27.x
         run: |
-          for app in /Applications/Xcode_27.2.app /Applications/Xcode.app; do
-            if [ -d "$app" ] && DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | grep -q '^Xcode 27\.2'; then
+          for app in /Applications/Xcode.app /Applications/Xcode_27.*.app; do
+            [ -d "$app" ] || continue
+            version=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | sed -n 's/^Xcode \([0-9.]*\).*/\1/p')
+            minor=$(echo "$version" | cut -d. -f2)
+            if [ "${version%%.*}" = "27" ] && [ "${minor:-0}" -ge 2 ]; then
               echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
               exit 0
             fi
           done
-          echo "Xcode 27.2 not found" >&2
+          echo "Xcode 27.2 or a newer 27.x not found" >&2
           exit 1
 
       - name: Show toolchain
