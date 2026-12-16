@@ -89,16 +89,40 @@ internal sealed class ApiAccount
         var kept = context.Where(c => on || c.Listed.Group == "location").ToList();
         var groups = change.Manifest.Groups.Where(g => !ContextData.IsContextGroup(g.Group)).Concat(kept.Select(c => c.Listed));
         var held = keys.Where(k => !ContextData.IsContextGroup(k.Key)).Concat(kept.Select(c => KeyValuePair.Create(c.Listed.Group, c.Key)));
+        await SendSealsAsync(change.Manifest.Groups, kept.Select(c => c.Listed));
         var manifest = change.Manifest with { Groups = [.. groups.OrderBy(g => g.Group, StringComparer.Ordinal)] };
         Moved = Moved with { Change2 = change with { Manifest = manifest, GroupKeys = held.ToDictionary() } };
         counter++;
         head = await CredentialGrantFlows.ListAfterAsync(host, Moved, counter, head, [.. grants]);
     }
 
+    /// <summary>The phone turns context data on with new keys: the location and device seals, then a change 0 that lists both groups.</summary>
+    public async Task TurnOnContextAsync(IdentityHost host)
+    {
+        Moved = await ContextGroupFlows.TurnOnAsync(host, Moved, counter + 1, head, [.. grants]);
+        (head, counter) = (Moved.Change2.Signed, Moved.Change2.Manifest.Counter);
+    }
+
     private static (ManifestGroupKey Listed, byte[] Key) NewContextGroup(string group)
     {
         var key = PhoneKeyFlows.NewX25519Private();
         return (new ManifestGroupKey(group, 1, PhoneKeyFlows.PublicOf(key)), key);
+    }
+
+    // The seals of the context groups the next manifest lists and the newest did not, sent first as the phone does: the
+    // intake takes no newly listed group without its seal.
+    private async Task SendSealsAsync(IReadOnlyList<ManifestGroupKey> before, IEnumerable<ManifestGroupKey> next)
+    {
+        var added = next.Where(g => !before.Any(b => b.Group == g.Group && b.GroupEpoch == g.GroupEpoch && b.PublicKey.SequenceEqual(g.PublicKey)))
+            .Select(g => PhoneKeyFlows.Seal(g.Group, g.GroupEpoch, g.PublicKey))
+            .ToList();
+        if (added.Count == 0)
+        {
+            return;
+        }
+
+        using var sent = await Moved.Phone.SendAsync(HttpMethod.Post, ContextGroupFlows.SealsPath, body: new { seals = added });
+        Assert.Equal(HttpStatusCode.NoContent, sent.StatusCode);
     }
 
     // Lists the grant with the earlier ones in the phone's next manifest, then uploads it.

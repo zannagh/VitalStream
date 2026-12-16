@@ -1,4 +1,6 @@
 @page "/security/context"
+@inject RequestUser Viewer
+@inject ContextData ContextSettings
 
 <PageTitle>Location and device data · VitalStream</PageTitle>
 
@@ -9,7 +11,28 @@
     the kind, the time and the size.
 </p>
 <p>
-    It stays off unless your phone turns it on, and it is turned off on the phone too. This website has no switch for it.
+    It stays off unless your phone turns it on, and it is turned off on the phone too: in the app (Settings, Location and
+    device events), with Face ID. This website has no switch for it. Turning it off on the phone stops recording; what is
+    stored stays.
 </p>
+@if (state is not null)
+{
+    <p>@(state.Enabled ? $"It is on, turned on from the phone. This account stores {state.Stored} location points and device events." : "It is off for this account.")</p>
+}
 <p><a href="/context">See the points and events by day</a></p>
 <p><a href="/security">Back to Security</a></p>
+
+@code {
+    private ContextDataState? state;
+
+    [CascadingParameter]
+    private HttpContext Http { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Viewer.UserId is { } userId)
+        {
+            state = await ContextSettings.StateAsync(userId, Http.RequestAborted);
+        }
+    }
+}

@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -13,13 +14,25 @@ namespace VitalStream.Authentication.Context;
 /// Context data: the location and device groups. Uploads of them are refused while the account's switch
 /// (<see cref="ContextSwitch"/>) is off (<see cref="UploadOutcome.ContextOff"/>). Deleting what is stored marks the
 /// samples deleted with no undo window, so the purge drops their ciphertext within the hour; it runs under the account
-/// lock, like uploads. No route calls it now: the web's switch and delete went with the server-held keys.
+/// lock, like uploads. The web has no switch: on an account whose phone holds the keys, its manifest is the switch.
 /// </summary>
-public sealed class ContextData(BoundContextFactory contexts, TimeProvider time)
+public sealed class ContextData(BoundContextFactory contexts, ManifestAnchors anchors, TimeProvider time)
 {
     public static readonly IReadOnlyList<string> Groups = ["location", "device"];
 
     public static bool IsContextGroup(string? group) => group is "location" or "device";
+
+    /// <summary>
+    /// Whether context data is on for the account (the phone's manifest decides, <see cref="ContextSwitch"/>), and how many
+    /// location points and device events it stores.
+    /// </summary>
+    public async Task<ContextDataState> StateAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using var context = contexts.For(userId);
+        var stored = await ContextSamples(context).CountAsync(cancellationToken);
+        var state = await ContextSwitch.ReadAsync(context, anchors, userId, cancellationToken);
+        return new ContextDataState(state == ContextSwitchState.On, stored);
+    }
 
     /// <summary>Deletes the stored location points and device events. Returns how many there were.</summary>
     public Task<int> DeleteStoredAsync(Guid userId, CancellationToken cancellationToken)

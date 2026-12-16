@@ -83,7 +83,15 @@ tick box (with a confirmation, like workout routes) to read each of them.
 
 ## Server
 
-- The account switch is the **signed key manifest**: the `location` and `device` group keys are listed in it only while
+- **Accounts whose phone holds the keys** (every account made since phone setup): the phone turns context data on.
+  It makes the two group keys, sends their seals under RK (`POST /sync/v1/phone-manifest/seals`) and then a change 0
+  that lists both groups (see [phone keys](phone-keys.md#adding-a-group-post-phone-manifestseals-first)). The server
+  takes no newly listed group without its seal, so a recovery, a new phone and the next kit carry the keys on. The
+  anchored phone manifest is the switch: on while it lists both groups, with no web flag involved. `/security/context`
+  shows whether the phone turned it on, and the stored count; it changes nothing. The phone never drops the groups
+  again: a reader or webhook grant ends once the manifest no longer lists a group it names, so turning context data off
+  on the phone stops recording there only, and stored data, webhooks and readers of it stay.
+- Accounts whose keys the server holds (made before phone setup): the account switch is the **signed key manifest**: the `location` and `device` group keys are listed in it only while
   the owner has context data on. Turning it on or off publishes a new manifest (counter up, signed with the identity key
   in the unlocked session), so a database writer cannot turn it on: the upload check also needs the group in the
   anchored manifest. `users.context_data_enabled` mirrors it for the pages. A full key rotation and an account reset start with it off.
@@ -201,10 +209,10 @@ is resent after its tombstone is gone) or until the log holds 20,000 newer ones 
 server: kept until the owner deletes it; deletion drops the ciphertext within an hour and the tombstone after 30 days.
 Backups keep it for up to 30 days like all deleted data.
 
-**Opt-in.** Two switches, both off: the account switch on the web (passphrase step-up, signed into the manifest) and the
-phone's toggle. A phone that is on while the account is off records and sends nothing; if something reaches the server
+**Opt-in.** Two switches, both off: the account switch (signed into the manifest: on the phone with Face ID when it
+holds the keys, else on the web with a passphrase step-up) and the phone's toggle. A phone that is on while the account is off records and sends nothing; if something reaches the server
 anyway it answers 423 and retains nothing.
-**Opt-out.** Phone toggle off: recording stops and the unsent log and the Wi-Fi secret are erased. Account switch off:
+**Opt-out.** Phone toggle off: recording stops and the unsent log and the Wi-Fi secret are erased. Account switch off (server-keyed accounts only; a phone-keyed account keeps the groups listed once on):
 uploads are refused from then on. "Delete the stored data" removes what is already stored.
 
 **Other risks.** A leaked read key that was ticked for these groups reads this data (scopes are cryptographic, per group,

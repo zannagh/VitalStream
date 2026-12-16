@@ -53,6 +53,10 @@ public sealed class RecoverySeals(BoundContextFactory contexts, ManifestAnchors 
             .OrderBy(s => s.Target).ThenBy(s => s.GroupEpoch)
             .Select(s => new MoveSeal(s.Target, s.GroupEpoch, s.PublicKey, s.Sealed))
             .ToListAsync(cancellationToken);
+
+        // A seal of a group the manifest does not list is a group the phone has not added yet (PhoneGroupSeals): not a key
+        // of this manifest, so a recovery does not carry it on.
+        keys = [.. keys.Where(k => k.Target == "identity" || head.Pin.Listed.Any(g => g.Group == k.Target))];
         return new RecoverySealRead(
             new RecoverySealView(seal.RecoveryId!.Value, seal.KeyEpoch, seal.PublicKey, seal.Sealed, head.Row.Signed, keys),
             Forbidden: false);
