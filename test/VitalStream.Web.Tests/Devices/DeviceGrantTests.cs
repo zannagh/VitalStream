@@ -41,17 +41,20 @@ public sealed class DeviceGrantTests
 
     [PostgresFact]
     [Trait("Db", "Postgres")]
-    public async Task UnpairingARowHiddenOrAlreadyMarkedInTheDatabase_StillRemovesTheGrant()
+    public async Task UnpairingAnotherPhonesRowAlreadyMarkedInTheDatabase_StillRemovesTheGrant()
     {
+        // The phone that holds the keys keeps its grant here (see KeyPhoneUnpairTests); any other phone loses it.
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
-        var device = await DeviceAsync(host, userId, phone.DeviceId);
+        var (userId, browser, _) = await PhoneSetupFlows.PairedAsync(host);
+        using var other = await SyntheticPhone.SeededAsync(host, userId);
+        var device = await DeviceAsync(host, userId, other.DeviceId);
         await using (var context = host.Contexts.For(userId))
         {
-            await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.Now));
+            await context.Devices.Where(d => d.Id == other.DeviceId)
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.Now));
         }
 
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/devices/" + other.DeviceId)).StatusCode);
 
         Assert.False(Grants(host).Allows(device));
     }
