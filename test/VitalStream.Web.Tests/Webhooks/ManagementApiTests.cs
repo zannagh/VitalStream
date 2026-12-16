@@ -162,4 +162,23 @@ public sealed class ManagementApiTests
         Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Delete, hook)).Status);
         Assert.Empty((await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray());
     }
+
+    [PostgresFact]
+    public async Task AKey_CannotUndoTheOwnersPause_OnlyItsOwn()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (_, key) = await KeyAsync(stage.Browser, ["activity"]);
+        using var agent = new SyntheticConsumer(stage.Host, key);
+        var (id, _) = await stage.CreatedAsync("activity");
+        Task<(HttpStatusCode Status, System.Text.Json.JsonElement Body)> Ask(string action) => SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{id}/{action}");
+
+        // Its own pause it may undo; not one the owner made too.
+        Assert.Equal(HttpStatusCode.NoContent, (await Ask("pause")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await Ask("resume")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await Ask("pause")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await stage.Browser.PostAsync($"/account/webhooks/{id}/pause", new { })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Ask("resume")).Status);
+        Assert.Equal("paused", await WebhookFlows.StateAsync(stage.Browser, id));
+    }
 }

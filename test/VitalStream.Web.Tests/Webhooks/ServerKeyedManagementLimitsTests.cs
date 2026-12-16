@@ -127,21 +127,14 @@ public sealed class ServerKeyedManagementLimitsTests
     }
 
     [PostgresFact]
-    public async Task OnlyTheOwner_UndoesTheOwnersPause()
+    public async Task ANewSecret_DoesNotUndoTheOwnersPause_OnlyTheOwnerDoes()
     {
         await using var stage = await WebhookStage.ServerKeyedAsync();
         var (_, key) = await KeyAsync(stage.Browser, ["activity"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var (id, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
-        Task<(HttpStatusCode Status, System.Text.Json.JsonElement Body)> Ask(string action) => SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{id}/{action}");
-
-        // Its own pause it may undo; not one the owner made too.
-        Assert.Equal(HttpStatusCode.NoContent, (await Ask("pause")).Status);
-        Assert.Equal(HttpStatusCode.NoContent, (await Ask("resume")).Status);
-        Assert.Equal(HttpStatusCode.NoContent, (await Ask("pause")).Status);
         Assert.Equal(HttpStatusCode.NoContent, (await stage.Browser.PostAsync($"/account/webhooks/{id}/pause", new { })).StatusCode);
 
-        Assert.Equal(HttpStatusCode.Conflict, (await Ask("resume")).Status);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{id}/rotate", await ReissueAsync(agent, ["activity"]))).Status);
         Assert.Equal("paused", await WebhookFlows.StateAsync(stage.Browser, id));
         Assert.Equal(HttpStatusCode.NoContent, (await stage.Browser.PostAsync($"/account/webhooks/{id}/resume", new { })).StatusCode);
