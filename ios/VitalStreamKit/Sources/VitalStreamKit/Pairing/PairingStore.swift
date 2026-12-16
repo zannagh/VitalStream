@@ -60,9 +60,10 @@ public final class PairingStore {
         }
     }
 
-    /// A QR code was read: a pairing code, a setup code from the web page of a new account, or a recovery code (`chosen`:
-    /// the server the person picked on the first screen, if any). It is only shown for confirmation: nothing goes to the
-    /// server it names yet. The code's server wins once confirmed; the confirm screen says when it is not the chosen one.
+    /// A QR code was read: a setup code from the web page of a new account, or a recovery code (`chosen`: the server the
+    /// person picked on the first screen, if any). It is only shown for confirmation: nothing goes to the server it names
+    /// yet. The code's server wins once confirmed; the confirm screen says when it is not the chosen one. A pairing code
+    /// of earlier versions is no longer taken: the notice says where to get a setup or recovery code instead.
     public func scanned(_ text: String, chosen: ServerAddress? = nil) {
         guard state == .enterServer, demo == nil else {
             return
@@ -76,21 +77,13 @@ public final class PairingStore {
             show(.confirmRecovery(proposal))
             return
         }
-        do {
-            show(.confirmPairing(try PairingProposal(offer: PairingOffer.parse(text, now: now()), chosenServer: chosen)))
-        } catch PairingOfferError.expired {
-            notice = PairingTexts.codeExpired
-        } catch PairingOfferError.unusableServer {
-            notice = PairingTexts.serverNotHTTPS
-        } catch {
-            notice = PairingTexts.notACode
-        }
+        notice = Self.isRetiredPairingCode(text) ? PairingTexts.pairingCodeRetired : PairingTexts.notACode
     }
 
     /// Back to the first screen, from any step before enrollment starts.
     public func cancel() async {
         switch state {
-        case .confirmPairing, .confirmSetup, .confirmRecovery:
+        case .confirmSetup, .confirmRecovery:
             // What an enrollment left behind is of no use without its code.
             try? credentials.wipe()
         default:
@@ -111,6 +104,16 @@ public final class PairingStore {
     /// The person left the step they were on: whatever answer it still gets is not used.
     func startNewStep() {
         step = UUID()
+    }
+
+    // The JSON of an earlier version's pairing QR: a server URL and a code, and no type.
+    private static func isRetiredPairingCode(_ text: String) -> Bool {
+        guard text.utf8.count <= 2048,
+              let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        else {
+            return false
+        }
+        return object["serverUrl"] is String && object["code"] is String && object["type"] == nil
     }
 
     // The record, when the pairing and both device keys are there.

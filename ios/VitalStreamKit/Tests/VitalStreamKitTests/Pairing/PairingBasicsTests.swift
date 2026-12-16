@@ -2,46 +2,14 @@ import Foundation
 import Testing
 @testable import VitalStreamKit
 
-struct PairingOfferTests {
-    private func parse(_ text: String) throws -> PairingOffer {
-        try PairingOffer.parse(text, now: PairingFixtures.now)
-    }
-
-    @Test func readsTheServersQRCode() throws {
-        let offer = try parse(PairingFixtures.offerJSON(server: "https://health.example.org"))
-        #expect(offer.server.origin == "https://health.example.org")
-        #expect(offer.code == "c0de-_A")
-        #expect(offer.identityKeyFingerprint == Data(repeating: 0xab, count: 32))
-        #expect(offer.queueSigningKeyFingerprint == Data(repeating: 0xcd, count: 32))
-        #expect("\(offer)" == "PairingOffer")
-    }
-
+/// The pieces pairing builds on: server addresses, the fingerprint words, the credential's shape.
+struct PairingBasicsTests {
     @Test(arguments: [
         "http://health.example.org", "https://user@health.example.org", "https://health.example.org/path",
         "https://health.example.org?a=1", "https://hеalth.example.org", "https://h%C3%A9.example.org", "",
     ])
     func refusesOtherServers(_ server: String) {
-        #expect(throws: PairingOfferError.unusableServer) {
-            try parse(PairingFixtures.offerJSON(server: server))
-        }
-    }
-
-    @Test func refusesExpiredAndForeignCodes() {
-        #expect(throws: PairingOfferError.expired) {
-            try parse(PairingFixtures.offerJSON(server: "https://a.test", expires: "2027-01-15T07:00:00+00:00"))
-        }
-        let valid = PairingFixtures.offerJSON(server: "https://a.test")
-        let broken = [
-            "https://a.test", "{}", PairingFixtures.offerJSON(server: "https://a.test", code: "a b"),
-            valid.replacingOccurrences(of: PairingFixtures.identity, with: "abcd"),
-            valid.replacingOccurrences(of: PairingFixtures.queueSigning, with: String(repeating: "CD", count: 32)),
-            valid + String(repeating: " ", count: 3000),
-        ]
-        for text in broken {
-            #expect(throws: PairingOfferError.notAPairingCode) {
-                try parse(text)
-            }
-        }
+        #expect(ServerAddress(server) == nil)
     }
 
     @Test func originsMatchTheServersSpelling() {

@@ -4,9 +4,9 @@ enum PairingTexts {
     static let unknownPhone = "The server may already have added this iPhone. If you do not finish pairing "
         + "with this code, open Phones on the server's web page and unpair the phone you do not recognise."
     static let unreadable = "The pairing could not be read. Unlock the iPhone and try again."
-    static let codeExpired = "This pairing code has expired. Show a new one on the server's web page."
-    static let serverNotHTTPS = "This code names a server the app does not connect to. The server must use HTTPS."
-    static let notACode = "This is not a VitalStream pairing code."
+    static let pairingCodeRetired = "This kind of code is no longer used. Set up a new account's iPhone with the code on "
+        + "the server's setup page; for a new iPhone of an existing account, use Security, Recover on a new iPhone."
+    static let notACode = "This is not a VitalStream setup or recovery code."
     static let addressFormat = "Enter the server's address without a path: health.example.org, health.example.org:8443 "
         + "or https://health.example.org:8443. It must use HTTPS."
     static let ownerReason = "Unpair this iPhone to pair it with another server."
@@ -55,7 +55,7 @@ enum PairingTexts {
     static func enrollment(_ error: EnrollmentError) -> (startOver: Bool, mayBeEnrolled: Bool, text: String) {
         switch error {
         case .codeRefused:
-            (true, false, "The pairing code was not accepted. It works once, for 10 minutes. Get a new one.")
+            (true, false, "The code was not accepted. It works once, for a short time. Get a new one.")
         case .tooManyDevices:
             (true, false, "The account has the most phones it may have. Unpair one on the server's web page.")
         case .storage:

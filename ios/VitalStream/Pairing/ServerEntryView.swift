@@ -43,10 +43,10 @@ struct ServerEntryView: View {
 
     private var scanSection: some View {
         Section {
-            Button("Scan setup or pairing QR code", systemImage: "qrcode.viewfinder") { showsScanner = true }
+            Button("Scan setup or recovery QR code", systemImage: "qrcode.viewfinder") { showsScanner = true }
         } footer: {
-            Text("A new account's setup page shows a setup code. For an account that is set up, open Phones on the web "
-                + "page and show a pairing code.")
+            Text("A new account's setup page shows a setup code. For a new iPhone of an account that is set up, open "
+                + "Security, Recover on a new iPhone on the web page.")
         }
     }
 

@@ -59,9 +59,10 @@ cases that need those primitives (wrong passphrase, flipped ciphertext) are coun
 ## Pairing
 
 A phone enrolls only with a single-use code from a QR code on the server's web page: a setup code for a new account,
-a pairing code for one that is set up. There is no pairing by passphrase or by signing in on the phone.
-Before anything is enrolled the person sees the host, the full URL and the identity key fingerprint as words and is
-asked "Is this your server?". First pairing is trust on first use. The identity and queue-signing fingerprints are
+or a recovery code (Security, Recover on a new iPhone) for a new iPhone of an account that is set up. A pairing code of
+earlier versions is no longer taken; scanning one says where to get a setup or recovery code instead. There is no
+pairing by passphrase or by signing in on the phone. Before anything is enrolled the person sees the host and the full
+URL (for a setup code also the queue-signing key's fingerprint as words) and is asked "Is this your server?". First pairing is trust on first use. The queue-signing fingerprint is
 pinned. A server must be a bare HTTPS origin with an ASCII host (type non-ASCII names in punycode).
 
 **Server choice:** the first screen preselects `https://vitalstream.zannagh.me` (`ServerChoice.defaultText`); a build

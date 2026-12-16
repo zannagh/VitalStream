@@ -11,12 +11,14 @@ struct PairingStoreTests {
         let stubs = StubAuthorizers()
         let store: PairingStore
         let base: URL
+        let session: URLSession
 
         @MainActor
         init() {
             let server = server
             let (session, base) = StubURLProtocol.session { server.answer($0) }
             self.base = base
+            self.session = session
             store = PairingStore(
                 credentials: credentials, owner: stubs,
                 device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"),
@@ -25,7 +27,7 @@ struct PairingStoreTests {
             store.load()
         }
 
-        var qr: String { PairingFixtures.offerJSON(server: base.absoluteString) }
+        var qr: String { PairingFixtures.setupQR(server: base.absoluteString) }
         var recoveryQR: String {
             let fields: [String: Any] = [
                 "v": 1, "type": "vs-recovery", "server": base.absoluteString, "account": UUID().uuidString.lowercased(),
@@ -34,43 +36,49 @@ struct PairingStoreTests {
             return String(decoding: try! JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
         }
         var paths: [String] { StubURLProtocol.recorded(for: base).compactMap { $0.url?.path() } }
+
+        /// A store over a pairing already kept on this iPhone, talking to the same stub server.
+        @MainActor
+        func paired() throws -> (PairingStore, InMemoryCredentialStore) {
+            let kept = try PairingFixtures.paired(base, secret: .random())
+            let store = PairingStore(
+                credentials: kept, owner: stubs, device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"),
+                session: session, now: { PairingFixtures.now })
+            store.load()
+            return (store, kept)
+        }
     }
 
     private func isConfirming(_ state: PairingState) -> Bool {
-        if case .confirmPairing = state { true } else { false }
+        if case .confirmSetup = state { true } else { false }
     }
 
     private func isPaired(_ state: PairingState) -> Bool {
         if case .paired = state { true } else { false }
     }
 
-    @Test func aScannedCodeSendsNothingUntilConfirmedThenPins() async throws {
+    @Test func aPairingCodeOfEarlierVersionsSaysItIsNoLongerUsed_AndSendsNothing() {
         let setup = Setup()
-        setup.store.scanned(setup.qr)
-        #expect(isConfirming(setup.store.state))
+        setup.store.scanned(PairingFixtures.retiredPairingQR(server: setup.base.absoluteString))
+        #expect(setup.store.state == .enterServer)
+        #expect(setup.store.notice == PairingTexts.pairingCodeRetired)
+        setup.store.scanned("nonsense")
+        #expect(setup.store.notice == PairingTexts.notACode)
         #expect(setup.paths.isEmpty)
-        await setup.store.confirmPairing()
-        guard case .paired(let record) = setup.store.state else {
-            Issue.record("not paired")
-            return
-        }
-        #expect(record.deviceId == setup.server.deviceId)
-        #expect(record.identityKeyFingerprint == Data(repeating: 0xab, count: 32))
-        #expect(setup.credentials.slots == [.deviceKey, .deviceSecret, .pairing])
-        let sent = try #require(StubURLProtocol.recorded(for: setup.base).first).sentJSON
-        #expect((sent["publicKey"] as? String).flatMap { Data(base64Encoded: $0) }?.count == 32)
-        #expect(setup.credentials.saves == [.deviceKey, .deviceSecret, .enrollment, .pairing])
+        #expect(setup.credentials.slots.isEmpty)
     }
 
     @Test func aRetryReusesKeyAndSecret() async throws {
         let setup = Setup()
-        setup.server.answers.withLock { $0["/sync/v1/devices"] = 500 }
+        setup.server.answers.withLock { $0["/sync/v1/setup/enrol"] = 500 }
         setup.store.scanned(setup.qr)
-        await setup.store.confirmPairing()
+        await setup.store.confirmSetup()
         #expect(isConfirming(setup.store.state))
         setup.server.answers.withLock { $0 = [:] }
-        await setup.store.confirmPairing()
-        #expect(isPaired(setup.store.state))
+        await setup.store.confirmSetup()
+        if case .settingUp = setup.store.state {} else {
+            Issue.record("not setting up: \(setup.store.state)")
+        }
         let bodies = StubURLProtocol.recorded(for: setup.base).map(\.sentJSON)
         #expect(bodies.count == 2)
         for key in ["publicKey", "secretHash", "code"] {
@@ -80,10 +88,9 @@ struct PairingStoreTests {
 
     @Test func aLostEnrollmentAnswerAsksToUnpairTheUnknownPhone() async {
         let setup = Setup()
-        setup.server.answers.withLock { $0["/sync/v1/devices"] = 500 }
+        setup.server.answers.withLock { $0["/sync/v1/setup/enrol"] = 500 }
         setup.store.scanned(setup.qr)
-        await setup.store.confirmPairing()
-        #expect(setup.store.notice?.contains(PairingTexts.unknownPhone) == true)
+        await setup.store.confirmSetup()
         let reopened = PairingStore(
             credentials: setup.credentials, owner: setup.stubs,
             device: DeviceDescription(model: "m", osVersion: "o")
@@ -97,30 +104,12 @@ struct PairingStoreTests {
     @Test(arguments: [403, 409])
     func aRefusedEnrollmentLeavesNothingBehind(_ status: Int) async {
         let setup = Setup()
-        setup.server.answers.withLock { $0["/sync/v1/devices"] = status }
+        setup.server.answers.withLock { $0["/sync/v1/setup/enrol"] = status }
         setup.store.scanned(setup.qr)
-        await setup.store.confirmPairing()
+        await setup.store.confirmSetup()
         #expect(setup.store.state == .enterServer)
         #expect(setup.store.notice != nil)
         #expect(setup.credentials.slots.isEmpty)
-    }
-
-    @Test func aPairingCodeForAnotherServerThanTheChosenOneSaysSo_AndTheCodeWins() async throws {
-        let setup = Setup()
-        let chosen = try #require(ServerAddress("https://vitalstream.example"))
-        setup.store.scanned(setup.qr, chosen: chosen)
-        guard case .confirmPairing(let proposal) = setup.store.state else {
-            Issue.record("not confirming: \(setup.store.state)")
-            return
-        }
-        #expect(proposal.mismatch?.code == setup.base.host())
-        #expect(proposal.mismatch?.chosen == "vitalstream.example")
-        await setup.store.confirmPairing()
-        guard case .paired(let record) = setup.store.state else {
-            Issue.record("not paired")
-            return
-        }
-        #expect(record.server == ServerAddress(setup.base.absoluteString))
     }
 
     @Test func aScannedRecoveryCodeSendsNothingUntilConfirmed_AndARefusedCodeStartsOver() async throws {
@@ -192,44 +181,41 @@ struct PairingStoreTests {
         #expect(isPaired(store.state))
     }
 
-    @Test func changingTheServerNeedsTheOwnerAndUnpairs() async {
+    @Test func changingTheServerNeedsTheOwnerAndUnpairs() async throws {
         let setup = Setup()
-        setup.store.scanned(setup.qr)
-        await setup.store.confirmPairing()
+        let (store, kept) = try setup.paired()
         setup.stubs.ownerAllows = false
-        await setup.store.changeServer()
-        #expect(isPaired(setup.store.state))
-        #expect(setup.paths.count == 1)
+        await store.changeServer()
+        #expect(isPaired(store.state))
+        #expect(setup.paths.isEmpty)
         setup.stubs.ownerAllows = true
         setup.server.answers.withLock { $0["/sync/v1/device"] = 409 }
-        await setup.store.changeServer()
-        #expect(isPaired(setup.store.state))
+        await store.changeServer()
+        #expect(isPaired(store.state))
         setup.server.answers.withLock { $0 = [:] }
-        await setup.store.changeServer()
-        #expect(setup.store.state == .enterServer)
-        #expect(setup.store.notice == nil)
-        #expect(setup.credentials.slots.isEmpty)
+        await store.changeServer()
+        #expect(store.state == .enterServer)
+        #expect(store.notice == nil)
+        #expect(kept.slots.isEmpty)
     }
 
-    @Test func aServerThatUnpairedThisPhoneSendsItBackToTheStartWithAMessage() async {
+    @Test func aServerThatUnpairedThisPhoneSendsItBackToTheStartWithAMessage() throws {
         let setup = Setup()
-        setup.store.scanned(setup.qr)
-        await setup.store.confirmPairing()
-        setup.store.serverUnpairedThisPhone()
-        #expect(setup.store.state == .enterServer)
-        #expect(setup.store.notice?.contains("unpaired this iPhone") == true)
-        #expect(setup.credentials.slots.isEmpty)
-        setup.store.serverUnpairedThisPhone()
-        #expect(setup.store.state == .enterServer)
+        let (store, kept) = try setup.paired()
+        store.serverUnpairedThisPhone()
+        #expect(store.state == .enterServer)
+        #expect(store.notice?.contains("unpaired this iPhone") == true)
+        #expect(kept.slots.isEmpty)
+        store.serverUnpairedThisPhone()
+        #expect(store.state == .enterServer)
     }
 
-    @Test func anUnreachableOldServerIsMentioned() async {
+    @Test func anUnreachableOldServerIsMentioned() async throws {
         let setup = Setup()
-        setup.store.scanned(setup.qr)
-        await setup.store.confirmPairing()
+        let (store, _) = try setup.paired()
         setup.server.answers.withLock { $0["/sync/v1/device"] = 500 }
-        await setup.store.changeServer()
-        #expect(setup.store.state == .enterServer)
-        #expect(setup.store.notice?.contains("old server") == true)
+        await store.changeServer()
+        #expect(store.state == .enterServer)
+        #expect(store.notice?.contains("old server") == true)
     }
 }

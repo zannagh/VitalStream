@@ -6,10 +6,19 @@ enum PairingFixtures {
     static let identity = String(repeating: "ab", count: 32)
     static let queueSigning = String(repeating: "cd", count: 32)
 
-    static func offerJSON(server: String, code: String = "c0de-_A", expires: String = "2027-01-15T08:10:00.1234567+00:00")
-        -> String {
+    /// A setup QR's JSON for `server`, as the setup page shows it.
+    static func setupQR(server: String, account: UUID = UUID(), code: String = "wcLDxMXGx8jJysvMzc7P0A") -> String {
+        let fields: [String: Any] = [
+            "v": 1, "type": "vs-setup", "server": server, "account": account.uuidString.lowercased(),
+            "code": code, "qsk": queueSigning,
+        ]
+        return String(decoding: try! JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
+    }
+
+    /// The JSON of an earlier version's pairing QR, which the app no longer takes.
+    static func retiredPairingQR(server: String) -> String {
         """
-        {"serverUrl":"\(server)","code":"\(code)","expiresAt":"\(expires)",\
+        {"serverUrl":"\(server)","code":"c0de-_A","expiresAt":"2027-01-15T08:10:00.1234567+00:00",\
         "identityKeyFingerprint":"\(identity)","queueSigningKeyFingerprint":"\(queueSigning)"}
         """
     }

@@ -4,9 +4,6 @@ public enum PairingState: Equatable, Sendable {
     /// The stored pairing cannot be read now (before the first unlock, say). Nothing was deleted.
     case unavailable
     case enterServer
-    /// "Is this your server?", with the fingerprints the phone will pin.
-    case confirmPairing(PairingProposal)
-    case enrolling(PairingProposal)
     /// "Is this your server?" for a setup QR, with the queue-signing key's fingerprint the phone will pin.
     case confirmSetup(PhoneSetupProposal)
     case enrollingSetup(PhoneSetupProposal)
