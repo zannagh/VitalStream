@@ -4,9 +4,11 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Writes;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Crypto.Writes;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Writes.WriteFlows;
 
@@ -16,6 +18,110 @@ namespace VitalStream.Web.Tests.Writes;
 [Trait("Db", "Postgres")]
 public sealed class WritePhoneTests
 {
+    [PostgresFact]
+    public async Task Phone_FetchesItsWrite_VerifiesTheSignature_AndTheLeaseHoldsFiveMinutes()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (credentialId, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        var id = (await JsonAsync(await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
+        Assert.Equal(flows.Phone.DeviceId, (await flows.RowAsync(id)).DeviceId);
+
+        var fetched = Assert.Single(await flows.FetchAsync());
+        var again = await flows.FetchAsync();
+        host.Clock.Now += WriteLeases.LeaseTime;
+        var released = await flows.FetchAsync();
+
+        Assert.Empty(again);
+        Assert.Equal(id, Assert.Single(released).GetProperty("id").GetGuid());
+        var qsk = host.Factory.Services.GetRequiredService<InstanceKeys>().QueueSigningPublicKey;
+        var item = new WriteItem(
+            fetched.GetProperty("id").GetGuid(),
+            flows.UserId,
+            flows.Phone.DeviceId,
+            fetched.GetProperty("credentialId").GetGuid(),
+            fetched.GetProperty("operation").GetString()!,
+            fetched.GetProperty("type").GetString()!,
+            fetched.GetProperty("tier").GetString()!,
+            fetched.GetProperty("confirmation").GetString()!,
+            WriteItemSigner.PayloadHash(fetched.GetProperty("hpkeEnc").GetBytesFromBase64(), fetched.GetProperty("ciphertext").GetBytesFromBase64()),
+            fetched.GetProperty("expiresAtMs").GetInt64());
+        Assert.True(WriteItemSigner.Verify(qsk, item, fetched.GetProperty("signature").GetBytesFromBase64()));
+        Assert.Equal(id, item.WriteId);
+        Assert.Equal(credentialId, item.CredentialId);
+        Assert.Equal("first_use", item.Confirmation);
+    }
+
+    [PostgresFact]
+    public async Task AppliedWrite_IsVerifiedOnlyWhenItsSampleComesBack()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (credentialId, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        var start = flows.NowUs - 60_000_000;
+        var id = (await JsonAsync(await PostAsync(consumer, Request("k", BodyMass, start, 70, "kg")))).GetProperty("id").GetGuid();
+        await flows.FetchAsync();
+        var sample = Guid.NewGuid();
+
+        using var ack = await flows.AckAsync(id, new { outcome = "applied", sampleUuid = sample });
+        var applied = await flows.RowAsync(id);
+        await flows.UploadAsync(Guid.NewGuid(), BodyMass, "body", start, start);
+        await flows.UploadAsync(sample, BodyMass, "body", start + 1, start + 1);
+        var stillOpen = await flows.RowAsync(id);
+        await flows.UploadAsync(Guid.NewGuid(), BodyMass, "body", start, start);
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            await context.Samples.Where(s => s.Uuid == sample).ExecuteDeleteAsync();
+        }
+
+        await flows.UploadAsync(sample, BodyMass, "body", start, start);
+        var verified = await flows.RowAsync(id);
+
+        Assert.Equal(HttpStatusCode.NoContent, ack.StatusCode);
+        Assert.Equal(WriteStatus.Applied, applied.Status);
+        Assert.Null(applied.VerifiedAt);
+        Assert.Null(stillOpen.VerifiedAt);
+        Assert.NotNull(verified.VerifiedAt);
+        Assert.Equal(sample, verified.AppliedSampleUuid);
+        await using var check = host.Contexts.For(flows.UserId);
+        Assert.Equal(credentialId, await check.Samples.Where(s => s.Uuid == sample).Select(s => s.WriteCredentialId).SingleAsync());
+    }
+
+    [PostgresFact]
+    public async Task Reports_AreOnceOnly_AndMustFitTheWrite()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        var id = (await JsonAsync(await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
+        var unfetched = (await JsonAsync(await PostAsync(consumer, Request("u", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
+        await flows.FetchAsync();
+        await WriteQueueTests.SetStatusAsync(flows, unfetched, WriteStatus.Pending);
+
+        using var noUuid = await flows.AckAsync(id, new { outcome = "applied" });
+        using var noReason = await flows.AckAsync(id, new { outcome = "rejected" });
+        using var unknown = await flows.AckAsync(id, new { outcome = "rejected", reason = "whatever" });
+        using var early = await flows.AckAsync(unfetched, new { outcome = "rejected", reason = "declined" });
+        using var declined = await flows.AckAsync(id, new { outcome = "rejected", reason = "declined" });
+        using var same = await flows.AckAsync(id, new { outcome = "rejected", reason = "declined" });
+        using var changed = await flows.AckAsync(id, new { outcome = "applied", sampleUuid = Guid.NewGuid() });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noUuid.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noReason.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, declined.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, same.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        var row = await flows.RowAsync(id);
+        Assert.Equal(WriteStatus.Rejected, row.Status);
+        Assert.Equal(WriteRejection.Declined, row.Rejection);
+        Assert.Equal(WriteStatus.Pending, (await flows.RowAsync(unfetched)).Status);
+    }
+
     [PostgresFact]
     public async Task SampleUploadedBeforeTheReport_IsVerifiedByTheReport()
     {

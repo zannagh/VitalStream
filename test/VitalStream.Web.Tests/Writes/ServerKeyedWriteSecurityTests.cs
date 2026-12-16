@@ -4,76 +4,19 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
-using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Writes.WriteFlows;
 
 namespace VitalStream.Web.Tests.Writes;
 
 /// <summary>
-/// Who may write what: never through a blocked type, a restricted type outside the credential's consent, or a group scope
-/// beyond the group's standard types; never with a credential row put back in the database; and a write is visible only
-/// to the credential that made it. These run on an account whose server holds the keys (reads, restricted types, a
-/// second phone) and go with the server-keyed core.
+/// Writes on an account whose server holds the keys: a second phone revived in the database, and the write status a
+/// client reads with <c>writes:read</c>, which a phone-keyed account's write clients never hold. They go with the
+/// server-keyed core.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class ServerKeyedWriteSecurityTests
 {
-    [PostgresFact]
-    public async Task GroupWithoutStandardTypes_CannotBeGranted_AndBlockedTypesNeverCanBe()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-
-        using var reproductive = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: [], writes: ["reproductive"]));
-        using var insulin = await CredentialFlows.CreateAsync(browser, CredentialFlows.Body(read: [], writes: [Insulin], consent: [Insulin]));
-
-        Assert.False(reproductive.IsSuccessStatusCode);
-        Assert.False(insulin.IsSuccessStatusCode);
-    }
-
-    [PostgresFact]
-    public async Task ReadOnlyCredential_CannotWrite()
-    {
-        await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
-        var (_, consumer) = await flows.ConsumerAsync([], read: ["body"]);
-        using var owned = consumer;
-
-        using var response = await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg"));
-
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-    }
-
-    [PostgresFact]
-    public async Task RevokedCredentialRowPutBackInTheDatabase_NeitherReadsNorWrites()
-    {
-        await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
-        var (id, consumer) = await flows.ConsumerAsync(["body"], read: ["body"]);
-        using var owned = consumer;
-        var before = await CredentialFlows.RowAsync(host, flows.UserId, id);
-        var wraps = await CredentialFlows.WrapsAsync(host, flows.UserId, id);
-        (await CredentialFlows.RevokeAsync(flows.Browser, id)).EnsureSuccessStatusCode();
-
-        // A database writer restores the old row, its tag and its wraps (for example from a backup).
-        await using (var context = host.Contexts.For(flows.UserId))
-        {
-            await context.ApiCredentials.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
-                .SetProperty(c => c.RevokedAt, before.RevokedAt)
-                .SetProperty(c => c.RowMac, before.RowMac));
-            context.KeyWraps.AddRange(wraps);
-            await context.SaveChangesAsync();
-        }
-
-        using var me = await consumer.MeAsync();
-        using var write = await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg"));
-
-        Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, write.StatusCode);
-    }
-
     [PostgresFact]
     public async Task UnpairedPhoneRevivedInTheDatabase_GetsNoWrites()
     {

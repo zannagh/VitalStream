@@ -118,6 +118,21 @@ internal sealed class WriteFlows : IAsyncDisposable
         return (id, new SyntheticConsumer(Host, credential));
     }
 
+    /// <summary>A credential of a phone-keyed account that reads <paramref name="groups"/>, granted by its phone, and writes nothing.</summary>
+    public Task<(Guid Id, SyntheticConsumer Consumer)> ReaderAsync(params string[] groups) =>
+        ApiReadFlows.ConsumerAsync(Host, account ?? throw new InvalidOperationException("Only a phone-keyed account's phone grants readers."), groups);
+
+    /// <summary>The web form's body for a write client of <paramref name="writes"/> that signs with <paramref name="signingKey"/>.</summary>
+    public static object WriterBody(string[] writes, byte[] signingKey, string[]? consent = null) => new
+    {
+        name = "Synthetic consumer",
+        readGroups = Array.Empty<string>(),
+        writes,
+        readsOwnWrites = false,
+        consentedRestrictedTypes = consent,
+        signingKey = Convert.ToBase64String(signingKey),
+    };
+
     public async Task<QueuedWrite> RowAsync(Guid writeId)
     {
         await using var context = Host.Contexts.For(UserId);
@@ -178,8 +193,7 @@ internal sealed class WriteFlows : IAsyncDisposable
     {
         var signer = SigningKeys.Create();
         var signingKey = SigningKeys.PublicKeyBytes(signer);
-        var body = new { name = "Synthetic consumer", readGroups = Array.Empty<string>(), writes = groups, readsOwnWrites = false, signingKey = Convert.ToBase64String(signingKey) };
-        var (id, credential) = await CredentialFlows.CreatedAsync(Browser, body);
+        var (id, credential) = await CredentialFlows.CreatedAsync(Browser, WriterBody(groups, signingKey));
         await account!.GrantWriterAsync(Host, id, groups, signingKey);
         return (id, new SyntheticConsumer(Host, credential) { Writer = new WriteSigner(Host, UserId, id, signer) });
     }

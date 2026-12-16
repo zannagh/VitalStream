@@ -12,7 +12,7 @@ using static VitalStream.Web.Tests.Writes.WriteQueueTests;
 
 namespace VitalStream.Web.Tests.Writes;
 
-/// <summary>Queued writes on an account whose server holds the keys: restricted types, no phone paired, and several phones. They go with the server-keyed core.</summary>
+/// <summary>Queued writes on an account whose server holds the keys: restricted types and several phones. They go with the server-keyed core.</summary>
 [Trait("Db", "Postgres")]
 public sealed class ServerKeyedWriteQueueTests
 {
@@ -39,19 +39,6 @@ public sealed class ServerKeyedWriteQueueTests
     }
 
     [PostgresFact]
-    public async Task WithoutAnActivePhone_NothingIsQueued()
-    {
-        await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host, pairPhone: false);
-        var (_, consumer) = await flows.ConsumerAsync(["body"]);
-        using var owned = consumer;
-
-        using var response = await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg"));
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-    }
-
-    [PostgresFact]
     public async Task WritesGoToTheNewestActivePhone_NeverToOneWaitingForReconfirmation()
     {
         await using var host = IdentityHost.Start();
@@ -73,35 +60,22 @@ public sealed class ServerKeyedWriteQueueTests
     }
 
     [PostgresFact]
-    public async Task PendingWrites_AreCappedPerCredential_RestrictedOnesTighter()
+    public async Task PendingRestrictedWrites_AreCappedTighter_ThanStandardOnes()
     {
         await using var host = IdentityHost.Start();
         await using var flows = await StartAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body", Glucose], consent: [Glucose]);
-        var (_, other) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
-        using var second = other;
         for (var i = 0; i < WritePolicy.MaxPendingRestricted; i++)
         {
             using var accepted = await PostAsync(consumer, Request("g" + i, Glucose, flows.NowUs, 100, "mg/dL"));
             Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
         }
 
-        using var sixth = await PostAsync(consumer, Request("g-over", Glucose, flows.NowUs, 100, "mg/dL"));
+        using var over = await PostAsync(consumer, Request("g-over", Glucose, flows.NowUs, 100, "mg/dL"));
         using var standard = await PostAsync(consumer, Request("s", BodyMass, flows.NowUs, 70, "kg"));
-        Assert.Equal(HttpStatusCode.TooManyRequests, sixth.StatusCode);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, over.StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, standard.StatusCode);
-
-        await using (var context = host.Contexts.For(flows.UserId))
-        {
-            var template = await context.WriteQueue.AsNoTracking().FirstAsync(w => w.Type == BodyMass);
-            context.WriteQueue.AddRange(Enumerable.Range(0, WritePolicy.MaxPending - WritePolicy.MaxPendingRestricted - 1).Select(i => Copy(template, "p" + i)));
-            await context.SaveChangesAsync();
-        }
-
-        using var full = await PostAsync(consumer, Request("full", BodyMass, flows.NowUs, 70, "kg"));
-        using var others = await PostAsync(other, Request("o", BodyMass, flows.NowUs, 70, "kg"));
-        Assert.Equal(HttpStatusCode.TooManyRequests, full.StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted, others.StatusCode);
     }
 }
