@@ -95,7 +95,7 @@ public sealed class WebhookContextSwitchTests
     }
 
     [PostgresFact]
-    public async Task FlagOn_WhileTheSignedManifestListsNoContextGroups_IsOff()
+    public async Task FlagOn_WhileTheSignedManifestLacksAContextGroup_IsOff()
     {
         await using var stage = await ContextStageAsync();
         var (id, _) = await stage.CreatedAsync("activity", "location");
@@ -151,7 +151,7 @@ public sealed class WebhookContextSwitchTests
     }
 
     [PostgresFact]
-    public async Task TheMarkerIsUnderTheRowTag_ARewriteOfTheRowKeepsIt_AndAWriterWhoResetsItStopsTheHook()
+    public async Task TheMarkerIsUnderTheRowTag_ALocationChoiceChangeKeepsIt_AndAWriterWhoResetsItStopsTheHook()
     {
         await using var stage = await ContextStageAsync();
         var (id, _) = await stage.CreatedAsync("activity", "location");
@@ -160,7 +160,8 @@ public sealed class WebhookContextSwitchTests
         await stage.RunAsync();
         Assert.True(await SkippedThroughAsync(stage, id) > 0);
 
-        // A phone-keyed hook gets no new secret; a narrower location choice rewrites and tags its row again.
+        // A phone-keyed hook gets no new secret, so the re-tag on a new secret is not reachable here; a narrower location
+        // choice leaves the marker as it is.
         using (var narrowed = await stage.Browser.PostAsync($"/account/webhooks/{id}/location-events", new { locationEvents = new[] { "visit" }, collectMinutes = 0 }))
         {
             Assert.Equal(System.Net.HttpStatusCode.NoContent, narrowed.StatusCode);
