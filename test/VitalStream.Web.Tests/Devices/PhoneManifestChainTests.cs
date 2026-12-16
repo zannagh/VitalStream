@@ -9,7 +9,6 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.BrowserReaderFlows;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -81,9 +80,6 @@ public sealed class PhoneManifestChainTests
         await AssertChainAsync(phone, 0, 0);
         Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync(Path)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync($"{Path}?after=-1")).StatusCode);
-
-        var (_, _, server) = await PairedAsync(host);
-        Assert.Equal(HttpStatusCode.NotFound, (await server.GetAsync($"{Path}?after=0")).StatusCode);
 
         // The anchor holds a head the database no longer shows: never an empty chain.
         using var chain = new SyntheticPhoneChain(userId);

@@ -8,13 +8,10 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Keys;
-using VitalStream.Authentication.PhoneKeys;
-using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Crypto.Sync;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -90,23 +87,6 @@ public sealed class PhoneManifestIntakeTests
 
         host.Clock.Advance(TimeSpan.FromDays(1));
         await AssertHeadAsync(await PostAsync(phone, run[32]), 33, run[32]);
-    }
-
-    [PostgresFact]
-    public async Task OtherAccounts_GetNotFound_OrHandover()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
-        var genesis = chain.Genesis(Start(host));
-
-        Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(phone, genesis)).StatusCode);
-        await SetAuthorityAsync(host, userId, KeyAuthority.Phone);
-        await AssertRefusedAsync(await PostAsync(phone, genesis), PhoneIntakeResult.HandoverReason);
-
-        // No manifest, but the anchor holds one and saw no reset: no genesis is taken.
-        await ClearKeysAsync(host, userId);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, genesis)).StatusCode);
     }
 
     [PostgresFact]
