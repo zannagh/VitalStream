@@ -25,8 +25,8 @@ final class WaitingChange0Tests {
         #expect(pin.counter == moved.pin.counter + 1 && pin.listed.contains { $0.group == "location" })
     }
 
-    @Test(arguments: ["Frozen", "ClockAhead", "SomethingNew"])
-    func anIntakeReasonThatPassesWithTimeOrIsUnknown_LeavesTheChangeWaiting(reason: String) async throws {
+    @Test(arguments: ["Frozen", "ClockAhead", "seals", "SomethingNew"])
+    func anIntakeReasonThatCanPassLaterOrIsUnknown_LeavesTheChangeWaiting(reason: String) async throws {
         let moved = try await waitingChange0()
         kit.server.refuseNextManifest.withLock { $0 = .intake(reason) }
 
