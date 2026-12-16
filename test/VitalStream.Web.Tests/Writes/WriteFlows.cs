@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -86,6 +87,25 @@ internal sealed class WriteFlows : IAsyncDisposable
         };
         return await consumer.SendAsync(HttpMethod.Post, "/api/v1/writes", r => r.Content = JsonContent.Create(sent));
     }
+
+    /// <summary>Sends <paramref name="body"/> as it is, unsigned even from a write client of a phone-keyed account.</summary>
+    public static Task<HttpResponseMessage> PostUnsignedAsync(SyntheticConsumer consumer, object body) =>
+        consumer.SendAsync(HttpMethod.Post, "/api/v1/writes", r => r.Content = JsonContent.Create(body));
+
+    /// <summary>
+    /// Asks to delete <paramref name="sample"/> under the default idempotency key, signed when the consumer is a write client
+    /// of a phone-keyed account.
+    /// </summary>
+    public static Task<HttpResponseMessage> DeleteAsync(SyntheticConsumer consumer, Guid sample) =>
+        consumer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + sample, r =>
+        {
+            if (consumer.Writer is { } writer)
+            {
+                var (at, signature) = writer.SignedDelete(sample, "delete:" + sample.ToString("N"));
+                r.Headers.Add("VitalStream-Signed-At", at.ToString(CultureInfo.InvariantCulture));
+                r.Headers.Add("VitalStream-Signature", Convert.ToBase64String(signature));
+            }
+        });
 
     public static async Task<JsonElement> JsonAsync(HttpResponseMessage response) => await response.Content.ReadFromJsonAsync<JsonElement>();
 

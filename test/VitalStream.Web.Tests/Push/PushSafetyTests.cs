@@ -43,7 +43,7 @@ public sealed class PushSafetyTests
     {
         var fake = new FakePushSender();
         await using var host = PushHintTests.StartWith(fake);
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var worker = host.Factory.Services.GetRequiredService<PushHintWorker>();
         await SetAsync(host, flows, reconfirm: true);
         using var waiting = await PutAsync(flows);
@@ -70,7 +70,7 @@ public sealed class PushSafetyTests
     {
         var fake = new FakePushSender();
         await using var host = PushHintTests.StartWith(fake);
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var worker = host.Factory.Services.GetRequiredService<PushHintWorker>();
         await using (var context = host.Contexts.For(flows.UserId))
         {
@@ -107,7 +107,7 @@ public sealed class PushSafetyTests
                 services.AddHttpClient(ApnsSender.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler);
             },
             PushSecrets.Settings());
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         (await PutAsync(flows)).EnsureSuccessStatusCode();

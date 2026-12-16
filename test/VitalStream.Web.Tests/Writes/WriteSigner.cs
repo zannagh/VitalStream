@@ -22,5 +22,12 @@ internal sealed class WriteSigner(IdentityHost host, Guid userId, Guid credentia
         return new { body.IdempotencyKey, body.Type, body.StartUs, body.EndUs, body.Value, body.Unit, signedAtMs = at, signature };
     }
 
+    /// <summary>The signing time and the client's signature over the deletion of <paramref name="sample"/> under <paramref name="idempotencyKey"/>.</summary>
+    public (long At, byte[] Signature) SignedDelete(Guid sample, string idempotencyKey)
+    {
+        var at = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        return (at, ClientWriteSignature.Sign(key, ClientWriteSignature.DeleteMessage(userId, credentialId, idempotencyKey, sample, at)));
+    }
+
     public void Dispose() => key.Dispose();
 }

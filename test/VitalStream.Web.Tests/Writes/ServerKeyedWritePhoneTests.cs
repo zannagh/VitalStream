@@ -64,4 +64,28 @@ public sealed class ServerKeyedWritePhoneTests
         Assert.True(view.GetProperty("verified").GetBoolean());
         Assert.Equal(sample, view.GetProperty("sampleUuid").GetGuid());
     }
+
+    [PostgresFact]
+    public async Task TheStatusView_LeavesNoTraceOfTheValueOrTheKey()
+    {
+        const string key = "canary-7f3e9b1d";
+        await using var host = IdentityHost.Start();
+        await using var flows = await StartAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        var id = (await JsonAsync(await PostAsync(consumer, Request(key, BodyMass, flows.NowUs, 61.2345678, "kg")))).GetProperty("id").GetGuid();
+
+        using var status = await consumer.SendAsync(HttpMethod.Get, "/api/v1/writes/" + id);
+        var view = await status.Content.ReadAsStringAsync();
+        await host.Factory.DisposeAsync();
+
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+        Assert.Contains(id.ToString(), view, StringComparison.OrdinalIgnoreCase);
+        foreach (var marker in new[] { "61.234", key })
+        {
+            Assert.DoesNotContain(marker, view, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(marker, host.Logs.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(marker, host.Spans.Text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

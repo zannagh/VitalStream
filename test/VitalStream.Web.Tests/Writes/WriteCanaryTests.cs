@@ -24,7 +24,7 @@ public sealed class WriteCanaryTests
     public async Task WriteValuesAndKeys_LeaveNoTraceInLogsSpansOrResponses()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var responses = new StringBuilder();
@@ -35,8 +35,6 @@ public sealed class WriteCanaryTests
         responses.Append(await (await PostAsync(consumer, Request(Key, BodyMass, flows.NowUs, Value + 1, "kg"))).Content.ReadAsStringAsync());
         responses.Append(await (await PostAsync(consumer, Request(Key + "x", BodyMass, flows.NowUs, Value * 100, "kg"))).Content.ReadAsStringAsync());
         responses.Append(await (await PostAsync(consumer, Request(Key + "y", BodyMass, flows.NowUs, Value, "canary-unit"))).Content.ReadAsStringAsync());
-        var id = (await JsonAsync(queued)).GetProperty("id").GetGuid();
-        responses.Append(await (await consumer.SendAsync(HttpMethod.Get, "/api/v1/writes/" + id)).Content.ReadAsStringAsync());
         await host.Factory.DisposeAsync();
 
         foreach (var marker in new[] { "61.234", "6123.4", Key, "canary-unit" })
@@ -53,7 +51,7 @@ public sealed class WriteCanaryTests
     public async Task MissingOrMalformedFields_AreUnprocessable()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         object[] bodies =
@@ -67,8 +65,9 @@ public sealed class WriteCanaryTests
 
         foreach (var body in bodies)
         {
-            using var response = await PostAsync(consumer, body);
+            using var response = await PostUnsignedAsync(consumer, body);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("A field is missing or malformed.", (await JsonAsync(response)).GetProperty("title").GetString());
         }
     }
 }
