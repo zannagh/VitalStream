@@ -103,7 +103,7 @@ public static class SyncEndpoints
     private static async Task<IResult> UnpairSelfAsync(DeviceCaller caller, DeviceUnpairing unpairing, CancellationToken cancellationToken) =>
         DeviceEndpoints.ToResult(await unpairing.UnpairAsync(caller.UserId, caller.DeviceId, NoticeKind.DeviceUnpaired, cancellationToken));
 
-    // The phone that holds the keys refuses its unpairing asked on the web (the app asks for Face ID first).
+    // The phone that holds the keys refuses its unpairing asked on the web (the app asks for Face ID or the passcode first).
     private static async Task<IResult> RefuseUnpairAsync(DeviceCaller caller, KeyPhoneUnpairs unpairs, CancellationToken cancellationToken) =>
         await unpairs.RefuseAsync(caller.UserId, caller.DeviceId, cancellationToken) ? Results.NoContent() : Results.NotFound();
 

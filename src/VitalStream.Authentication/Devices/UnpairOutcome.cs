@@ -30,4 +30,7 @@ public enum UnpairOutcome
     /// recovery is cancelled instead, on the web or by the phone.
     /// </summary>
     RecoveryWaits,
+
+    /// <summary>A held unpairing of another device waits: the device stays paired, one waits at a time.</summary>
+    UnpairWaits,
 }

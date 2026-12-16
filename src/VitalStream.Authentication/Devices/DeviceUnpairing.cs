@@ -92,6 +92,9 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
             context.Notices.Add(NoticeRows.New(userId, notice, now, deviceId: deviceId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            // However it was unpaired (by itself too), a held unpairing of this device has nothing left to wait for.
+            anchors.EndPhoneUnpairOf(userId, deviceId);
             return UnpairOutcome.Unpaired;
         });
     }

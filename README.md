@@ -634,7 +634,7 @@ this file existed, or after the data volume was lost, keep syncing but get no wr
 owner can unpair a lost or stolen phone; another phone's credential stops at once (204) and a notice is raised. Another
 account's device gets 404, and a repeat 204. **The phone that holds the keys is held:** the answer is 202 with
 `dueAt`, 24 hours later; until then that phone keeps working and may refuse it with `DELETE /sync/v1/unpairing` (the
-app asks for Face ID first), and the notices `PhoneUnpairRequested`, `PhoneUnpairRefused` and `PhoneUnpairDone` tell the
+app asks for Face ID or the passcode first), and the notices `PhoneUnpairRequested`, `PhoneUnpairRefused` and `PhoneUnpairDone` tell the
 owner what happened. A stolen passkey alone therefore cannot cut the owner off from their keys. A device a recovery waits
 from is not unpaired from the web (409 `recovery_pending`): cancelling the recovery is the way. Details in
 docs/phone-keys.md (unpairing from the web). While a reset or account deletion is pending, the last enrolled device cannot be unpaired,

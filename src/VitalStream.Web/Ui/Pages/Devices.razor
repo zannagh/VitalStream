@@ -18,7 +18,7 @@
 <p>Unpair a phone you lost or that was stolen: it stops syncing at once. Unpairing needs a passkey sign-in at most 10 minutes old.</p>
 <p>
     The phone that holds your keys is unpaired only 24 hours after you ask, and until then that phone can refuse it (behind
-    Face ID). You and the phone get a notice when it is asked, refused or done. While a recovery waits, it cannot be asked:
+    Face ID or the passcode). You and the phone get a notice when it is asked, refused or done. While a recovery waits, it cannot be asked:
     cancel the recovery under Freeze the phone keys on the Security page instead. A device that a recovery waits from is not
     unpaired here either; cancelling the recovery or removing the recovery device there is the way.
 </p>
@@ -123,6 +123,8 @@
         {
             { Value: UnpairView { Reason: UnpairView.RecoveryPending } } =>
                 "A recovery of your keys waits, so this phone stays paired. Cancel the recovery, or remove the recovery device, under Freeze the phone keys on the Security page.",
+            { Value: UnpairView { Reason: UnpairView.UnpairPending } } =>
+                "The unpairing of another phone waits. Only one waits at a time; ask again once it is done or refused.",
             { Status: StatusCodes.Status409Conflict } =>
                 "This is the last phone while a reset or deletion is pending. It stays paired so that it can cancel it.",
             _ => CommonMessages.For(outcome.Status),

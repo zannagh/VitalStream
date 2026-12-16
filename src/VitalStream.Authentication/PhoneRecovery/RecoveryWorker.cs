@@ -34,7 +34,8 @@ public sealed partial class RecoveryWorker(IServiceScopeFactory scopes, Manifest
             done += await scope.ServiceProvider.GetRequiredService<PendingKitRenewals>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;
         }
 
-        foreach (var userId in anchors.DuePhoneUnpairs(time.GetUtcNow(), KeyPhoneUnpairs.Wait))
+        // Every held unpairing, not only the due ones: a request that did not commit still gets its notice.
+        foreach (var userId in anchors.DuePhoneUnpairs(time.GetUtcNow(), TimeSpan.Zero))
         {
             await using var scope = scopes.CreateAsyncScope();
             done += await scope.ServiceProvider.GetRequiredService<KeyPhoneUnpairs>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;

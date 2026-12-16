@@ -239,6 +239,9 @@ public sealed partial class ResetWorker(
         await context.PhoneRecoveries.ExecuteDeleteAsync(cancellationToken);
         await context.PhoneKitRenewals.ExecuteDeleteAsync(cancellationToken);
         await context.HistoryRetirements.ExecuteDeleteAsync(cancellationToken);
+
+        // Nothing clears this any more (device confirmation is gone): a device stopped by a reset stays stopped, shown as
+        // such, until it is unpaired; a phone continues only through a new setup or recovery, which enrols a new device.
         await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true), cancellationToken);
     }
 

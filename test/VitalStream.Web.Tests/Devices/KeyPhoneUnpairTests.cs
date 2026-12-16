@@ -7,9 +7,11 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.NoticeTests;
 using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
@@ -136,6 +138,70 @@ public sealed class KeyPhoneUnpairTests
         Assert.Empty(await context.PhoneRecoveries.ToListAsync());
         Assert.True(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryStale));
         Assert.False(await context.Notices.AnyAsync(n => n.Kind == NoticeKind.RecoveryDone));
+    }
+
+    [PostgresFact]
+    public async Task ADueUnpairing_WaitsForAPendingReset_WithoutHoldingThePhoneBack_AndFollowsOnceItIsCancelled()
+    {
+        await using var host = IdentityHost.Start();
+        var (_, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        Assert.Equal(HttpStatusCode.Accepted, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
+
+        var worker = host.Factory.Services.GetRequiredService<RecoveryWorker>();
+        host.Clock.Advance(KeyPhoneUnpairs.Wait + TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await worker.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync(FeedPath)).StatusCode);
+        Assert.NotNull(await DueAtAsync(await phone.GetAsync(FeedPath)));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/reset")).StatusCode);
+        Assert.Equal(1, await worker.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync(FeedPath)).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task ThePhoneUnpairingItself_EndsItsHeldUnpairing()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        Assert.Equal(HttpStatusCode.Accepted, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
+
+        Assert.Null(host.Factory.Services.GetRequiredService<ManifestAnchors>().PhoneUnpairOf(userId));
+        Assert.Null(await DueAtAsync(await browser.GetAsync("/account/notices")));
+        host.Clock.Advance(KeyPhoneUnpairs.Wait + TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await host.Factory.Services.GetRequiredService<RecoveryWorker>().RunOnceAsync(CancellationToken.None));
+    }
+
+    [PostgresFact]
+    public async Task ThePhoneWithTheKeys_WhoseRowSaysUnpaired_KeepsItsGrant()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        await using var context = host.Contexts.For(userId);
+        await context.Devices.Where(d => d.Id == phone.DeviceId).ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, host.Clock.GetUtcNow()));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
+        await context.Devices.Where(d => d.Id == phone.DeviceId).ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, (DateTimeOffset?)null));
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync(FeedPath)).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task AHoldWhoseRequestDidNotCommit_GetsItsNoticeFromTheWorker_AndIsNeverReplaced()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        using var other = await SyntheticPhone.SeededAsync(host, userId);
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        var held = new HeldPhoneUnpair(other.DeviceId, host.Clock.GetUtcNow());
+        anchors.RecordPhoneUnpair(userId, held);
+
+        await AssertRefusedAsync(await browser.DeleteAsync("/account/devices/" + phone.DeviceId), UnpairView.UnpairPending);
+        Assert.Equal(held, anchors.PhoneUnpairOf(userId));
+        var worker = host.Factory.Services.GetRequiredService<RecoveryWorker>();
+        Assert.Equal(0, await worker.RunOnceAsync(CancellationToken.None));
+        Assert.Equal(0, await worker.RunOnceAsync(CancellationToken.None));
+        Assert.Single(await NoticeKindsAsync(browser), k => k == nameof(NoticeKind.PhoneUnpairRequested));
     }
 
     private static async Task<DateTimeOffset?> HeldDueAtAsync(HttpResponseMessage response)

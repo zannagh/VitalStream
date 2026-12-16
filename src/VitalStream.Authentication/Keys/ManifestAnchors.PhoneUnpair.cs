@@ -9,13 +9,17 @@ namespace VitalStream.Authentication.Keys;
 /// </summary>
 public sealed partial class ManifestAnchors
 {
-    /// <summary>Records a held unpairing. Call under the account's lock; one for another device is replaced.</summary>
+    /// <summary>Records a held unpairing. Call under the account's lock; while one waits, nothing changes (never replaced).</summary>
     public void RecordPhoneUnpair(Guid userId, HeldPhoneUnpair unpair) =>
-        ChangeOrAdd(userId, entry => entry.PhoneUnpair?.DeviceId != unpair.DeviceId, entry => entry.PhoneUnpair = unpair);
+        ChangeOrAdd(userId, entry => entry.PhoneUnpair is null, entry => entry.PhoneUnpair = unpair);
 
     /// <summary>Forgets the held unpairing if it is still <paramref name="unpair"/>: refused by the phone, or carried out.</summary>
     public void EndPhoneUnpair(Guid userId, HeldPhoneUnpair unpair) =>
         ChangeOrAdd(userId, entry => entry.PhoneUnpair == unpair, entry => entry.PhoneUnpair = null);
+
+    /// <summary>Forgets the held unpairing of <paramref name="deviceId"/>, if any: that device was unpaired another way.</summary>
+    public void EndPhoneUnpairOf(Guid userId, Guid deviceId) =>
+        Change(userId, entry => entry.PhoneUnpair?.DeviceId == deviceId, entry => entry.PhoneUnpair = null);
 
     /// <summary>The held unpairing of the account, if any.</summary>
     public HeldPhoneUnpair? PhoneUnpairOf(Guid userId)

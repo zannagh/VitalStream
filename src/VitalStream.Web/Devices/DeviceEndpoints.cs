@@ -24,7 +24,8 @@ public static class DeviceEndpoints
 
     /// <summary>
     /// The answer to an unpairing: 204 also for a repeat; 202 with <c>dueAt</c> when it is held; 409 for the last device
-    /// while a reset or deletion is pending, and 409 <c>recovery_pending</c> while a recovery waits.
+    /// while a reset or deletion is pending, 409 <c>recovery_pending</c> while a recovery waits,
+    /// and 409 <c>unpair_pending</c> while a held unpairing of another phone waits.
     /// </summary>
     internal static IResult ToResult(UnpairOutcome outcome, DateTimeOffset? dueAt = null) => outcome switch
     {
@@ -32,6 +33,7 @@ public static class DeviceEndpoints
         UnpairOutcome.Held => Results.Json(new UnpairView(DueAt: dueAt), statusCode: StatusCodes.Status202Accepted),
         UnpairOutcome.LastCanceller => Results.Conflict(),
         UnpairOutcome.RecoveryWaits => Results.Conflict(new UnpairView(Reason: UnpairView.RecoveryPending)),
+        UnpairOutcome.UnpairWaits => Results.Conflict(new UnpairView(Reason: UnpairView.UnpairPending)),
         _ => Results.NotFound(),
     };
 

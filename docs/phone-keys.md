@@ -635,16 +635,17 @@ old. Every check runs under the account's lock, which a recovery request takes t
   account's phone keys) is **held**: 202 `{dueAt}`, 24 hours later, recorded in the anchor file with the device and the
   time, so the database alone neither shortens the wait nor makes one up. A repeat answers the same `dueAt`. Meanwhile
   the phone keeps syncing, and **it may refuse**: `DELETE /sync/v1/unpairing` from that phone ends it (404 from any
-  other device, or when none waits); the app asks for Face ID first ("Keep this iPhone paired" in
-  Notices), as for its other key actions. When the 24 hours are over the worker unpairs it, unless it was refused. The
+  other device, or when none waits); the app asks for Face ID or the passcode first ("Keep this iPhone paired" in
+  Notices), as for its other key actions. When the 24 hours are over the worker unpairs it, unless it was refused (while
+  a reset or deletion waits, the unpairing waits for it). The
   notices `PhoneUnpairRequested`, `PhoneUnpairRefused` and `PhoneUnpairDone` tell the owner on the web and the phone; the
   web's notice feed and the Phones page show `phoneUnpairDueAt`, and the phone's own feed shows it only to the phone
   concerned. A stolen passkey alone therefore cannot cut the owner off from their keys: the phone sees the notice and
-  refuses. A thief who can unlock the phone can refuse too; then the owner recovers on a new iPhone, which unpairs the
-  old phone when it is carried out.
+  refuses. A thief who can unlock the phone can refuse too, and can also cancel any recovery the owner starts (see
+  below): against someone holding the unlocked phone, neither gets through.
 - **One waits at a time.** While a recovery waits, the phone that holds the keys is not held (409
   `{"reason":"recovery_pending"}`), and while a held unpairing waits, a recovery request is refused
-  (`unpair_pending`). The owner who wants both cancels the one that waits: the phone refuses its unpairing, or the
+  (`unpair_pending`), as is a second held unpairing (409 `unpair_pending`; one is never replaced). The owner who wants both cancels the one that waits: the phone refuses its unpairing, or the
   recovery is cancelled.
 - **A device a recovery waits from** is not unpaired from the web (409 `recovery_pending`): it stays paired, and the
   recovery is cancelled instead, on the phone or under the web's one cancel ("Freeze the phone keys"). Otherwise an
@@ -652,7 +653,7 @@ old. Every check runs under the account's lock, which a recovery request takes t
   reused, say), the recovery is not carried out when due: a recovery whose device is no longer paired is dropped with
   `RecoveryStale`, and no other phone is unpaired for it.
 
-The phone's own `DELETE /sync/v1/device` still unpairs it at once.
+The phone's own `DELETE /sync/v1/device` still unpairs it at once, and ends a held unpairing of it (as a reset does).
 
 **Who may change the keys.** Outside a recovery, a run that changes the identity key or the phone (change 3 or 4) is
 taken only from the pinned phone's own device (`409 {"reason":"NotThePhone"}` otherwise).
