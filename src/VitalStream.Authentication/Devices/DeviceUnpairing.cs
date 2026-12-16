@@ -24,13 +24,14 @@ namespace VitalStream.Authentication.Devices;
 public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, ManifestAnchors anchors, TimeProvider time)
 {
     public Task<UnpairOutcome> UnpairAsync(Guid userId, Guid deviceId, NoticeKind notice, CancellationToken cancellationToken) =>
-        UnpairAsync(userId, deviceId, notice, guard: null, cancellationToken);
+        UnpairAsync(userId, deviceId, notice, guard: null, pendingFromAnchor: false, cancellationToken);
 
     public async Task<UnpairOutcome> UnpairAsync(
         Guid userId,
         Guid deviceId,
         NoticeKind notice,
         Func<VitalStreamDbContext, CancellationToken, Task<UnpairOutcome?>>? guard,
+        bool pendingFromAnchor,
         CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
@@ -49,6 +50,13 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
             if (pending.Count == 1 && anchors.HasDeleteRequest(userId))
             {
                 pending[0] = true;
+            }
+
+            // A held unpairing that falls due goes by the anchor alone: a reset date written into the database must not
+            // defer it for ever (and with it every recovery, which never waits beside it).
+            if (pending.Count == 1 && pendingFromAnchor)
+            {
+                pending[0] = anchors.HasCancellableState(userId);
             }
 
             if (pending.Count == 1 && guard is not null && await guard(context, cancellationToken) is { } guarded)

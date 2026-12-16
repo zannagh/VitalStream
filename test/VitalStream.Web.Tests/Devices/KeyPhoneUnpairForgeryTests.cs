@@ -3,6 +3,9 @@
 
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.PhoneRecovery;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 
@@ -62,6 +65,21 @@ public sealed class KeyPhoneUnpairForgeryTests
         context.Devices.Add(row);
         await context.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync(FeedPath)).StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task AResetDateWrittenIntoTheDatabase_DoesNotDeferADueUnpairing()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        Assert.Equal(HttpStatusCode.Accepted, (await browser.DeleteAsync("/account/devices/" + phone.DeviceId)).StatusCode);
+        await using var context = host.Contexts.For(userId);
+        var forged = host.Clock.GetUtcNow() + TimeSpan.FromDays(30);
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ResetDueAt, forged));
+
+        host.Clock.Advance(KeyPhoneUnpairs.Wait + TimeSpan.FromMinutes(1));
+        Assert.Equal(1, await host.Factory.Services.GetRequiredService<RecoveryWorker>().RunOnceAsync(CancellationToken.None));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync(FeedPath)).StatusCode);
     }
 
     // One byte of the stored pin changed: the anchor vouches for it no more.

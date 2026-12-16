@@ -29,7 +29,7 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
     /// <summary>The owner's unpairing on the web: at once, held, or refused (see the class).</summary>
     public Task<UnpairOutcome> FromWebAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken) =>
         unpairing.UnpairAsync(
-            userId, deviceId, NoticeKind.DeviceUnpaired, (context, token) => HoldOrRefuseAsync(context, userId, deviceId, token), cancellationToken);
+            userId, deviceId, NoticeKind.DeviceUnpaired, (context, token) => HoldOrRefuseAsync(context, userId, deviceId, token), pendingFromAnchor: false, cancellationToken);
 
     /// <summary>When the held unpairing of <paramref name="deviceId"/> (any device, with null) takes effect; null when none waits.</summary>
     public DateTimeOffset? DueAt(Guid userId, Guid? deviceId = null) =>
@@ -87,7 +87,7 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
         }
 
         var outcome = await unpairing.UnpairAsync(
-            userId, held.DeviceId, NoticeKind.PhoneUnpairDone, (_, _) => DueGuardAsync(userId, held), cancellationToken);
+            userId, held.DeviceId, NoticeKind.PhoneUnpairDone, (_, _) => DueGuardAsync(userId, held), pendingFromAnchor: true, cancellationToken);
 
         // Anything else (a reset or deletion waits) keeps the hold for the next pass.
         if (outcome is UnpairOutcome.Unpaired or UnpairOutcome.AlreadyUnpaired or UnpairOutcome.NotFound)
@@ -156,7 +156,8 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
             var since = Microseconds(held.RequestedAt);
             var refused = await context.Notices.AnyAsync(
                 n => n.Kind == NoticeKind.PhoneUnpairRefused && n.DeviceId == held.DeviceId && n.CreatedAt >= since);
-            if (!refused && anchors.RecoveryOf(userId) is null && !await context.PhoneRecoveries.AnyAsync())
+            var paired = await context.Devices.AnyAsync(d => d.Id == held.DeviceId && d.RevokedAt == null);
+            if (paired && !refused && anchors.RecoveryOf(userId) is null && !await context.PhoneRecoveries.AnyAsync())
             {
                 anchors.RecordPhoneUnpair(userId, held);
             }
