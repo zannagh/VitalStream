@@ -85,7 +85,6 @@ public sealed class PhoneKeyedWebTests
     [PostgresTheory]
     [InlineData("/account/context/enable")]
     [InlineData("/account/context/disable")]
-    [InlineData("/account/context/delete")]
     [InlineData("/account/groups/vitals/rotate")]
     [InlineData("/account/devices/{device}/discard")]
     [InlineData("/account/export")]

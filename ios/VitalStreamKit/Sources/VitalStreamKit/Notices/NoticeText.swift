@@ -51,6 +51,7 @@ enum NoticeText {
         "RecoveryCodeChanged": "Your phone made a new recovery code. The old code no longer works.",
         "RecoveryKitRenewed": "Your phone made new keys and a new recovery kit. The old kit no longer opens anything.",
         "PhoneKeysFrozen": "Changes of your phone and its keys are frozen for 72 hours.",
+        "ContextDataDeleted": "The stored location points and device events were deleted on the web. If that was not you, remove the passkeys you do not know.",
     ]
 
     /// Security notices the phone shows as new until it dismissed them itself, whatever the web marked read: someone with
@@ -59,6 +60,7 @@ enum NoticeText {
         "PasskeyAdded", "PasskeyRemoved", "RecoveryDeviceAdded", "RecoveryRequested", "RecoveryCancelled",
         "RecoveryCancelledOnWeb", "RecoveryDone", "RecoveryStale", "RecoveryCodeChanged", "RecoveryKitRenewed",
         "PhoneKeysFrozen", "PhoneKeysHandedOver", "PhoneReplaced", "KitRenewalRequested", "KitRenewalCancelled", "KitRenewalStale",
+        "ContextDataDeleted",
     ]
 
     static func sentence(for kind: String) -> String {

@@ -8,6 +8,7 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Core.Data;
+using VitalStream.Crypto.PhoneKeys;
 
 namespace VitalStream.Authentication.PhoneRecovery;
 
@@ -53,8 +54,16 @@ public sealed class RecoverySeals(BoundContextFactory contexts, ManifestAnchors 
             .OrderBy(s => s.Target).ThenBy(s => s.GroupEpoch)
             .Select(s => new MoveSeal(s.Target, s.GroupEpoch, s.PublicKey, s.Sealed))
             .ToListAsync(cancellationToken);
+
+        // A seal above a group's last listed epoch is a key the phone has not added yet (PhoneGroupSeals, the same floor):
+        // not a key of this manifest, so a recovery does not carry it on. Seals up to that epoch stay, also of a group a
+        // change 0 dropped, so its stored data stays readable after a recovery.
+        keys = [.. keys.Where(k => k.Target == "identity" || k.GroupEpoch <= LastListedEpoch(head.Pin, k.Target!))];
         return new RecoverySealRead(
             new RecoverySealView(seal.RecoveryId!.Value, seal.KeyEpoch, seal.PublicKey, seal.Sealed, head.Row.Signed, keys),
             Forbidden: false);
     }
+
+    private static long LastListedEpoch(PhoneManifestPin pin, string group) =>
+        pin.Groups.FirstOrDefault(m => m.Group == group)?.GroupEpoch ?? 0;
 }

@@ -911,8 +911,8 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
   identifiers, type names or counts to it; `RequestLogTests` checks a query and a body stay out.
 * **Key ring:** the data protection keys live only in `VitalStream:Keys:DataProtectionDirectory`, encrypted under a
   key derived from the instance pepper (`DataProtectionSetup`); never in the database or the image.
-* **Context data:** every way location or device data leaves or enters asks `ContextSwitch` (flag and anchored
-  manifest) when it happens: uploads answer 423, API pages and single samples of those groups answer 423, the change
+* **Context data:** every way location or device data leaves or enters asks `ContextSwitch` (on a phone-keyed account
+  the anchored phone manifest alone, which the phone turns on; otherwise flag and anchored manifest) when it happens: uploads answer 423, API pages and single samples of those groups answer 423, the change
   feed and webhooks keep only their deletions, and webhooks pass over stored records for good (a marker under the
   row tag). A flag that is on without a vouched manifest is not known: webhooks that carry those groups wait. A new
   way out needs the same check.

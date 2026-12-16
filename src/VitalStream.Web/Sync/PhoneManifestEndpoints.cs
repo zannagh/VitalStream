@@ -24,6 +24,7 @@ public static class PhoneManifestEndpoints
         device.MapGet("/phone-manifest", GetAsync);
         device.MapPost("/phone-manifest", PostAsync);
         device.MapGet("/phone-manifest/chain", GetChainAsync);
+        device.MapPost("/phone-manifest/seals", StoreSealsAsync);
         device.MapPost("/phone-manifest/kit", RenewKitAsync);
         device.MapGet("/phone-manifest/kit", PendingKitAsync);
         device.MapDelete("/phone-manifest/kit", CancelKitAsync);
@@ -165,6 +166,31 @@ public static class PhoneManifestEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         return Answer(await intake.AcceptAsync(caller.UserId, caller.DeviceId, body.Manifests, cancellationToken));
+    }
+
+    /// <summary>
+    /// The seals of group keys the pinned phone adds with its next change 0, sent before that manifest
+    /// (<see cref="PhoneGroupSeals"/>): 204; 400 malformed; 403 from another device; 404 for an account the server holds
+    /// the keys of; 409 <c>listed</c> for a group the pin lists or an epoch or key it could not list next; 503 unvouched.
+    /// </summary>
+    private static async Task<IResult> StoreSealsAsync(
+        PhoneGroupSealUpload? body,
+        DeviceCaller caller,
+        PhoneGroupSeals seals,
+        HttpContext http,
+        CancellationToken cancellationToken)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        return await seals.StoreAsync(caller.UserId, caller.DeviceId, body?.Seals, cancellationToken) switch
+        {
+            PhoneGroupSealsOutcome.Stored => Results.NoContent(),
+            PhoneGroupSealsOutcome.BadRequest => Results.BadRequest(),
+            PhoneGroupSealsOutcome.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+            PhoneGroupSealsOutcome.NotPhoneAccount => Results.NotFound(),
+            PhoneGroupSealsOutcome.Refused => Results.Json(
+                new PhoneManifestRefused(PhoneGroupSeals.ListedReason), statusCode: StatusCodes.Status409Conflict),
+            _ => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
+        };
     }
 
     /// <summary>

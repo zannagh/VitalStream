@@ -40,6 +40,12 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
     /// </summary>
     public const string KeyEpochReason = "KeyEpoch";
 
+    /// <summary>
+    /// The refusal of a change 0 that lists a group the pin did not, while no seal of that key is stored at the key epoch
+    /// (<see cref="PhoneGroupSeals"/>): recovery, a new phone and the next kit could never open it.
+    /// </summary>
+    public const string SealsReason = "seals";
+
     /// <summary>The refusal of a recovery that no longer fits once checked under the lock.</summary>
     public const string RecoveryChangedReason = "RecoveryChanged";
 
@@ -157,6 +163,11 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
                 return PhoneIntakeResult.Refused(KeyEpochReason);
             }
 
+            if (alsoStore is null && head is not null && !await NewGroupsSealedAsync(context, head.Pin, added, cancellationToken))
+            {
+                return PhoneIntakeResult.Refused(SealsReason);
+            }
+
             return added.Count == 0
                 ? Head(head!.Pin)
                 : await StoreAsync(context, transaction, user, head, added, pin!, alsoStore, now, cancellationToken);
@@ -221,6 +232,33 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
         await transaction.CommitAsync(cancellationToken);
         anchors.ConfirmPhone(user.Id, anchor);
         return Head(pin);
+    }
+
+    // Every group a manifest of the run lists and the stored pin did not (by name, epoch and key) must have its seal stored
+    // at the manifest's key epoch: also one a later manifest of the run lists again with another key, or the earlier key
+    // would be anchored without a seal. The plain intake keeps the key epoch, so these are the seals a recovery reads.
+    private static async Task<bool> NewGroupsSealedAsync(
+        VitalStreamDbContext context, PhoneManifestPin before, IReadOnlyList<byte[]> added, CancellationToken cancellationToken)
+    {
+        foreach (var signed in added)
+        {
+            // Apply has checked every one of them already; this only reads what each lists.
+            var (manifest, _) = PhoneManifestVerifier.ReadUnchecked(signed);
+            var listed = manifest.Groups.Where(g => !before.Listed.Any(b => b.Group == g.Group && b.GroupEpoch == g.GroupEpoch
+                && b.PublicKey.AsSpan().SequenceEqual(g.PublicKey)));
+            foreach (var group in listed)
+            {
+                var seal = await context.PhoneKeySeals.AsNoTracking().SingleOrDefaultAsync(
+                    s => !s.IsRecovery && s.KeyEpoch == manifest.KeyEpoch && s.Target == group.Group && s.GroupEpoch == group.GroupEpoch,
+                    cancellationToken);
+                if (seal is null || !seal.PublicKey.AsSpan().SequenceEqual(group.PublicKey))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static PhoneIntakeResult Head(PhoneManifestPin pin) => new(PhoneIntakeOutcome.Accepted, pin.Counter, pin.ManifestHash);

@@ -716,8 +716,9 @@ say) the keys stay and only the slot is archived. Every device asks the owner to
 
 **The web after the move** (D43). The server holds no passphrase and no key of a phone-keyed account: the move deletes
 every wrap, and there is no unlock any more. What needs the server's keys answers `409 {"reason":"phone_keys"}` or
-refuses, and the pages that offered it (Replace keys, Use the recovery code, Location and device data) say the
-keys are on the phone. Every step-up is a passkey sign-in at most ten minutes old: marking a notice read, cancelling a
+refuses, and the pages that offered it (Replace keys, Use the recovery code) say the keys are on the phone; Location and
+device data shows whether the phone turned it on (it is turned on in the app, see "Adding a group"). Every step-up is a
+passkey sign-in at most ten minutes old: marking a notice read, cancelling a
 reset or a deletion, and every sensitive action the web still offers. Data is read only through a browser the phone approved. The server's own last manifest is kept
 14 days after the move (`SupersededManifest`), then deleted by the hourly purge; the wraps already went at the move, so a
 way back within those 14 days is only the backup restore (`docs/restore.md`). Still open: an export for a phone-keyed
@@ -1032,7 +1033,7 @@ proposing a genesis happen under one anchor lock, so two genesis requests cannot
 |---|---|
 | 200 `{"counter", "hash"}` | Stored or already stored: the newest manifest, which confirms every one before it |
 | 400 | No manifests, or more than 17 |
-| 409 `{"reason"}` | A manifest breaks a rule (the verifier's reason: `Rollback` for a second genesis or other content at a known counter, `Gap`, …), or `Handover` for an account whose keys the server made; nothing of the request is stored |
+| 409 `{"reason"}` | A manifest breaks a rule (the verifier's reason: `Rollback` for a second genesis or other content at a known counter, `Gap`, …), `Handover` for an account whose keys the server made, or `seals` for a group the run lists newly without its seal stored (below); nothing of the request is stored |
 | 429 | More than 32 new manifests for the account in 24 hours |
 | 503 | The anchor does not vouch for what the database holds |
 
@@ -1046,6 +1047,46 @@ one the anchor holds, and gets 503 until the recovery path. A reset clears an op
 anchored), so a genesis after such a reset needs an opt-in recorded after it; an opt-in never used stays, and so does one
 of an account the reset sends back to setup (see Reset). Only the newest stored manifest is served, since only it
 is vouched for by the anchor; older ones only through the chain below.
+
+### Adding a group: `POST /phone-manifest/seals` first
+
+A change 0 may list a group the pin does not (context data: `location` and `device`, which the genesis leaves out). The
+server must then hold that key's seal under RK at the pin's key epoch, or a recovery, a new phone and the next kit could
+never open it: the intake refuses a run in which any manifest lists a group (name, epoch, key) the stored pin did not,
+unless a `key-seal` of exactly that target, group epoch and public key is stored at the key epoch (`409 {"reason":"seals"}`).
+Every manifest of the run counts, not only the newest: a run that lists a group with one key and later with another would
+otherwise anchor the first key without a seal.
+So the phone sends the seals before the manifest:
+
+`POST /sync/v1/phone-manifest/seals` `{"seals": [{target, groupEpoch, publicKey, sealed}, …]}`, at most 8, one per group.
+Each is a known group name (not `identity`), group epoch ≥ 1, a 32-byte public key and an 80-byte seal (400 otherwise).
+Only the pinned phone may send them (403; a recovery device never may). Under the account's lock, each must name a group
+the pin does not list, at an epoch and key the next manifest may list (`409 {"reason":"listed"}` otherwise): an epoch
+above the group's last listed one with a key the pin never saw (the phone takes the next one), or the very key the pin
+last listed it with in this key epoch. A seal replaces any earlier unlisted seal of that group at that epoch or above (an earlier try), never a history
+key: a stored seal of the very same key at that epoch is kept as it is, since the server cannot check sealed bytes. 204 when stored; 404 for an account whose keys the server holds; 503 when the anchor does not vouch for the head.
+
+Sending the seals first means any later send of the change 0, by whichever flow, finds them, also after a lost reply.
+A seal sent and never listed stays opaque on the server: the recovery seal read (`GET /sync/v1/recovery`) serves a
+group's seals only up to the epoch the pin last listed it at, so a recovery or a new phone never takes a key on that no
+manifest listed. History stays: the seals of a group a change 0 dropped are still served, so its stored data stays
+readable after a recovery.
+Once listed, the key is in every seal set the server serves at that key epoch, and every later plan (a grant's change 0,
+a new kit, a recovery, a move to a new phone) copies the listed groups. The server's context switch (`ContextSwitch`)
+follows the anchored manifest, so listing both context groups turns context data on for uploads, webhooks and API reads.
+
+**No new key for a listed group.** The seals endpoint refuses a group the pin lists, so a change 0 cannot give a listed
+group a new key: the intake would refuse it for want of the seal. A listed group gets a new key only with a new kit, which gives every
+group one. The phone never asks for that in a change 0 today; allowing it needs the endpoint to take the seal of a
+listed group's next epoch.
+
+**What the server cannot check.** The server checks a seal's shape, its target, group epoch and public key, but it cannot
+open it: it never holds RK. A phone that sends bytes that are no real seal of that key under RK gets its change 0 taken;
+only a recovery or a new phone finds out, when the seal does not open.
+
+**No dropping.** A change 0 may also leave a group out, but a reader or webhook grant is in force only while the
+manifest lists every group it names, so dropping a context group would end every such grant at once. The phone never
+drops one: turning context data off on the phone stops recording only (see [context data](context-data.md)).
 
 ### `GET /chain?after=N`: older manifests
 

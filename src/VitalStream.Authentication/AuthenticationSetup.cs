@@ -149,6 +149,7 @@ public static class AuthenticationSetup
         services.AddHostedService<KeyVaultSweeper>();
         services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<PhoneManifestIntake>();
+        services.AddScoped<PhoneGroupSeals>();
         services.AddScoped<PhoneMoveHead>();
         services.AddScoped<BrowserReaderRequests>();
         services.AddScoped<BrowserGrantIntake>();

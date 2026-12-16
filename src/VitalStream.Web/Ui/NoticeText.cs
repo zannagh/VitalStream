@@ -70,6 +70,7 @@ public static class NoticeText
         [NoticeKind.DeletionRequestedByApple] = "Apple reported that the linked Apple account was deleted, so deleting this account was requested. Cancel it if you want to keep the account.",
         [NoticeKind.AppleRelinkNeeded] = "The deletion was cancelled after Sign in with Apple had already been revoked. Sign in with Apple cannot be set up again; sign in with a passkey.",
         [NoticeKind.AppleConsentRevoked] = "Sign in with Apple was stopped for this app. The Apple link was removed and all sessions were signed out.",
+        [NoticeKind.ContextDataDeleted] = "The stored location points and device events were deleted on the web. If that was not you, someone signed in with your passkey: remove the ones you do not know.",
     };
 
     public static string For(string kind) =>
