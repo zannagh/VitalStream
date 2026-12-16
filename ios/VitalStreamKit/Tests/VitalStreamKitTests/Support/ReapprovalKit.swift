@@ -112,6 +112,30 @@ final class ReapprovalKit {
         }
     }
 
+    /// Turns context data on as the phone does after Face ID, from the moved phone's pin.
+    func turnOnContext(_ moved: Moved) async throws {
+        let activation = ContextGroupsActivation(device: server, userId: FakeSyncServer.userId)
+        try await sayingYes { clock in
+            try await activation.turnOn(pin: moved.pin, store: moved.store, opener: .software(self.deviceKey), slots: moved.slots, clock: clock)
+        }
+    }
+
+    /// What the phone sends before anything waiting in its slot: seals of keys made for groups not listed yet.
+    func resendSeals(_ moved: Moved) async throws {
+        try await ContextGroupsActivation(device: server, userId: FakeSyncServer.userId).resendSeals(slots: moved.slots, store: moved.store)
+    }
+
+    /// Every key of the stored epoch, as a new kit opens them.
+    func allKeys(_ moved: Moved) throws -> KeyHandoffKeys {
+        try moved.store.allKeys(pin: moved.pin, opener: .software(deviceKey))
+    }
+
+    /// The seals of the seal upload `index`.
+    func seals(_ index: Int) throws -> [PhoneMoveSeal] {
+        guard let body = server.sealUploads.withLock({ $0.count > index ? $0[index] : nil }) else { throw VectorError.missing }
+        return try JSONDecoder().decode([String: [PhoneMoveSeal]].self, from: body)["seals"] ?? []
+    }
+
     /// The grant upload `index`: the grant, checked with the phone's identity key, its bytes, and its wraps.
     func upload(_ index: Int, pin: PhoneManifestPin) throws -> (CredentialGrant, Data, [[String: Any]]) {
         let upload = try object(server.grantUploads.withLock { $0.count > index ? $0[index] : nil })

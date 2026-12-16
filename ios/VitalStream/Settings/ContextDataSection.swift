@@ -2,9 +2,15 @@ import CoreLocation
 import SwiftUI
 import VitalStreamKit
 
-/// Opt-in location points and device events. Off until turned on here, and the server's account switch must be on too.
+/// Opt-in location points and device events. Off until turned on here, and the account must list the location and
+/// device keys too: turned on from this iPhone when it holds the keys (`ContextAccountRow`), else on the web.
 struct ContextDataSection: View {
+    let record: PairingRecord
+
     @State private var isOn = ContextSettings.isEnabled
+    @State private var accountAllows = ContextSettings.accountAllows
+    /// Set only when this iPhone holds the account's keys (its key file exists).
+    @State private var activation: ContextGroupsActivation?
     @State private var showsName = ContextSettings.showsNetworkName
     @State private var authorization = AppServices.shared.context.authorization
     @State private var routesNotAsked = false
@@ -29,11 +35,21 @@ struct ContextDataSection: View {
                 a preset below, when it joins \
                 or leaves a Wi-Fi network, when it starts or stops charging, and where a workout with a route started \
                 and ended (also when routes are not synced). It is sealed on this iPhone like your \
-                health data and sent with the normal sync. It also needs to be turned on for your account on the \
-                server's web page. Turning this off stops recording and erases what has not been sent; what is on the \
-                server stays until you delete it there.
+                health data and sent with the normal sync. Turning this off stops recording on this iPhone and erases \
+                what has not been sent; what is on the server stays until you delete it on the server's web page.
                 """)
                 .font(.footnote).foregroundStyle(.secondary)
+            switch ContextDataSetting(isOn: isOn, accountAllows: accountAllows, holdsKeys: activation != nil) {
+            case .needsAccountOnPhone:
+                if let activation {
+                    ContextAccountRow(activation: activation) { accountOn() }
+                }
+            case .needsAccountOnWeb:
+                Text("It also needs to be turned on for your account on the server's web page.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            case .off, .recording:
+                EmptyView()
+            }
             if isOn {
                 Toggle("Record Wi-Fi network names", isOn: $showsName)
                     .onChange(of: showsName) { _, on in ContextSettings.showsNetworkName = on }
@@ -51,6 +67,19 @@ struct ContextDataSection: View {
             Label("Location and device", systemImage: "location")
         }
         .task { routesNotAsked = await AppServices.shared.workoutRoutesNotAsked() }
+        .onAppear {
+            accountAllows = ContextSettings.accountAllows
+            let found = try? AppServices.shared.pairing.contextGroupsActivation(record: record)
+            activation = (try? PhoneMoveView.folder()).flatMap { folder in found?.holdsKeys(slotFolder: folder) == true ? found : nil }
+        }
+    }
+
+    /// The account lists the groups now: the next sync verifies the new manifest, and only that starts recording.
+    private func accountOn() {
+        Task {
+            await AppServices.shared.coordinator.sync()
+            accountAllows = ContextSettings.accountAllows
+        }
     }
 
     /// Asks Health for workout routes only, then checks again whether the row is still needed.

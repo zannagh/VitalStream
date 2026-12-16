@@ -37,6 +37,12 @@ public extension PairingStore {
         return try gate.pinnedUserId(for: record).map { (PhoneHistoryControl(device: deviceSession), $0) }
     }
 
+    /// Turning context data on for the account whose keys this phone holds; nil while it holds none.
+    func contextGroupsActivation(record: PairingRecord) throws -> ContextGroupsActivation? {
+        let gate = ManifestGate(store: credentials, device: deviceSession)
+        return try gate.pinnedUserId(for: record).map { ContextGroupsActivation(device: deviceSession, userId: $0) }
+    }
+
     func credentialReapproval(record: PairingRecord) throws -> CredentialReapproval? {
         let gate = ManifestGate(store: credentials, device: deviceSession)
         return try gate.pinnedUserId(for: record).map { CredentialReapproval(device: deviceSession, userId: $0) }

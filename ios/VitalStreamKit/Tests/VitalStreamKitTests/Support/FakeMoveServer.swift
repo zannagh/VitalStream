@@ -30,6 +30,9 @@ final class FakeMoveServer: DeviceRequesting {
     /// Whether the server refuses the next grant upload (409).
     let refuseNextGrantUpload = Locked(false)
     let manifestUploads = Locked([Data]())
+    /// What the phone posted to the phone manifest's seals, and whether the next manifest upload's reply is lost.
+    let sealUploads = Locked([Data]())
+    let loseNextManifestReply = Locked(false)
 
     init(_ base: FakeSyncServer) {
         self.base = base
@@ -58,8 +61,15 @@ final class FakeMoveServer: DeviceRequesting {
             grantUploads.withLock { $0.append(body ?? Data()) }
             return Data()
         }
+        if path == "sync/v1/phone-manifest/seals" {
+            sealUploads.withLock { $0.append(body ?? Data()) }
+            return Data()
+        }
         if path == "sync/v1/phone-manifest" {
             manifestUploads.withLock { $0.append(body ?? Data()) }
+            if loseNextManifestReply.withLock({ lose in defer { lose = false }; return lose }) {
+                throw URLError(.networkConnectionLost)
+            }
             return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
         }
         if path == "sync/v1/phone-move/head" {
