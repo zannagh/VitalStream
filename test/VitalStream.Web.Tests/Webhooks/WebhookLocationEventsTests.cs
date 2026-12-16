@@ -193,12 +193,7 @@ public sealed class WebhookLocationEventsTests
         await using var stage = await ContextStageAsync();
         var (_, key) = await ManagementFlows.KeyAsync(stage.Browser, ["location"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
-        var (credentialId, wraps) = await ManagementFlows.SealAsync(agent, ReceiverKey.Shared, "location");
-        var body = new
-        {
-            name = "Synthetic hook", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "location" }, credentialId, wraps,
-            locationEvents = new[] { "track" },
-        };
+        var body = new { name = "Synthetic hook", url = Url, publicKey = ReceiverKey.PublicText, groups = new[] { "location" }, locationEvents = new[] { "track" } };
 
         var (status, made) = await ManagementFlows.SendAsync(agent, HttpMethod.Post, ManagementFlows.ApiPath, body);
         Assert.Equal(HttpStatusCode.OK, status);

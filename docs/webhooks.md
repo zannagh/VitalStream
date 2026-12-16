@@ -220,14 +220,13 @@ Locked keys use HPKE (RFC 9180): X25519, HKDF-SHA256, ChaCha20-Poly1305.
 - Redirects are never followed. The address must be public: private, local and cloud-internal addresses are refused at
   every try.
 - The log (status, tries, duration) is kept 7 days. Message bodies are never stored.
-- Limits per account: 10 webhooks, 60 tries a minute, 1 GiB a day, 10 pings or resends a minute, 50 new webhooks or
-  secrets a day (10 per webhook).
+- Limits per account: 10 webhooks, 60 tries a minute, 1 GiB a day, 10 pings or resends a minute, 50 new webhooks a
+  day.
 
 ## Automate it
 
-A script or an agent can set up webhooks with a **management key**. The agent has its own key pair. VitalStream locks the
-group keys to the agent's public key, and the agent locks them again for each webhook's receiver. VitalStream can open
-neither.
+A script or an agent can set up webhooks with a **management key**. Your keys are on your phone, so the management key
+holds no group keys: each webhook the agent makes waits until you approve it on your phone.
 
 1. The agent makes a key pair: `python3 receiver.py keygen agent.key`. It prints the public key.
 2. You open **Webhooks > Let a script or agent set them up**, paste that public key, and choose what the agent may do
@@ -238,31 +237,28 @@ neither.
 The key **cannot** make other keys, change your account or delete data, and no data request accepts it. It sees only
 webhooks whose groups are all on its list. The exact formats are in [`openapi/v1.json`](openapi/v1.json).
 
-A key that only reads delivery logs gets no group keys.
+`GET /api/v1/webhooks/keys` says `"awaitsPhone": true` and lists no groups. The agent makes each webhook without `wraps`,
+and it sends nothing until you approve it in VitalStream on your phone, after comparing its eight words with the ones
+the receiver's key pair printed. The phone tells you an agent made it, and with which management key. Approve it within
+7 days. `manage.py` and the client packages do this on their own. A webhook cannot get a new secret: delete it and make
+a new one.
 
-**If your keys are on your phone** (you moved them there): the management key holds no group keys, and `GET
-/api/v1/webhooks/keys` says `"awaitsPhone": true`. The agent makes each webhook without `wraps`, and it sends nothing
-until you approve it in VitalStream on your phone, after comparing its eight words with the ones the receiver's key
-pair printed. The phone tells you an agent made it, and with which management key. Approve it within 7 days.
-`manage.py` and the client packages do this on their own; giving a webhook a new secret is not possible then.
-
-**Be aware:** an agent that makes webhooks holds the group keys you give it, so it could open records of those groups if it also got hold of
-the encrypted records. Give it only the groups it needs.
+**Be aware:** a leaked management key can make webhooks for the groups you gave it. None of them sends anything until you
+approve it on your phone, so approve only webhooks you expect. Give the key only the groups it needs.
 
 | Request | Does |
 | --- | --- |
-| `GET /api/v1/webhooks/keys` | The group keys, locked to the agent |
+| `GET /api/v1/webhooks/keys` | `"awaitsPhone": true` and no group keys: your phone holds them |
 | `GET /api/v1/webhooks` and `/{id}` | List, show one |
 | `POST /api/v1/webhooks` | Create. **The answer holds the signing secret, once.** |
-| `POST /api/v1/webhooks/{id}/rotate` | New signing secret. Can change the receiver's public key and the groups too. |
+| `POST /api/v1/webhooks/{id}/rotate` | Answers `409 phone_keys`: a new secret is not possible. Delete the webhook and make a new one. |
 | `POST /api/v1/webhooks/{id}/pause` and `/resume` | Pause and resume. 409 when you paused it yourself, or while it waits for your phone. |
 | `POST /api/v1/webhooks/{id}/ping` | Test ping |
 | `DELETE /api/v1/webhooks/{id}` | Delete |
 | `GET /api/v1/webhooks/{id}/deliveries` | Delivery log of the last 7 days |
 | `POST /api/v1/webhooks/{id}/deliveries/{deliveryId}/redeliver` | Send again |
 
-Creating one and making a new secret need locked group keys. [`manage.py`](snippets/manage.py) does that, and so does
-`WebhookManagementClient` of the .NET and TypeScript packages:
+[`manage.py`](snippets/manage.py) makes one, and so does `WebhookManagementClient` of the .NET and TypeScript packages:
 
 ```sh
 python3 manage.py --server https://your-server --agent-key agent.key --name "Home server" \
@@ -277,12 +273,12 @@ curl -sS --fail -X POST -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" "
 curl -sS --fail -H "Authorization: Bearer $VITALSTREAM_MANAGEMENT_KEY" "https://your-server/api/v1/webhooks/$ID/deliveries"
 ```
 
-To write your own client: open each entry of `keys.groups` as in [How a record is opened](#how-a-record-is-opened), step 1.
-Pick a new random `credentialId` and `wrapId`s. Lock every epoch of every chosen group to the receiver's public key with the
-same `info`, using your new ids. Send them as `wraps`.
+To write your own client: send `POST /api/v1/webhooks` without `wraps`. The server picks the webhook key's id; a
+`credentialId` you send is ignored.
 
 Answers: 400 wrong input, 401 wrong or ended key, 403 not allowed for this key, 404 no such webhook (or not yours to see),
-409 a group's keys changed or an id is taken (fetch the keys again and retry), 422 too many webhooks, 429 too many requests.
+409 `phone_keys` when `wraps` were sent or a new secret was asked for, otherwise your keys changed meanwhile (retry),
+422 too many webhooks, 429 too many requests.
 
 ### Recipe for an agent
 
@@ -295,7 +291,8 @@ Never print a key or secret, and never put one in code, logs, commits or chat. N
 2. On the receiving server: python3 receiver.py keygen receiver.key. Note the public key it prints.
 3. GET /api/v1/webhooks. If one with the same address exists, ask before you make another.
 4. Run manage.py with the receiver's public key and only the groups I named. With location, pass
-   --location-events as I said (visit, move, track); leave it out if I said nothing.
+   --location-events as I said (visit, move, track); leave it out if I said nothing. The webhook waits until I approve
+   it on my phone: tell me so, with the eight words the receiver's key pair printed.
 5. Move the signing secret into the receiver's secret store as VITALSTREAM_WEBHOOK_SECRET.
 6. Install receiver.py, receiver.mjs or WebhookReceiver.cs. Check the signature before reading the body.
 7. POST /api/v1/webhooks/{id}/ping, wait 10 seconds, GET /api/v1/webhooks/{id}/deliveries.
@@ -306,10 +303,9 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
 
 ### When a management key ends
 
-- **Expired or revoked:** its webhooks keep sending.
-- **Revoked as leaked:** every webhook it made, or gave a new secret or public key, is stopped for good. **All**
-  your data groups get new keys, also if the key could only read logs. A new secret from you does not change that while the public key stays the same. A **new public key** from you
-  does, unless the key made the webhook.
+- **Expired or revoked:** the webhooks it made that you approved keep sending; the ones still waiting for your phone
+  end.
+- **Revoked as leaked:** every webhook it made, approved or not, is stopped for good.
 - **Full key replacement or account recovery:** it stops, like every other key.
 
 ## Settings for the operator

@@ -23,11 +23,11 @@ public sealed class ManagementApiTests
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(reader, HttpMethod.Get, $"{ApiPath}/{id}/deliveries")).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(manager, HttpMethod.Get, $"{ApiPath}/{id}/deliveries")).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(reader, HttpMethod.Post, ApiPath, await BodyAsync(manager, "activity"))).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(reader, HttpMethod.Post, ApiPath, Body("activity"))).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(reader, HttpMethod.Delete, $"{ApiPath}/{id}")).Status);
         foreach (var action in new[] { "rotate", "pause", "resume", "ping" })
         {
-            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(reader, HttpMethod.Post, $"{ApiPath}/{id}/{action}", action == "rotate" ? await ReissueAsync(manager, ["activity"]) : null)).Status);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(reader, HttpMethod.Post, $"{ApiPath}/{id}/{action}", action == "rotate" ? Reissue() : null)).Status);
         }
     }
 
@@ -125,7 +125,7 @@ public sealed class ManagementApiTests
         Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Delete, $"{ApiPath}/{other}")).Status);
         foreach (var action in new[] { "rotate", "pause", "resume", "ping", $"deliveries/{Guid.NewGuid()}/redeliver" })
         {
-            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{other}/{action}", action == "rotate" ? await ReissueAsync(agent, ["activity"]) : null)).Status);
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{other}/{action}", action == "rotate" ? Reissue() : null)).Status);
         }
 
         Assert.Equal("active", await WebhookFlows.StateAsync(stage.Browser, other));
@@ -155,7 +155,7 @@ public sealed class ManagementApiTests
         Assert.Equal("active", await WebhookFlows.StateAsync(stage.Browser, id));
 
         // A new secret needs keys the server wraps: the phone's account refuses it.
-        var rotate = await SendAsync(agent, HttpMethod.Post, hook + "/rotate", await ReissueAsync(agent, ["activity"]));
+        var rotate = await SendAsync(agent, HttpMethod.Post, hook + "/rotate", Reissue());
         Assert.Equal(HttpStatusCode.Conflict, rotate.Status);
         Assert.Equal("phone_keys", rotate.Body.GetProperty("reason").GetString());
 

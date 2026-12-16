@@ -99,7 +99,7 @@ public partial class Webhooks
 
         var request = new WebhookRequest(
             Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days, RestrictedGroups.Confirmed(Http.Request.Form), events, collect);
-        if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, PhoneKeyed, Http.RequestAborted)))
+        if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted)))
         {
             (chosen, Name, Url, PublicKey) = ([], null, null, null);
         }

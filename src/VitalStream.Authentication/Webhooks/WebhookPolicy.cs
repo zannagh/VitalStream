@@ -28,10 +28,7 @@ public static class WebhookPolicy
     /// <summary>The most pings and redeliveries an account may ask for within a minute.</summary>
     public const int AccountManualPerMinute = 10;
 
-    /// <summary>The most new secrets of one webhook within a day.</summary>
-    public const int RotationsPerDay = 10;
-
-    /// <summary>The most webhooks made and new secrets of an account within a day.</summary>
+    /// <summary>The most webhooks an account makes within a day.</summary>
     public const int IssuesPerDay = 50;
 
     /// <summary>This many failed attempts in a row pause the webhook.</summary>

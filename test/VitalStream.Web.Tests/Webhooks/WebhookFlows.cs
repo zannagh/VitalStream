@@ -57,22 +57,6 @@ internal static class WebhookFlows
 
     public static byte[] SecretBytes(string secret) => Base64Url.DecodeFromChars(secret.AsSpan(WebhookToken.Prefix.Length + 33));
 
-    /// <summary>Every (group, epoch) whose stored wrap the receiver's private key opens.</summary>
-    public static async Task<List<(TypeGroup Group, int Epoch)>> OpenedAsync(IdentityHost host, Guid userId, Guid id, ReceiverKey? receiver = null)
-    {
-        var (_, credential) = await RowsAsync(host, userId, id);
-        await using var context = host.Contexts.For(userId);
-        var wraps = await context.KeyWraps.AsNoTracking().Where(w => w.CredentialId == credential.Id).ToListAsync();
-        var opened = new List<(TypeGroup, int)>();
-        foreach (var wrap in wraps)
-        {
-            using var key = (receiver ?? ReceiverKey.Shared).Open(wrap);
-            opened.Add((wrap.Group!.Value, wrap.GroupEpoch!.Value));
-        }
-
-        return opened;
-    }
-
     internal static async Task<(Guid Id, string Secret)> IssuedAsync(HttpResponseMessage response)
     {
         response.EnsureSuccessStatusCode();
