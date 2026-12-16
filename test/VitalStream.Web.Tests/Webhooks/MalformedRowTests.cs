@@ -82,8 +82,6 @@ public sealed class MalformedRowTests
         }
 
         await DamageAsync(host, userId, "api_credentials", column, value, bad);
-        (await browser.PostAsync("/account/export")).EnsureSuccessStatusCode();
-        await DamageAsync(host, userId, "api_credentials", column, value, bad);
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(browser, api, "leaked")).StatusCode);
         await DamageAsync(host, userId, "api_credentials", column, value, bad[..1]);
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, hook, "leaked")).StatusCode);

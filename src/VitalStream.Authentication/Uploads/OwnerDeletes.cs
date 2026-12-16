@@ -8,21 +8,11 @@ using VitalStream.Core.Data;
 namespace VitalStream.Authentication.Uploads;
 
 /// <summary>
-/// The owner's answers to a device's deletes, from the web UI: discard everything it uploaded since a time, and confirm
-/// its deletes waiting over the cap.
-/// Each is one transaction under the account lock and returns how many samples it changed; a repeat changes nothing more.
+/// The owner's answer to a device's deletes, from the web UI: confirm its deletes waiting over the cap.
+/// One transaction under the account lock that returns how many samples it changed; a repeat changes nothing more.
 /// </summary>
 public sealed class OwnerDeletes(BoundContextFactory contexts, TimeProvider time)
 {
-    public Task<int> DiscardAsync(Guid userId, Guid deviceId, DateTimeOffset since, CancellationToken cancellationToken) =>
-        RunAsync(userId, context =>
-        {
-            var now = time.GetUtcNow();
-            return context.Samples
-                .Where(s => s.UploadedByDevice == deviceId && s.UploadedAt >= since && s.DeletedAt == null)
-                .ExecuteUpdateAsync(u => u.SetProperty(s => s.DeletedAt, now), cancellationToken);
-        });
-
     public Task<int> ConfirmPendingAsync(Guid userId, Guid deviceId, CancellationToken cancellationToken) =>
         RunAsync(userId, async context =>
         {

@@ -95,7 +95,6 @@ public static class IdentitySetup
         var account = app.MapGroup("/account").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
         account.MapReset();
         account.MapDeletion();
-        account.MapExport();
         account.MapNotices();
         account.MapPasskeys();
         account.MapDevices();

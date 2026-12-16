@@ -13,7 +13,6 @@ using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.CredentialGrants;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
-using VitalStream.Authentication.Export;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Passkeys;
 using VitalStream.Authentication.PhoneKeys;
@@ -175,9 +174,6 @@ public static class AuthenticationSetup
         services.AddScoped<PhoneKeyedAccount>();
         services.AddScoped<AccountReset>();
         services.AddScoped<AccountDeletion>();
-        services.AddOptions<ExportOptions>().BindConfiguration(ExportOptions.SectionName);
-        services.AddSingleton<ExportSlots>();
-        services.AddScoped<AccountExport>();
         services.AddHostedService<ResetWorker>();
         services.AddHostedService<DeletionWorker>();
         services.AddHostedService<UnfinishedAccountSweeper>();

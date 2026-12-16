@@ -9,6 +9,6 @@ public enum AppleIntent
     /// <summary>Sign in to the account the Apple user identifier is linked to.</summary>
     SignIn,
 
-    /// <summary>Link the Apple account to the signed-in account that started the round trip.</summary>
+    /// <summary>Linking the Apple account to the signed-in account: no longer started, and refused at the callback.</summary>
     Link,
 }

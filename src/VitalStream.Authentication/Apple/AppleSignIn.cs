@@ -8,8 +8,8 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Apple;
 
 /// <summary>
-/// Finishes a verified round trip: signs in to the linked account, or links the Apple account to the account that
-/// started it. An Apple user identifier that is not linked signs in nowhere and creates nothing.
+/// Finishes a verified round trip: signs in to the linked account. An Apple user identifier that is not linked signs in
+/// nowhere and creates nothing, and a flow sealed for a link (no longer started) is refused.
 /// </summary>
 public sealed class AppleSignIn(
     AppleTokenClient tokens,
@@ -31,10 +31,13 @@ public sealed class AppleSignIn(
             return new AppleResult(AppleOutcome.Refused);
         }
 
-        var result = flow.Intent == AppleIntent.Link
-            ? await LinkAsync(flow, identity, cancellationToken)
-            : await SignInAsync(identity, flow.PreviousSessionHash, cancellationToken);
-        if (exchanged.RefreshToken is { } refreshToken && result.Outcome is AppleOutcome.Linked or AppleOutcome.SignedIn)
+        if (flow.Intent != AppleIntent.SignIn)
+        {
+            return new AppleResult(AppleOutcome.Refused);
+        }
+
+        var result = await SignInAsync(identity, flow.PreviousSessionHash, cancellationToken);
+        if (exchanged.RefreshToken is { } refreshToken && result.Outcome == AppleOutcome.SignedIn)
         {
             await KeepRefreshTokenAsync(identity, refreshToken, cancellationToken);
         }
@@ -71,16 +74,5 @@ public sealed class AppleSignIn(
         {
             refreshTokens.Keep(link, refreshToken);
         }
-    }
-
-    private async Task<AppleResult> LinkAsync(AppleFlow flow, AppleIdentity identity, CancellationToken cancellationToken)
-    {
-        if (flow.UserId is not { } userId || flow.SessionHash is null || !await sessions.IsLiveAsync(userId, flow.SessionHash, cancellationToken))
-        {
-            return new AppleResult(AppleOutcome.Refused);
-        }
-
-        var linked = await accounts.LinkAsync(userId, identity, cancellationToken);
-        return new AppleResult(linked is AppleLinkOutcome.Linked or AppleLinkOutcome.AlreadyLinked ? AppleOutcome.Linked : AppleOutcome.LinkRefused);
     }
 }

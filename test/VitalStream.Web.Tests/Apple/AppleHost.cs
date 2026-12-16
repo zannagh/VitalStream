@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,10 +33,10 @@ internal sealed class AppleHost : IAsyncDisposable
 
     public static string NewSubject() => "000000." + Guid.NewGuid().ToString("N") + ".0000";
 
-    /// <summary>Starts a sign-in (or, with a path, a link) and returns the state and nonce from the authorization URL.</summary>
-    public static async Task<(string State, string Nonce)> StartAsync(Browser browser, string path = "/auth/apple/start")
+    /// <summary>Starts a sign-in and returns the state and nonce from the authorization URL.</summary>
+    public static async Task<(string State, string Nonce)> StartAsync(Browser browser)
     {
-        var started = await browser.PostForJsonAsync(path);
+        var started = await browser.PostForJsonAsync("/auth/apple/start");
         var query = QueryHelpers.ParseQuery(new Uri(started.GetProperty("url").GetString()!).Query);
         return (query["state"].ToString(), query["nonce"].ToString());
     }
@@ -78,14 +77,6 @@ internal sealed class AppleHost : IAsyncDisposable
         var location = response.Headers.Location!.OriginalString;
         Assert.StartsWith("/?apple=", location, StringComparison.Ordinal);
         return location["/?apple=".Length..];
-    }
-
-    public static async Task UseAntiforgeryAsync(Browser browser)
-    {
-        using var response = await browser.GetAsync("/auth/antiforgery");
-        response.EnsureSuccessStatusCode();
-        var view = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
-        browser.Headers[view.GetProperty("headerName").GetString()!] = view.GetProperty("token").GetString()!;
     }
 
     /// <summary>A code the fake token endpoint redeems for an identity token for the web.</summary>

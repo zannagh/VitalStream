@@ -8,17 +8,12 @@ public enum AppleOutcome
 {
     SignedIn,
 
-    Linked,
-
     /// <summary>The user cancelled at Apple.</summary>
     Cancelled,
 
     /// <summary>The Apple account is not linked to any account. Nothing is created and no address is matched.</summary>
     NotLinked,
 
-    /// <summary>The link could not be made (the Apple account is linked elsewhere, or this account has another).</summary>
-    LinkRefused,
-
-    /// <summary>State, cookie, code or token did not check out, or the session that started a link has ended.</summary>
+    /// <summary>State, cookie, code or token did not check out, or the flow was sealed for a link.</summary>
     Refused,
 }

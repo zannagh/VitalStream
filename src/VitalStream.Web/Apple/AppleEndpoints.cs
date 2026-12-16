@@ -6,14 +6,12 @@ using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Web.Hosting;
-using VitalStream.Web.Identity;
 
 namespace VitalStream.Web.Apple;
 
 /// <summary>
-/// Sign in with Apple on the web, under <c>/auth/apple</c>. Mapped only when enabled. Starting a sign-in needs nothing;
-/// linking Apple to the signed-in account needs a POST with an antiforgery token and a recent passphrase (step-up), and
-/// the link is bound to the state, this provider and the starting session.
+/// Sign in with Apple on the web, under <c>/auth/apple</c>. Mapped only when enabled. Starting a sign-in needs nothing.
+/// Only an Apple account linked before can sign in: linking was for accounts whose keys the server held, and is gone.
 /// </summary>
 public static class AppleEndpoints
 {
@@ -28,7 +26,6 @@ public static class AppleEndpoints
         var apple = auth.MapGroup("/apple");
         apple.MapGet(string.Empty, StatusAsync);
         apple.MapPost("/start", StartSignIn);
-        apple.MapPost("/link/start", StartLinkAsync).RequireServerKeysAndStepUp();
         apple.MapAppleCallbacks();
         apple.MapAppleApp();
     }
@@ -58,29 +55,6 @@ public static class AppleEndpoints
     {
         // The session cookie cannot be seen at the cross-site callback, so its hash travels in the sealed state.
         var (flow, sealedFlow) = sealer.Start(AppleIntent.SignIn, userId: null, sessionHash: null, AppleWeb.SessionHash(http.Request));
-        return Started(http, flow, sealedFlow, secrets.Value, hosting.Value);
-    }
-
-    private static async Task<IResult> StartLinkAsync(
-        HttpContext http,
-        RequestUser user,
-        IAntiforgery antiforgery,
-        AppleFlowSealer sealer,
-        IOptions<AppleSecrets> secrets,
-        IOptions<HostingOptions> hosting)
-    {
-        if (!await antiforgery.IsRequestValidAsync(http))
-        {
-            return Results.BadRequest();
-        }
-
-        var sessionHash = AppleWeb.SessionHash(http.Request);
-        if (user.UserId is not { } userId || sessionHash is null)
-        {
-            return Results.Unauthorized();
-        }
-
-        var (flow, sealedFlow) = sealer.Start(AppleIntent.Link, userId, sessionHash, previousSessionHash: null);
         return Started(http, flow, sealedFlow, secrets.Value, hosting.Value);
     }
 

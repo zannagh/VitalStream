@@ -91,16 +91,14 @@ public sealed class DeleteTests
     }
 
     [PostgresFact]
-    public async Task Owner_DiscardsADevicesUploads_AndOldTombstonesArePurged()
+    public async Task OldTombstones_LoseTheirCiphertext_ThenArePurged()
     {
         await using var host = IdentityHost.Start();
         var (userId, _, phone) = await PairedAsync(host);
-        var since = host.Clock.GetUtcNow();
         var uuids = await UploadManyAsync(host, userId, phone, 100);
         await DeleteAsync(phone, uuids[..2]);
 
         host.Clock.Advance(DeviceDeletes.UndoWindow + TimeSpan.FromMinutes(1));
-        using var later = await IdentityFlows.SignedInAsync(host, userId);
         await PurgeAsync(host);
         await using (var context = host.Contexts.For(userId))
         {
@@ -108,13 +106,12 @@ public sealed class DeleteTests
             Assert.Equal(98, await context.Samples.CountAsync(s => s.Ciphertext != null));
         }
 
-        var discarded = await later.PostForJsonAsync($"/account/devices/{phone.DeviceId}/discard", new { since });
-        Assert.Equal(98, discarded.GetProperty("discarded").GetInt32());
         host.Clock.Advance(DeletedSamplePurge.TombstoneLifetime);
         await PurgeAsync(host);
         await using (var context = host.Contexts.For(userId))
         {
-            Assert.Equal(0, await context.Samples.CountAsync());
+            Assert.Equal(0, await context.Samples.CountAsync(s => s.DeletedAt != null));
+            Assert.Equal(98, await context.Samples.CountAsync());
         }
     }
 
