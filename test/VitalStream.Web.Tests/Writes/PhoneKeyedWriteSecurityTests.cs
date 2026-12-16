@@ -28,6 +28,9 @@ public sealed class PhoneKeyedWriteSecurityTests
 
         Assert.Equal(HttpStatusCode.Accepted, heart.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, glucose.StatusCode);
+
+        // The scope refusal is a bare 403; every refusal of the phone's write grant or signature carries a problem title.
+        Assert.Empty(await glucose.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.UnprocessableEntity, insulin.StatusCode);
     }
 

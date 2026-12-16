@@ -72,10 +72,18 @@ internal sealed class WriteFlows : IAsyncDisposable
     public static WriteBody Request(string key, string type, long startUs, double value, string? unit, long? endUs = null) =>
         new(key, type, startUs, endUs ?? startUs, value, unit);
 
-    /// <summary>Sends <paramref name="body"/>, signed first when the consumer is a write client of a phone-keyed account.</summary>
+    /// <summary>
+    /// Sends <paramref name="body"/>, signed first when the consumer is a write client of a phone-keyed account. Such a client
+    /// only sends a <see cref="WriteBody"/>: any other body would go unsigned and be refused for that alone.
+    /// </summary>
     public static async Task<HttpResponseMessage> PostAsync(SyntheticConsumer consumer, object body)
     {
-        var sent = consumer.Writer is { } writer && body is WriteBody write ? writer.Signed(write) : body;
+        var sent = consumer.Writer switch
+        {
+            null => body,
+            { } writer when body is WriteBody write => writer.Signed(write),
+            _ => throw new InvalidOperationException("A write client of a phone-keyed account signs its writes: send a WriteBody."),
+        };
         return await consumer.SendAsync(HttpMethod.Post, "/api/v1/writes", r => r.Content = JsonContent.Create(sent));
     }
 

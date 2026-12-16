@@ -109,9 +109,10 @@ public sealed class WebhookDeliveryTests
     }
 
     [PostgresFact]
-    public async Task ATamperedPausedOrDeletedHook_SendsNothing()
+    public async Task ATamperedPausedOrDeletedHook_SendsNothing_WhileAGrantedHookBesideThemReceives()
     {
         await using var stage = await WebhookStage.StartAsync();
+        var (live, _) = await stage.CreatedAsync("activity");
         var (tampered, _) = await stage.CreatedAsync("activity");
         var (paused, _) = await stage.CreatedAsync("activity");
         var (deleted, _) = await stage.CreatedAsync("activity");
@@ -124,8 +125,10 @@ public sealed class WebhookDeliveryTests
         await DeleteAsync(stage.Browser, deleted);
         await stage.UploadAsync(1);
 
-        Assert.Equal(0, await stage.RunAsync());
-        Assert.Empty(stage.Sender.Messages);
+        Assert.Equal(1, await stage.RunAsync());
+        Assert.Single(stage.Sender.Messages);
+        Assert.Equal(live, stage.Body(0).GetProperty("webhookId").GetGuid());
+        Assert.Single(Open(stage.Body(0)));
     }
 
     [PostgresFact]
