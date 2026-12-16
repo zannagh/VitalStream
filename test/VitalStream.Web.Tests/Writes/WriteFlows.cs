@@ -11,6 +11,7 @@ using VitalStream.Crypto.Hpke;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Payload;
 using VitalStream.Web.Tests.Accounts;
+using VitalStream.Web.Tests.Api;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
@@ -28,9 +29,12 @@ internal sealed class WriteFlows : IAsyncDisposable
 
     public const string Insulin = "HKQuantityTypeIdentifierInsulinDelivery";
 
-    private WriteFlows(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone, Key deviceKey)
+    // The account's phone and what it has listed, on an account made by phone setup; null on a server-keyed one.
+    private readonly ApiAccount? account;
+
+    private WriteFlows(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone, Key deviceKey, ApiAccount? account = null)
     {
-        (Host, UserId, Browser, Phone, DeviceKey) = (host, userId, browser, phone, deviceKey);
+        (Host, UserId, Browser, Phone, DeviceKey, this.account) = (host, userId, browser, phone, deviceKey, account);
     }
 
     public IdentityHost Host { get; }
@@ -53,17 +57,45 @@ internal sealed class WriteFlows : IAsyncDisposable
         return new WriteFlows(host, userId, browser, phone, key);
     }
 
-    public static object Request(string key, string type, long startUs, double value, string? unit, long? endUs = null) =>
-        new { idempotencyKey = key, type, startUs, endUs = endUs ?? startUs, value, unit };
+    /// <summary>
+    /// An account made by phone setup whose setup phone holds its keys and gets the writes, sealed to
+    /// <see cref="DeviceKey"/>; its write clients sign their writes under a write grant the phone gave.
+    /// </summary>
+    public static async Task<WriteFlows> PhoneKeyedAsync(IdentityHost host)
+    {
+        var key = GroupKeys.Create();
+        var (userId, browser, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host, deviceKey: key);
+        var account = new ApiAccount(new MovedWithClients(userId, browser, phone, Guid.Empty, Guid.Empty, Guid.Empty, genesis));
+        return new WriteFlows(host, userId, browser, phone, key, account);
+    }
 
-    public static async Task<HttpResponseMessage> PostAsync(SyntheticConsumer consumer, object body) =>
-        await consumer.SendAsync(HttpMethod.Post, "/api/v1/writes", r => r.Content = JsonContent.Create(body));
+    public static WriteBody Request(string key, string type, long startUs, double value, string? unit, long? endUs = null) =>
+        new(key, type, startUs, endUs ?? startUs, value, unit);
+
+    /// <summary>Sends <paramref name="body"/>, signed first when the consumer is a write client of a phone-keyed account.</summary>
+    public static async Task<HttpResponseMessage> PostAsync(SyntheticConsumer consumer, object body)
+    {
+        var sent = consumer.Writer is { } writer && body is WriteBody write ? writer.Signed(write) : body;
+        return await consumer.SendAsync(HttpMethod.Post, "/api/v1/writes", r => r.Content = JsonContent.Create(sent));
+    }
 
     public static async Task<JsonElement> JsonAsync(HttpResponseMessage response) => await response.Content.ReadFromJsonAsync<JsonElement>();
 
-    /// <summary>A credential made through the web with the given writes (and consent for the restricted ones among them).</summary>
+    /// <summary>
+    /// A credential made through the web with the given writes (and consent for the restricted ones among them). On a
+    /// phone-keyed account it is a write client of those groups with its own signing key, which the phone approves; such a
+    /// client neither reads nor writes restricted types.
+    /// </summary>
     public async Task<(Guid Id, SyntheticConsumer Consumer)> ConsumerAsync(string[] writes, string[]? consent = null, bool readsOwnWrites = true, string[]? read = null)
     {
+        if (account is not null)
+        {
+            // A write client of a phone-keyed account writes whole groups only: no reads and no restricted types.
+            return read is { Length: > 0 } || consent is not null
+                ? throw new InvalidOperationException("A phone-keyed account's write client neither reads nor writes restricted types.")
+                : await WriterAsync(writes);
+        }
+
         var body = new
         {
             name = "Synthetic consumer",
@@ -132,5 +164,15 @@ internal sealed class WriteFlows : IAsyncDisposable
         Phone.Dispose();
         DeviceKey.Dispose();
         await Task.CompletedTask;
+    }
+
+    private async Task<(Guid Id, SyntheticConsumer Consumer)> WriterAsync(string[] groups)
+    {
+        var signer = SigningKeys.Create();
+        var signingKey = SigningKeys.PublicKeyBytes(signer);
+        var body = new { name = "Synthetic consumer", readGroups = Array.Empty<string>(), writes = groups, readsOwnWrites = false, signingKey = Convert.ToBase64String(signingKey) };
+        var (id, credential) = await CredentialFlows.CreatedAsync(Browser, body);
+        await account!.GrantWriterAsync(Host, id, groups, signingKey);
+        return (id, new SyntheticConsumer(Host, credential) { Writer = new WriteSigner(Host, UserId, id, signer) });
     }
 }

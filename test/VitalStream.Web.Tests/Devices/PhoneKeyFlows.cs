@@ -25,7 +25,7 @@ internal static class PhoneKeyFlows
         var uploadSeed = RandomNumberGenerator.GetBytes(32);
         using var identity = SigningKeys.FromSeed(identitySeed);
         using var upload = SigningKeys.FromSeed(uploadSeed);
-        var groupKeys = new[] { "activity", "sleep", "vitals" }.ToDictionary(g => g, _ => NewX25519Private());
+        var groupKeys = new[] { "activity", "body", "sleep", "vitals" }.ToDictionary(g => g, _ => NewX25519Private());
         var groups = groupKeys.Select(g => new ManifestGroupKey(g.Key, 1, PublicOf(g.Value))).ToList();
         var manifest = new PhoneManifest(
             userId, 1, 1, atMs, [], KeyChange.Genesis, SigningKeys.PublicKeyBytes(identity), [], [], phoneId,

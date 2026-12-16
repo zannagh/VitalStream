@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Writes;
 
 namespace VitalStream.Web.Tests.Credentials;
 
@@ -18,6 +19,9 @@ internal sealed class SyntheticConsumer(IdentityHost host, string credential) : 
     });
 
     public string Credential { get; set; } = credential;
+
+    /// <summary>Gets, for a write client of a phone-keyed account, the key that signs its writes; disposed with the consumer.</summary>
+    public WriteSigner? Writer { get; init; }
 
     public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Action<HttpRequestMessage>? adjust = null)
     {
@@ -43,5 +47,9 @@ internal sealed class SyntheticConsumer(IdentityHost host, string credential) : 
     public async Task<List<string>> ReadableGroupsAsync() =>
         [.. (await MeJsonAsync()).GetProperty("readableGroups").EnumerateArray().Select(g => g.GetString()!)];
 
-    public void Dispose() => client.Dispose();
+    public void Dispose()
+    {
+        client.Dispose();
+        Writer?.Dispose();
+    }
 }

@@ -44,11 +44,17 @@ internal sealed class ApiAccount
     public async Task GrantAsync(IdentityHost host, Guid credentialId, IReadOnlyList<string> groups, int days = 30)
     {
         var grant = CredentialGrantFlows.Grant(Moved, credentialId, host.Clock.GetUtcNow(), days: days, groups: groups);
-        grants.Add(grant);
-        counter++;
-        head = await CredentialGrantFlows.ListAfterAsync(host, Moved, counter, head, [.. grants]);
-        using var uploaded = await CredentialGrantFlows.PostAsync(Moved, CredentialGrantFlows.UploadWithKeys(Moved, credentialId, grant, groups));
-        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+        await ApproveAsync(host, grant, CredentialGrantFlows.UploadWithKeys(Moved, credentialId, grant, groups));
+    }
+
+    /// <summary>
+    /// The phone approves the write client <paramref name="credentialId"/> to write <paramref name="groups"/>: a grant of
+    /// access <c>write</c> to the client's signing key, listed with the earlier ones, uploaded without wraps.
+    /// </summary>
+    public async Task GrantWriterAsync(IdentityHost host, Guid credentialId, IReadOnlyList<string> groups, byte[] signingKey)
+    {
+        var grant = CredentialGrantFlows.Grant(Moved, credentialId, host.Clock.GetUtcNow(), signingKey, access: "write", groups: groups);
+        await ApproveAsync(host, grant, new { credentialId, grant, wraps = Array.Empty<object>() });
     }
 
     /// <summary>
@@ -60,5 +66,15 @@ internal sealed class ApiAccount
         Moved = await CredentialGrantFlows.RotatedAsync(host, Moved, counter + 1, head);
         (head, counter) = (Moved.Change2.Signed, Moved.Change2.Manifest.Counter);
         grants.Clear();
+    }
+
+    // Lists the grant with the earlier ones in the phone's next manifest, then uploads it.
+    private async Task ApproveAsync(IdentityHost host, byte[] grant, object upload)
+    {
+        grants.Add(grant);
+        counter++;
+        head = await CredentialGrantFlows.ListAfterAsync(host, Moved, counter, head, [.. grants]);
+        using var uploaded = await CredentialGrantFlows.PostAsync(Moved, upload);
+        Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
     }
 }

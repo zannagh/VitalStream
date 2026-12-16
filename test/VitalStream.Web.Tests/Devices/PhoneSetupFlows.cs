@@ -64,12 +64,14 @@ internal static class PhoneSetupFlows
     /// <summary>
     /// An account made by phone setup with its phone's genesis committed: the fixture for tests that only need an account with
     /// keys. The returned phone is the one that finished setup, <c>Genesis</c> what it keeps. The first account of an
-    /// instance is its owner (<paramref name="owner"/>); any other account is seeded, as a member is.
+    /// instance is its owner (<paramref name="owner"/>); any other account is seeded, as a member is. The phone enrols with
+    /// <paramref name="deviceKey"/> if given, so the test can open what is sealed to it.
     /// </summary>
-    public static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone, MovedChange2 Genesis)> ReadyAsync(IdentityHost host, bool owner = false)
+    public static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone, MovedChange2 Genesis)> ReadyAsync(
+        IdentityHost host, bool owner = false, NSec.Cryptography.Key? deviceKey = null)
     {
         var (userId, browser) = owner ? await OwnerAsync(host) : await SeededAsync(host);
-        var phone = await EnrolledAsync(host, browser);
+        var phone = await EnrolledAsync(host, browser, deviceKey);
         var genesis = PhoneKeyFlows.SignedGenesis(userId, phone.DeviceId, host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
         using var done = await CompleteAsync(phone, genesis.Body);
         Assert.Equal(System.Net.HttpStatusCode.OK, done.StatusCode);
@@ -100,11 +102,11 @@ internal static class PhoneSetupFlows
         return (userId, browser, phone, chain, genesis);
     }
 
-    /// <summary>A phone enrolled with a fresh setup code from <paramref name="browser"/>.</summary>
-    public static async Task<SyntheticPhone> EnrolledAsync(IdentityHost host, Browser browser)
+    /// <summary>A phone enrolled with a fresh setup code from <paramref name="browser"/>, with <paramref name="deviceKey"/> if given.</summary>
+    public static async Task<SyntheticPhone> EnrolledAsync(IdentityHost host, Browser browser, NSec.Cryptography.Key? deviceKey = null)
     {
         var phone = SyntheticPhone.Unenrolled(host);
-        using var enrolled = await phone.EnrolForSetupAsync(await CodeAsync(browser));
+        using var enrolled = await phone.EnrolForSetupAsync(await CodeAsync(browser), deviceKey);
         enrolled.EnsureSuccessStatusCode();
         return phone;
     }
