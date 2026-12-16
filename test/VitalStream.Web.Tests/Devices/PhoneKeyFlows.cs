@@ -25,7 +25,8 @@ internal static class PhoneKeyFlows
         var uploadSeed = RandomNumberGenerator.GetBytes(32);
         using var identity = SigningKeys.FromSeed(identitySeed);
         using var upload = SigningKeys.FromSeed(uploadSeed);
-        var groups = new[] { "activity", "sleep", "vitals" }.Select(g => new ManifestGroupKey(g, 1, NewX25519())).ToList();
+        var groupKeys = new[] { "activity", "sleep", "vitals" }.ToDictionary(g => g, _ => NewX25519Private());
+        var groups = groupKeys.Select(g => new ManifestGroupKey(g.Key, 1, PublicOf(g.Value))).ToList();
         var manifest = new PhoneManifest(
             userId, 1, 1, atMs, [], KeyChange.Genesis, SigningKeys.PublicKeyBytes(identity), [], [], phoneId,
             [new ManifestPhone(phoneId, NewX25519(), SigningKeys.PublicKeyBytes(upload))], groups, []);
@@ -34,7 +35,7 @@ internal static class PhoneKeyFlows
             .Prepend(Seal("identity", 0, SigningKeys.PublicKeyBytes(identity)))
             .ToList();
         var (recovery, recoveryCode, recoveryId) = KnownRecovery(userId);
-        return new MovedChange2(new { manifest = signed, seals, recovery }, signed, manifest, identitySeed, uploadSeed, recoveryCode, recoveryId);
+        return new MovedChange2(new { manifest = signed, seals, recovery }, signed, manifest, identitySeed, uploadSeed, recoveryCode, recoveryId, groupKeys);
     }
 
     /// <summary>A new recovery seal with the verifier of a new code, and that code and its id.</summary>
@@ -68,4 +69,22 @@ internal static class PhoneKeyFlows
         using var key = Key.Create(KeyAgreementAlgorithm.X25519);
         return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
     }
+
+    /// <summary>A new X25519 private key, raw, as the phone keeps a group key it may wrap for a reader.</summary>
+    public static byte[] NewX25519Private()
+    {
+        using var key = Key.Create(KeyAgreementAlgorithm.X25519, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
+        return key.Export(KeyBlobFormat.RawPrivateKey);
+    }
+
+    /// <summary>The public half of a raw X25519 private key.</summary>
+    public static byte[] PublicOf(byte[] privateKey)
+    {
+        using var key = ImportX25519(privateKey);
+        return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
+    }
+
+    /// <summary>A raw X25519 private key as a key that can be wrapped for a reader.</summary>
+    public static Key ImportX25519(byte[] privateKey) => Key.Import(
+        KeyAgreementAlgorithm.X25519, privateKey, KeyBlobFormat.RawPrivateKey, new KeyCreationParameters { ExportPolicy = KeyExportPolicies.AllowPlaintextExport });
 }

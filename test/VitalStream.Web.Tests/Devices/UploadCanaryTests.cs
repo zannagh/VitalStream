@@ -5,7 +5,6 @@ using System.Buffers.Text;
 using System.Text;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.UploadTests;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -21,7 +20,7 @@ public sealed class UploadCanaryTests
     public async Task Upload_LeavesNoSampleOrKeyBytesInLogsSpansOrResponses()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid(), Guid.NewGuid()], "vscanary7q9xz");
         using var owned = dataKey;
         var responses = new StringBuilder();
@@ -30,7 +29,7 @@ public sealed class UploadCanaryTests
             responses.Append(await (await PostAsync(phone, attempt)).Content.ReadAsStringAsync());
         }
 
-        responses.Append(await (await phone.GetAsync("/sync/v1/manifest")).Content.ReadAsStringAsync());
+        responses.Append(await (await phone.GetAsync(PhoneAccounts.ManifestRead)).Content.ReadAsStringAsync());
         await host.Factory.DisposeAsync();
 
         byte[][] secrets =

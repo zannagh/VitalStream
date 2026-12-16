@@ -8,6 +8,7 @@ using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Data;
 using VitalStream.Crypto.DataKeys;
 using VitalStream.Crypto.Payload;
+using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Web.Tests.Identity;
 using DataKey = VitalStream.Crypto.DataKeys.DataKey;
 
@@ -32,12 +33,9 @@ internal static class SyntheticBatch
         (long StartUs, long EndUs)? span = null,
         long firstUs = 0)
     {
-        await using var context = host.Contexts.For(userId);
-        var keyEpoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync();
-        var groupKey = await context.GroupKeys.Where(g => g.Group == TypeGroupNames.Parse(group))
-            .OrderByDescending(g => g.GroupEpoch).FirstAsync();
-        var recipient = PublicKey.Import(KeyAgreementAlgorithm.X25519, groupKey.PublicKey, KeyBlobFormat.RawPublicKey);
-        var (dataKey, sealedKey) = DataKeySealer.Create(recipient, new DataKeyContext(userId, group, groupKey.GroupEpoch));
+        var (keyEpoch, groupEpoch, publicKey) = await RecipientAsync(host, userId, group);
+        var recipient = PublicKey.Import(KeyAgreementAlgorithm.X25519, publicKey, KeyBlobFormat.RawPublicKey);
+        var (dataKey, sealedKey) = DataKeySealer.Create(recipient, new DataKeyContext(userId, group, groupEpoch));
         var samples = uuids.Select((uuid, i) =>
         {
             var (start, end) = span ?? (firstUs + (1_000_000 * i), firstUs + (1_000_000 * i) + 500);
@@ -50,7 +48,7 @@ internal static class SyntheticBatch
             [],
             keyEpoch,
             group,
-            groupKey.GroupEpoch,
+            groupEpoch,
             new DataKeyUpload(sealedKey.EncapsulatedKey, sealedKey.WrappedKey, sealedKey.CommitTag),
             samples);
         return (Hashed(batch), dataKey);
@@ -74,4 +72,25 @@ internal static class SyntheticBatch
     }
 
     public static BatchUpload Hashed(BatchUpload batch) => batch with { ContentHash = BatchContentHash.Compute(batch) };
+
+    /// <summary>
+    /// The key a phone seals <paramref name="group"/> to: on an account whose phone holds the keys, the one its newest stored
+    /// manifest lists; otherwise the server's newest group key row.
+    /// </summary>
+    private static async Task<(int KeyEpoch, int GroupEpoch, byte[] PublicKey)> RecipientAsync(IdentityHost host, Guid userId, string group)
+    {
+        await using var context = host.Contexts.For(userId);
+        var signed = await context.PhoneManifests.OrderByDescending(m => m.Counter).Select(m => m.Signed).FirstOrDefaultAsync();
+        if (signed is not null)
+        {
+            var (manifest, _, _, _) = PhoneManifestCodec.Parse(signed);
+            var listed = manifest.Groups.Single(g => g.Group == group);
+            return ((int)manifest.KeyEpoch, (int)listed.GroupEpoch, listed.PublicKey);
+        }
+
+        var keyEpoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync();
+        var groupKey = await context.GroupKeys.Where(g => g.Group == TypeGroupNames.Parse(group))
+            .OrderByDescending(g => g.GroupEpoch).FirstAsync();
+        return (keyEpoch, groupKey.GroupEpoch, groupKey.PublicKey);
+    }
 }

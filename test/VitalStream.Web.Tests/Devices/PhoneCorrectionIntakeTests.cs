@@ -24,9 +24,9 @@ public sealed class PhoneCorrectionIntakeTests
     public async Task FutureManifests_AreTakenOnlyWithTheirCorrection_AsOneRun()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, now - 60_000);
+        using var chain = owned;
         var genesis = chain.Genesis(now - 60_000);
         await AssertHeadAsync(await PostAsync(phone, genesis), 1, genesis);
         var future = chain.Next(genesis, 2, now + (2 * Day));
@@ -62,9 +62,9 @@ public sealed class PhoneCorrectionIntakeTests
     public async Task CorrectionRun_FollowedByAGoodManifest_IsTakenInOneRequest()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, now - 60_000);
+        using var chain = owned;
         var genesis = chain.Genesis(now - 60_000);
         var future = chain.Next(genesis, 2, now + (2 * Day));
         var correction = chain.Correction(future, 3, now);
@@ -81,9 +81,9 @@ public sealed class PhoneCorrectionIntakeTests
     public async Task TwoCorrectionRuns_InOneRequest_AreEachCheckedAsAWhole_AndAFailingPartStoresNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, now - 60_000);
+        using var chain = owned;
         var genesis = chain.Genesis(now - 60_000);
         await AssertHeadAsync(await PostAsync(phone, genesis), 1, genesis);
         var first = chain.Next(genesis, 2, now + (2 * Day));
@@ -117,9 +117,9 @@ public sealed class PhoneCorrectionIntakeTests
     public async Task DailyLimit_CountsEveryManifestOfARun()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, now - 60_000);
+        using var chain = owned;
         var start = chain.Run(17, now - 60_000);
         await AssertHeadAsync(await PostAsync(phone, [.. start]), 17, start[^1]);
         var run = new List<byte[]>();

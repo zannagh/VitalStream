@@ -11,7 +11,6 @@ using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -26,7 +25,7 @@ public sealed class PlantedTokenTests
     public async Task PlantedPairingRow_EnrollsNoPhone_AndGrantsNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var code = SecretTokens.New(16);
         await using (var context = host.Contexts.For(userId))
         {
@@ -51,7 +50,7 @@ public sealed class PlantedTokenTests
     public async Task PlantedSessionRow_SignsNobodyIn_AndCannotIssueAPairingCode()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var token = SecretTokens.New(SessionPolicy.TokenBytes);
         await using (var context = host.Contexts.For(userId))
         {

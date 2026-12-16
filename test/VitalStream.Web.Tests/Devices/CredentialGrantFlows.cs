@@ -83,15 +83,25 @@ internal static class CredentialGrantFlows
         return SyntheticBatch.SealTo(moved.UserId, (int)manifest.KeyEpoch, group, (int)listed.GroupEpoch, listed.PublicKey, uuids, type);
     }
 
-    /// <summary>A grant of the moved account's vitals group to <paramref name="credentialId"/>, for <paramref name="days"/> days.</summary>
+    /// <summary>
+    /// A grant of the moved account's <paramref name="groups"/> (vitals unless named) to <paramref name="credentialId"/>, for
+    /// <paramref name="days"/> days.
+    /// </summary>
     public static byte[] Grant(
-        MovedWithClients moved, Guid credentialId, DateTimeOffset now, byte[]? receiver = null, int days = 30, string access = "read")
+        MovedWithClients moved,
+        Guid credentialId,
+        DateTimeOffset now,
+        byte[]? receiver = null,
+        int days = 30,
+        string access = "read",
+        IReadOnlyList<string>? groups = null)
     {
         var manifest = moved.Change2.Manifest;
-        var vitals = manifest.Groups.Single(g => g.Group == "vitals");
+        var granted = (groups ?? ["vitals"]).Order(StringComparer.Ordinal)
+            .Select(name => new GrantGroup(name, manifest.Groups.Single(g => g.Group == name).GroupEpoch)).ToList();
         var grant = new CredentialGrant(
             moved.UserId, Guid.NewGuid(), manifest.KeyEpoch, [.. receiver ?? ReceiverKey.Shared.PublicBytes],
-            [new GrantGroup("vitals", vitals.GroupEpoch)], credentialId, now.ToUnixTimeMilliseconds(), now.AddDays(days).ToUnixTimeMilliseconds(), access);
+            [.. granted], credentialId, now.ToUnixTimeMilliseconds(), now.AddDays(days).ToUnixTimeMilliseconds(), access);
         using var identity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
         return BrowserGrantSigner.Sign(grant, identity);
     }
@@ -108,6 +118,25 @@ internal static class CredentialGrantFlows
         var sealedKey = ReceiverWraps.Seal(groupKey, ReceiverKey.Shared.PublicBytes, header, credentialId, group, epoch);
         var wrap = new { wrapId, group, groupEpoch = epoch, enc = sealedKey.EncapsulatedKey, ciphertext = sealedKey.Ciphertext };
         return new { credentialId, grant, wraps = new[] { wrap } };
+    }
+
+    /// <summary>
+    /// The upload for <paramref name="grant"/> of <paramref name="groups"/>, as the phone makes it: one wrap per group of the
+    /// group key the phone holds, so the reader opens what was sealed to the manifest's keys.
+    /// </summary>
+    public static object UploadWithKeys(MovedWithClients moved, Guid credentialId, byte[] grant, IReadOnlyList<string> groups)
+    {
+        var manifest = moved.Change2.Manifest;
+        var keys = moved.Change2.GroupKeys ?? throw new InvalidOperationException("This test phone kept no group keys.");
+        var wraps = groups.Select(group =>
+        {
+            var epoch = manifest.Groups.Single(g => g.Group == group).GroupEpoch;
+            using var groupKey = ImportX25519(keys[group]);
+            var wrapId = Guid.NewGuid();
+            var sealedKey = ReceiverWraps.Seal(groupKey, ReceiverKey.Shared.PublicBytes, new WrapHeader(moved.UserId, wrapId, manifest.KeyEpoch), credentialId, group, epoch);
+            return new { wrapId, group, groupEpoch = epoch, enc = sealedKey.EncapsulatedKey, ciphertext = sealedKey.Ciphertext };
+        }).ToList();
+        return new { credentialId, grant, wraps };
     }
 
     public static Task<HttpResponseMessage> PostAsync(MovedWithClients moved, object upload) =>

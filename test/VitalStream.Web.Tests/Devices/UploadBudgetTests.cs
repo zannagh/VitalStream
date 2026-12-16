@@ -6,10 +6,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Uploads;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.KeyLifecycleTests;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.UploadTests;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -21,7 +21,7 @@ public sealed class UploadBudgetTests
     public async Task FullAccount_Gets413WithOneNotice_UntilPurgedDataMakesRoom()
     {
         await using var host = IdentityHost.Start(("VitalStream:Uploads:AccountMaxSamples", "3"));
-        var (userId, browser, phone) = await PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var first = await SealAsync(host, userId, 2);
         var second = await SealAsync(host, userId, 2);
         await UploadAsync(phone, first);
@@ -54,10 +54,9 @@ public sealed class UploadBudgetTests
     public async Task DailyBudgets_OfDeviceAndAccount_Give429_UntilTheNextUtcDay()
     {
         await using var host = IdentityHost.Start(("VitalStream:Uploads:DeviceDailySamples", "3"), ("VitalStream:Uploads:AccountDailySamples", "4"));
-        var (userId, browser, phone) = await PairedAsync(host);
-        using var other = await SyntheticPhone.PairAsync(host, browser);
+        var (userId, browser, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host);
         var batches = new List<BatchUpload>();
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 2; i++)
         {
             batches.Add(await SealAsync(host, userId, 2));
         }
@@ -74,9 +73,16 @@ public sealed class UploadBudgetTests
 
         Assert.Contains("\"Budget\":\"DeviceDailySamples\"", host.Logs.Text, StringComparison.Ordinal);
 
-        // The other device is within its own budget (3), but the account has 4 of 4 already.
-        await UploadAsync(other, batches[2]);
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostAsync(other, batches[3])).StatusCode);
+        // Only the pinned phone uploads to a phone-keyed account, so another device's samples today are put in place: the
+        // phone is within its own budget (3), but the account has 4 of 4 already.
+        using var other = await RecoveryFlows.AddRecoveryDeviceAsync(host, new MovedWithClients(userId, browser, phone, Guid.Empty, Guid.Empty, Guid.Empty, genesis));
+        await using (var context = host.Contexts.For(userId))
+        {
+            context.UploadDays.Add(new UploadDay { UserId = userId, DeviceId = other.DeviceId, Day = DateOnly.FromDateTime(host.Clock.GetUtcNow().UtcDateTime), Samples = 2 });
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await PostAsync(phone, batches[2])).StatusCode);
         Assert.Contains("\"Budget\":\"AccountDailySamples\"", host.Logs.Text, StringComparison.Ordinal);
         host.Clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         Assert.Equal(2, (await UploadAsync(phone, batches[1])).GetProperty("accepted").GetInt32());

@@ -11,7 +11,6 @@ using VitalStream.Crypto.ReaderGrants;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.BrowserReaderFlows;
-using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
 namespace VitalStream.Web.Tests.Sealed;
 
@@ -20,14 +19,12 @@ internal static class SealedReadFlows
 {
     public static async Task<GrantedReader> GrantedAsync(IdentityHost host, TimeSpan? lifetime = null)
     {
-        var (userId, browser, phone) = await WithBrowserAsync(host);
-        var chain = new SyntheticPhoneChain(userId);
+        var (userId, browser, phone, chain, genesis) = await PhoneSetupFlows.ChainedAsync(host);
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
         var approval = await RequestAsync(browser);
         var grant = Grant(userId, approval, now, "activity");
         grant = lifetime is { } span ? grant with { ExpiresAtMs = now + (long)span.TotalMilliseconds } : grant;
         var signed = chain.SignGrant(grant);
-        var genesis = chain.Genesis(now);
         var listing = chain.Next(genesis, 2, now + 1000, signed);
         Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, genesis, listing)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PostGrantAsync(phone, Upload(approval, signed, grant))).StatusCode);

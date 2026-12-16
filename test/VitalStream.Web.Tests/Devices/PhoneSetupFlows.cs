@@ -83,6 +83,23 @@ internal static class PhoneSetupFlows
         return (userId, browser, phone);
     }
 
+    /// <summary>
+    /// An account made by phone setup whose phone signs with the returned chain's keys: the chain's genesis, signed at
+    /// <paramref name="genesisAtMs"/> (a second ago unless given), finished setup and is returned, so the test's next
+    /// manifests follow it; a run the chain starts at that time begins with the same bytes. The caller disposes the chain.
+    /// </summary>
+    public static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone, SyntheticPhoneChain Chain, byte[] Genesis)> ChainedAsync(
+        IdentityHost host, long? genesisAtMs = null)
+    {
+        var (userId, browser) = await SeededAsync(host);
+        var phone = await EnrolledAsync(host, browser);
+        var chain = new SyntheticPhoneChain(userId, phone.DeviceId);
+        var genesis = chain.Genesis(genesisAtMs ?? host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 1000);
+        using var done = await CompleteAsync(phone, CompleteBody(chain, genesis));
+        Assert.Equal(System.Net.HttpStatusCode.OK, done.StatusCode);
+        return (userId, browser, phone, chain, genesis);
+    }
+
     /// <summary>A phone enrolled with a fresh setup code from <paramref name="browser"/>.</summary>
     public static async Task<SyntheticPhone> EnrolledAsync(IdentityHost host, Browser browser)
     {

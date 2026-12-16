@@ -29,9 +29,10 @@ public sealed class ClientPackageTests
     public async Task TheReadClient_OpensWhatThePhoneUploaded()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await ApiReadFlows.AccountAsync(host);
+        var account = await ApiReadFlows.AccountAsync(host);
+        var (userId, _, phone) = account;
         var uuids = await ApiReadFlows.UploadAsync(host, userId, phone, 3);
-        var (id, consumer) = await ApiReadFlows.ConsumerAsync(host, browser, "activity");
+        var (id, consumer) = await ApiReadFlows.ConsumerAsync(host, account, "activity");
         using var owned = consumer;
         using var http = Http(host);
         var client = new VitalStreamClient(http, Origin, ApiCredential.Parse(consumer.Credential), ClientKey.Parse(TestKey.Shared.PrivateText), userId);
