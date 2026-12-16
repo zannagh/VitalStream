@@ -16,9 +16,9 @@ using VitalStream.Web.Identity;
 namespace VitalStream.Web.Webhooks;
 
 /// <summary>
-/// Webhooks, managed from a web session. Making one, a new secret and resuming one need the owner's step-up
-/// (<see cref="OwnerStepUpFilter"/>), since they start data leaving the server. Pausing and deleting need only a
-/// sign-in, so a hook can be stopped at once; deleting one as leaked also rotates its groups and needs the step-up.
+/// Webhooks, managed from a web session. Making one needs the owner's step-up (<see cref="OwnerStepUpFilter"/>), since it
+/// starts data leaving the server. Pausing and deleting need only a sign-in, so a hook can be stopped at once; deleting
+/// one as leaked also rotates its groups and needs the step-up.
 /// </summary>
 public static class WebhookEndpoints
 {
@@ -26,8 +26,6 @@ public static class WebhookEndpoints
     {
         account.MapGet("/webhooks", ListAsync);
         account.MapPost("/webhooks", CreateAsync).RequireOwnerStepUp();
-        account.MapPost("/webhooks/{id:guid}/rotate", RotateAsync).RequireServerKeysAndStepUp();
-        account.MapPost("/webhooks/{id:guid}/resume", ResumeAsync).RequireServerKeysAndStepUp();
         account.MapPost("/webhooks/{id:guid}/pause", PauseAsync);
         account.MapPost("/webhooks/{id:guid}/delete", DeleteAsync);
         account.MapPost("/webhooks/{id:guid}/location-events", SetLocationEventsAsync);
@@ -67,25 +65,20 @@ public static class WebhookEndpoints
         return Answer(outcome, issued, forPhone);
     }
 
-    internal static async Task<IResult> RotateAsync(
-        HttpContext http, Guid id, WebhookRotation? body, RequestUser user, KeyVault vault, WebhookLifecycle webhooks, CancellationToken cancellationToken)
+    internal static async Task<IResult> PauseAsync(Guid id, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
     {
-        http.Response.Headers.CacheControl = "no-store";
-        byte[]? publicKey = null;
-        if (!string.IsNullOrEmpty(body?.PublicKey) && !ClientPublicKey.TryParse(body.PublicKey, out publicKey))
+        if (user.UserId is not { } userId)
         {
-            return Results.BadRequest();
+            return Results.Unauthorized();
         }
 
-        var (outcome, issued) = await webhooks.RotateAsync(user.UserId!.Value, new SessionKeySource(vault, user.SessionId!.Value), id, publicKey, groups: null, cancellationToken);
-        return Answer(outcome, issued);
+        return await webhooks.SetPausedAsync(userId, id, paused: true, cancellationToken) switch
+        {
+            PauseOutcome.Done => Results.NoContent(),
+            PauseOutcome.NotFound => Results.NotFound(),
+            _ => Results.Conflict(),
+        };
     }
-
-    internal static Task<IResult> PauseAsync(Guid id, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
-        SetPausedAsync(id, true, user, webhooks, cancellationToken);
-
-    internal static Task<IResult> ResumeAsync(Guid id, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken) =>
-        SetPausedAsync(id, false, user, webhooks, cancellationToken);
 
     internal static async Task<IResult> DeleteAsync(
         Guid id, RevokeRequest? body, RequestUser user, TimeProvider time, WebhookDeletion webhooks, CancellationToken cancellationToken)
@@ -175,19 +168,4 @@ public static class WebhookEndpoints
         WebhookOutcome.PortRefused => Results.BadRequest(),
         _ => Results.Conflict(),
     };
-
-    private static async Task<IResult> SetPausedAsync(Guid id, bool paused, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
-    {
-        if (user.UserId is not { } userId)
-        {
-            return Results.Unauthorized();
-        }
-
-        return await webhooks.SetPausedAsync(userId, id, paused, cancellationToken) switch
-        {
-            PauseOutcome.Done => Results.NoContent(),
-            PauseOutcome.NotFound => Results.NotFound(),
-            _ => Results.Conflict(),
-        };
-    }
 }

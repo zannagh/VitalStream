@@ -87,30 +87,6 @@ public sealed class MalformedRowTests
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, hook, "leaked")).StatusCode);
     }
 
-    [PostgresTheory]
-    [InlineData("created_at")]
-    [InlineData("next_attempt_at")]
-    [InlineData("caught_up_at")]
-    [InlineData("last_turn_at")]
-    [InlineData("last_success_at")]
-    [InlineData("idle_notified_at")]
-    [InlineData("leased_until")]
-    public async Task AHookRowNobodyCanRead_IsListedAsTampered_AndCanBeDeleted(string column)
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (hook, _) = await CreatedAsync(browser, "sleep");
-        var (fine, _) = await CreatedAsync(browser, "sleep");
-        await DamageAsync(host, userId, "webhooks", column, "99999-01-01 00:00:00+00", [hook]);
-
-        Assert.Equal(HttpStatusCode.Conflict, (await browser.PostAsync($"/account/webhooks/{hook}/rotate", new { })).StatusCode);
-        await DamageAsync(host, userId, "webhooks", column, "99999-01-01 00:00:00+00", [hook]);
-        Assert.Equal("tampered", await StateAsync(browser, hook));
-        Assert.Equal("active", await StateAsync(browser, fine));
-        await DamageAsync(host, userId, "webhooks", column, "99999-01-01 00:00:00+00", [hook]);
-        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, hook)).StatusCode);
-    }
-
     private static async Task DamageAsync(IdentityHost host, Guid userId, string table, string column, string value, Guid[] ids)
     {
         var type = value.StartsWith('{') ? "text[]" : "timestamptz";

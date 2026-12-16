@@ -63,29 +63,6 @@
     </section>
 }
 
-@if (Find(RotateId) is { State: not "tampered" } rotating && created is null)
-{
-    <section aria-labelledby="rotate-title">
-        <h2 id="rotate-title">New secret for <bdi>@rotating.Name</bdi></h2>
-        <p>
-            It keeps sending <bdi>@string.Join(", ", rotating.Groups)</bdi> to the same address, from where it stopped. Messages
-            from now on are signed with the new secret; the old one is retired.
-        </p>
-        <form method="post" @formname="rotate" @onsubmit="RotateAsync">
-            <AntiforgeryToken />
-            <input type="hidden" name="Nonce" value="@Nonce" />
-            <input type="hidden" name="Webhook" value="@rotating.Id" />
-            <label for="rotate-public-key">New public key of the receiver. Leave empty to keep the current one.</label>
-            <input id="rotate-public-key" name="PublicKey" maxlength="64" autocomplete="off" spellcheck="false" />
-            <p class="meta">This needs a passkey sign-in at most 10 minutes old.</p>
-            <div class="choices">
-                <button type="submit" class="primary">Make a new secret</button>
-                <a class="button" href="/webhooks">Cancel</a>
-            </div>
-        </form>
-    </section>
-}
-
 @if (Find(LocationId) is { LocationEvents: { } events } locating)
 {
     <section aria-labelledby="location-title">
