@@ -2,17 +2,14 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Tests;
-using VitalStream.Crypto.Keys;
-using VitalStream.Crypto.Manifest;
-using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Web.Tests.Accounts;
+using VitalStream.Web.Tests.Api;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.PhoneKeyFlows;
@@ -24,6 +21,34 @@ namespace VitalStream.Web.Tests.Context;
 public sealed class ContextDataTests
 {
     private const string LocationType = "VitalStreamContextLocation";
+
+    [PostgresTheory]
+    [InlineData(LocationType)]
+    [InlineData("VitalStreamContextVisit")]
+    [InlineData("VitalStreamContextTrack")]
+    [InlineData("VitalStreamContextWorkout")]
+    public async Task ANewAccount_RefusesContextUploads_UntilThePhoneTurnsThemOn_AndAgainAfterTurningThemOff(string type)
+    {
+        await using var host = IdentityHost.Start();
+        var account = await ApiReadFlows.AccountAsync(host);
+        var (userId, _, phone) = account;
+        var (early, earlyKey) = SyntheticBatch.SealTo(
+            userId, (int)account.Moved.Change2.Manifest.KeyEpoch, "location", 1, PublicOf(NewX25519Private()), [Guid.NewGuid()], type);
+        using var ownedEarly = earlyKey;
+
+        Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, early)).StatusCode);
+        await account.SetContextAsync(host, on: true);
+        var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: type);
+        using var owned = dataKey;
+        var (second, secondKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()], group: "location", type: type);
+        using var alsoOwned = secondKey;
+        Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
+        await account.SetContextAsync(host, on: false);
+
+        Assert.Equal(HttpStatusCode.Locked, (await PostAsync(phone, second)).StatusCode);
+        await using var context = host.Contexts.For(userId);
+        Assert.Equal(1, await context.Samples.CountAsync());
+    }
 
     [PostgresFact]
     public async Task ARecordSentAgainUnderAnotherLocationType_IsListedAsRejected_AndTheRestOfTheBatchIsStored()
@@ -113,17 +138,8 @@ public sealed class ContextDataTests
     // device groups beside the health groups, at the same key epoch.
     private static async Task<(Guid UserId, SyntheticPhone Phone)> ContextOnAsync(IdentityHost host)
     {
-        var (userId, _, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host);
-        var manifest = genesis.Manifest;
-        var added = ContextData.Groups.Select(g => new ManifestGroupKey(g, 1, PublicOf(NewX25519Private())));
-        var next = manifest with
-        {
-            Counter = manifest.Counter + 1, SignedAtMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds(), PreviousHash = SHA256.HashData(genesis.Signed),
-            Change = KeyChange.None, Groups = [.. manifest.Groups.Concat(added).OrderBy(g => g.Group, StringComparer.Ordinal)],
-        };
-        using var identity = SigningKeys.FromSeed(genesis.IdentitySeed);
-        using var sent = await phone.SendAsync(HttpMethod.Post, "/sync/v1/phone-manifest", body: new { manifests = new[] { PhoneManifestSigner.Sign(next, identity) } });
-        Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
-        return (userId, phone);
+        var account = await ApiReadFlows.AccountAsync(host);
+        await account.SetContextAsync(host, on: true);
+        return (account.UserId, account.Phone);
     }
 }

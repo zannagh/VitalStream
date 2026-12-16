@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using VitalStream.Authentication.Context;
+using VitalStream.Crypto.Manifest;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 
@@ -14,6 +16,9 @@ namespace VitalStream.Web.Tests.Api;
 internal sealed class ApiAccount
 {
     private readonly List<byte[]> grants = [];
+
+    // The context groups the phone listed last, with their private keys: listed again when it turns context data back on.
+    private List<(ManifestGroupKey Listed, byte[] Key)>? context;
 
     private byte[] head;
 
@@ -66,6 +71,34 @@ internal sealed class ApiAccount
         Moved = await CredentialGrantFlows.RotatedAsync(host, Moved, counter + 1, head);
         (head, counter) = (Moved.Change2.Signed, Moved.Change2.Manifest.Counter);
         grants.Clear();
+    }
+
+    /// <summary>
+    /// The phone turns context data on or off in its next manifest (a change 0, with the earlier grants). On lists the
+    /// location and device groups beside the health groups. Off leaves the device group out: the server's switch is on only
+    /// while every context group is listed, and a grant stays in force only while the manifest lists each group it names,
+    /// so this is the one off state in which grants of location (a hook's must name all its groups) still hold. Turned on
+    /// again, the same keys are listed.
+    /// </summary>
+    public async Task SetContextAsync(IdentityHost host, bool on)
+    {
+        var change = Moved.Change2;
+        var keys = change.GroupKeys!;
+        var listed = change.Manifest.Groups.Where(g => ContextData.IsContextGroup(g.Group)).Select(g => (g, keys[g.Group])).ToList();
+        context = listed.Count == ContextData.Groups.Count ? listed : context ?? [.. ContextData.Groups.Select(NewContextGroup)];
+        var kept = context.Where(c => on || c.Listed.Group == "location").ToList();
+        var groups = change.Manifest.Groups.Where(g => !ContextData.IsContextGroup(g.Group)).Concat(kept.Select(c => c.Listed));
+        var held = keys.Where(k => !ContextData.IsContextGroup(k.Key)).Concat(kept.Select(c => KeyValuePair.Create(c.Listed.Group, c.Key)));
+        var manifest = change.Manifest with { Groups = [.. groups.OrderBy(g => g.Group, StringComparer.Ordinal)] };
+        Moved = Moved with { Change2 = change with { Manifest = manifest, GroupKeys = held.ToDictionary() } };
+        counter++;
+        head = await CredentialGrantFlows.ListAfterAsync(host, Moved, counter, head, [.. grants]);
+    }
+
+    private static (ManifestGroupKey Listed, byte[] Key) NewContextGroup(string group)
+    {
+        var key = PhoneKeyFlows.NewX25519Private();
+        return (new ManifestGroupKey(group, 1, PhoneKeyFlows.PublicOf(key)), key);
     }
 
     // Lists the grant with the earlier ones in the phone's next manifest, then uploads it.
