@@ -56,6 +56,11 @@ public sealed class PhoneContextGroupsTests
         using var consumer = new SyntheticConsumer(host, credential);
         var read = await ApiReadFlows.OkAsync(consumer, ApiReadFlows.SamplesPath(LocationType));
         Assert.Equal(places.Order(), read.GetProperty("records").EnumerateArray().Select(r => r.GetProperty("uuid").GetGuid()).Order());
+
+        // Deleting needs no key: the owner deletes what the phone recorded on the web, with a fresh passkey.
+        using var owner = await IdentityFlows.SignedInAsync(host, account.UserId);
+        Assert.Equal(2, (await owner.PostForJsonAsync("/account/context/delete")).GetProperty("deleted").GetInt32());
+        Assert.Equal(new ContextDataState(true, 0), await StateAsync(host, account.UserId));
     }
 
     [PostgresFact]

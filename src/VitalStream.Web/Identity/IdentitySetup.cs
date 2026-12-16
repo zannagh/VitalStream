@@ -93,6 +93,7 @@ public static class IdentitySetup
         auth.MapApple(app.Services);
 
         var account = app.MapGroup("/account").AddEndpointFilter(new ClientBudgetFilter(limiters.Auth, exemptSignedInReads: true));
+        account.MapContextData();
         account.MapReset();
         account.MapDeletion();
         account.MapNotices();

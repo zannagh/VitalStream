@@ -1,10 +1,15 @@
 @page "/security/context"
 @inject RequestUser Viewer
 @inject ContextData ContextSettings
+@inject PageActions Actions
+@inject NavigationManager Navigation
 
 <PageTitle>Location and device data · VitalStream</PageTitle>
 
 <h1>Location and device data</h1>
+<Alert Text="@error" />
+<StepUpPrompt Needed="stepUpNeeded" />
+<Alert Text="@(Done == "deleted" ? "The stored location points and device events were deleted." : null)" Success="true" />
 <p>
     Your phone can upload where it was (from significant location changes and visits, not continuous tracking) and when
     it joined or left a Wi-Fi network or charged. It is sealed on the phone like your health data: this server stores only
@@ -13,20 +18,36 @@
 <p>
     It stays off unless your phone turns it on, and it is turned off on the phone too: in the app (Settings, Location and
     device events), with Face ID. This website has no switch for it. Turning it off on the phone stops recording; what is
-    stored stays.
+    stored stays until you delete it below.
 </p>
 @if (state is not null)
 {
-    <p>@(state.Enabled ? $"It is on, turned on from the phone. This account stores {state.Stored} location points and device events." : "It is off for this account.")</p>
+    <p>@(state.Enabled ? "It is on, turned on from the phone." : "It is not on for this account.") This account stores @state.Stored location points and device events.</p>
 }
+
+@if (state is { Stored: > 0 })
+{
+    <h2>Delete the stored data</h2>
+    <p>Removes every location point and device event from the account. The ciphertext is dropped within an hour. This cannot be undone.</p>
+    <form method="post" @formname="delete-context" @onsubmit="DeleteAsync">
+        <AntiforgeryToken />
+        <button type="submit" class="danger">Delete @state.Stored stored points and events</button>
+    </form>
+}
+
 <p><a href="/context">See the points and events by day</a></p>
 <p><a href="/security">Back to Security</a></p>
 
 @code {
     private ContextDataState? state;
+    private string? error;
+    private bool stepUpNeeded;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
+
+    [SupplyParameterFromQuery]
+    private string? Done { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
@@ -34,5 +55,18 @@
         {
             state = await ContextSettings.StateAsync(userId, Http.RequestAborted);
         }
+    }
+
+    private async Task DeleteAsync()
+    {
+        var outcome = await Actions.StepUpAsync(Http, () => ContextEndpoints.DeleteAsync(Viewer, ContextSettings, Http.RequestAborted));
+        if (outcome.Succeeded)
+        {
+            Navigation.NavigateTo("/security/context?done=deleted");
+            return;
+        }
+
+        stepUpNeeded = outcome.StepUpRequired;
+        error = outcome.StepUpRequired ? null : CommonMessages.For(outcome.Status);
     }
 }

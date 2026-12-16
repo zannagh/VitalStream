@@ -1059,9 +1059,9 @@ So the phone sends the seals before the manifest:
 `POST /sync/v1/phone-manifest/seals` `{"seals": [{target, groupEpoch, publicKey, sealed}, …]}`, at most 8, one per group.
 Each is a known group name (not `identity`), group epoch ≥ 1, a 32-byte public key and an 80-byte seal (400 otherwise).
 Only the pinned phone may send them (403; a recovery device never may). Under the account's lock, each must name a group
-the pin does not list, at an epoch and key the next manifest may list (`409 {"reason":"listed"}` otherwise): one epoch
-above the group's last listed epoch with a key the pin never saw, or the very key the pin last listed it with in this key
-epoch. A seal replaces any earlier unlisted seal of that group at that epoch or above (an earlier try), never a history
+the pin does not list, at an epoch and key the next manifest may list (`409 {"reason":"listed"}` otherwise): an epoch
+above the group's last listed one with a key the pin never saw (the phone takes the next one), or the very key the pin
+last listed it with in this key epoch. A seal replaces any earlier unlisted seal of that group at that epoch or above (an earlier try), never a history
 key. 204 when stored; 404 for an account whose keys the server holds; 503 when the anchor does not vouch for the head.
 
 Sending the seals first means any later send of the change 0, by whichever flow, finds them, also after a lost reply.

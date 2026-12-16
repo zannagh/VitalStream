@@ -88,7 +88,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
   that lists both groups (see [phone keys](phone-keys.md#adding-a-group-post-phone-manifestseals-first)). The server
   takes no newly listed group without its seal, so a recovery, a new phone and the next kit carry the keys on. The
   anchored phone manifest is the switch: on while it lists both groups, with no web flag involved. `/security/context`
-  shows whether the phone turned it on, and the stored count; it changes nothing. The phone never drops the groups
+  shows whether the phone turned it on and the stored count, and offers deleting what is stored (a fresh passkey
+  sign-in; no key is needed for it). The phone never drops the groups
   again: a reader or webhook grant ends once the manifest no longer lists a group it names, so turning context data off
   on the phone stops recording there only, and stored data, webhooks and readers of it stay.
 - Accounts whose keys the server holds (made before phone setup): the account switch is the **signed key manifest**: the `location` and `device` group keys are listed in it only while
@@ -117,8 +118,10 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - API reads: unless it is on, a page or a single sample of either group answers **423**, the type list and sync status
   leave both groups out, and the change feed leaves out their stored rows but keeps their deletions. The feed marks
   nothing: a page read gets the data once it is on.
-- The web has no switch and no deletion of stored context data any more: on an account whose phone holds the keys, the
-  phone's manifest is the switch. Turning it off keeps stored data.
+- The web has no switch any more: on an account whose phone holds the keys, the phone's manifest is the switch. Turning
+  it off keeps stored data. The owner deletes it on `/security/context` (`POST /account/context/delete`, a passkey
+  sign-in at most 10 minutes old): every location and device sample is marked deleted with no undo window, so the
+  hourly purge drops their ciphertext (the change feed only carries a tombstone).
 - Phones skip a group without a key. Deploy the server before a phone build that sends these types.
 - `/context` lists points and events for one day in time order, read and opened in a browser the phone approved by
   the [browser reader](web-reading.md); the server renders only the frame and sees no position. Days and times are in
