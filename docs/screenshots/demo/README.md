@@ -24,4 +24,4 @@ Notes:
 
 - The overview, with its uploads section, is one screen; `DemoUploadsSection` has no shot of its own.
 - Each screen shows its top; long lists continue below the fold.
-- The banner currently overlaps the navigation bar's title text in these renders (both on the overview and on pushed screens).
+- The banner sits above the navigation bar, so the title is not covered (overview and pushed screens).

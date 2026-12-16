@@ -21,5 +21,4 @@ Same five files in each folder:
 | `demo-kit-light.png` | Recovery kit |
 
 The "Demo mode: synthetic data, no server" banner is visible in all but the first. There is no switch to hide it; we
-can decide later whether the listing should show it. Its text currently overlaps the navigation title (see the demo
-README).
+can decide later whether the listing should show it. It sits above the navigation bar and does not touch the title.
