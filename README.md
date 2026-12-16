@@ -197,7 +197,6 @@ redirect starts at the root.
 | `/security` | Links to the security pages |
 | `/security/reset` | Asking for the delayed reset |
 | `/security/delete` | Asking for the account's deletion |
-| `/security/export` | Downloading the account's data, as stored (encrypted) |
 | `/sessions` | Live sessions, sign-out and, for the owner, invites |
 
 In Development, which serves plain HTTP, the antiforgery cookie has no `__Host-` prefix and is not marked Secure. To
@@ -285,9 +284,10 @@ forgotten to make room, and the new one is counted by its coarsest key. Like eve
 
 ## Sign in with Apple
 
-Off unless `VitalStream:Apple:Enabled` is set. Only an account that already exists can use it: the owner links an
-Apple account to their account first, and from then on can sign in with Apple. An Apple account that is not linked
-signs in nowhere, and nothing is created for it. Each link carries an integrity tag,
+Off unless `VitalStream:Apple:Enabled` is set. Only an account that already has an Apple account linked can use it.
+Linking was offered only to accounts whose keys the server held, and is gone with them: no new link can be made, and
+the links made before still sign in. An Apple account that is not linked signs in nowhere, and nothing is created for
+it. Each link carries an integrity tag,
 `HMAC(pepper-derived key, canon("VS1","apple-row",id,user_id,subject,linked_at))`, checked at every Apple sign-in: a
 link someone added to the database, or moved to another account there, signs nobody in (see Passkeys for the
 upgrade).
@@ -309,20 +309,18 @@ they did not, nothing bad happens: the app path looks the `sub` up and refuses a
 (often a private relay address, marked as such) is stored for the owner to see and never used to find or match an
 account.
 
-**Web flow.** `POST /auth/apple/start` (sign-in) or `POST /auth/apple/link/start` (link) returns Apple's
+**Web flow.** `POST /auth/apple/start` returns Apple's
 authorization URL: the code flow with `response_mode=form_post`, the email scope, a random `state` and the SHA-256 of a
-random nonce. The state, the raw nonce, the purpose, and for a link the account and the hash of the session that
-started it, are sealed into the cookie `__Host-vs_apple` (HttpOnly, Secure, SameSite=None, 10 minutes). Apple posts
+random nonce. The state, the raw nonce and the purpose (sign-in; a flow sealed for a link is refused) are sealed into the cookie `__Host-vs_apple` (HttpOnly, Secure, SameSite=None, 10 minutes). Apple posts
 the result to `/auth/apple/callback`: the callback clears the cookie, opens the sealed state only with the posted
 `state`, refuses it if expired or used before, exchanges the code at Apple's token endpoint (client secret: an ES256
 JWT signed with the key, 15 minutes, cached), and checks the identity token (below) against the Services ID and the
-nonce. It answers with a redirect to `/?apple=signedin`, `linked`, `notlinked`, `linkrefused`, `cancelled` or `refused`.
+nonce. It answers with a redirect to `/?apple=signedin`, `notlinked`, `cancelled` or `refused`.
 
 | Endpoint | Meaning |
 | --- | --- |
 | `POST /auth/apple/start` | Starts a sign-in with Apple; returns the URL to send the browser to |
 | `GET /auth/antiforgery` | An antiforgery token, for the header it names (`X-CSRF-TOKEN`) |
-| `POST /auth/apple/link/start` | Starts linking Apple to the signed-in account; needs the antiforgery header and a passkey sign-in at most 10 minutes old |
 | `POST /auth/apple/callback` | Where Apple posts the authorization (not for pages) |
 | `GET /auth/apple` | Whether the account has an Apple account linked, and its address |
 | `POST /auth/apple/app/nonce`, `POST /auth/apple/app` | The iOS app's sign-in: a nonce to set on its Apple request, then the identity token with the nonce's handle |
@@ -492,20 +490,6 @@ whether the anchor is marked lost. A due deletion is retried every minute; one a
 exception type and does not hold up the others. Tombstones are never removed; they hold no personal data beyond the
 time.
 
-**Export.** `POST /account/export` (a passkey sign-in at most 10 minutes old; the page is `/security/export`)
-streams a ZIP of the account's data as stored. **The server decrypts nothing for it**: every payload, data key, group
-key and the identity key are exactly as sealed, and the root key comes only as its recovery wrap, so the recovery code
-alone opens everything, offline, without the instance pepper or the server. The passphrase wrap (useless without the
-pepper) and everything secret of API credentials are left out. The archive holds `README.txt` (the steps to open it,
-with the `VitalStream.Crypto` functions that do each), `account.json` (account, consent, key epoch, identity key,
-manifest, recovery wrap, group keys, phones, API credentials by name, scopes and dates), `samples-NNNN.ndjson` (live
-samples, 50,000 per file: plaintext columns, data key id, nonce, ciphertext) and `data-keys.ndjson`. Everything is read
-in one repeatable-read snapshot; an error ends the download rather than repeating it. One export per account runs at a
-time (409 otherwise), an account may start 5 per UTC day (429 beyond, counted in the process), and an export ends after 2
-minutes: the snapshot is released and the download is broken off (or answered 503 before its first byte), never left
-looking complete (`VitalStream:Export:Deadline`, `VitalStream:Export:DailyExports`). Exporting is allowed during a pending deletion. Keep the file as safe as the recovery code: it
-also shows types, times and sources in plaintext, as the database does.
-
 **Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
 signed again with the new key at its next unlock; phones accept a new queue-signing key within one key epoch. Write-queue
 items signed with the old key are refused once phones have the new manifest.
@@ -629,8 +613,7 @@ errors that only report that cancellation are left out of the log. All six numbe
 **Device deletes.** `POST /sync/v1/deletes` with up to 500 UUIDs tombstones samples the device uploaded itself (others
 are ignored), at most 2 % of its uploads a day, but at least 20 and at most 500. Above 50 in a day the owner gets one
 notice for that day. The rest wait in `pending_deletes` with a notice, until the owner confirms them on the Phones page (`POST /account/devices/{id}/pending-deletes/confirm`, a passkey sign-in at most 10 minutes old, also when the phone holds the keys).
-A tombstone reaches the change feed at once and keeps its ciphertext for 7 days. `POST /account/devices/{id}/discard` with `{"since":…}` (passphrase within 10 minutes)
-tombstones everything the device uploaded since then. An hourly job drops the ciphertext of tombstones older than 7 days
+A tombstone reaches the change feed at once and keeps its ciphertext for 7 days. An hourly job drops the ciphertext of tombstones older than 7 days
 and the tombstones after 30, one account per transaction.
 
 **Device grants.** The server seals data to a phone (queued writes) or wakes it only if the phone is listed in

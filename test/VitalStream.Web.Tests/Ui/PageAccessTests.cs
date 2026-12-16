@@ -18,7 +18,7 @@ public sealed class PageAccessTests
     [
         "/", "/setup", "/consent", "/data", "/devices", "/sessions",
         "/security", "/security/reset", "/security/delete",
-        "/security/export", "/security/freeze", "/security/passkeys", "/security/new-iphone",
+        "/security/freeze", "/security/passkeys", "/security/new-iphone",
     ];
 
     public static TheoryData<string> ProtectedPages() => new(Protected);

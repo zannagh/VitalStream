@@ -13,8 +13,8 @@ namespace VitalStream.Web.PhoneSetup;
 /// Holds a signed-in account whose setup has not finished (<see cref="AccountState"/> other than ready) to the setup: its
 /// pages redirect to <c>/setup</c>, and its account endpoints answer <c>409 {"reason":"setup"}</c>, both except the few
 /// the setup needs (the setup itself, passkeys, notices, deleting the account). Closed by default: a page or account
-/// endpoint not listed here is refused, so devices, API keys, webhooks, management keys, browser readers, export, reset
-/// and invites wait for a ready account.
+/// endpoint not listed here is refused, so devices, API keys, webhooks, management keys, browser readers, reset and
+/// invites wait for a ready account.
 /// </summary>
 public sealed class PendingSetupMiddleware(RequestDelegate next)
 {

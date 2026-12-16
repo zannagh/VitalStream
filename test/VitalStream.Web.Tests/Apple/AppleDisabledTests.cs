@@ -11,7 +11,6 @@ public sealed class AppleDisabledTests
 {
     [Theory]
     [InlineData("/auth/apple/start")]
-    [InlineData("/auth/apple/link/start")]
     [InlineData("/auth/apple/app/nonce")]
     public async Task Disabled_EndpointsDoNotExist(string path)
     {

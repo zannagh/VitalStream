@@ -7,7 +7,7 @@ using VitalStream.Authentication.Sessions;
 namespace VitalStream.Web.Identity;
 
 /// <summary>
-/// The step-up for sensitive actions (credentials, webhooks, unpairing, deleting data, export): a passkey sign-in at most
+/// The step-up for sensitive actions (credentials, webhooks, unpairing, deleting data): a passkey sign-in at most
 /// 10 minutes old (<see cref="PasskeyStepUp"/>); a sign-in alone is not enough. Otherwise 401 without a session, else
 /// 403, and the page asks for a fresh passkey sign-in.
 /// </summary>

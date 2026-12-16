@@ -31,7 +31,7 @@ enum NoticeText {
         "DeletionCancelled": "A requested deletion of the account was cancelled.",
         "DeletionGrantsWithdrawn": "A failed attempt to delete the account cut off your phones and API writes. Pair again.",
         "DeletionRequestedByApple": "Apple reported that the linked Apple account was deleted, so deleting this account was requested.",
-        "AppleRelinkNeeded": "Sign in with Apple was revoked. Link your Apple account again to use it.",
+        "AppleRelinkNeeded": "Sign in with Apple was revoked and cannot be set up again. Sign in with a passkey.",
         "AppleConsentRevoked": "Sign in with Apple was stopped for this app. All sessions were signed out.",
         "KitRenewalRequested": "New keys and a new recovery kit were asked for without the current code. They take effect in 24 hours. If that was not you, freeze the phone keys on the web page, then recover with your kit.",
         "KitRenewalCancelled": "A waiting new recovery kit was cancelled.",

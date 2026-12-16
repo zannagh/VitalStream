@@ -21,7 +21,6 @@ public sealed class PendingSetupGuardTests
         ("POST", "/account/webhooks"),
         ("POST", "/account/management-keys"),
         ("GET", "/account/browser-readers"),
-        ("POST", "/account/export"),
         ("POST", "/account/reset"),
         ("POST", "/auth/invites"),
     ];

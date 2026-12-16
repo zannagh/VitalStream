@@ -6,8 +6,8 @@ using VitalStream.Authentication.BrowserReaders;
 namespace VitalStream.Web.Identity;
 
 /// <summary>
-/// Refuses what needs the server's keys or a server-keyed account (unpairing, discarding, the context switches, export,
-/// a webhook's new secret and resume, linking Apple) for an account whose phone holds the keys:
+/// Refuses what needs the server's keys or a server-keyed account (unpairing, the context switches, a webhook's new
+/// secret and resume) for an account whose phone holds the keys:
 /// <c>409 {"reason":"phone_keys"}</c> (<see cref="PhoneKeysRefusal"/>), whatever the step-up.
 /// </summary>
 public sealed class PhoneKeysFilter : IEndpointFilter

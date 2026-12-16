@@ -43,6 +43,25 @@ public sealed class AppleSignInTests
     }
 
     [PostgresFact]
+    public async Task FlowSealedForALink_IsRefused_AndLinksNothing()
+    {
+        await using var apple = AppleHost.Start();
+        var userId = await IdentityFlows.SeedAccountAsync(apple.Host.Contexts);
+        var subject = AppleHost.NewSubject();
+        using var scope = apple.Host.Factory.Services.CreateScope();
+        var (flow, _) = scope.ServiceProvider.GetRequiredService<AppleFlowSealer>().Start(AppleIntent.Link, userId, [1], null);
+        var code = apple.Code(subject, AppleFlowSealer.NonceFor(flow.Nonce));
+
+        var result = await scope.ServiceProvider.GetRequiredService<AppleSignIn>()
+            .CompleteWebAsync(flow, code, TestHost.PublicOrigin + AppleUrls.CallbackPath, CancellationToken.None);
+
+        Assert.Equal(AppleOutcome.Refused, result.Outcome);
+        Assert.Null(result.Session);
+        await using var context = apple.Host.Contexts.For(null);
+        Assert.False(await context.AppleAccounts.IgnoreQueryFilters().AnyAsync(a => a.Subject == subject));
+    }
+
+    [PostgresFact]
     public async Task LinkPlantedInTheDatabase_SignsNobodyIn_AndUpgradeMarkedRowsRaiseANotice()
     {
         // The test host starts without an anchor file, so tagging rows of existing accounts needs the operator's flag.
