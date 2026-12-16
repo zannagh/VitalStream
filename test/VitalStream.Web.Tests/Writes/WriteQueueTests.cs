@@ -112,6 +112,25 @@ public sealed class WriteQueueTests
     }
 
     [PostgresFact]
+    public async Task AfterAnAppliedWrite_TheSameTypeIsAutomatic()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        var start = flows.NowUs - 60_000_000;
+        var first = (await JsonAsync(await PostAsync(consumer, Request("a", BodyMass, start, 70, "kg")))).GetProperty("id").GetGuid();
+        var beforeApplied = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("b", BodyMass, start, 71, "kg")))).GetProperty("id").GetGuid());
+        await SetStatusAsync(flows, first, WriteStatus.Applied);
+
+        var second = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("c", BodyMass, start, 72, "kg")))).GetProperty("id").GetGuid());
+
+        Assert.Equal(ConfirmationMode.FirstUse, beforeApplied.Confirmation);
+        Assert.Equal(ConfirmationMode.Auto, second.Confirmation);
+        Assert.True(Signing(host).Verify(second));
+    }
+
+    [PostgresFact]
     public async Task WithoutAnActivePhone_NothingIsQueued()
     {
         await using var host = IdentityHost.Start();

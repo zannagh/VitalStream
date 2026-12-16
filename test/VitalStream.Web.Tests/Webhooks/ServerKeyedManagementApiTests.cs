@@ -39,32 +39,18 @@ public sealed class ServerKeyedManagementApiTests
     }
 
     [PostgresFact]
-    public async Task AllOperations_Work()
+    public async Task ANewSecret_AndAChangeOfGroups_Work()
     {
         await using var stage = await WebhookStage.ServerKeyedAsync();
         var (_, key) = await KeyAsync(stage.Browser, ["activity", "vitals"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var (id, first) = await HookAsync(agent, "activity");
-        await stage.UploadAsync(1);
-        await stage.RunAsync();
         var hook = $"{ApiPath}/{id}";
-
-        Assert.Equal("active", (await SendAsync(agent, HttpMethod.Get, hook)).Body.GetProperty("state").GetString());
-        Assert.Single((await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray());
-        var delivery = Assert.Single((await SendAsync(agent, HttpMethod.Get, hook + "/deliveries")).Body.EnumerateArray()).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(agent, HttpMethod.Post, $"{hook}/deliveries/{delivery}/redeliver")).Status);
-        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(agent, HttpMethod.Post, hook + "/ping")).Status);
-        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Post, hook + "/pause")).Status);
-        Assert.Equal("paused", await WebhookFlows.StateAsync(stage.Browser, id));
-        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Post, hook + "/resume")).Status);
 
         var rotated = (await SendAsync(agent, HttpMethod.Post, hook + "/rotate", await ReissueAsync(agent, ["activity"]))).Body.GetProperty("secret").GetString()!;
         Assert.NotEqual(first, rotated);
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(agent, HttpMethod.Post, hook + "/rotate", await ReissueAsync(agent, ["vitals"], change: true))).Status);
         Assert.Equal([TypeGroup.Vitals], (await WebhookFlows.OpenedAsync(stage.Host, stage.UserId, id)).Select(o => o.Group));
-
-        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Delete, hook)).Status);
-        Assert.Empty((await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray());
     }
 
     [PostgresFact]

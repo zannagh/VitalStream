@@ -130,4 +130,36 @@ public sealed class ManagementApiTests
 
         Assert.Equal("active", await WebhookFlows.StateAsync(stage.Browser, other));
     }
+
+    [PostgresFact]
+    public async Task AllOperationsButANewSecret_Work_OnAHookThePhoneGranted()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (_, key) = await KeyAsync(stage.Browser, ["activity", "vitals"]);
+        using var agent = new SyntheticConsumer(stage.Host, key);
+        var (id, first) = await HookAsync(agent, "activity");
+        await stage.GrantAsync(WebhookFlows.CredentialId(first), ["activity"]);
+        await stage.UploadAsync(1);
+        await stage.RunAsync();
+        var hook = $"{ApiPath}/{id}";
+
+        Assert.Single(stage.Sender.Messages, m => m.Event == "records");
+        Assert.Equal("active", (await SendAsync(agent, HttpMethod.Get, hook)).Body.GetProperty("state").GetString());
+        Assert.Single((await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray());
+        var delivery = Assert.Single((await SendAsync(agent, HttpMethod.Get, hook + "/deliveries")).Body.EnumerateArray()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(agent, HttpMethod.Post, $"{hook}/deliveries/{delivery}/redeliver")).Status);
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(agent, HttpMethod.Post, hook + "/ping")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Post, hook + "/pause")).Status);
+        Assert.Equal("paused", await WebhookFlows.StateAsync(stage.Browser, id));
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Post, hook + "/resume")).Status);
+        Assert.Equal("active", await WebhookFlows.StateAsync(stage.Browser, id));
+
+        // A new secret needs keys the server wraps: the phone's account refuses it.
+        var rotate = await SendAsync(agent, HttpMethod.Post, hook + "/rotate", await ReissueAsync(agent, ["activity"]));
+        Assert.Equal(HttpStatusCode.Conflict, rotate.Status);
+        Assert.Equal("phone_keys", rotate.Body.GetProperty("reason").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Delete, hook)).Status);
+        Assert.Empty((await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray());
+    }
 }

@@ -17,22 +17,18 @@ namespace VitalStream.Web.Tests.Writes;
 public sealed class ServerKeyedWriteQueueTests
 {
     [PostgresFact]
-    public async Task AfterAnAppliedWrite_TheSameTypeIsAutomatic_ButRestrictedTypesAlwaysNeedConfirmation()
+    public async Task RestrictedTypes_AlwaysNeedConfirmation_EvenAfterAnAppliedWrite()
     {
         await using var host = IdentityHost.Start();
         await using var flows = await StartAsync(host);
-        var (_, consumer) = await flows.ConsumerAsync(["body", Glucose], consent: [Glucose]);
+        var (_, consumer) = await flows.ConsumerAsync([Glucose], consent: [Glucose]);
         using var owned = consumer;
         var start = flows.NowUs - 60_000_000;
-        var first = (await JsonAsync(await PostAsync(consumer, Request("a", BodyMass, start, 70, "kg")))).GetProperty("id").GetGuid();
         var sugar = (await JsonAsync(await PostAsync(consumer, Request("g1", Glucose, start, 100, "mg/dL")))).GetProperty("id").GetGuid();
-        await SetStatusAsync(flows, first, WriteStatus.Applied);
         await SetStatusAsync(flows, sugar, WriteStatus.Applied);
 
-        var second = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("b", BodyMass, start, 71, "kg")))).GetProperty("id").GetGuid());
         var sugarAgain = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("g2", Glucose, start, 101, "mg/dL")))).GetProperty("id").GetGuid());
 
-        Assert.Equal(ConfirmationMode.Auto, second.Confirmation);
         Assert.Equal(WriteTier.Restricted, sugarAgain.Tier);
         Assert.Equal(ConfirmationMode.Every, sugarAgain.Confirmation);
         Assert.True(Signing(host).Verify(sugarAgain));
