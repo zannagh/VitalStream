@@ -51,6 +51,9 @@ enum NoticeText {
         "RecoveryCodeChanged": "Your phone made a new recovery code. The old code no longer works.",
         "RecoveryKitRenewed": "Your phone made new keys and a new recovery kit. The old kit no longer opens anything.",
         "PhoneKeysFrozen": "Changes of your phone and its keys are frozen for 72 hours.",
+        "PhoneUnpairRequested": "Unpairing the iPhone that holds your keys was asked on the web. It takes effect in 24 hours unless that iPhone keeps itself paired (Notices). If that was not you, keep it paired and remove the passkeys you do not know.",
+        "PhoneUnpairRefused": "The iPhone that holds your keys refused to be unpaired. It stays paired.",
+        "PhoneUnpairDone": "The iPhone that held your keys was unpaired, 24 hours after it was asked on the web.",
         "ContextDataDeleted": "The stored location points and device events were deleted on the web. If that was not you, remove the passkeys you do not know.",
     ]
 
@@ -60,7 +63,7 @@ enum NoticeText {
         "PasskeyAdded", "PasskeyRemoved", "RecoveryDeviceAdded", "RecoveryRequested", "RecoveryCancelled",
         "RecoveryCancelledOnWeb", "RecoveryDone", "RecoveryStale", "RecoveryCodeChanged", "RecoveryKitRenewed",
         "PhoneKeysFrozen", "PhoneKeysHandedOver", "PhoneReplaced", "KitRenewalRequested", "KitRenewalCancelled", "KitRenewalStale",
-        "ContextDataDeleted",
+        "ContextDataDeleted", "PhoneUnpairRequested", "PhoneUnpairRefused", "PhoneUnpairDone",
     ]
 
     static func sentence(for kind: String) -> String {

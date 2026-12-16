@@ -72,7 +72,7 @@ struct RecoveryNewKitView: View {
         } catch PhoneRecoveryRefusal.newCodeNotConfirmed {
             failure = "These groups do not match the new code. Check what you wrote down."
         } catch PhoneRecoveryRefusal.refused {
-            failure = "The server refused the recovery: a recovery may already wait, it was cancelled on your old iPhone in the last seven days, or the keys changed. Nothing was carried out."
+            failure = "The server refused the recovery: a recovery may already wait, it was cancelled on your old iPhone in the last seven days, an unpairing of the old iPhone asked on the web waits, or the keys changed. Nothing was carried out."
         } catch {
             failure = "The recovery was not sent. Try again; nothing is sent twice."
         }

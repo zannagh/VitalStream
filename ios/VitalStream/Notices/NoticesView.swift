@@ -27,6 +27,14 @@ struct NoticesView: View {
                         title: "Deleting the account is due", cancelTitle: "Cancel the deletion", date: date,
                         pending: .deletion, center: center)
                 }
+                if let date = feed.phoneUnpairDueAt {
+                    PendingRequestSection(
+                        title: "Unpairing this iPhone was asked on the web. It holds your keys and is unpaired",
+                        cancelTitle: "Keep this iPhone paired", date: date, pending: .phoneUnpair, center: center,
+                        message: "This iPhone stays paired and keeps your keys. If you did not ask for the unpairing, "
+                            + "someone has your passkey: remove the passkeys you do not know on the web page.",
+                        ownerReason: "Keep this iPhone paired")
+                }
                 Section {
                     if feed.notices.isEmpty {
                         Label("No notices.", systemImage: "checkmark.circle").foregroundStyle(.secondary)

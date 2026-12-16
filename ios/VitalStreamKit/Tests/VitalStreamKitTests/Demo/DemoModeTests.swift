@@ -23,7 +23,7 @@ struct DemoModeTests {
             store.load()
         }
 
-        var qr: String { PairingFixtures.offerJSON(server: base.absoluteString) }
+        var qr: String { PairingFixtures.setupQR(server: base.absoluteString) }
     }
 
     @Test func enteringAndLeavingTheDemoLeavesNothingBehind() throws {
@@ -43,7 +43,7 @@ struct DemoModeTests {
         #expect(!FileManager.default.fileExists(atPath: setup.slots.url.path()))
         // A real pairing starts again once the demo is left.
         setup.store.scanned(setup.qr)
-        if case .confirmPairing = setup.store.state {} else {
+        if case .confirmSetup = setup.store.state {} else {
             Issue.record("a code after the demo was not taken: \(setup.store.state)")
         }
     }
@@ -53,7 +53,6 @@ struct DemoModeTests {
         setup.store.enterDemo()
 
         setup.store.scanned(setup.qr)
-        await setup.store.confirmPairing()
         await setup.store.confirmSetup()
         await setup.store.confirmRecovery()
         _ = try? await DemoNoticeSource().feed()

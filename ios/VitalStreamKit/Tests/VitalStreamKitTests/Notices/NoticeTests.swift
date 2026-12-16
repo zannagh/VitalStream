@@ -20,7 +20,7 @@ struct NoticeTests {
     }
 
     private static let json = """
-    {"resetDueAt":null,"deletionDueAt":"2026-12-09T10:00:00Z","notices":[
+    {"resetDueAt":null,"deletionDueAt":"2026-12-09T10:00:00Z","phoneUnpairDueAt":"2026-12-10T10:00:00Z","notices":[
     {"id":"00000000-0000-4000-8000-000000000001","kind":"DeviceEnrolled","group":null,
      "device":{"model":"iPhone\\u0007 15","enrolledAt":"2026-12-01T10:00:00.123+00:00"},"credential":null,
      "createdAt":"2026-12-01T10:00:00.5Z","read":false},
@@ -31,7 +31,7 @@ struct NoticeTests {
         let device = Recorder(Self.json)
         let feed = try await NoticeClient(device: device).feed()
         #expect(device.calls.withLock { $0 } == ["GET sync/v1/notices"])
-        #expect(feed.notices.count == 2 && feed.deletionDueAt != nil && feed.resetDueAt == nil)
+        #expect(feed.notices.count == 2 && feed.deletionDueAt != nil && feed.resetDueAt == nil && feed.phoneUnpairDueAt != nil)
         #expect(feed.notices[0].text == "A phone was paired. Phone: iPhone 15.")
         #expect(feed.notices[1].text == "A security event happened.")
     }
@@ -142,8 +142,10 @@ struct NoticeTests {
         let center = NoticeCenter(source: NoticeClient(device: device), log: SeenNotices())
         await center.cancel(.reset)
         await center.cancel(.deletion)
+        await center.cancel(.phoneUnpair)
         #expect(device.calls.withLock { $0 } == [
             "DELETE sync/v1/reset", "GET sync/v1/notices", "DELETE sync/v1/deletion", "GET sync/v1/notices",
+            "DELETE sync/v1/unpairing", "GET sync/v1/notices",
         ])
         #expect(center.feed?.deletionDueAt != nil && !center.cancelFailed)
     }

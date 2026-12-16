@@ -11,7 +11,7 @@ struct ScannerSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Scan pairing code")
+                .navigationTitle("Scan setup or recovery code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     Button("Cancel") { dismiss() }
