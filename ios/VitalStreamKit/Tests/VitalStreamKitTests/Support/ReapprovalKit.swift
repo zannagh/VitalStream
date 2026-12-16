@@ -30,6 +30,8 @@ final class ReapprovalKit {
 
     var nowMs: Int64 { Int64(FakeSyncServer.now.timeIntervalSince1970 * 1000) + 60_000 }
 
+    private var signingNow: Date { Date(timeIntervalSince1970: Double(nowMs) / 1000) }
+
     /// An end within the key's own life: 30 days on.
     var later: Date { FakeSyncServer.now.addingTimeInterval(30 * 86_400) }
 
@@ -110,6 +112,42 @@ final class ReapprovalKit {
         try await sayingYes { clock in
             try await self.reapproval.stop(entry, keys: keys, slots: moved.slots, records: self.records(moved), clock: clock)
         }
+    }
+
+    /// Turns context data on as the phone does after Face ID, from the moved phone's pin.
+    func turnOnContext(_ moved: Moved) async throws {
+        let activation = ContextGroupsActivation(device: server, userId: FakeSyncServer.userId)
+        try await sayingYes { clock in
+            try await activation.turnOn(pin: moved.pin, store: moved.store, opener: .software(self.deviceKey), slots: moved.slots, clock: clock)
+        }
+    }
+
+    /// What the phone sends before anything waiting in its slot: seals of keys made for groups not listed yet.
+    func resendSeals(_ moved: Moved) async throws {
+        try await ContextGroupsActivation(device: server, userId: FakeSyncServer.userId).resendSeals(slots: moved.slots, store: moved.store)
+    }
+
+    /// What a grant's approval or stop and turning context data on run first: what waits in the slot goes (with the seals
+    /// of keys not listed yet), then the confirmed pin.
+    func currentPin(_ moved: Moved) async throws -> PhoneManifestPin {
+        try await PhoneChange0Sender(device: server, userId: FakeSyncServer.userId).currentPin(moved.slots, keyStore: moved.store, now: signingNow)
+    }
+
+    /// A new kit's first step after Face ID: what waits in the slot goes, then every key of the epoch is opened.
+    func prepareKit(_ moved: Moved) async throws -> PhoneKitRenewalPrepared {
+        try await PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+            .prepare(slots: moved.slots, keyStore: moved.store, opener: { .software(self.deviceKey) }, now: signingNow)
+    }
+
+    /// Every key of the stored epoch, as a new kit opens them.
+    func allKeys(_ moved: Moved) throws -> KeyHandoffKeys {
+        try moved.store.allKeys(pin: moved.pin, opener: .software(deviceKey))
+    }
+
+    /// The seals of the seal upload `index`.
+    func seals(_ index: Int) throws -> [PhoneMoveSeal] {
+        guard let body = server.sealUploads.withLock({ $0.count > index ? $0[index] : nil }) else { throw VectorError.missing }
+        return try JSONDecoder().decode([String: [PhoneMoveSeal]].self, from: body)["seals"] ?? []
     }
 
     /// The grant upload `index`: the grant, checked with the phone's identity key, its bytes, and its wraps.

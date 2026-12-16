@@ -22,10 +22,16 @@ public struct PhoneKitRenewal: Sendable {
     /// `owner` is an evaluated Face ID context. Manifests still waiting for the server are sent first.
     public func prepare(slotFolder: URL, protectedDataAvailable: Bool, owner: LAContext) async throws -> PhoneKitRenewalPrepared {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        let keyStore = try PhoneRootKeyStore.secureEnclave(folder: slotFolder)
-        let pin = try await settledPin(slots, keyStore: keyStore, now: Date())
-        let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
-        return try Self.prepared(pin, try keyStore.allKeys(pin: pin, opener: opener))
+        return try await prepare(
+            slots: slots, keyStore: try .secureEnclave(folder: slotFolder),
+            opener: { try PhoneRootKeyStore.opener(folder: slotFolder, context: owner) }, now: Date())
+    }
+
+    func prepare(
+        slots: any PhoneManifestSlots, keyStore: PhoneRootKeyStore, opener: () throws -> PhoneSlotSealer, now: Date
+    ) async throws -> PhoneKitRenewalPrepared {
+        let pin = try await settledPin(slots, keyStore: keyStore, now: now)
+        return try Self.prepared(pin, try keyStore.allKeys(pin: pin, opener: try opener()))
     }
 
     /// Signs and sends the change 4 once the owner typed back the asked groups (numbered 1 to 8). With `currentCode` (the
@@ -157,12 +163,7 @@ public struct PhoneKitRenewal: Sendable {
         _ slots: any PhoneManifestSlots, keyStore: PhoneRootKeyStore, now: Date
     ) async throws -> PhoneManifestPin {
         _ = try await PhoneKeyChangeSettlement.settle(userId: userId, slots: slots, keyStore: keyStore, device: device, now: now)
-        let waiting = try PhoneManifestOutbox.waiting(userId: userId, slots: slots, now: now)
-        if let last = waiting.last {
-            _ = try await device.send(
-                "sync/v1/phone-manifest", method: "POST", body: try JSONEncoder().encode(["manifests": waiting]))
-            try PhoneManifestSigner.confirm(last, userId: userId, slots: slots, now: now)
-        }
+        try await PhoneWaitingManifests.flush(userId: userId, device: device, slots: slots, keyStore: keyStore, now: now)
         return try slots.update(userId) { slot in
             guard case .confirmed(let pin) = slot.base, slot.unconfirmed.isEmpty else {
                 throw PhoneManifestSigningError.noSlot

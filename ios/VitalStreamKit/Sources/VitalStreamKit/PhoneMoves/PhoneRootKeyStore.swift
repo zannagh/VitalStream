@@ -180,7 +180,7 @@ struct PhoneRootKeyStore: Sendable {
         return upload
     }
 
-    private func file(_ userId: UUID) throws -> PhoneKeyFile {
+    func file(_ userId: UUID) throws -> PhoneKeyFile {
         guard let data = try SlotFiles.read(folder.appendingPathComponent(name(userId))) else {
             throw PhoneManifestSigningError.noSlot
         }
@@ -201,7 +201,7 @@ struct PhoneRootKeyStore: Sendable {
         return try PhoneKeySeal.open(seal.sealed, under: rootKey, context: context)
     }
 
-    private func rootKey(of file: PhoneKeyFile, userId: UUID, opener: PhoneSlotSealer) throws -> SymmetricKey {
+    func rootKey(of file: PhoneKeyFile, userId: UUID, opener: PhoneSlotSealer) throws -> SymmetricKey {
         var plain = try opener.open(file.sealedRootKey, context: try Self.context(userId, file.keyEpoch))
         defer {
             plain.resetBytes(in: 0..<plain.count)
@@ -213,7 +213,11 @@ struct PhoneRootKeyStore: Sendable {
         "\(userId.uuidString.lowercased()).pending-keys"
     }
 
-    private func name(_ userId: UUID) -> String {
+    func name(_ userId: UUID) -> String {
+        Self.fileName(userId)
+    }
+
+    static func fileName(_ userId: UUID) -> String {
         "\(userId.uuidString.lowercased()).keys"
     }
 

@@ -70,6 +70,24 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - Charging changes are recorded when the app runs or wakes, comparing with the last state it saw.
 - The phone records only while its toggle is on **and** the last verified manifest lists the two groups; it checks that
   before recording and before sending. When the manifest drops them, recording stops and the unsent log is erased.
+- **Turning it on for the account from the phone** (when this phone holds the keys): with the toggle on and the groups
+  not listed yet, Settings shows "Turn on for your account". After Face ID the phone makes the `location` and `device`
+  keys (group epoch 1, or one above an earlier listed epoch), keeps them sealed under RK in its key file with the other
+  group keys before anything is sent, sends their seals, then signs and sends a change 0 that lists them beside the
+  other groups and keeps the grants (`ContextGroupsActivation`). A lost reply leaves the change 0 waiting in the slot:
+  the next try, or any flow that sends what waits, sends the same bytes, and a retry before that takes the same keys
+  from the key file again. Every flow that sends what waits (turning it on, a grant's approval or stop, a new kit)
+  first sends the seals of keys not listed yet again, so a change 0 the server refused for want of them goes through.
+  Only when the manifest intake itself refuses what waits for good (a 409 with one of its reasons that never pass,
+  such as `seals` or `Rollback`) and the server's head, read with a 200, names none of it, does the phone drop it, so
+  nothing stays blocked behind it; any other answer (a 409 or 400 from the device check, a proxy's 403, a 404 head, a
+  freeze) leaves it waiting. The keys stay in the key file, and the next try sends them again. A grant's stop dropped
+  this way shows on the key's screen, so the owner can stop it again. Recording starts once the next sync has verified the new manifest. A new kit, a move to a
+  new phone and a recovery copy the listed groups (new keys one epoch up, the old ones sealed as history), and a
+  grant's change 0 keeps them, so it stays on.
+- **Turning it off on the phone stops recording only.** The groups stay listed: a reader or webhook grant ends as soon
+  as the manifest stops listing a group it names, so dropping them would end every location and device grant. Stored
+  data, webhooks and readers stay; the web shows that it was turned on from the phone.
 - Events wait on the phone in one file plus a journal of the latest ones (readable after first unlock, not backed up, 21 days and 20,000 events at most, track points dropped first and visits last;
   event numbers are never reused, even after a wipe or an unreadable file; nothing older than 21 days is sent). They are sealed and sent with the normal sync, dropped from the
   file once acknowledged, and follow "Upload over mobile data": they are small, so they go on cellular unless that

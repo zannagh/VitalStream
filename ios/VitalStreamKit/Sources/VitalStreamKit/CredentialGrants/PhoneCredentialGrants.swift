@@ -8,6 +8,10 @@ struct PhoneCredentialGrant: Codable, Equatable, Sendable {
     var granted: Data?
     var pending: PendingCredentialGrant?
     var refused: [UUID] = []
+    /// When the owner last asked to stop the key, until the stop's change 0 was taken or the key approved again. While the
+    /// confirmed manifest still lists the key, the stop was not applied (the server refused its change and the phone
+    /// dropped it): the screen says so, and the owner can stop it again.
+    var stopAskedAt: Date?
 }
 
 struct PendingCredentialGrant: Codable, Equatable, Sendable {

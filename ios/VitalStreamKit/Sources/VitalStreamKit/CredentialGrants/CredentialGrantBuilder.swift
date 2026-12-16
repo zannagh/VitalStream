@@ -46,7 +46,8 @@ enum CredentialGrantBuilder {
             groups: groups, expiresAt: date(min(earlier?.expiresAtMs ?? latestMs, latestMs)),
             earlierGroups: earlier?.groups.map(\.group), earlierExpiresAt: earlier.map { date($0.expiresAtMs) },
             addableGroups: earlierGroups.map { previous in available.filter { !previous.contains($0) } } ?? [],
-            latestExpiresAt: date(latestMs), canStop: !listedIds(record, pin: pin).isEmpty)
+            latestExpiresAt: date(latestMs), canStop: !listedIds(record, pin: pin).isEmpty,
+            stopNotApplied: record.stopAskedAt != nil && !listedIds(record, pin: pin).isEmpty)
     }
 
     /// Throws unless `choice` reads only groups the key reads and the manifest lists, ends within the key's own life and

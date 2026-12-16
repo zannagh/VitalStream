@@ -14,6 +14,9 @@ public struct CredentialGrantProposal: Equatable, Sendable {
     public let latestExpiresAt: Date
     /// Whether the phone's newest manifest lists a grant of its own for the key, which "Stop" would drop.
     public let canStop: Bool
+    /// Whether the owner asked to stop the key and the server never applied it (it refused the change, which the phone
+    /// then dropped): the key still reads until it is stopped again.
+    public let stopNotApplied: Bool
 
     /// The choice that grants exactly what is proposed.
     public var choice: CredentialGrantChoice {

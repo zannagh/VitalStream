@@ -30,6 +30,20 @@ final class FakeMoveServer: DeviceRequesting {
     /// Whether the server refuses the next grant upload (409).
     let refuseNextGrantUpload = Locked(false)
     let manifestUploads = Locked([Data]())
+    /// What the phone posted to the phone manifest's seals, and whether the next manifest upload's reply is lost.
+    let sealUploads = Locked([Data]())
+    let loseNextManifestReply = Locked(false)
+    /// The status the next seal upload is refused with, before anything of it is stored.
+    let refuseNextSeals = Locked<Int?>(nil)
+    /// How the next manifest upload is refused: a status before the intake runs (the middleware, a proxy), or the intake's
+    /// own reason, which it gives only when the upload holds a manifest it has not stored (else it answers 200).
+    let refuseNextManifest = Locked<FakeRefusal?>(nil)
+    /// The status every head read answers with while set (a 404 for a head the anchor does not vouch for, say).
+    let refuseHeadReads = Locked<Int?>(nil)
+    /// The seals the server holds, by group (`FakeMoveServer+ManifestIntake`); the manifests it stored, and what the newest lists.
+    let heldSeals = Locked([String: PhoneMoveSeal]())
+    let storedManifests = Locked([Data]())
+    let listedGroups = Locked<[ManifestGroupKey]?>(nil)
 
     init(_ base: FakeSyncServer) {
         self.base = base
@@ -58,13 +72,18 @@ final class FakeMoveServer: DeviceRequesting {
             grantUploads.withLock { $0.append(body ?? Data()) }
             return Data()
         }
+        if path == "sync/v1/phone-manifest/seals" {
+            return try takeSeals(body ?? Data())
+        }
         if path == "sync/v1/phone-manifest" {
-            manifestUploads.withLock { $0.append(body ?? Data()) }
-            return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
+            return try takeManifests(body ?? Data(), readingRefusal: false)
         }
         if path == "sync/v1/phone-move/head" {
+            if let status = refuseHeadReads.withLock({ $0 }) {
+                throw FakeRefusal.surfaced(status)
+            }
             guard let hash = head.withLock({ $0 }) else {
-                throw APIError.status(404)
+                throw FakeRefusal.surfaced(404)
             }
             return try JSONSerialization.data(withJSONObject: ["counter": 2, "hash": hash.base64EncodedString()])
         }
@@ -75,6 +94,13 @@ final class FakeMoveServer: DeviceRequesting {
         var envelope = try JSONDecoder().decode(ManifestEnvelope.self, from: answer)
         envelope.phoneMoveAllowed = allowed.withLock { $0 }
         return try JSONEncoder().encode(envelope)
+    }
+
+    func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data {
+        guard path == "sync/v1/phone-manifest" else {
+            return try await send(path, method: method, body: body)
+        }
+        return try takeManifests(body ?? Data(), readingRefusal: true)
     }
 
     private func complete(_ body: Data) throws -> Data {
