@@ -29,11 +29,9 @@ internal static class WebhookBudget
     public static async Task<bool> TryAskAsync(VitalStreamDbContext context, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
         await ChargeAsync(context, userId, WebhookMeter.AsksPerMinute, Guid.Empty, Minute(now), 1, cancellationToken) <= WebhookPolicy.AccountManualPerMinute;
 
-    /// <summary>Counts making a webhook, or a new secret of <paramref name="rotated"/>; false when there were too many today.</summary>
-    public static async Task<bool> TryIssueAsync(VitalStreamDbContext context, Guid userId, Guid? rotated, DateTimeOffset now, CancellationToken cancellationToken) =>
-        await ChargeAsync(context, userId, WebhookMeter.IssuesPerDay, Guid.Empty, Day(now), 1, cancellationToken) <= WebhookPolicy.IssuesPerDay
-        && (rotated is not { } id
-            || await ChargeAsync(context, userId, WebhookMeter.RotationsPerDay, id, Day(now), 1, cancellationToken) <= WebhookPolicy.RotationsPerDay);
+    /// <summary>Counts making a webhook; false when there were too many today.</summary>
+    public static async Task<bool> TryIssueAsync(VitalStreamDbContext context, Guid userId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        await ChargeAsync(context, userId, WebhookMeter.IssuesPerDay, Guid.Empty, Day(now), 1, cancellationToken) <= WebhookPolicy.IssuesPerDay;
 
     private static DateTimeOffset Minute(DateTimeOffset now) => new(now.UtcTicks - (now.UtcTicks % TimeSpan.TicksPerMinute), TimeSpan.Zero);
 

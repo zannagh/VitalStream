@@ -82,12 +82,12 @@ public sealed class ManagementKeyEndTests
         // Control: the same call, made as a phone-keyed account's management key makes it, makes the hook while the key stands.
         await using var scope = stage.Host.Factory.Services.CreateAsyncScope();
         var issuer = scope.ServiceProvider.GetRequiredService<WebhookIssuer>();
-        var (control, made) = await issuer.IssueAsync(stage.UserId, new PhoneApprovalKeySource(keyId), spec, null, CancellationToken.None);
+        var (control, made) = await issuer.IssueAsync(stage.UserId, new PhoneApprovalKeySource(keyId), spec, CancellationToken.None);
         Assert.Equal(WebhookOutcome.Done, control);
         Assert.NotNull(made);
 
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(stage.Browser, keyId)).StatusCode);
-        var (outcome, issued) = await issuer.IssueAsync(stage.UserId, new PhoneApprovalKeySource(keyId), spec, null, CancellationToken.None);
+        var (outcome, issued) = await issuer.IssueAsync(stage.UserId, new PhoneApprovalKeySource(keyId), spec, CancellationToken.None);
 
         // Refused for the revoked key itself, not for a key change.
         Assert.Equal(WebhookOutcome.NoKeys, outcome);

@@ -4,8 +4,8 @@
 namespace VitalStream.Web.Webhooks;
 
 /// <summary>
-/// A webhook just made or given a new secret. The secret is in this answer only. When <c>awaitsPhone</c> is true
-/// the account's phone holds the keys: the hook sends nothing until the phone approves it.
+/// A webhook just made. The secret is in this answer only. <c>awaitsPhone</c> is always true: the account's phone holds
+/// the keys, and the hook sends nothing until the phone approves it.
 /// </summary>
 public sealed record CreatedWebhookView(Guid Id, string Secret, DateTimeOffset? ExpiresAt, bool AwaitsPhone)
 {

@@ -2,10 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Data;
@@ -43,14 +41,9 @@ public static class WebhookEndpoints
         return Results.Ok(await WebhookViews.ListAsync(context, gate, time, cancellationToken));
     }
 
+    // The hook is made without keys and waits for the phone's approval.
     internal static async Task<IResult> CreateAsync(
-        HttpContext http,
-        WebhookRequest? body,
-        RequestUser user,
-        KeyVault vault,
-        WebhookIssuer issuer,
-        PhoneKeyedAccount phoneKeyed,
-        CancellationToken cancellationToken)
+        HttpContext http, WebhookRequest? body, RequestUser user, WebhookIssuer issuer, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
         if (Spec(body) is not { } spec)
@@ -58,11 +51,8 @@ public static class WebhookEndpoints
             return Results.BadRequest();
         }
 
-        // On a phone-keyed account the hook is made without keys and waits for the phone's approval.
-        var forPhone = await phoneKeyed.IsAsync(cancellationToken);
-        IWebhookKeySource source = forPhone ? new PhoneApprovalKeySource() : new SessionKeySource(vault, user.SessionId!.Value);
-        var (outcome, issued) = await issuer.IssueAsync(user.UserId!.Value, source, spec, existing: null, cancellationToken);
-        return Answer(outcome, issued, forPhone);
+        var (outcome, issued) = await issuer.IssueAsync(user.UserId!.Value, new PhoneApprovalKeySource(), spec, cancellationToken);
+        return Answer(outcome, issued);
     }
 
     internal static async Task<IResult> PauseAsync(Guid id, RequestUser user, WebhookLifecycle webhooks, CancellationToken cancellationToken)
@@ -159,10 +149,9 @@ public static class WebhookEndpoints
         };
     }
 
-    internal static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued, bool awaitsPhone = false) => outcome switch
+    internal static IResult Answer(WebhookOutcome outcome, IssuedWebhook? issued) => outcome switch
     {
-        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt), awaitsPhone)),
-        WebhookOutcome.NotFound => Results.NotFound(),
+        WebhookOutcome.Done => Results.Ok(new CreatedWebhookView(issued!.Id, issued.Secret, WebhookViews.Expiry(issued.ExpiresAt), AwaitsPhone: true)),
         WebhookOutcome.TooMany => Results.StatusCode(StatusCodes.Status422UnprocessableEntity),
         WebhookOutcome.TooOften => Results.StatusCode(StatusCodes.Status429TooManyRequests),
         WebhookOutcome.PortRefused => Results.BadRequest(),

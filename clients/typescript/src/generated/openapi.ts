@@ -1312,9 +1312,8 @@ export interface components {
             latestUploadedAt: string | null;
         };
         /**
-         * @description The group keys a management key may hand out, sealed to the agent's public key. The server cannot open them. When
-         *     `awaitsPhone` is true the account's phone holds the keys: `groups` is empty, a webhook is made with no
-         *     `wraps`, and it waits paused until the phone approves it.
+         * @description The group keys a management key may hand out. The account's phone holds the keys, so `groups` is always empty and
+         *     `awaitsPhone` true: a webhook is made with no `wraps`, and it waits paused until the phone approves it.
          */
         ApiManagementKeys: {
             /** Format: uuid */
@@ -1360,11 +1359,10 @@ export interface components {
             latestStartUs: number;
         };
         /**
-         * @description A webhook to make. The agent picks `credentialId` and the wrap ids (new random ids), and seals every epoch of each
-         *     group's key (from `GET /api/v1/webhooks/keys`) to the receiver's public key itself. With the location group,
-         *     `locationEvents` picks visit, move, track and workout (visit, move and workout when left out) and `collectMinutes` (0 to 30,
-         *     only with track) how long records are collected before a message goes. On an account whose phone holds the keys
-         *     (`awaitsPhone`) no wraps are sent and the server picks the key's id; a given `credentialId` is ignored.
+         * @description A webhook to make. With the location group, `locationEvents` picks visit, move, track and workout (visit, move and
+         *     workout when left out) and `collectMinutes` (0 to 30, only with track) how long records are collected before a
+         *     message goes. The account's phone holds the keys (`awaitsPhone`): no wraps are sent (any answer
+         *     `409 phone_keys`) and the server picks the key's id; a given `credentialId` is ignored.
          */
         ApiWebhookCreate: {
             name: string | null;
@@ -1381,8 +1379,8 @@ export interface components {
             collectMinutes?: number | null;
         };
         /**
-         * @description A new secret for a webhook, for the same groups or for `groups`, with every epoch of their keys sealed again by the
-         *     agent to `publicKey` (the current one is in the webhook's listing).
+         * @description A new secret for a webhook. It would need new wraps, which only the account's phone can make, so every new secret
+         *     answers `409 phone_keys`; the body is not read.
          */
         ApiWebhookReissue: {
             publicKey: string | null;
@@ -1443,8 +1441,8 @@ export interface components {
          */
         ApiWriteStatus: "Pending" | "Leased" | "Applied" | "Rejected" | "Expired";
         /**
-         * @description A webhook just made or given a new secret. The secret is in this answer only. When `awaitsPhone` is true
-         *     the account's phone holds the keys: the hook sends nothing until the phone approves it.
+         * @description A webhook just made. The secret is in this answer only. `awaitsPhone` is always true: the account's phone holds
+         *     the keys, and the hook sends nothing until the phone approves it.
          */
         CreatedWebhookView: {
             /** Format: uuid */

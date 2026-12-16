@@ -8,45 +8,16 @@ using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Wraps;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
-/// <summary>A webhook's key material: exactly its groups, no API access, and the same stops as an API credential.</summary>
+/// <summary>A webhook's key: no API access, valid input only, and at most ten per account.</summary>
 [Trait("Db", "Postgres")]
 public sealed class WebhookKeyTests
 {
-    [PostgresFact]
-    public async Task TheReceiversKey_OpensExactlyTheChosenGroups_AndNobodyElseDoes()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-
-        var (id, _) = await CreatedAsync(browser, "sleep", "vitals");
-
-        Assert.Equal([TypeGroup.Vitals, TypeGroup.Sleep], (await OpenedAsync(host, userId, id)).Select(o => o.Group).Order());
-        Assert.True(await MayDeliverAsync(host, userId, id));
-        await Assert.ThrowsAnyAsync<System.Security.Cryptography.CryptographicException>(() => OpenedAsync(host, userId, id, new ReceiverKey()));
-
-        // The server keeps nothing that opens the wraps: no access key, sealed or wrapped.
-        var (_, credential) = await RowsAsync(host, userId, id);
-    }
-
-    [PostgresFact]
-    public async Task EveryGroupOfTheCatalogue_CanBeChosen()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var all = Enum.GetValues<TypeGroup>();
-
-        var (id, _) = await CreatedAsync(browser, [.. all.Select(Core.Data.TypeGroupNames.NameOf)]);
-
-        Assert.Equal(all, (await OpenedAsync(host, userId, id)).Select(o => o.Group).Order());
-    }
-
     [PostgresFact]
     public async Task TheSecret_NeverAuthenticatesAnApiRequest_AndTheHookIsNoApiCredential()
     {
@@ -121,22 +92,6 @@ public sealed class WebhookKeyTests
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsync($"/account/webhooks/{last}/pause", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await DeleteAsync(stranger, last)).StatusCode);
         Assert.Empty((await ListedAsync(stranger)).EnumerateArray());
-    }
-
-    [PostgresFact]
-    public async Task AGroupRotation_GivesTheHookTheNewKey_UnlessItWasDeletedAsLeaked()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (kept, _) = await CreatedAsync(browser, "sleep");
-        var (leaked, leakedSecret) = await CreatedAsync(browser, "sleep");
-
-        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, leaked, "leaked")).StatusCode);
-
-        Assert.Equal([1, 2], (await OpenedAsync(host, userId, kept)).Select(o => o.Epoch).Order());
-        await using var context = host.Contexts.For(userId);
-        Assert.Empty(await context.KeyWraps.Where(w => w.CredentialId == CredentialId(leakedSecret)).ToListAsync());
-        Assert.False(await context.Webhooks.AnyAsync(h => h.Id == leaked));
     }
 
     [PostgresFact]

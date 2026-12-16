@@ -10,7 +10,6 @@ using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Webhooks.WebhookFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
@@ -34,31 +33,16 @@ public sealed class RestoredRowTests
     }
 
     [PostgresFact]
-    public async Task ADeletedWebhooksKey_PutBackWithAPlantedWrap_GetsNoNewKey()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (id, secret) = await CreatedAsync(browser, "sleep");
-        var copy = await RestoredRows.CopyAsync(host, userId, CredentialId(secret));
-        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(browser, id, "leaked")).StatusCode);
-
-        await copy.PutBackAsync(host, 2);
-        await RotateAsync(host, userId, browser);
-
-        Assert.DoesNotContain(3, await EpochsAsync(host, userId, CredentialId(secret)));
-    }
-
-    [PostgresFact]
     public async Task WhileTheAnchorIsLost_NobodyGetsANewKey()
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (_, secret) = await CreatedAsync(browser, "sleep");
+        var (id, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
         host.Factory.Services.GetRequiredService<ManifestAnchors>().MarkLost();
 
         await AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep);
 
-        Assert.Equal([1], await EpochsAsync(host, userId, CredentialId(secret)));
+        Assert.Equal([1], await EpochsAsync(host, userId, id));
     }
 
     [PostgresFact]
@@ -66,8 +50,7 @@ public sealed class RestoredRowTests
     {
         await using var host = IdentityHost.Start();
         var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (_, secret) = await CreatedAsync(browser, "sleep");
-        var id = CredentialId(secret);
+        var (id, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
         await using (var context = host.Contexts.For(userId))
         {
             var held = await context.KeyWraps.AsNoTracking().SingleAsync(w => w.CredentialId == id);

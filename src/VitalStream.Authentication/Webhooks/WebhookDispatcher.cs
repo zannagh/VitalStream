@@ -6,7 +6,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.ApiReads;
-using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.CredentialGrants;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
@@ -136,10 +135,9 @@ public sealed class WebhookDispatcher(
         return (await WebhookRange.BodyAsync(context, webhook, credential, reader, delivery, cut, cancellationToken), cut);
     }
 
-    // The hook's own wraps while the server holds the keys; after the move, its grant's, or none.
+    // The reader of the phone's grant in force, or none.
     private async Task<SealedReader?> ReaderAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken) =>
-        !await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken) ? SealedReader.Of(credential)
-        : (await grants.InForceAsync(context, credential, cancellationToken))?.Reader;
+        (await grants.InForceAsync(context, credential, cancellationToken))?.Reader;
 
     // The gate on the rows as they are now, the location choice the body was cut under, and context data not turned off since.
     private async Task<bool> StillAllowedAsync(VitalStreamDbContext context, Webhook webhook, WebhookDelivery delivery, WebhookContextCut cut, CancellationToken cancellationToken)
@@ -169,10 +167,9 @@ public sealed class WebhookDispatcher(
             : null;
     }
 
-    // After the move to phone keys, a hook sends only under a grant in force; until then what comes queues (docs/phone-keys.md).
+    // A hook sends only under a grant in force; until then what comes queues (docs/phone-keys.md).
     private async Task<bool> HoldsKeysAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken) =>
-        !await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken)
-        || (await grants.GroupsAsync(context, credential, cancellationToken)).Count > 0;
+        (await grants.GroupsAsync(context, credential, cancellationToken)).Count > 0;
 
     // What the owner asked for, else the automatic delivery waiting, else a new one for the next range.
     private async Task<WebhookDelivery?> ChooseAsync(VitalStreamDbContext context, Webhook webhook, ApiCredential credential, DateTimeOffset now, CancellationToken cancellationToken)
