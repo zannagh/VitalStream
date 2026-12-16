@@ -49,6 +49,7 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
         if (done)
         {
             anchors.RestoreWebCancel(userId);
+            OnlyPhone.EndHeldUnpair(anchors, userId, due.DeviceId);
         }
 
         await EndAsync(userId, done ? null : NoticeKind.RecoveryStale, now, cancellationToken);

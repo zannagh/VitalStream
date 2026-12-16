@@ -83,6 +83,7 @@ public sealed class PhoneSuccessors(
         {
             // Only after the commit: a failed one leaves the handoff for another try.
             handoffs.End(userId, request.HandoffId);
+            OnlyPhone.EndHeldUnpair(anchors, userId, deviceId);
         }
 
         return result.Reason == PhoneManifestIntake.RecoveryChangedReason ? PhoneIntakeResult.Refused(refusal ?? SealsReason) : result;

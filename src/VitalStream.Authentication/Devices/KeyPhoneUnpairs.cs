@@ -60,7 +60,8 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
             }
             catch
             {
-                anchors.RecordPhoneUnpair(userId, held);
+                await transaction.DisposeAsync();
+                await RestoreAsync(userId, held);
                 throw;
             }
 
@@ -86,7 +87,7 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
         }
 
         var outcome = await unpairing.UnpairAsync(
-            userId, held.DeviceId, NoticeKind.PhoneUnpairDone, (context, token) => DueGuardAsync(context, userId, held, token), cancellationToken);
+            userId, held.DeviceId, NoticeKind.PhoneUnpairDone, (_, _) => DueGuardAsync(userId, held), cancellationToken);
 
         // Anything else (a reset or deletion waits) keeps the hold for the next pass.
         if (outcome is UnpairOutcome.Unpaired or UnpairOutcome.AlreadyUnpaired or UnpairOutcome.NotFound)
@@ -100,14 +101,14 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
     public override string ToString() => nameof(KeyPhoneUnpairs);
 
     // Under the account lock. Null: unpair at once (also a device that is gone or already unpaired and holds no keys,
-    // which the unpairing answers as before). The phone that holds the keys loses nothing at once from the web, whatever
-    // its row says, so a row hidden or edited in the database cannot withdraw its grant.
+    // which the unpairing answers as before). The phone that holds the keys, or with nothing vouched any phone, loses
+    // nothing at once from the web, whatever its row says, so a row hidden or edited in the database cannot withdraw its grant.
     private async Task<UnpairOutcome?> HoldOrRefuseAsync(VitalStreamDbContext context, Guid userId, Guid deviceId, CancellationToken cancellationToken)
     {
         var row = await context.Devices.AsNoTracking().Where(d => d.Id == deviceId).Select(d => new { d.RevokedAt }).SingleOrDefaultAsync(cancellationToken);
         var waiting = anchors.RecoveryOf(userId)?.DeviceId;
         var stored = await context.PhoneRecoveries.AsNoTracking().Select(r => (Guid?)r.DeviceId).SingleOrDefaultAsync(cancellationToken);
-        if (!await HoldsTheKeysAsync(context, userId, deviceId, row is not null, cancellationToken))
+        if (!await HoldsTheKeysAsync(context, userId, deviceId, cancellationToken))
         {
             return row is { RevokedAt: null } && (waiting == deviceId || stored == deviceId) ? UnpairOutcome.RecoveryWaits : null;
         }
@@ -132,12 +133,37 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
         return UnpairOutcome.Held;
     }
 
-    // Under the account lock. A refusal committed first leaves nothing to carry out. While a reset or deletion waits, a due
-    // hold waits too: the phone may be the one left to cancel it, and must never be held back without being unpaired.
-    private async Task<UnpairOutcome?> DueGuardAsync(VitalStreamDbContext context, Guid userId, HeldPhoneUnpair held, CancellationToken cancellationToken) =>
-        anchors.PhoneUnpairOf(userId) != held ? UnpairOutcome.NotFound
-        : anchors.HasDeleteRequest(userId) || await context.Users.AnyAsync(u => u.ResetDueAt != null, cancellationToken) ? UnpairOutcome.LastCanceller
-        : (UnpairOutcome?)null;
+    // Under the account lock. A refusal committed first leaves nothing to carry out. While a reset or deletion waits (as the
+    // anchor holds it, so a due time written into the database cannot defer it), a due hold waits too: the phone may be the
+    // one left to cancel it, and must never be held back without being unpaired.
+    private Task<UnpairOutcome?> DueGuardAsync(Guid userId, HeldPhoneUnpair held) =>
+        Task.FromResult<UnpairOutcome?>(
+            anchors.PhoneUnpairOf(userId) != held ? UnpairOutcome.NotFound
+            : anchors.HasCancellableState(userId) ? UnpairOutcome.LastCanceller
+            : null);
+
+    // After a refusal whose commit failed or may not have happened: the hold goes back under the account lock, unless its
+    // refusal committed after all or a recovery started meanwhile (the two never wait together). If the database cannot be
+    // reached for this either, the hold stays ended: the phone stays paired, which is the side its refusal asked for.
+    private async Task RestoreAsync(Guid userId, HeldPhoneUnpair held)
+    {
+        await using var outer = contexts.For(userId);
+        await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = contexts.For(userId);
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            await AccountLock.TakeAsync(context, userId, CancellationToken.None);
+            var since = Microseconds(held.RequestedAt);
+            var refused = await context.Notices.AnyAsync(
+                n => n.Kind == NoticeKind.PhoneUnpairRefused && n.DeviceId == held.DeviceId && n.CreatedAt >= since);
+            if (!refused && anchors.RecoveryOf(userId) is null && !await context.PhoneRecoveries.AnyAsync())
+            {
+                anchors.RecordPhoneUnpair(userId, held);
+            }
+
+            await transaction.CommitAsync();
+        });
+    }
 
     private async Task NoticeRequestedAsync(Guid userId, HeldPhoneUnpair held, CancellationToken cancellationToken)
     {
@@ -157,11 +183,13 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
         });
     }
 
-    // Once per held unpairing, also when the attempt that recorded it in the anchor did not commit. The database keeps
-    // microseconds, the anchor ticks.
+    // The database keeps microseconds, the anchor ticks.
+    private static DateTimeOffset Microseconds(DateTimeOffset at) => at.AddTicks(-(at.UtcTicks % TimeSpan.TicksPerMicrosecond));
+
+    // Once per held unpairing, also when the attempt that recorded it in the anchor did not commit.
     private async Task AddRequestNoticeAsync(VitalStreamDbContext context, Guid userId, HeldPhoneUnpair held, CancellationToken cancellationToken)
     {
-        var since = held.RequestedAt.AddTicks(-(held.RequestedAt.UtcTicks % TimeSpan.TicksPerMicrosecond));
+        var since = Microseconds(held.RequestedAt);
         if (!await context.Notices.AnyAsync(
             n => n.Kind == NoticeKind.PhoneUnpairRequested && n.DeviceId == held.DeviceId && n.CreatedAt >= since, cancellationToken))
         {
@@ -169,11 +197,12 @@ public sealed class KeyPhoneUnpairs(BoundContextFactory contexts, DeviceUnpairin
         }
     }
 
-    // The phone the vouched pin names; every phone of the account when the server cannot vouch for its phone keys.
-    private async Task<bool> HoldsTheKeysAsync(VitalStreamDbContext context, Guid userId, Guid deviceId, bool exists, CancellationToken cancellationToken)
+    // The phone the vouched pin names; any device, its row there or not, when the server cannot vouch for the account's
+    // phone keys. A database without manifest or pin is not vouched for while the anchor still holds a phone chain.
+    private async Task<bool> HoldsTheKeysAsync(VitalStreamDbContext context, Guid userId, Guid deviceId, CancellationToken cancellationToken)
     {
         var storedPin = await context.Users.Select(u => u.PhonePin).SingleAsync(cancellationToken);
         var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, userId, storedPin, cancellationToken);
-        return vouched ? head?.Pin.Phone.PhoneId == deviceId : exists;
+        return !vouched || (head is null ? anchors.HoldsPhoneChain(userId) : head.Pin.Phone.PhoneId == deviceId);
     }
 }

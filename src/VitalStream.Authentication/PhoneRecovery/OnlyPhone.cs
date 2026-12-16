@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Devices;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 
 namespace VitalStream.Authentication.PhoneRecovery;
@@ -40,5 +41,15 @@ public static class OnlyPhone
         }
 
         return true;
+    }
+
+    /// <summary>After the caller's commit: a held unpairing of a phone this unpaired has nothing left to wait for.</summary>
+    public static void EndHeldUnpair(ManifestAnchors anchors, Guid userId, Guid deviceId)
+    {
+        ArgumentNullException.ThrowIfNull(anchors);
+        if (anchors.PhoneUnpairOf(userId) is { } held && held.DeviceId != deviceId)
+        {
+            anchors.EndPhoneUnpairOf(userId, held.DeviceId);
+        }
     }
 }

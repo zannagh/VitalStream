@@ -125,6 +125,18 @@ public sealed partial class ManifestAnchors
         }
     }
 
+    /// <summary>
+    /// Whether the anchor holds a phone-signed manifest of the account, committed or proposed, or is lost: then a database
+    /// without one cannot be vouched for. Changes nothing.
+    /// </summary>
+    public bool HoldsPhoneChain(Guid userId)
+    {
+        lock (gate)
+        {
+            return IsLost || (Load().GetValueOrDefault(userId) is { } entry && (entry.PhoneCommitted is not null || entry.PhonePending.Count > 0));
+        }
+    }
+
     private static AnchorEntry PromotedPhone(AnchorEntry entry, PhoneAnchor anchor)
     {
         if (entry.PhoneCommitted is null || anchor.Counter > entry.PhoneCommitted.Counter)

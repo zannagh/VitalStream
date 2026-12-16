@@ -52,6 +52,7 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
         }
 
         await context.SaveChangesAsync(cancellationToken);
+        devices.ForEach(d => anchors.EndPhoneUnpairOf(userId, d.Id));
         if (devices.Count > 0)
         {
             await CancelAsync(userId, null, cancellationToken);
