@@ -10,7 +10,6 @@ using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Tests;
 using VitalStream.Crypto.Payload;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -21,7 +20,7 @@ public sealed class UploadTests
     public async Task Batch_IsStoredUnopened_ARetryReplays_AndOtherContentUnderItsIdIsRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var uuids = new[] { Guid.NewGuid(), Guid.NewGuid() };
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, uuids);
         using var owned = dataKey;
@@ -47,7 +46,7 @@ public sealed class UploadTests
     public async Task KnownUuids_AreRefusedAndListed_TheRestIsStored()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var known = Guid.NewGuid();
         var (first, firstKey) = await SyntheticBatch.SealAsync(host, userId, [known]);
         var (second, secondKey) = await SyntheticBatch.SealAsync(host, userId, [known, Guid.NewGuid()]);
@@ -65,7 +64,7 @@ public sealed class UploadTests
     public async Task Batch_WithATypeOfAnotherGroup_ABadHashOrStaleEpochs_IsRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
         using var owned = dataKey;
         var foreignType = batch.Samples[0] with { Type = "HKQuantityTypeIdentifierHeartRate" };
@@ -80,10 +79,10 @@ public sealed class UploadTests
     }
 
     [PostgresFact]
-    public async Task DeviceWaitingForConfirmation_CannotUpload()
+    public async Task DeviceWaitingForConfirmation_CannotUpload_EvenAsThePinnedPhone()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
         using var owned = dataKey;
         await using (var context = host.Contexts.For(userId))
@@ -92,36 +91,43 @@ public sealed class UploadTests
         }
 
         Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(phone, batch)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
-        Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
+        await using (var context = host.Contexts.For(userId))
+        {
+            Assert.Equal(0, await context.Samples.CountAsync());
+        }
     }
 
     [PostgresFact]
     public async Task RolledBackManifest_IsNotVouchedFor_AndUploadsAgainstItAreRefused()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
-        byte[] current;
+        var (userId, browser, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host);
+        byte[] pinBefore;
         await using (var context = host.Contexts.For(userId))
         {
-            current = (await context.Users.SingleAsync()).Manifest!;
+            pinBefore = (await context.Users.SingleAsync()).PhonePin!;
         }
 
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+        var moved = new MovedWithClients(userId, browser, phone, Guid.Empty, Guid.Empty, Guid.Empty, genesis);
+        await CredentialGrantFlows.ListAsync(host, moved);
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync(PhoneAccounts.ManifestRead)).StatusCode);
 
-        // A database writer puts back the manifest and group keys from before the rotation.
+        // A database writer puts back the phone manifest and pin from before the newest change.
         await using (var context = host.Contexts.For(userId))
         {
-            await context.GroupKeys.Where(g => g.GroupEpoch == 2).ExecuteDeleteAsync();
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, current));
+            await context.PhoneManifests.Where(m => m.Counter > genesis.Manifest.Counter).ExecuteDeleteAsync();
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.PhonePin, pinBefore));
         }
 
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
         using var owned = dataKey;
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await phone.GetAsync(PhoneAccounts.ManifestRead)).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, batch)).StatusCode);
         Assert.True(File.Exists(host.AnchorFile));
+        await using (var context = host.Contexts.For(userId))
+        {
+            Assert.Equal(0, await context.Samples.CountAsync());
+        }
     }
 
     internal static async Task<HttpResponseMessage> PostAsync(SyntheticPhone phone, BatchUpload batch) =>

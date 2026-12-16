@@ -37,7 +37,7 @@ internal sealed class WebhookStage : IAsyncDisposable
         var host = IdentityHost.Start(
             services => services.Replace(ServiceDescriptor.Singleton<IWebhookSender>(sender)),
             ("VitalStream:Webhooks:Deliver", "false"));
-        var (userId, browser, phone) = await ApiReadFlows.AccountAsync(host);
+        var (userId, browser, phone) = await CredentialRotationTests.PairedAsync(host);
         return new WebhookStage(host, sender, userId, browser, phone);
     }
 

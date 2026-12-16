@@ -25,9 +25,10 @@ public sealed class ApiChangeCursorTests
     public async Task CaughtUpCursor_MovesPastRowsOfGroupsItCannotRead()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
-        var (id, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (id, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var start = (await OkAsync(consumer, ChangesPath())).GetProperty("nextCursor").GetString()!;
         await UploadAsync(host, userId, phone, 3, "vitals", HeartType);
@@ -52,10 +53,11 @@ public sealed class ApiChangeCursorTests
     public async Task ChangeCursor_ExpiresUnlessItsClientCatchesUp()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         await UploadAsync(host, userId, phone, 3);
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var behind = (await OkAsync(consumer, ChangesPath(limit: 1))).GetProperty("nextCursor").GetString()!;
         var caughtUp = (await OkAsync(consumer, ChangesPath())).GetProperty("nextCursor").GetString()!;
@@ -75,7 +77,8 @@ public sealed class ApiChangeCursorTests
     public async Task CaughtUpCursor_StopsAtTheNewestIssuedChange_WhenARowCarriesALargerNumber()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = await UploadAsync(host, userId, phone, 2);
         await using (var context = host.Contexts.For(userId))
@@ -87,7 +90,7 @@ public sealed class ApiChangeCursorTests
             await context.Database.ExecuteSqlRawAsync("SET session_replication_role = origin");
         }
 
-        var (id, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (id, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var first = await OkAsync(consumer, ChangesPath());
         var cursors = host.Factory.Services.GetRequiredService<ApiCursors>();
@@ -103,7 +106,8 @@ public sealed class ApiChangeCursorTests
     public async Task RangeQuery_FindsSamplesThatStartedLongBefore_WithoutAFixedLookback()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = await UploadAsync(host, userId, phone, 3);
         const long From = 1_500_000;
@@ -114,7 +118,7 @@ public sealed class ApiChangeCursorTests
             await context.Samples.Where(s => s.Uuid == uuids[1]).ExecuteUpdateAsync(u => u.SetProperty(s => s.StartUs, LongAgo).SetProperty(s => s.EndUs, From));
         }
 
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var first = await OkAsync(consumer, SamplesPath(limit: 1, fromUs: From));
         var second = await OkAsync(consumer, SamplesPath(limit: 1, fromUs: From, cursor: first.GetProperty("nextCursor").GetString()));

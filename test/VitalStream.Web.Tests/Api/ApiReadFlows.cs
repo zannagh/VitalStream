@@ -6,13 +6,12 @@ using System.Text.Json;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Api;
 
 /// <summary>
-/// Accounts with a paired phone that uploaded synthetic samples (made-up markers, nothing health-like), and API reads
-/// with a credential. Sample <c>i</c> of a batch starts at <c>i</c> seconds and ends 500 µs later.
+/// Accounts made by phone setup whose phone uploaded synthetic samples (made-up markers, nothing health-like), and API
+/// reads with a credential the phone granted. Sample <c>i</c> of a batch starts at <c>i</c> seconds and ends 500 µs later.
 /// </summary>
 internal static class ApiReadFlows
 {
@@ -20,8 +19,11 @@ internal static class ApiReadFlows
 
     public const string HeartType = "HKQuantityTypeIdentifierHeartRate";
 
-    public static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone)> AccountAsync(IdentityHost host) =>
-        await PairedAsync(host);
+    public static async Task<ApiAccount> AccountAsync(IdentityHost host)
+    {
+        var (userId, browser, phone, genesis) = await PhoneSetupFlows.ReadyAsync(host);
+        return new ApiAccount(new MovedWithClients(userId, browser, phone, Guid.Empty, Guid.Empty, Guid.Empty, genesis));
+    }
 
     /// <summary>Uploads <paramref name="count"/> new samples of one type and returns their ids.</summary>
     public static async Task<Guid[]> UploadAsync(
@@ -40,10 +42,11 @@ internal static class ApiReadFlows
         return uuids;
     }
 
-    /// <summary>A consumer with a new credential of the account that reads <paramref name="groups"/>.</summary>
-    public static async Task<(Guid Id, SyntheticConsumer Consumer)> ConsumerAsync(IdentityHost host, Browser browser, params string[] groups)
+    /// <summary>A consumer with a new credential of the account that reads <paramref name="groups"/>, granted by its phone.</summary>
+    public static async Task<(Guid Id, SyntheticConsumer Consumer)> ConsumerAsync(IdentityHost host, ApiAccount account, params string[] groups)
     {
-        var (id, credential) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: groups));
+        var (id, credential) = await CredentialFlows.CreatedAsync(account.Browser, CredentialFlows.Body(read: groups));
+        await account.GrantAsync(host, id, groups);
         return (id, new SyntheticConsumer(host, credential));
     }
 

@@ -29,8 +29,8 @@ public sealed class PhoneManifestIntakeTests
     public async Task Chain_IsTakenInOrder_ResentBytesAreConfirmedAgain_AndTheGetServesTheHeadAsFresh()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, Start(host));
+        using var chain = owned;
         var run = chain.Run(3, Start(host));
 
         await AssertHeadAsync(await PostAsync(phone, run[0]), 1, run[0]);
@@ -58,8 +58,8 @@ public sealed class PhoneManifestIntakeTests
     public async Task SecondGenesis_OtherContentAtACounter_AndAGap_AreRefused_AndNothingOfTheRequestIsStored()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, Start(host));
+        using var chain = owned;
         using var rival = new SyntheticPhoneChain(userId);
         var start = Start(host);
         var run = chain.Run(2, start);
@@ -78,8 +78,8 @@ public sealed class PhoneManifestIntakeTests
     public async Task RequestsAreCapped_AndAnAccountAddsAtMost32ADay()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, Start(host));
+        using var chain = owned;
         var run = chain.Run(33, Start(host));
 
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(phone)).StatusCode);
@@ -113,8 +113,8 @@ public sealed class PhoneManifestIntakeTests
     public async Task ChainOrPinPutBackInTheDatabase_IsNeitherBuiltOnNorServed()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, Start(host));
+        using var chain = owned;
         var run = chain.Run(3, Start(host));
         await AssertHeadAsync(await PostAsync(phone, run[0], run[1]), 2, run[1]);
         var pinAtTwo = await PinAsync(host, userId);

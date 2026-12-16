@@ -17,10 +17,11 @@ public sealed class ApiVectorTests
     public async Task TheRecordedPages_HaveTheShapeOfLiveOnes()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         await UploadAsync(host, userId, phone, 3, marker: "synthetic payload ");
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var first = await OkAsync(consumer, SamplesPath(limit: 2));
         var second = await OkAsync(consumer, SamplesPath(limit: 2, cursor: first.GetProperty("nextCursor").GetString()));

@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Sync;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -19,7 +18,7 @@ public sealed class AbandonedUploadTests
     public async Task AnUploadGivenUpPastTheAccountLock_NoLongerCounts()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
         using var owned = dataKey;
 
@@ -32,7 +31,7 @@ public sealed class AbandonedUploadTests
     public async Task ADeleteGivenUpPastTheAccountLock_NoLongerCounts()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var uuid = Guid.NewGuid();
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [uuid]);
         using var owned = dataKey;

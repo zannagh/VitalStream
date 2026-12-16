@@ -24,8 +24,8 @@ public sealed class PhoneResetTests
     public async Task Reset_RemovesTheChainPinAndReaders_AndSendsTheAccountBackToSetup()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await WithBrowserAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, browser, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, Start(host));
+        using var chain = owned;
         var run = chain.Run(2, Start(host));
         Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, [.. run])).StatusCode);
         await RequestAsync(browser);

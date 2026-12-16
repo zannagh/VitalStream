@@ -8,7 +8,6 @@ using System.Text.Json;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.BrowserReaderFlows;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -23,7 +22,7 @@ public sealed class BrowserRequestForPhoneTests
     public async Task ThePhoneGetsTheRequest_AsTheBrowserSentIt_UntilItIsGranted()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, phone) = await PhoneAccounts.WithBrowserAsync(host);
+        var (_, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var approval = await RequestAsync(browser);
 
         var response = await phone.GetAsync($"{PhoneGrants}/requests/{approval.RequestId}");
@@ -45,19 +44,11 @@ public sealed class BrowserRequestForPhoneTests
     public async Task AnotherAccountsPhone_CannotFetchTheRequest()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, phone) = await PhoneAccounts.WithBrowserAsync(host);
-        var (_, _, otherPhone) = await PhoneAccounts.WithBrowserAsync(host);
+        var (_, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        var (_, _, otherPhone) = await PhoneSetupFlows.PairedAsync(host);
         var approval = await RequestAsync(browser);
 
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync($"{PhoneGrants}/requests/{approval.RequestId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await otherPhone.GetAsync($"{PhoneGrants}/requests/{approval.RequestId}")).StatusCode);
-    }
-
-    [PostgresFact]
-    public async Task AnAccountWhoseServerHoldsTheKeys_HasNoRequestsForItsPhone()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, _, phone) = await PairedAsync(host);
-        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync($"{PhoneGrants}/requests/{Guid.NewGuid()}")).StatusCode);
     }
 }

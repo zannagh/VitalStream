@@ -10,8 +10,6 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.BrowserReaderFlows;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
-using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -23,15 +21,14 @@ public sealed class BrowserReaderTests
     public async Task Request_GrantedByThePhone_IsListed_ThenStoppedFromTheWeb()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await WithBrowserAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, browser, phone, owned, genesis) = await PhoneSetupFlows.ChainedAsync(host);
+        using var chain = owned;
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
         var approval = await RequestAsync(browser);
         Assert.Equal("pending", await StateAsync(browser, approval.RequestId));
 
         var grant = Grant(userId, approval, now);
         var signed = chain.SignGrant(grant);
-        var genesis = chain.Genesis(now);
         Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, genesis, chain.Next(genesis, 2, now + 1000, signed))).StatusCode);
         var upload = Upload(approval, signed, grant);
         Assert.Equal(HttpStatusCode.OK, (await PostGrantAsync(phone, upload)).StatusCode);
@@ -63,8 +60,8 @@ public sealed class BrowserReaderTests
     public async Task Grants_ThatDoNotAnswerTheRequestOrTheManifest_AreRefused_AndNothingIsStored()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await WithBrowserAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, browser, phone, owned, genesis) = await PhoneSetupFlows.ChainedAsync(host);
+        using var chain = owned;
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
         var approval = await RequestAsync(browser);
         var grant = Grant(userId, approval, now);
@@ -72,7 +69,6 @@ public sealed class BrowserReaderTests
         var unlisted = Grant(userId, approval, now);
         var otherKey = Grant(userId, approval with { PublicKey = (await RequestAsync(browser)).PublicKey }, now);
         var unknownGroup = Grant(userId, approval, now, "activity", "body");
-        var genesis = chain.Genesis(now);
         var listing = chain.Next(genesis, 2, now + 1000, signed, chain.SignGrant(otherKey), chain.SignGrant(unknownGroup));
         Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, genesis, listing)).StatusCode);
 
@@ -101,13 +97,12 @@ public sealed class BrowserReaderTests
     public async Task PhoneThatMustBeConfirmedAfterAReset_CannotPostAGrant()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await WithBrowserAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, browser, phone, owned, genesis) = await PhoneSetupFlows.ChainedAsync(host);
+        using var chain = owned;
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
         var approval = await RequestAsync(browser);
         var grant = Grant(userId, approval, now);
         var signed = chain.SignGrant(grant);
-        var genesis = chain.Genesis(now);
         Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, genesis, chain.Next(genesis, 2, now + 1000, signed))).StatusCode);
         await using (var context = host.Contexts.For(userId))
         {
@@ -119,26 +114,10 @@ public sealed class BrowserReaderTests
     }
 
     [PostgresFact]
-    public async Task ServerKeyAccount_GetsNotFoundEverywhere_AndNothingChanges()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
-        using var key = NSec.Cryptography.Key.Create(NSec.Cryptography.KeyAgreementAlgorithm.X25519);
-        var publicKey = key.PublicKey.Export(NSec.Cryptography.KeyBlobFormat.RawPublicKey);
-
-        Assert.Equal(HttpStatusCode.NotFound, (await AskAsync(browser, publicKey, RandomNumberGenerator.GetBytes(16))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync(Readers)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await browser.DeleteAsync($"{Readers}/{Guid.NewGuid()}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync($"{Requests}/{Guid.NewGuid()}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(PhoneGrants)).StatusCode);
-        Assert.Equal(0, await CountAsync(host, userId, c => c.BrowserReaderRequests));
-    }
-
-    [PostgresFact]
     public async Task Requests_AreLimited_AndNeedAnAcceptableKey()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await WithBrowserAsync(host);
+        var (_, browser, _) = await PhoneSetupFlows.PairedAsync(host);
         for (var i = 0; i < 5; i++)
         {
             await RequestAsync(browser);

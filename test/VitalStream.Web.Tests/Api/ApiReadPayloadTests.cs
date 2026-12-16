@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Net;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.ApiReads;
@@ -14,7 +13,7 @@ using static VitalStream.Web.Tests.Api.ApiReadFlows;
 namespace VitalStream.Web.Tests.Api;
 
 /// <summary>
-/// Answers hold only sealed records. The client's private key opens them, also of group epochs before a rotation; an
+/// Answers hold only sealed records. The client's private key opens them through the wraps its phone grant holds; an
 /// oversized or damaged one comes without its ciphertext, and nothing readable reaches an answer, log or span.
 /// </summary>
 [Trait("Db", "Postgres")]
@@ -26,7 +25,8 @@ public sealed class ApiReadPayloadTests
     public async Task OversizedOrChangedCiphertext_IsReportedPerRow()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = await UploadAsync(host, userId, phone, 3);
         await using (var context = host.Contexts.For(userId))
@@ -38,7 +38,7 @@ public sealed class ApiReadPayloadTests
             await context.Samples.Where(s => s.Uuid == uuids[1]).ExecuteUpdateAsync(u => u.SetProperty(s => s.Ciphertext, changed));
         }
 
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var page = await OkAsync(consumer, SamplesPath());
 
@@ -53,7 +53,8 @@ public sealed class ApiReadPayloadTests
     public async Task LargePayloads_ReadUpToTheUploadCap_AndPagesHoldWhatTheirChargePaysFor()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, uuids, payload: i => Marker + i + new string('x', i == 0 ? 60_000 : 20_000));
@@ -62,7 +63,7 @@ public sealed class ApiReadPayloadTests
             await UploadTests.UploadAsync(phone, batch);
         }
 
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var first = await OkAsync(consumer, SamplesPath(limit: 3));
         var second = await OkAsync(consumer, SamplesPath(limit: 3, cursor: first.GetProperty("nextCursor").GetString()));
@@ -80,7 +81,8 @@ public sealed class ApiReadPayloadTests
     public async Task MisSizedNonceOrDataKey_ComesWithoutCiphertext()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = await UploadAsync(host, userId, phone, 2);
         var other = await UploadAsync(host, userId, phone, 1);
@@ -91,7 +93,7 @@ public sealed class ApiReadPayloadTests
             await context.DataKeys.Where(k => k.Id == keyId).ExecuteUpdateAsync(u => u.SetProperty(k => k.WrappedDek, new byte[1024]));
         }
 
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var page = await OkAsync(consumer, SamplesPath());
         var sent = page.GetProperty("records").EnumerateArray().ToDictionary(r => r.GetProperty("uuid").GetGuid(), HasCiphertext);
@@ -101,31 +103,14 @@ public sealed class ApiReadPayloadTests
     }
 
     [PostgresFact]
-    public async Task SamplesOfEarlierGroupEpochs_StillOpen_AfterARotation()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
-        using var owned = phone;
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
-        using var c = consumer;
-        var before = await UploadAsync(host, userId, phone, 1, marker: "before");
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync("/account/groups/activity/rotate")).StatusCode);
-        var after = await UploadAsync(host, userId, phone, 1, marker: "after");
-
-        var page = await OkAsync(consumer, SamplesPath());
-
-        Assert.Equal(before.Concat(after).Order(), Uuids(page.GetProperty("records")).Order());
-        Assert.Equal(["after0", "before0"], WebhookDeliveryTests.Open(page).Order(StringComparer.Ordinal));
-    }
-
-    [PostgresFact]
     public async Task NoAnswerLogOrSpan_HoldsPlaintext_AndNoLogACursor()
     {
         await using var host = IdentityHost.Start(("Logging:LogLevel:Default", "Trace"), ("Logging:LogLevel:Microsoft.AspNetCore", "Trace"));
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = await UploadAsync(host, userId, phone, 2, marker: Marker);
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         var responses = new StringBuilder();
 

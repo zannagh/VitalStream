@@ -18,11 +18,12 @@ public sealed class ApiReadPagingTests
     public async Task Samples_PageByStartTime_AcrossEqualStarts_WithoutGapsOrRepeats()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var first = await UploadAsync(host, userId, phone, 3);
         var second = await UploadAsync(host, userId, phone, 3); // the same start times as the first batch
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
 
         var all = await AllSamplesAsync(consumer, limit: 2);
@@ -40,10 +41,11 @@ public sealed class ApiReadPagingTests
     public async Task Samples_InARange_AreThoseOverlappingIt()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = await UploadAsync(host, userId, phone, 4);
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
 
         Assert.Equal(new[] { uuids[1] }, Uuids((await OkAsync(consumer, SamplesPath(fromUs: 1_000_000, toUs: 2_000_000))).GetProperty("records")));
@@ -55,9 +57,10 @@ public sealed class ApiReadPagingTests
     public async Task BadQueries_AreRefused()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (_, _, phone) = account;
         using var owned = phone;
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
 
         foreach (var path in new[]
@@ -84,10 +87,11 @@ public sealed class ApiReadPagingTests
     public async Task RowBudget_ChargesRequestedPageSizes_PerCredential_UntilTheWindowRollsOver()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (_, _, phone) = account;
         using var owned = phone;
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
-        var (_, other) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
+        var (_, other) = await ConsumerAsync(host, account, "activity");
         using var c1 = consumer;
         using var c2 = other;
 
@@ -109,10 +113,11 @@ public sealed class ApiReadPagingTests
     public async Task Changes_FollowUploadsAndDeletes_FromTheLastCursor()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var uuids = await UploadAsync(host, userId, phone, 3);
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
 
         var start = await OkAsync(consumer, ChangesPath(limit: 2));

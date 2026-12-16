@@ -24,8 +24,8 @@ public sealed class PhoneManifestChainTests
     public async Task Chain_IsServedAfterACounter_OldestFirst_InPagesOf32()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, Start(host));
+        using var chain = owned;
         var run = chain.Run(34, Start(host));
         Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, [.. run.Take(17)])).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PostManifestsAsync(phone, [.. run.Skip(17).Take(15)])).StatusCode);
@@ -43,8 +43,8 @@ public sealed class PhoneManifestChainTests
     public async Task RowsOffTheChain_AreNeverServed_AndBreakOnlyTheWalkPastThem()
     {
         await using var host = IdentityHost.Start();
-        var (userId, phone) = await WithoutManifestAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, _, phone, owned, _) = await PhoneSetupFlows.ChainedAsync(host, Start(host));
+        using var chain = owned;
         using var rival = new SyntheticPhoneChain(userId);
         var start = Start(host);
         var run = chain.Run(3, start);

@@ -5,7 +5,6 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Sync;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.UploadTests;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -37,7 +36,7 @@ public sealed class UploadContentionTests
     public async Task TheLockWait_EndsOnceTheAccountLockIsHeld()
     {
         await using var host = Identity.IdentityHost.Start();
-        var (userId, _, _) = await PairedAsync(host);
+        var (userId, _, _) = await PhoneSetupFlows.PairedAsync(host);
         await using var outer = host.Contexts.For(userId);
         var (before, after) = await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -57,7 +56,7 @@ public sealed class UploadContentionTests
     public async Task AHeldAccountLock_Gets503WithRetryAfter()
     {
         await using var host = Identity.IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var (batch, dataKey) = await SyntheticBatch.SealAsync(host, userId, [Guid.NewGuid()]);
         using var owned = dataKey;
 

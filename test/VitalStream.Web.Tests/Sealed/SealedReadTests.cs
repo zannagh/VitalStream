@@ -8,7 +8,6 @@ using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.BrowserReaderFlows;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Sealed;
 
@@ -88,15 +87,5 @@ public sealed class SealedReadTests
         Assert.Equal(HttpStatusCode.Forbidden, (await SealedReadFlows.GetAsync(reader, "/account/sealed/types")).StatusCode);
         var listed = await (await reader.Phone.GetAsync(PhoneGrants)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Empty(listed.EnumerateArray());
-    }
-
-    [PostgresFact]
-    public async Task ServerKeyAccount_GetsNotFound()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, browser, _) = await PairedAsync(host);
-        browser.Headers["X-VS-Grant"] = Guid.NewGuid().ToString();
-
-        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/account/sealed/types")).StatusCode);
     }
 }

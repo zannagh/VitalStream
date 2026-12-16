@@ -7,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Tests;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.UploadTests;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -20,7 +19,7 @@ public sealed class HeldSampleTests
     public async Task HeldSamples_CountAgainstTheDailyBudget()
     {
         await using var host = Identity.IdentityHost.Start(("VitalStream:Uploads:DeviceDailySamples", "3"));
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         Guid[] uuids = [Guid.NewGuid(), Guid.NewGuid()];
         await UploadAsync(phone, await SealAsync(host, userId, uuids));
 
@@ -35,7 +34,7 @@ public sealed class HeldSampleTests
     public async Task TheRejectedListIsNotKept_AndARetryGetsItAgain()
     {
         await using var host = Identity.IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var held = Guid.NewGuid();
         await UploadAsync(phone, await SealAsync(host, userId, [held]));
         var batch = await SealAsync(host, userId, [held, Guid.NewGuid()]);
@@ -58,7 +57,7 @@ public sealed class HeldSampleTests
     public async Task BatchResults_AreDroppedAfterTheirRetention()
     {
         await using var host = Identity.IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         await UploadAsync(phone, await SealAsync(host, userId, [Guid.NewGuid()]));
 
         host.Clock.Advance(BatchUploads.ResultRetention + TimeSpan.FromMinutes(1));

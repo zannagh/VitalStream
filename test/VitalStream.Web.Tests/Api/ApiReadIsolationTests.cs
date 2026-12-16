@@ -3,8 +3,8 @@
 
 using System.Net;
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Api.ApiReadFlows;
 
@@ -21,14 +21,16 @@ public sealed class ApiReadIsolationTests
     public async Task AnotherAccountsSamples_AreNeverRead()
     {
         await using var host = IdentityHost.Start();
-        var (mine, myBrowser, myPhone) = await AccountAsync(host);
-        var (theirs, theirBrowser, theirPhone) = await AccountAsync(host);
+        var myAccount = await AccountAsync(host);
+        var (mine, _, myPhone) = myAccount;
+        var theirAccount = await AccountAsync(host);
+        var (theirs, _, theirPhone) = theirAccount;
         using var phones = myPhone;
         using var other = theirPhone;
         var myUuids = await UploadAsync(host, mine, myPhone, 2);
         var theirUuids = await UploadAsync(host, theirs, theirPhone, 3);
-        var (_, me) = await ConsumerAsync(host, myBrowser, "activity");
-        var (_, them) = await ConsumerAsync(host, theirBrowser, "activity");
+        var (_, me) = await ConsumerAsync(host, myAccount, "activity");
+        var (_, them) = await ConsumerAsync(host, theirAccount, "activity");
         using var consumers = me;
         using var others = them;
 
@@ -56,12 +58,13 @@ public sealed class ApiReadIsolationTests
     public async Task GroupsTheSecretDoesNotOpen_AreNeverRead()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var steps = await UploadAsync(host, userId, phone, 2);
         var hearts = await UploadAsync(host, userId, phone, 2, "vitals", HeartType);
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
-        var (_, both) = await ConsumerAsync(host, browser, "activity", "vitals");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
+        var (_, both) = await ConsumerAsync(host, account, "activity", "vitals");
         using var c1 = consumer;
         using var c2 = both;
 
@@ -80,10 +83,11 @@ public sealed class ApiReadIsolationTests
     public async Task ScopeAddedInTheDatabase_RefusesTheCredential()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
         using var owned = phone;
         var hearts = await UploadAsync(host, userId, phone, 1, "vitals", HeartType);
-        var (id, consumer) = await ConsumerAsync(host, browser, "activity");
+        var (id, consumer) = await ConsumerAsync(host, account, "activity");
         using var c = consumer;
         await using (var context = host.Contexts.For(userId))
         {
@@ -97,19 +101,19 @@ public sealed class ApiReadIsolationTests
     }
 
     [PostgresFact]
-    public async Task ScopedGroupWhoseKeyTheSecretNoLongerOpens_IsNotRead()
+    public async Task ScopedGroupThePhoneDidNotGrant_IsNotRead()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, browser, phone) = account;
         using var owned = phone;
         var steps = await UploadAsync(host, userId, phone, 1);
         var hearts = await UploadAsync(host, userId, phone, 1, "vitals", HeartType);
-        var (id, consumer) = await ConsumerAsync(host, browser, "activity", "vitals");
-        using var c = consumer;
-        await using (var context = host.Contexts.For(userId))
-        {
-            await context.KeyWraps.Where(w => w.CredentialId == id && w.Group == TypeGroup.Vitals).ExecuteDeleteAsync();
-        }
+
+        // Scoped for both groups, but the phone grants (and wraps its key for) activity only.
+        var (id, credential) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["activity", "vitals"]));
+        await account.GrantAsync(host, id, ["activity"]);
+        using var consumer = new SyntheticConsumer(host, credential);
 
         Assert.Equal(HttpStatusCode.Forbidden, await StatusAsync(consumer, SamplesPath(HeartType)));
         Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(consumer, "/api/v1/samples/" + hearts[0]));
@@ -121,15 +125,17 @@ public sealed class ApiReadIsolationTests
     public async Task Cursor_WorksOnlyForTheCredentialAndQueryItWasIssuedTo()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await AccountAsync(host);
-        var (otherUser, otherBrowser, otherPhone) = await AccountAsync(host);
+        var account = await AccountAsync(host);
+        var (userId, _, phone) = account;
+        var otherAccount = await AccountAsync(host);
+        var (otherUser, _, otherPhone) = otherAccount;
         using var p1 = phone;
         using var p2 = otherPhone;
         await UploadAsync(host, userId, phone, 3);
         await UploadAsync(host, otherUser, otherPhone, 3);
-        var (_, consumer) = await ConsumerAsync(host, browser, "activity");
-        var (_, sibling) = await ConsumerAsync(host, browser, "activity");
-        var (_, stranger) = await ConsumerAsync(host, otherBrowser, "activity");
+        var (_, consumer) = await ConsumerAsync(host, account, "activity");
+        var (_, sibling) = await ConsumerAsync(host, account, "activity");
+        var (_, stranger) = await ConsumerAsync(host, otherAccount, "activity");
         using var c1 = consumer;
         using var c2 = sibling;
         using var c3 = stranger;
