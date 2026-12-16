@@ -33,6 +33,13 @@ final class FakeMoveServer: DeviceRequesting {
     /// What the phone posted to the phone manifest's seals, and whether the next manifest upload's reply is lost.
     let sealUploads = Locked([Data]())
     let loseNextManifestReply = Locked(false)
+    /// The status the next seal or manifest upload is refused with, before anything of it is stored.
+    let refuseNextSeals = Locked<Int?>(nil)
+    let refuseNextManifest = Locked<Int?>(nil)
+    /// The seals the server holds, by group (`FakeMoveServer+ManifestIntake`); the manifests it stored, and what the newest lists.
+    let heldSeals = Locked([String: PhoneMoveSeal]())
+    let storedManifests = Locked([Data]())
+    let listedGroups = Locked<[ManifestGroupKey]?>(nil)
 
     init(_ base: FakeSyncServer) {
         self.base = base
@@ -62,15 +69,10 @@ final class FakeMoveServer: DeviceRequesting {
             return Data()
         }
         if path == "sync/v1/phone-manifest/seals" {
-            sealUploads.withLock { $0.append(body ?? Data()) }
-            return Data()
+            return try takeSeals(body ?? Data())
         }
         if path == "sync/v1/phone-manifest" {
-            manifestUploads.withLock { $0.append(body ?? Data()) }
-            if loseNextManifestReply.withLock({ lose in defer { lose = false }; return lose }) {
-                throw URLError(.networkConnectionLost)
-            }
-            return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
+            return try takeManifests(body ?? Data())
         }
         if path == "sync/v1/phone-move/head" {
             guard let hash = head.withLock({ $0 }) else {

@@ -25,8 +25,7 @@ public struct ContextGroupsActivation: Sendable {
     ) async throws {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
         let store = try PhoneRootKeyStore.secureEnclave(folder: slotFolder)
-        try await resendSeals(slots: slots, store: store)
-        let pin = try await PhoneChange0Sender(device: device, userId: userId).currentPin(slots, slotFolder: slotFolder, now: Date())
+        let pin = try await PhoneChange0Sender(device: device, userId: userId).currentPin(slots, keyStore: store, now: Date())
         try await turnOn(
             pin: pin, store: store, opener: try PhoneRootKeyStore.opener(folder: slotFolder, context: owner),
             slots: slots, clock: SigningClock(now: Date(), server: nil, confirmation: timeConfirmation))
@@ -37,9 +36,10 @@ public struct ContextGroupsActivation: Sendable {
         PhoneRootKeyStore.holdsKeys(folder: slotFolder, userId: userId)
     }
 
-    /// Before what waits in the slot goes again: the seals of keys made for groups the confirmed manifest does not list
-    /// yet. A change 0 that lists them and that the server refused for want of them (a lost seal row, say) then goes
-    /// through, instead of blocking every later change 0.
+    /// Before what waits in the slot goes again (`PhoneWaitingManifests`, by every flow): the seals of keys made for
+    /// groups the confirmed manifest does not list yet. A change 0 that lists them and that the server refused for want of
+    /// them (a lost seal row, say) then goes through. A clear refusal of the seals (the server lists the groups already,
+    /// after a lost reply) is left to the manifest's own answer.
     func resendSeals(slots: any PhoneManifestSlots, store: PhoneRootKeyStore) async throws {
         let base = try slots.update(userId) { slot -> PhoneManifestPin? in
             guard case .confirmed(let pin) = slot.base else { return nil }
@@ -49,8 +49,15 @@ public struct ContextGroupsActivation: Sendable {
             return
         }
         let seals = try store.unlistedGroupSeals(pin: base, groups: Self.missing(base))
-        if !seals.isEmpty {
+        guard !seals.isEmpty else {
+            return
+        }
+        do {
             try await sendSeals(seals)
+        } catch DeviceSessionError.conflict {
+            return
+        } catch let error as APIError where PhoneWaitingManifests.refusedForSure(error) {
+            return
         }
     }
 

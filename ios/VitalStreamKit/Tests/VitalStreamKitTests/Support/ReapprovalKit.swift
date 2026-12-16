@@ -30,6 +30,8 @@ final class ReapprovalKit {
 
     var nowMs: Int64 { Int64(FakeSyncServer.now.timeIntervalSince1970 * 1000) + 60_000 }
 
+    private var signingNow: Date { Date(timeIntervalSince1970: Double(nowMs) / 1000) }
+
     /// An end within the key's own life: 30 days on.
     var later: Date { FakeSyncServer.now.addingTimeInterval(30 * 86_400) }
 
@@ -123,6 +125,18 @@ final class ReapprovalKit {
     /// What the phone sends before anything waiting in its slot: seals of keys made for groups not listed yet.
     func resendSeals(_ moved: Moved) async throws {
         try await ContextGroupsActivation(device: server, userId: FakeSyncServer.userId).resendSeals(slots: moved.slots, store: moved.store)
+    }
+
+    /// What a grant's approval or stop and turning context data on run first: what waits in the slot goes (with the seals
+    /// of keys not listed yet), then the confirmed pin.
+    func currentPin(_ moved: Moved) async throws -> PhoneManifestPin {
+        try await PhoneChange0Sender(device: server, userId: FakeSyncServer.userId).currentPin(moved.slots, keyStore: moved.store, now: signingNow)
+    }
+
+    /// A new kit's first step after Face ID: what waits in the slot goes, then every key of the epoch is opened.
+    func prepareKit(_ moved: Moved) async throws -> PhoneKitRenewalPrepared {
+        try await PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+            .prepare(slots: moved.slots, keyStore: moved.store, opener: { .software(self.deviceKey) }, now: signingNow)
     }
 
     /// Every key of the stored epoch, as a new kit opens them.

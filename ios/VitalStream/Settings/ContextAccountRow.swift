@@ -16,7 +16,7 @@ struct ContextAccountRow: View {
 
     var body: some View {
         Button("Turn on for your account") {
-            Task { await run(nil) }
+            start(nil)
         }
         .disabled(isWorking)
         .alert(
@@ -41,12 +41,18 @@ struct ContextAccountRow: View {
     private func answer() {
         guard let asked = question else { return }
         question = nil
-        Task { await run(asked.answered(atMs: Int64(Date().timeIntervalSince1970 * 1000))) }
+        start(asked.answered(atMs: Int64(Date().timeIntervalSince1970 * 1000)))
+    }
+
+    // Marked working before the task starts, so a second tap cannot ask for Face ID again meanwhile.
+    private func start(_ confirmation: OwnerTimeConfirmation?) {
+        guard !isWorking else { return }
+        isWorking = true
+        Task { await run(confirmation) }
     }
 
     private func run(_ confirmation: OwnerTimeConfirmation?) async {
         failure = nil
-        isWorking = true
         defer { isWorking = false }
         let owner = LAContext()
         defer { owner.invalidate() }
@@ -61,6 +67,10 @@ struct ContextAccountRow: View {
             question = asked
         } catch CredentialReapprovalError.newKitWaiting {
             failure = "A new recovery kit waits its 24 hours. Turn this on once it is carried out or cancelled."
+        } catch DeviceSessionError.conflict, APIError.status(409) {
+            failure = "The server refused the change to your account's key list. Try again later; if it keeps refusing, update the app."
+        } catch APIError.status(403) {
+            failure = "The server did not take this from this iPhone: only the iPhone that holds your account's keys can turn it on."
         } catch {
             failure = "It did not go through. Try again; it sends the same keys again."
         }

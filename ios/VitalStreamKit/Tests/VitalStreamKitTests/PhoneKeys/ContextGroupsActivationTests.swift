@@ -54,15 +54,20 @@ final class ContextGroupsActivationTests {
         let moved = try await kit.moved()
         try await kit.resendSeals(moved)
         #expect(kit.server.sealUploads.withLock { $0.isEmpty })
-        kit.server.loseNextManifestReply.withLock { $0 = true }
-        await #expect(throws: URLError.self) { try await self.kit.turnOnContext(moved) }
+        kit.server.refuseNextManifest.withLock { $0 = 503 }
+        await #expect(throws: APIError.status(503)) { try await self.kit.turnOnContext(moved) }
+        kit.server.loseSeals()
+        let waiting = try #require(kit.server.manifestUploads.withLock { $0.first })
+        await #expect(throws: APIError.status(409)) {
+            _ = try await self.kit.server.send("sync/v1/phone-manifest", method: "POST", body: waiting)
+        }
 
-        try await kit.resendSeals(moved)
+        let pin = try await kit.currentPin(moved)
 
         #expect(try kit.seals(1) == kit.seals(0))
-        try await kit.turnOnContext(moved)
+        #expect(SyncEngine.contextGroups.allSatisfy { group in pin.listed.contains { $0.group == group } })
         try await kit.resendSeals(try kit.refreshed(moved))
-        #expect(kit.server.sealUploads.withLock { $0.count } == 3)
+        #expect(kit.server.sealUploads.withLock { $0.count } == 2)
     }
 
     @Test func onlyAPhoneWithTheAccountsKeyFile_HoldsTheKeys() async throws {

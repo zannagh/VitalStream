@@ -76,7 +76,11 @@ tick box (with a confirmation, like workout routes) to read each of them.
   group keys before anything is sent, sends their seals, then signs and sends a change 0 that lists them beside the
   other groups and keeps the grants (`ContextGroupsActivation`). A lost reply leaves the change 0 waiting in the slot:
   the next try, or any flow that sends what waits, sends the same bytes, and a retry before that takes the same keys
-  from the key file again. Recording starts once the next sync has verified the new manifest. A new kit, a move to a
+  from the key file again. Every flow that sends what waits (turning it on, a grant's approval or stop, a new kit)
+  first sends the seals of keys not listed yet again, so a change 0 the server refused for want of them goes through.
+  If the server clearly refuses what waits (400, 403, 409, 422), the phone drops it (confirming one the server's head
+  names, after a lost reply) so nothing stays blocked behind it; the keys stay in the key file, and the next try sends
+  them again. Recording starts once the next sync has verified the new manifest. A new kit, a move to a
   new phone and a recovery copy the listed groups (new keys one epoch up, the old ones sealed as history), and a
   grant's change 0 keeps them, so it stays on.
 - **Turning it off on the phone stops recording only.** The groups stay listed: a reader or webhook grant ends as soon
