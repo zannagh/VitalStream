@@ -19,7 +19,7 @@ namespace VitalStream.Web.Tests.Devices;
 public sealed class ServerKeyedUploadTests
 {
     [PostgresFact]
-    public async Task DeviceWaitingForConfirmation_CannotUpload_UntilItConfirms()
+    public async Task DeviceWaitingForConfirmation_CannotUpload()
     {
         await using var host = IdentityHost.Start();
         var (userId, _, phone) = await PairedAsync(host);
@@ -31,7 +31,5 @@ public sealed class ServerKeyedUploadTests
         }
 
         Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(phone, batch)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await phone.SendAsync(HttpMethod.Post, "/sync/v1/device/confirm")).StatusCode);
-        Assert.Equal(1, (await UploadAsync(phone, batch)).GetProperty("accepted").GetInt32());
     }
 }

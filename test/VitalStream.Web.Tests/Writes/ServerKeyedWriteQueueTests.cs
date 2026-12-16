@@ -40,7 +40,7 @@ public sealed class ServerKeyedWriteQueueTests
         await using var host = IdentityHost.Start();
         await using var flows = await StartAsync(host);
         host.Clock.Now += TimeSpan.FromMinutes(1);
-        using var newer = await Devices.SyntheticPhone.PairAsync(host, flows.Browser);
+        using var newer = await Devices.SyntheticPhone.SeededAsync(host, flows.UserId);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var toNewer = (await JsonAsync(await PostAsync(consumer, Request("1", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();

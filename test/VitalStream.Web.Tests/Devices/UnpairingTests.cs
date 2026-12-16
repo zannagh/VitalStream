@@ -3,7 +3,8 @@
 
 using System.Net;
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.PhoneRecovery;
+using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.NoticeTests;
@@ -11,6 +12,11 @@ using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
+/// <summary>
+/// Unpairing a phone of an account whose phone holds the keys: from the web with a fresh passkey sign-in (a lost or stolen
+/// phone; the phone that holds the keys is held instead, see <see cref="KeyPhoneUnpairTests"/>), or by the phone itself;
+/// never the last phone that can cancel a pending reset.
+/// </summary>
 [Trait("Db", "Postgres")]
 public sealed class UnpairingTests
 {
@@ -18,16 +24,26 @@ public sealed class UnpairingTests
     public async Task WebUnpairing_NeedsAFreshPasskeySignIn_StopsTheCredential_AndRaisesANotice()
     {
         await using var host = IdentityHost.Start();
-        var (userId, stale, _, phone) = await PairedWithPassphraseAsync(host);
-        var (strangerId, _, _, _) = await PairedWithPassphraseAsync(host);
+        var (userId, stale, _) = await PhoneSetupFlows.PairedAsync(host);
+        using var phone = await SyntheticPhone.SeededAsync(host, userId);
+        var (strangerId, _, strangerPhone) = await PhoneSetupFlows.PairedAsync(host);
         var path = "/account/devices/" + phone.DeviceId;
-        host.Clock.Advance(KeyVault.StepUpWindow + TimeSpan.FromSeconds(1));
+        host.Clock.Advance(RecoveryDevicePolicy.FreshSignIn + TimeSpan.FromSeconds(1));
+        using var apple = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
         Assert.Equal(HttpStatusCode.Forbidden, (await stale.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await apple.DeleteAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
 
         using var browser = await IdentityFlows.SignedInAsync(host, userId);
         using var stranger = await IdentityFlows.SignedInAsync(host, strangerId);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.DeleteAsync("/account/devices/" + strangerPhone.DeviceId)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await phone.GetAsync("/sync/v1/notices")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await strangerPhone.GetAsync("/sync/v1/notices")).StatusCode);
+
+        browser.Origin = "https://attacker.test";
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.DeleteAsync(path)).StatusCode);
+        browser.Origin = TestHost.PublicOrigin;
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync(path)).StatusCode);
 
@@ -40,13 +56,13 @@ public sealed class UnpairingTests
     public async Task LastDevice_CannotBeUnpaired_WhileAResetIsPending_ButOneOfTwoCan()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, first) = await PairedAsync(host);
-        using var second = await SyntheticPhone.PairAsync(host, browser);
+        var (userId, browser, first) = await PhoneSetupFlows.PairedAsync(host);
+        using var second = await SyntheticPhone.SeededAsync(host, userId);
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
 
         var both = await Task.WhenAll(
-            browser.DeleteAsync("/account/devices/" + first.DeviceId),
-            second.SendAsync(HttpMethod.Delete, "/sync/v1/device"));
+            first.SendAsync(HttpMethod.Delete, "/sync/v1/device"),
+            browser.DeleteAsync("/account/devices/" + second.DeviceId));
 
         Assert.Single(both, r => r.StatusCode == HttpStatusCode.NoContent);
         Assert.Single(both, r => r.StatusCode == HttpStatusCode.Conflict);
@@ -62,8 +78,8 @@ public sealed class UnpairingTests
     public async Task ExpiredDevice_DoesNotCountAsACanceller()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, first) = await PairedAsync(host);
-        using var second = await SyntheticPhone.PairAsync(host, browser);
+        var (userId, browser, first) = await PhoneSetupFlows.PairedAsync(host);
+        using var second = await SyntheticPhone.SeededAsync(host, userId);
         Assert.Equal(HttpStatusCode.Accepted, (await browser.PostAsync("/account/reset", new { confirm = "erase" })).StatusCode);
         await using (var context = host.Contexts.For(userId))
         {

@@ -20,8 +20,8 @@ namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
 /// The web while the phone holds the keys: what needs the passphrase or the server's keys says <c>phone_keys</c>; marking a
-/// notice read needs a fresh passkey sign-in instead of an unlocked session, and so does confirming deletes over the cap;
-/// the server's own manifest goes after 14 days.
+/// notice read needs a fresh passkey sign-in instead of an unlocked session, and so do confirming deletes over the cap
+/// and unpairing a phone (<see cref="UnpairingTests"/>); the server's own manifest goes after 14 days.
 /// </summary>
 public sealed class PhoneKeyedWebTests
 {
@@ -63,21 +63,6 @@ public sealed class PhoneKeyedWebTests
         var user = await after.Users.SingleAsync();
         Assert.Null(user.SupersededManifest);
         Assert.Null(user.SupersededAt);
-    }
-
-    [PostgresTheory]
-    [InlineData("DELETE", "/account/devices/{device}")]
-    public async Task WhatNeedsServerKeys_SaysPhoneKeys_EvenWithAFreshPasskey(string method, string route)
-    {
-        await using var host = IdentityHost.Start();
-        var moved = await MovedWithClientsAsync(host);
-        using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
-        var path = route.Replace("{device}", moved.Phone.DeviceId.ToString(), StringComparison.Ordinal)
-            .Replace("{hook}", moved.HookId.ToString(), StringComparison.Ordinal);
-
-        await AssertPhoneKeysAsync(method == "DELETE"
-            ? await browser.DeleteAsync(path)
-            : await browser.PostAsync(path, new { since = host.Clock.GetUtcNow() }));
     }
 
     [PostgresTheory]
@@ -131,14 +116,5 @@ public sealed class PhoneKeyedWebTests
         await using var context = host.Contexts.For(moved.UserId);
         Assert.Equal(25, await context.Samples.CountAsync(s => s.DeletedAt != null));
         Assert.Equal(0, await context.PendingDeletes.CountAsync());
-    }
-
-    private static async Task AssertPhoneKeysAsync(HttpResponseMessage response)
-    {
-        using (response)
-        {
-            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("phone_keys", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
-        }
     }
 }

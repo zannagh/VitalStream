@@ -75,7 +75,7 @@ back up both parts first. This runbook has no downgrade of the schema: to go bac
 webhooks and leaked management keys, and drops them the first time it writes the file. Going back loses them: check or
 delete every webhook afterwards, and change the keys of the groups they had.
 
-- **Sessions end** and **unused invite and pairing codes are voided** when moving to the version with tagged, keyed
+- **Sessions end** and **unused invite and phone codes are voided** when moving to the version with tagged, keyed
   session and code rows: sign in again and issue new codes.
 - **Every phone is signed out** when moving to the version with keyed device secrets: **pair them again**.
 - **Every API credential is invalid** when moving to the version that tags the credential's name: **create them

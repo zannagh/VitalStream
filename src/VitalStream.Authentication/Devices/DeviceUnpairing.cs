@@ -17,11 +17,22 @@ namespace VitalStream.Authentication.Devices;
 /// locked for the check, and a reset request takes the same lock, so the check cannot race a request or a second unpair.
 /// The device's entry in <see cref="DeviceGrants"/> is held back first (<see cref="DeviceGrants.SuspendForUnpair"/>: no
 /// writes, and the phone may sign in only to cancel the reset) and removed when the unpairing proceeds; when it is refused
-/// because the device is the last canceller, it stays held back until the reset ends, which withdraws it.
+/// because the device is the last canceller, it stays held back until the reset ends, which withdraws it. A caller may
+/// pass a guard, run under the account lock before anything else: an outcome from it is the answer, and whatever it added
+/// to the context is committed; null lets the unpairing go ahead.
 /// </summary>
 public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants grants, ManifestAnchors anchors, TimeProvider time)
 {
-    public async Task<UnpairOutcome> UnpairAsync(Guid userId, Guid deviceId, NoticeKind notice, CancellationToken cancellationToken)
+    public Task<UnpairOutcome> UnpairAsync(Guid userId, Guid deviceId, NoticeKind notice, CancellationToken cancellationToken) =>
+        UnpairAsync(userId, deviceId, notice, guard: null, pendingFromAnchor: false, cancellationToken);
+
+    public async Task<UnpairOutcome> UnpairAsync(
+        Guid userId,
+        Guid deviceId,
+        NoticeKind notice,
+        Func<VitalStreamDbContext, CancellationToken, Task<UnpairOutcome?>>? guard,
+        bool pendingFromAnchor,
+        CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -41,13 +52,27 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
                 pending[0] = true;
             }
 
+            // A held unpairing that falls due goes by the anchor alone: a reset date written into the database must not
+            // defer it for ever (and with it every recovery, which never waits beside it).
+            if (pending.Count == 1 && pendingFromAnchor)
+            {
+                pending[0] = anchors.HasCancellableState(userId);
+            }
+
+            if (pending.Count == 1 && guard is not null && await guard(context, cancellationToken) is { } guarded)
+            {
+                await context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return guarded;
+            }
+
             var device = await context.Devices.AsNoTracking()
                 .Where(d => d.Id == deviceId)
                 .Select(d => new { d.RevokedAt })
                 .SingleOrDefaultAsync(cancellationToken);
 
             // Outside Postgres and before anything else, whatever the row says or whether the unpairing goes ahead: the
-            // grant is held back at once, so the phone gets no more writes and confirming it cannot resume them. A phone
+            // grant is held back at once, so the phone gets no more writes. A phone
             // kept only as the last canceller of a pending reset may still sign in, for cancelling it and nothing else.
             grants.SuspendForUnpair(deviceId, userId);
             var now = time.GetUtcNow();
@@ -75,6 +100,9 @@ public sealed class DeviceUnpairing(BoundContextFactory contexts, DeviceGrants g
             context.Notices.Add(NoticeRows.New(userId, notice, now, deviceId: deviceId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            // However it was unpaired (by itself too), a held unpairing of this device has nothing left to wait for.
+            anchors.EndPhoneUnpairOf(userId, deviceId);
             return UnpairOutcome.Unpaired;
         });
     }

@@ -62,7 +62,7 @@ public sealed class PhoneSetupEnrollment(
         await AccountLock.TakeAsync(context, userId, cancellationToken);
 
         var claimed = await SingleUseCodes.ClaimAsync(context, code, now, cancellationToken);
-        var holding = await DeviceEnrollment.HoldingSecretAsync(context, tokens, request.SecretHash, cancellationToken);
+        var holding = await DeviceSecrets.HoldingSecretAsync(context, tokens, request.SecretHash, cancellationToken);
         if (!claimed || holding is not null)
         {
             // Spent already: by this phone (a retry, maybe after a lost commit reply) or by another one.

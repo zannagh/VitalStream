@@ -147,7 +147,7 @@ public sealed class CredentialRotationTests
     {
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
         await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
-        return (userId, browser, passphrase, await SyntheticPhone.PairAsync(host, browser));
+        return (userId, browser, passphrase, await SyntheticPhone.SeededAsync(host, userId));
     }
 
     internal static async Task<Device> DeviceAsync(IdentityHost host, Guid userId, Guid deviceId)

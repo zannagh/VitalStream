@@ -10,8 +10,7 @@ namespace VitalStream.Authentication.Devices;
 /// <summary>
 /// The phones the server may seal data to, kept in a file outside Postgres (<see cref="InstanceKeyOptions.DeviceGrantFile"/>):
 /// device id to account and the SHA-256 of the X25519 key it enrolled with. A device is recorded before its enrollment
-/// commits, suspended before a reset commits (and resumed when its owner confirms it, only if its stored key still
-/// hashes the same), and removed before an unpairing commits. Someone who can write the database can insert a device row
+/// commits, suspended before a reset commits, and removed before an unpairing commits. Someone who can write the database can insert a device row
 /// with their own key, swap a key, or clear an unpairing; none of these is in the file with that key, so nothing is
 /// sealed to it and it gets no queued writes or hints. A missing file grants nothing: after losing the data volume, or
 /// for phones paired before the file existed, pair the phone again. Every change builds a new table, writes it durably
@@ -67,7 +66,7 @@ public sealed partial class DeviceGrants(IOptions<InstanceKeyOptions> options, T
     }
 
     /// <summary>
-    /// Holds back an unpairing: the phone gets nothing sealed, confirming it never resumes it, and it may sign in only to
+    /// Holds back an unpairing: the phone gets nothing sealed, and it may sign in only to
     /// cancel the pending reset (<see cref="IsUnpairPending"/>).
     /// </summary>
     public void SuspendForUnpair(Guid deviceId, Guid userId)
@@ -147,29 +146,9 @@ public sealed partial class DeviceGrants(IOptions<InstanceKeyOptions> options, T
         }
     }
 
-    /// <summary>Lifts a reset's suspension, only if <paramref name="publicKey"/> is the key the phone enrolled with.</summary>
-    public bool Resume(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
-    {
-        lock (gate)
-        {
-            // A held-back unpairing is never lifted by confirming the phone.
-            if (!Load().TryGetValue(deviceId, out var grant) || grant.UserId != userId || grant.UnpairPending || !Matches(grant, publicKey))
-            {
-                return false;
-            }
-
-            if (grant.Suspended)
-            {
-                Store(new Dictionary<Guid, DeviceGrant>(Load()) { [deviceId] = Copy(grant, suspended: false) });
-            }
-
-            return true;
-        }
-    }
-
     /// <summary>
     /// Whether the phone is recorded for this account with exactly this key, suspended or not: what a phone needs to
-    /// sign in at all (a suspended one still confirms itself after a reset or cancels it).
+    /// sign in at all (a suspended one still cancels a pending reset).
     /// </summary>
     public bool Names(Guid deviceId, Guid userId, ReadOnlySpan<byte> publicKey)
     {

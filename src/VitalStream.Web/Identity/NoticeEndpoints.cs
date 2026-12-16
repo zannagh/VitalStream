@@ -3,6 +3,7 @@
 
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -25,8 +26,12 @@ public static class NoticeEndpoints
         account.MapPost("/notices/{id:guid}/read", MarkReadAsync);
     }
 
-    /// <summary>The feed of the account <paramref name="context"/> is bound to; the sync API serves the same one to devices.</summary>
-    internal static async Task<NoticeFeed> FeedAsync(VitalStreamDbContext context, ManifestAnchors anchors, CancellationToken cancellationToken)
+    /// <summary>
+    /// The feed of the account <paramref name="context"/> is bound to; the sync API serves the same one to devices, with
+    /// <paramref name="deviceId"/>: the held unpairing only for the phone concerned.
+    /// </summary>
+    internal static async Task<NoticeFeed> FeedAsync(
+        VitalStreamDbContext context, ManifestAnchors anchors, CancellationToken cancellationToken, Guid? deviceId = null)
     {
         var due = await context.Users.Select(u => new { u.Id, u.ResetDueAt }).SingleAsync(cancellationToken);
         var notices = await context.Notices.AsNoTracking()
@@ -48,7 +53,10 @@ public static class NoticeEndpoints
             row.Credential is { } credential ? new NoticeCredential(credential.Id, credential.Name) : null,
             row.Notice.CreatedAt,
             row.Notice.ReadAt is not null));
-        return new NoticeFeed(due.ResetDueAt, [.. views], anchors.DeleteDueAt(due.Id, AccountDeletion.Delay));
+        var unpair = anchors.PhoneUnpairOf(due.Id) is { } held && (deviceId is null || held.DeviceId == deviceId)
+            ? held.RequestedAt + KeyPhoneUnpairs.Wait
+            : (DateTimeOffset?)null;
+        return new NoticeFeed(due.ResetDueAt, [.. views], anchors.DeleteDueAt(due.Id, AccountDeletion.Delay), unpair);
     }
 
     internal static async Task<IResult> MarkReadAsync(

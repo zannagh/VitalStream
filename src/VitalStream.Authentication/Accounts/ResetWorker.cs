@@ -19,7 +19,7 @@ namespace VitalStream.Authentication.Accounts;
 /// Carries out due resets, every <see cref="Interval"/>: one account per transaction, each bulk statement bound to that
 /// account. The account keeps its sign-in, sessions, passkeys, devices and notices; everything encrypted and everything
 /// derived from it goes: samples (tombstones included), data keys, upload results, queued writes, pending deletes, API
-/// credentials, key wraps, group keys, the identity key, the manifest and pairing codes; for an account whose phone holds
+/// credentials, key wraps, group keys, the identity key, the manifest and unused phone codes; for an account whose phone holds
 /// the keys also its phone-signed manifests, its pin and its browser readers (the anchor forgets the phone chain once the
 /// transaction committed, see <see cref="ManifestAnchors.FinishReset"/>). Its sessions are locked and its
 /// devices are marked to need their owner's confirmation before they upload again (<see cref="DeviceUploads"/>). Because
@@ -239,6 +239,9 @@ public sealed partial class ResetWorker(
         await context.PhoneRecoveries.ExecuteDeleteAsync(cancellationToken);
         await context.PhoneKitRenewals.ExecuteDeleteAsync(cancellationToken);
         await context.HistoryRetirements.ExecuteDeleteAsync(cancellationToken);
+
+        // Nothing clears this any more (device confirmation is gone): a device stopped by a reset stays stopped, shown as
+        // such, until it is unpaired; a phone continues only through a new setup or recovery, which enrols a new device.
         await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.NeedsReconfirm, true), cancellationToken);
     }
 

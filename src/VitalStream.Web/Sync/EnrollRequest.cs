@@ -4,7 +4,7 @@
 namespace VitalStream.Web.Sync;
 
 /// <summary>A phone's enrollment.</summary>
-/// <param name="Code">The pairing code from the QR code or from a passphrase unlock on the phone.</param>
+/// <param name="Code">The code from a setup or recovery QR.</param>
 /// <param name="Model">The phone's model identifier, printable ASCII, at most 64 characters.</param>
 /// <param name="OsVersion">Its OS version, the same way.</param>
 /// <param name="PublicKey">The phone's X25519 device key, 32 bytes, base64.</param>

@@ -67,7 +67,6 @@ public static class AuthenticationSetup
         services.AddOptions<SetupOptions>().BindConfiguration(SetupOptions.SectionName);
         services.AddHostedService<SetupTokenIssuer>();
 
-        services.AddScoped<PairingCodes>();
         services.AddSingleton<DeviceTokenKeys>();
         services.AddSingleton<TokenHashes>();
         services.AddSingleton<OneTimeTokenIntegrity>();
@@ -76,10 +75,9 @@ public static class AuthenticationSetup
         services.AddSingleton<HeldUnpairings>();
         services.AddSingleton<DeviceGrantSweep>();
         services.AddHostedService(provider => provider.GetRequiredService<DeviceGrantSweep>());
-        services.AddScoped<DeviceEnrollment>();
         services.AddScoped<DeviceUnpairing>();
+        services.AddScoped<KeyPhoneUnpairs>();
         services.AddScoped<DeviceAuthenticator>();
-        services.AddScoped<DeviceConfirmation>();
         services.AddScoped<BatchUploads>();
         services.AddScoped<PhoneHistory>();
         services.AddScoped<UploadBudget>();

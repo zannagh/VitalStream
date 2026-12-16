@@ -174,7 +174,7 @@ public sealed partial class ManifestAnchors
 
     // A carried-out reset: the keys are gone at the committed server manifest's counter (0 when none), and the phone chain,
     // whose rows and pin the same transaction deleted, is forgotten with its proposals, so a chain put back into the database
-    // is never vouched for again. An opt-in that was used (a manifest in either format was anchored) goes too: a genesis
+    // is never vouched for again; a held unpairing of its phone ends with it. An opt-in that was used (a manifest in either format was anchored) goes too: a genesis
     // after the reset needs one recorded after it. One never used stays: the account still waits for its first phone, and
     // without it the anchor would take a server manifest for it. An account the reset sent back to awaiting its phone keeps
     // its opt-in (or has one recorded at optInAt), so no server manifest is ever taken for it and a new genesis may follow.
@@ -187,6 +187,7 @@ public sealed partial class ManifestAnchors
         entry.PhonePending.Clear();
         entry.PhoneOptInAt = unusedOptIn ? entry.PhoneOptInAt ?? optInAt : optInAt;
         (entry.PhoneMove, entry.MovedAtCounter, entry.MovedAt) = (null, null, null);
+        entry.PhoneUnpair = null;
     }
 
     private static long Micros(DateTimeOffset time) => (time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) / 10;

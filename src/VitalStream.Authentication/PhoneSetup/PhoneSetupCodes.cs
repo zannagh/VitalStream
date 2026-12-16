@@ -51,7 +51,7 @@ public sealed class PhoneSetupCodes(
             return null;
         }
 
-        await ResumeAsync(context, user, now, cancellationToken);
+        var unpaired = await ResumeAsync(context, user, now, cancellationToken);
         if (!PhoneSetupAccount.Waits(user, anchors))
         {
             return null;
@@ -59,11 +59,12 @@ public sealed class PhoneSetupCodes(
 
         var issued = await codes.ReplaceAsync(context, TokenPurpose.PhoneSetup, userId, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        unpaired.ForEach(id => anchors.EndPhoneUnpairOf(userId, id));
         return issued;
     }
 
     // Under the account lock. The grants go before the commit: a phone whose unpairing does not commit has no grant left.
-    private async Task ResumeAsync(VitalStreamDbContext context, User user, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<List<Guid>> ResumeAsync(VitalStreamDbContext context, User user, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var phones = await context.Devices.AsNoTracking().Where(d => d.RevokedAt == null)
             .Select(d => new { d.Id, d.CreatedAt }).ToListAsync(cancellationToken);
@@ -77,7 +78,7 @@ public sealed class PhoneSetupCodes(
         };
         if (!stale)
         {
-            return;
+            return [];
         }
 
         foreach (var phone in phones)
@@ -91,5 +92,6 @@ public sealed class PhoneSetupCodes(
         await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.AccountState, AccountState.AwaitingPhone).SetProperty(x => x.AccountStateSince, now), cancellationToken);
         user.AccountState = AccountState.AwaitingPhone;
         user.AccountStateSince = now;
+        return [.. phones.Select(p => p.Id)];
     }
 }

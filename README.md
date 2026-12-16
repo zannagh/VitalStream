@@ -192,7 +192,7 @@ redirect starts at the root.
 | `/setup` | Account setup: consent and the setup QR for the app |
 | `/consent` | The consent and privacy text, to read again; agreeing to a newer version of it (see Account setup) |
 | `/data` | The account's sample types and, for a chosen type and days, the first 200 samples as a table and an [interactive chart](docs/data-chart.md), read and opened in this browser by the [browser reader](docs/web-reading.md); the server renders only the frame and opens nothing. Without JavaScript nothing is shown |
-| `/devices` | Paired phones, unpairing, and the pairing QR code, drawn on the server as SVG, with the identity key's fingerprint words to compare with the phone's |
+| `/devices` | Paired phones, unpairing (a passkey sign-in at most 10 minutes old; the phone that holds the keys only after 24 hours, unless it refuses), and deletes over a phone's daily limit |
 | `/context` | Location and device events of one day, in the browser's time zone, as a list and the locations on a map, read and opened in this browser by the [browser reader](docs/web-reading.md); the server renders only the frame and sees no position. Background tiles are off unless set (see [context data](docs/context-data.md#the-map)). Without JavaScript nothing is shown |
 | `/security` | Links to the security pages |
 | `/security/reset` | Asking for the delayed reset |
@@ -243,16 +243,16 @@ owner: 128 random bits, valid for 7 days, usable once, stored only as a hash and
 anyone can create an account without a code: at most 10 uninvited sign-up starts per client and hour, and 50 finished
 uninvited sign-ups per hour for the whole instance. Invited sign-ups never count against either. Only the owner (the account that claimed the instance) can create invites.
 
-**Token hashes.** Session ids, pairing codes, invite codes and the setup token are stored as
+**Token hashes.** Session ids, the codes of setup and recovery QRs, invite codes and the setup token are stored as
 `HMAC-SHA256(HKDF(pepper, info = canon("VS1","token-hash")), canon(purpose, token))`, purpose `session` or `code`,, never as a plain hash, so someone who can write
-the database but not read the key file cannot store a row for a token they chose (a session, or a pairing code that
+the database but not read the key file cannot store a row for a token they chose (a session, or a setup code that
 would enroll their own phone). Each row also carries an integrity tag under a pepper-derived key over every column the
 lookup trusts: a session over its id, account, id hash, creation and expiry; a code over its hash, purpose, account and
 expiry. A valid session or code of one's own moved to another account, turned into another purpose (an invite into a
 setup token) or made younger fails it, and every lookup and redemption checks it. Whether a code was used is not
 covered: a used row put back with its earlier tag would pass anyway, and reusing a code needs its secret, which only its
 issuer has. **Upgrading to this version ends every session and voids every unused invite and
-pairing code** (sign in again and ask for new codes); the setup token of an unclaimed instance is issued anew at every
+phone code** (sign in again and ask for new codes); the setup token of an unclaimed instance is issued anew at every
 start anyway. Replacing the pepper has the same effect.
 
 **Sessions.** A signed-in browser holds the cookie `__Host-vs_session` (HttpOnly, Secure, SameSite=Lax, path `/`, no
@@ -431,12 +431,12 @@ recovery code any more.
 **Reset.** With both the passphrase and the recovery code lost, the account can be reset. Asking needs **no passphrase**
 (that is the point), only a session whose passkey sign-in is at most 10 minutes old and the word typed out:
 `POST /account/reset` with `{"confirm":"erase"}` answers 202 with the due time, 72 hours later. Until then any session of
-the account with a passkey sign-in at most 10 minutes old (and, with pairing, any enrolled device) can cancel it with
+the account with a passkey sign-in at most 10 minutes old (and any paired phone) can cancel it with
 `DELETE /account/reset`; an older session or an Apple sign-in cannot. `GET /account/reset` and the notice
 feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
-(tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, pairing codes, key
+(tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, unused setup and recovery codes, key
 wraps, group keys, identity key and manifest, and its sessions are locked. The account, its passkeys, sessions, devices
-and notices stay; its devices must be confirmed by their owner before they upload again. Setup then makes new keys in
+and notices stay; its devices no longer upload. Setup then makes new keys in
 the next key epoch; **whoever signs in first after the wipe sets it up**, so a passkey held by someone else would let them
 claim the empty account (residual: check the notices and your devices during the 72 hours); their manifest carries no cross-signature, so phones
 stop and ask their owner before uploading again. Nothing of the old samples or upload results is kept, so a phone may
@@ -505,15 +505,11 @@ key before they change anything, so keys read before a change can never be store
 
 ## Devices
 
-**Pairing.** A phone enrolls only with a pairing code: 128 random bits, single-use, valid for 10 minutes, stored as a
-keyed hash (see Token hashes). `POST /account/devices/pairing` hands one out to a session with a passkey sign-in at most 10 minutes old,
-with the server URL and the fingerprints (SHA-256, lowercase hex) of the account's identity key and the instance's
-queue-signing key, which the phone pins; the web page shows this JSON as a QR code. A phone without a QR code signs in
-with a passkey and asks for a code with `{"endSession":true}`: the session ends with the answer (the client asks for that; it is a courtesy, not a
-control). An account holds at most 5 unused codes and 10
-devices. The phone enrolls with `POST /sync/v1/devices` (code, model, OS version, its X25519 key and the SHA-256 of its
-first secret); a retry with the same code and secret gets the same device, any other use of a spent code is refused.
-Enrollment raises a notice. Device notices show the device's model and enrollment date.
+**Pairing.** A phone enrolls only with the code of a setup QR (`POST /sync/v1/setup/enrol`, the account's first phone)
+or of a recovery QR (`POST /sync/v1/recovery/enrol`, a new iPhone), both described in docs/phone-keys.md: single-use,
+stored as a keyed hash (see Token hashes). The phone sends the code, model, OS version, its X25519 key and the SHA-256
+of its first secret; a retry with the same code and secret gets the same device, any other use of a spent code is
+refused. Enrollment raises a notice. Device notices show the device's model and enrollment date.
 
 **Device credential.** `vsd_<device id, 32 hex>_<secret, 43 base64url>`, as `Authorization: Bearer`, valid for 30 days
 from its last rotation; the server stores only a keyed hash of the 32 secret bytes,
@@ -540,8 +536,8 @@ key and its own clock. No new move from server keys to phone keys starts; `GET p
 that holds the keys the account's newest phone manifest. `GET phone-manifest`, `GET phone-manifest/chain` and `POST phone-manifest` answer only accounts whose phone holds the keys
 (none so far; every other account gets 404): the newest phone-signed manifest or a signed "no manifest" statement, the
 older ones on the anchored chain, and taking new phone-signed manifests (see docs/phone-keys.md). `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
-`DELETE device` unpairs the device itself. After a reset a device may not upload until `POST device/confirm` records its
-owner's confirmation on the phone (accepted once the account has keys again; it raises a notice).
+`DELETE device` unpairs the device itself, and `DELETE unpairing` lets the phone that holds the keys refuse its held
+unpairing.
 
 **Manifest anchor.** The server keeps, per account, the counter and hash of the newest manifest it signed, with its key
 and group epochs, in `VitalStream:Keys:AnchorFile`, outside Postgres. Each manifest is recorded there before its
@@ -563,10 +559,7 @@ removes their entries from the file (or the whole file) while the host is stoppe
 restored manifest as on first use. Phones still refuse any manifest older than the one they pinned.
 
 **Identity key anchor.** The anchor also records the identity key of each anchored manifest, so the account's keys are
-pinned outside Postgres the way a phone pins them. The server no longer opens an account's keys. A pairing code is
-handed out, or a phone enrolled, only when the account's stored identity key and key epoch are those of its stored
-manifest and the anchor vouches for that manifest, so a phone never pins an identity key, root key, group keys or a
-recovery or passphrase wrap someone planted in the database. A new manifest is anchored only if it follows an anchored
+pinned outside Postgres the way a phone pins them. The server no longer opens an account's keys. A new manifest is anchored only if it follows an anchored
 one as a phone would accept it: the same identity key with a higher counter, or a new identity key cross-signed by the
 anchored one (as full rotation and recovery made them; both are removed, and no server path makes one now). The one
 other way to a new identity key is a reset. Its request is recorded in the anchor as an intent
@@ -620,7 +613,7 @@ and the tombstones after 30, one account per transaction.
 `VitalStream:Keys:DeviceGrantFile`, outside Postgres and its backups, with the SHA-256 of the exact key it enrolled with.
 A phone is added before its enrollment commits; an unpairing first holds it back and then removes it (also when its row
 is missing or already marked unpaired). A phone kept as the last canceller of a pending reset or account deletion stays
-held back: no writes, confirming it never lifts that, and it may sign in for nothing but `DELETE /sync/v1/reset` and
+held back: no writes, and it may sign in for nothing but `DELETE /sync/v1/reset` and
 `DELETE /sync/v1/deletion`; when the request ends, cancelled, carried out, or (a reset) cleared by a key rotation or
 recovery, the unpairing is completed: the phone is marked unpaired
 with a notice in the same transaction, and only after that commit is its grant withdrawn, so a failed attempt is simply
@@ -631,15 +624,20 @@ anchor. They settle nothing before the start's
 anchor file check has asked the database or while the anchor is lost (an empty file then proves no reset ended), and each
 completion locks the account row, as a reset request and an unpairing do, and reads the anchor and the grants again under
 it. A notice is written only for rows the update actually changed. While a reset is pending, only a phone the grant file names counts as another canceller. A phone signs in at all only while the file names it for its account with
-its stored key (suspended or not), so a phone row moved to another account in the database signs in nowhere; a reset suspends the account's phones, and the owner's confirmation on a phone resumes it
-only if its stored key still hashes the same. An hourly sweep removes entries whose enrollment never committed, whose phone was
+its stored key (suspended or not), so a phone row moved to another account in the database signs in nowhere. An hourly sweep removes entries whose enrollment never committed, whose phone was
 unpaired, or whose credential expired more than a day ago. A device row someone inserted into the database, a key swapped there, or
 an unpairing cleared there therefore gets nothing sealed to it. A missing file grants nothing. **Phones paired before
-this file existed, or after the data volume was lost, keep syncing but get no writes until they are paired again**
+this file existed, or after the data volume was lost, keep syncing but get no writes until they enrol again (a recovery QR)**
 (there is no backfill: the database alone cannot prove which key is genuine).
 
-**Unpairing.** `DELETE /account/devices/{id}` needs the passphrase within 10 minutes; the device's credential stops at
-once and a notice is raised. While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
+**Unpairing.** `DELETE /account/devices/{id}` (the Phones page) needs a passkey sign-in at most 10 minutes old, so the
+owner can unpair a lost or stolen phone; another phone's credential stops at once (204) and a notice is raised. Another
+account's device gets 404, and a repeat 204. **The phone that holds the keys is held:** the answer is 202 with
+`dueAt`, 24 hours later; until then that phone keeps working and may refuse it with `DELETE /sync/v1/unpairing` (the
+app asks for Face ID or the passcode first), and the notices `PhoneUnpairRequested`, `PhoneUnpairRefused` and `PhoneUnpairDone` tell the
+owner what happened. A stolen passkey alone therefore cannot cut the owner off from their keys. A device a recovery waits
+from is not unpaired from the web (409 `recovery_pending`): cancelling the recovery is the way. Details in
+docs/phone-keys.md (unpairing from the web). While a reset or account deletion is pending, the last enrolled device cannot be unpaired,
 neither from the web nor by itself nor by a replaced secret, so one device that can cancel it remains. A device whose
 credential expired does not count.
 

@@ -4,11 +4,15 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 
 namespace VitalStream.Authentication.PhoneRecovery;
 
-/// <summary>Every minute, carries out the recoveries whose 24 hours the anchor counts as over (<see cref="RecoveryCarryOut"/>).</summary>
+/// <summary>
+/// Every minute, carries out the recoveries, new kits and held unpairings of the phone that holds the keys whose 24 hours
+/// the anchor counts as over (<see cref="RecoveryCarryOut"/>, <see cref="PendingKitRenewals"/>, <see cref="KeyPhoneUnpairs"/>).
+/// </summary>
 public sealed partial class RecoveryWorker(IServiceScopeFactory scopes, ManifestAnchors anchors, TimeProvider time, ILogger<RecoveryWorker> logger)
     : BackgroundService
 {
@@ -28,6 +32,13 @@ public sealed partial class RecoveryWorker(IServiceScopeFactory scopes, Manifest
         {
             await using var scope = scopes.CreateAsyncScope();
             done += await scope.ServiceProvider.GetRequiredService<PendingKitRenewals>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;
+        }
+
+        // Every held unpairing, not only the due ones: a request that did not commit still gets its notice.
+        foreach (var userId in anchors.DuePhoneUnpairs(time.GetUtcNow(), TimeSpan.Zero))
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            done += await scope.ServiceProvider.GetRequiredService<KeyPhoneUnpairs>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;
         }
 
         return done;

@@ -23,7 +23,7 @@ public sealed class ServerKeyedWriteSecurityTests
         await using var host = IdentityHost.Start();
         await using var flows = await StartAsync(host);
         host.Clock.Now += TimeSpan.FromMinutes(1);
-        using var newer = await Devices.SyntheticPhone.PairAsync(host, flows.Browser);
+        using var newer = await Devices.SyntheticPhone.SeededAsync(host, flows.UserId);
         Assert.Equal(HttpStatusCode.NoContent, (await newer.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
         await using (var context = host.Contexts.For(flows.UserId))
         {
