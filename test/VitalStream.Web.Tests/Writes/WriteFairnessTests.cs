@@ -19,7 +19,7 @@ public sealed class WriteFairnessTests
     public async Task Fetch_SharesOutWritesRoundRobinBetweenConsumers()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (busyId, busy) = await flows.ConsumerAsync(["body"]);
         var (quietId, quiet) = await flows.ConsumerAsync(["body"]);
         using var a = busy;
@@ -43,8 +43,8 @@ public sealed class WriteFairnessTests
     public async Task MutedConsumer_LosesItsWaitingWrites_AndQueuesNoMore_UntilUnmuted()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
-        await using var stranger = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
+        await using var stranger = await PhoneKeyedAsync(host);
         var (mutedId, muted) = await flows.ConsumerAsync(["body"]);
         var (_, other) = await flows.ConsumerAsync(["body"]);
         using var a = muted;
@@ -63,6 +63,7 @@ public sealed class WriteFairnessTests
         Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, mute.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal("The owner muted this consumer on the phone.", (await JsonAsync(refused)).GetProperty("title").GetString());
         Assert.Equal(HttpStatusCode.Accepted, others.StatusCode);
         Assert.DoesNotContain(fetched, w => w.GetProperty("credentialId").GetGuid() == mutedId);
         Assert.Equal(HttpStatusCode.NoContent, unmute.StatusCode);

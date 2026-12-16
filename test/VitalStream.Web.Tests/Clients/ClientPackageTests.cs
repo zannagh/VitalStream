@@ -5,11 +5,17 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Api;
 using VitalStream.Web.Tests.Identity;
+using VitalStream.Web.Tests.Webhooks;
 using ApiCredential = VitalStream.Client.ApiCredential;
 using ClientKey = VitalStream.Client.Records.ReceiverKey;
+using ClientReceiver = VitalStream.Client.Webhooks.WebhookReceiver;
+using ManagementKey = VitalStream.Client.Management.ManagementKey;
 using RecordStatus = VitalStream.Client.Records.RecordStatus;
 using TestKey = VitalStream.Web.Tests.Webhooks.ReceiverKey;
 using VitalStreamClient = VitalStream.Client.VitalStreamClient;
+using WebhookHeaders = VitalStream.Client.Webhooks.WebhookHeaders;
+using WebhookManagementClient = VitalStream.Client.Management.WebhookManagementClient;
+using WebhookSpec = VitalStream.Client.Management.WebhookSpec;
 
 namespace VitalStream.Web.Tests.Clients;
 
@@ -44,6 +50,41 @@ public sealed class ClientPackageTests
         Assert.Equal(uuids.Order(), samples.Select(s => s.Record.Uuid).Order());
         Assert.All(samples.Concat(changes.Records), s => Assert.Equal(RecordStatus.Opened, s.Status));
         Assert.Equal(RecordStatus.Opened, (await client.GetSampleAsync(uuids[0]))!.Status);
+    }
+
+    [PostgresFact]
+    public async Task AWebhookMadeByTheManagementClient_AndGrantedByThePhone_DeliversWhatTheReceiverChecksAndOpens()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (_, key) = await ManagementFlows.KeyAsync(stage.Browser, ["activity", "vitals"]);
+        using var http = Http(stage.Host);
+        var receiverKey = ClientKey.Parse(TestKey.Shared.PrivateText);
+        var manager = new WebhookManagementClient(http, Origin, ManagementKey.Parse(key), receiverKey);
+
+        var created = await manager.CreateAsync(new WebhookSpec("Synthetic hook", WebhookFlows.Url, receiverKey.PublicKey, ["activity"]));
+        await stage.GrantAsync(created.Secret.Id, ["activity"]);
+        var uuids = await stage.UploadAsync(2);
+        await stage.DispatchAsync(created.Id);
+
+        var message = Assert.Single(stage.Sender.Messages, m => m.Event == "records");
+        var headers = new Dictionary<string, string>
+        {
+            [WebhookHeaders.Delivery] = message.DeliveryId.ToString(),
+            [WebhookHeaders.Timestamp] = message.Timestamp,
+            [WebhookHeaders.Signature] = message.Signature,
+        };
+        var receiver = new ClientReceiver(created.Secret, receiverKey, userId: stage.UserId);
+        var received = receiver.Receive(name => headers.GetValueOrDefault(name), message.Body);
+        Assert.Equal(uuids.Order(), received.Records.Select(r => r.Record.Uuid).Order());
+        Assert.All(received.Records, r => Assert.Equal(RecordStatus.Opened, r.Status));
+        headers[WebhookHeaders.Signature] = "v1=" + new string('0', 64);
+        var forged = Assert.Throws<VitalStream.Client.Webhooks.WebhookRejectedException>(() => receiver.Receive(name => headers.GetValueOrDefault(name), message.Body));
+        Assert.Equal(VitalStream.Client.Webhooks.WebhookRejection.WrongSignature, forged.Reason);
+        Assert.Contains(await manager.ListAsync(), w => w.Id == created.Id);
+
+        await manager.PauseAsync(created.Id);
+        await manager.DeleteAsync(created.Id);
+        Assert.DoesNotContain(await manager.ListAsync(), w => w.Id == created.Id);
     }
 
     private static HttpClient Http(IdentityHost host) =>

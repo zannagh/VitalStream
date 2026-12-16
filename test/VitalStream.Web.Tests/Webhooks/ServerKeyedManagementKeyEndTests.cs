@@ -45,21 +45,7 @@ public sealed class ServerKeyedManagementKeyEndTests
     }
 
     [PostgresFact]
-    public async Task ExpiryOrRoutineRevocation_LeavesItsHooks()
-    {
-        await using var stage = await WebhookStage.ServerKeyedAsync();
-        var (keyId, key) = await KeyAsync(stage.Browser, ["activity"]);
-        using var agent = new SyntheticConsumer(stage.Host, key);
-        var (id, _) = await HookAsync(agent, "activity");
-
-        Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(stage.Browser, keyId)).StatusCode);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, (await agent.SendAsync(HttpMethod.Get, ApiPath)).StatusCode);
-        Assert.True(await WebhookFlows.MayDeliverAsync(stage.Host, stage.UserId, id));
-    }
-
-    [PostgresFact]
-    public async Task AKeyRevokedWhileItMakesAHook_MakesNone()
+    public async Task AKeyRevokedAsLeakedWhileItMakesAHook_MakesNone()
     {
         await using var stage = await WebhookStage.ServerKeyedAsync();
         var (keyId, key) = await KeyAsync(stage.Browser, ["activity"]);

@@ -20,7 +20,7 @@ public sealed class WriteGrantSweepTests
     public async Task RevokingWhileTheRowIsHidden_StillWithdrawsTheGrant()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (id, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var row = await CredentialFlows.RowAsync(host, flows.UserId, id);
@@ -41,13 +41,16 @@ public sealed class WriteGrantSweepTests
 
         Assert.Equal(HttpStatusCode.NotFound, revoke.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+
+        // The bare refusal of a withdrawn grant: the write was signed and the phone's grant stands.
+        Assert.Empty(await write.Content.ReadAsStringAsync());
     }
 
     [PostgresFact]
     public async Task ARowNobodyCanRead_LosesItsGrant_AndDoesNotStopTheSweep()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (live, a) = await flows.ConsumerAsync(["body"]);
         var (damaged, b) = await flows.ConsumerAsync(["body"]);
         a.Dispose();
@@ -69,7 +72,7 @@ public sealed class WriteGrantSweepTests
     public async Task Sweep_WithdrawsGrantsOfMissingRevokedExpiredOrTamperedRows_AndLeavesLiveAndFreshOnes()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (live, a) = await flows.ConsumerAsync(["body"]);
         var (revoked, b) = await flows.ConsumerAsync(["body"]);
         var (expired, c) = await flows.ConsumerAsync(["body"]);

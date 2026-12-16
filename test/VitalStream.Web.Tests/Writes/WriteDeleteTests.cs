@@ -5,6 +5,8 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Crypto.Keys;
+using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Writes.WriteFlows;
 
@@ -18,14 +20,14 @@ public sealed class WriteDeleteTests
     public async Task Credential_DeletesWhatItWrote_ThroughThePhoneThatUploadedIt_AndTheTombstoneVerifiesIt()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (credentialId, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var sample = Guid.NewGuid();
         await flows.WrittenAsync(consumer, sample);
 
-        using var queued = await consumer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + sample);
-        using var repeated = await consumer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + sample);
+        using var queued = await DeleteAsync(consumer, sample);
+        using var repeated = await DeleteAsync(consumer, sample);
 
         Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
         Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
@@ -52,7 +54,7 @@ public sealed class WriteDeleteTests
     public async Task SamplesWrittenByAnotherCredential_OrUploadedByThePhone_CannotBeDeleted()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, writer) = await flows.ConsumerAsync(["body"]);
         var (_, other) = await flows.ConsumerAsync(["body"]);
         using var a = writer;
@@ -62,9 +64,9 @@ public sealed class WriteDeleteTests
         var own = Guid.NewGuid();
         await flows.UploadAsync(own, BodyMass, "body", flows.NowUs, flows.NowUs);
 
-        using var byOther = await other.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + written);
-        using var phones = await writer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + own);
-        using var unknown = await writer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + Guid.NewGuid());
+        using var byOther = await DeleteAsync(other, written);
+        using var phones = await DeleteAsync(writer, own);
+        using var unknown = await DeleteAsync(writer, Guid.NewGuid());
 
         Assert.Equal(HttpStatusCode.NotFound, byOther.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, phones.StatusCode);
@@ -75,7 +77,7 @@ public sealed class WriteDeleteTests
     public async Task ReportedButUnverifiedWrites_AndForeignSamplesReportedAsWritten_GiveNoDeleteRight()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var earlier = Guid.NewGuid();
@@ -87,7 +89,7 @@ public sealed class WriteDeleteTests
 
         // The phone claims a sample it uploaded before the write existed.
         (await flows.AckAsync(id, new { outcome = "applied", sampleUuid = earlier })).EnsureSuccessStatusCode();
-        using var response = await consumer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + earlier);
+        using var response = await DeleteAsync(consumer, earlier);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Null((await flows.RowAsync(id)).VerifiedAt);
@@ -99,18 +101,23 @@ public sealed class WriteDeleteTests
     public async Task DeleteNeedsAWriteScopeForTheType_AndAWellFormedKey()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var sample = Guid.NewGuid();
         await flows.WrittenAsync(consumer, sample);
 
         using var badKey = await consumer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + sample, r => r.Headers.Add("Idempotency-Key", "not a key"));
-        var (_, readOnly) = await flows.ConsumerAsync([], read: ["body"]);
-        using var reader = readOnly;
-        using var unscoped = await readOnly.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + sample);
+
+        // A reader that signs with a key of its own still holds no write scope: the bare scope refusal, not a signature's.
+        var (readerId, readOnly) = await flows.ReaderAsync("body");
+        readOnly.Dispose();
+        using var reader = new SyntheticConsumer(host, readOnly.Credential) { Writer = new WriteSigner(host, flows.UserId, readerId, SigningKeys.Create()) };
+        using var unscoped = await DeleteAsync(reader, sample);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, badKey.StatusCode);
+        Assert.Equal("The idempotency key is malformed.", (await JsonAsync(badKey)).GetProperty("title").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, unscoped.StatusCode);
+        Assert.Empty(await unscoped.Content.ReadAsStringAsync());
     }
 }

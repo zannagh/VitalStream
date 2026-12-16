@@ -22,7 +22,7 @@ public sealed class WriteDeviceGrantTests
     public async Task InsertedDeviceRow_CanNeitherFetchNorReportWrites_EvenWithAWriteMovedToIt()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var id = (await JsonAsync(await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg")))).GetProperty("id").GetGuid();
@@ -54,7 +54,7 @@ public sealed class WriteDeviceGrantTests
     public async Task PhoneWhoseKeyWasSwappedInTheDatabase_GetsNoWritesAndNoDeletes()
     {
         await using var host = IdentityHost.Start();
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         var sample = Guid.NewGuid();
@@ -65,7 +65,7 @@ public sealed class WriteDeviceGrantTests
             await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.PublicKey, GroupKeys.PublicKeyBytes(key)));
         }
 
-        using var delete = await consumer.SendAsync(HttpMethod.Delete, "/api/v1/samples/" + sample);
+        using var delete = await DeleteAsync(consumer, sample);
         using var fetch = await flows.Phone.GetAsync("/sync/v1/writes");
 
         Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);

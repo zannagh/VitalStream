@@ -111,6 +111,77 @@ public sealed class WriteQueueTests
         Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task AfterAnAppliedWrite_TheSameTypeIsAutomatic()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        var start = flows.NowUs - 60_000_000;
+        var first = (await JsonAsync(await PostAsync(consumer, Request("a", BodyMass, start, 70, "kg")))).GetProperty("id").GetGuid();
+        var beforeApplied = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("b", BodyMass, start, 71, "kg")))).GetProperty("id").GetGuid());
+        await SetStatusAsync(flows, first, WriteStatus.Applied);
+
+        var second = await flows.RowAsync((await JsonAsync(await PostAsync(consumer, Request("c", BodyMass, start, 72, "kg")))).GetProperty("id").GetGuid());
+
+        Assert.Equal(ConfirmationMode.FirstUse, beforeApplied.Confirmation);
+        Assert.Equal(ConfirmationMode.Auto, second.Confirmation);
+        Assert.True(Signing(host).Verify(second));
+    }
+
+    [PostgresFact]
+    public async Task WithoutAnActivePhone_NothingIsQueued()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        using (var before = await PostAsync(consumer, Request("before", BodyMass, flows.NowUs, 70, "kg")))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, before.StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await flows.Phone.SendAsync(HttpMethod.Delete, "/sync/v1/device")).StatusCode);
+
+        using var response = await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg"));
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("No paired phone can apply writes.", (await JsonAsync(response)).GetProperty("title").GetString());
+        await using var context = host.Contexts.For(flows.UserId);
+        Assert.Equal(1, await context.WriteQueue.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task PendingWrites_AreCappedPerCredential()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (_, consumer) = await flows.ConsumerAsync(["body"]);
+        var (_, other) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        using var second = other;
+        using (var seed = await PostAsync(consumer, Request("seed", BodyMass, flows.NowUs, 70, "kg")))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, seed.StatusCode);
+        }
+
+        await using (var context = host.Contexts.For(flows.UserId))
+        {
+            var template = await context.WriteQueue.AsNoTracking().SingleAsync();
+            context.WriteQueue.AddRange(Enumerable.Range(0, WritePolicy.MaxPending - 2).Select(i => Copy(template, "p" + i)));
+            await context.SaveChangesAsync();
+        }
+
+        using var last = await PostAsync(consumer, Request("last", BodyMass, flows.NowUs, 70, "kg"));
+        using var full = await PostAsync(consumer, Request("full", BodyMass, flows.NowUs, 70, "kg"));
+        using var others = await PostAsync(other, Request("o", BodyMass, flows.NowUs, 70, "kg"));
+
+        Assert.Equal(HttpStatusCode.Accepted, last.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, full.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, others.StatusCode);
+    }
+
     internal static WriteSigning Signing(IdentityHost host) => host.Factory.Services.GetRequiredService<WriteSigning>();
 
     internal static async Task SetStatusAsync(WriteFlows flows, Guid id, WriteStatus status)

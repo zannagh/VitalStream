@@ -108,4 +108,77 @@ public sealed class ManagementApiTests
             Assert.NotNull(row.PublicKey);
         }
     }
+
+    [PostgresFact]
+    public async Task AKey_GetsNotFound_OnAHookBeyondItsGroups()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (_, key) = await KeyAsync(stage.Browser, ["activity"]);
+        using var agent = new SyntheticConsumer(stage.Host, key);
+        var (own, _) = await HookAsync(agent, "activity");
+        var (other, _) = await stage.CreatedAsync("activity", "vitals");
+
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(agent, HttpMethod.Get, $"{ApiPath}/{own}")).Status);
+        Assert.Equal([own], (await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray().Select(h => h.GetProperty("id").GetGuid()));
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Get, $"{ApiPath}/{other}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Get, $"{ApiPath}/{other}/deliveries")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Delete, $"{ApiPath}/{other}")).Status);
+        foreach (var action in new[] { "rotate", "pause", "resume", "ping", $"deliveries/{Guid.NewGuid()}/redeliver" })
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{other}/{action}", action == "rotate" ? await ReissueAsync(agent, ["activity"]) : null)).Status);
+        }
+
+        Assert.Equal("active", await WebhookFlows.StateAsync(stage.Browser, other));
+    }
+
+    [PostgresFact]
+    public async Task AllOperationsButANewSecret_Work_OnAHookThePhoneGranted()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (_, key) = await KeyAsync(stage.Browser, ["activity", "vitals"]);
+        using var agent = new SyntheticConsumer(stage.Host, key);
+        var (id, first) = await HookAsync(agent, "activity");
+        await stage.GrantAsync(WebhookFlows.CredentialId(first), ["activity"]);
+        await stage.UploadAsync(1);
+        await stage.RunAsync();
+        var hook = $"{ApiPath}/{id}";
+
+        Assert.Single(stage.Sender.Messages, m => m.Event == "records");
+        Assert.Equal("active", (await SendAsync(agent, HttpMethod.Get, hook)).Body.GetProperty("state").GetString());
+        Assert.Single((await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray());
+        var delivery = Assert.Single((await SendAsync(agent, HttpMethod.Get, hook + "/deliveries")).Body.EnumerateArray()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(agent, HttpMethod.Post, $"{hook}/deliveries/{delivery}/redeliver")).Status);
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(agent, HttpMethod.Post, hook + "/ping")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Post, hook + "/pause")).Status);
+        Assert.Equal("paused", await WebhookFlows.StateAsync(stage.Browser, id));
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Post, hook + "/resume")).Status);
+        Assert.Equal("active", await WebhookFlows.StateAsync(stage.Browser, id));
+
+        // A new secret needs keys the server wraps: the phone's account refuses it.
+        var rotate = await SendAsync(agent, HttpMethod.Post, hook + "/rotate", await ReissueAsync(agent, ["activity"]));
+        Assert.Equal(HttpStatusCode.Conflict, rotate.Status);
+        Assert.Equal("phone_keys", rotate.Body.GetProperty("reason").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(agent, HttpMethod.Delete, hook)).Status);
+        Assert.Empty((await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray());
+    }
+
+    [PostgresFact]
+    public async Task AKey_CannotUndoTheOwnersPause_OnlyItsOwn()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (_, key) = await KeyAsync(stage.Browser, ["activity"]);
+        using var agent = new SyntheticConsumer(stage.Host, key);
+        var (id, _) = await stage.CreatedAsync("activity");
+        Task<(HttpStatusCode Status, System.Text.Json.JsonElement Body)> Ask(string action) => SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{id}/{action}");
+
+        // Its own pause it may undo; not one the owner made too.
+        Assert.Equal(HttpStatusCode.NoContent, (await Ask("pause")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await Ask("resume")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await Ask("pause")).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await stage.Browser.PostAsync($"/account/webhooks/{id}/pause", new { })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Ask("resume")).Status);
+        Assert.Equal("paused", await WebhookFlows.StateAsync(stage.Browser, id));
+    }
 }

@@ -27,7 +27,7 @@ public sealed class PushHintTests
     {
         var fake = new FakePushSender();
         await using var host = IdentityHost.Start(services => services.Replace(ServiceDescriptor.Singleton<IPushHintSender>(fake)));
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
 
@@ -44,7 +44,7 @@ public sealed class PushHintTests
     {
         var fake = new FakePushSender();
         await using var host = StartWith(fake);
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         using (var put = await flows.Phone.SendAsync(HttpMethod.Put, "/sync/v1/device/push-token", body: new { token = Token.ToUpperInvariant() }))
@@ -70,7 +70,7 @@ public sealed class PushHintTests
     {
         var fake = new FakePushSender { Answer = PushResult.TokenGone };
         await using var host = StartWith(fake);
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         var (_, consumer) = await flows.ConsumerAsync(["body"]);
         using var owned = consumer;
         using var bad = await flows.Phone.SendAsync(HttpMethod.Put, "/sync/v1/device/push-token", body: new { token = "not-hex" });
@@ -98,7 +98,7 @@ public sealed class PushHintTests
     {
         var fake = new FakePushSender();
         await using var host = StartWith(fake);
-        await using var flows = await StartAsync(host);
+        await using var flows = await PhoneKeyedAsync(host);
         (await flows.Phone.SendAsync(HttpMethod.Put, "/sync/v1/device/push-token", body: new { token = Token })).EnsureSuccessStatusCode();
 
         using var cleared = await flows.Phone.SendAsync(HttpMethod.Delete, "/sync/v1/device/push-token");
