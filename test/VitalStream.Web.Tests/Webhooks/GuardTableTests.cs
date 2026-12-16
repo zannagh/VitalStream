@@ -4,20 +4,25 @@
 using System.Net;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Credentials;
+using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>
-/// The owner's webhook operations against every bad state a phone-keyed hook can reach. An operation that gives something
-/// must be refused; one that takes away may succeed, but a deleted hook stays finished after its genuine rows, its key and
-/// the phone's grant are put back. Nothing in a bad state sends records.
+/// The owner's and a management key's webhook operations against every bad state a phone-keyed hook can reach. An operation
+/// that gives something must be refused; one that takes away may succeed, but a deleted or revoked hook stays finished after
+/// its genuine rows, its key and the phone's grant are put back. Nothing in a bad state sends records.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class GuardTableTests
 {
-    private static readonly string[] Gives = ["redeliver", "ping"];
+    private static readonly string[] Gives = ["redeliver", "ping", "agent-redeliver", "agent-ping", "agent-list", "agent-log"];
 
-    private static readonly string[] Takes = ["pause", "delete"];
+    private static readonly string[] Takes = ["pause", "delete", "revoke-key", "agent-pause", "agent-delete"];
+
+    // A pause stops records only: a ping carries none, and the key may still list and read.
+    private static readonly string[] AllowedWhenPaused = ["ping", "agent-ping", "agent-list", "agent-log"];
 
     public static TheoryData<GuardState> States => new(
         GuardState.Healthy, GuardState.PutBack, GuardState.Swapped, GuardState.Revoked, GuardState.Paused, GuardState.LostAnchor, GuardState.BadScopes);
@@ -39,19 +44,21 @@ public sealed class GuardTableTests
         Assert.True(wrong.Count == 0, state + "\n" + string.Join('\n', wrong));
     }
 
-    // A pause stops records only: a ping carries none.
     private static bool IsAllowed(GuardState state, string operation) =>
-        state == GuardState.Healthy || (state == GuardState.Paused && operation == "ping");
+        state == GuardState.Healthy || (state == GuardState.Paused && AllowedWhenPaused.Contains(operation));
 
     private static async Task<List<string>> RunAsync(GuardState state, string[] operations)
     {
         await using var stage = await WebhookStage.StartAsync();
+
+        // Made while everything is fine: a lost anchor refuses new keys too.
+        using var agent = new SyntheticConsumer(stage.Host, (await KeyAsync(stage.Browser, ["activity"])).Key);
         var subject = await PhoneGuardCase.MakeAsync(stage, state);
         var delivered = await SeedDeliveryAsync(stage, subject);
         var wrong = new List<string>();
         foreach (var operation in operations)
         {
-            if (await CellAsync(stage, subject, state, operation, delivered) is { } problem)
+            if (await CellAsync(stage, agent, subject, state, operation, delivered) is { } problem)
             {
                 wrong.Add($"{operation}: {problem}");
             }
@@ -61,10 +68,10 @@ public sealed class GuardTableTests
     }
 
     // Null when the cell holds.
-    private static async Task<string?> CellAsync(WebhookStage stage, PhoneGuardCase subject, GuardState state, string operation, Guid delivered)
+    private static async Task<string?> CellAsync(WebhookStage stage, SyntheticConsumer agent, PhoneGuardCase subject, GuardState state, string operation, Guid delivered)
     {
         stage.Sender.Messages.Clear();
-        var status = await AskAsync(stage, subject.Hook, operation, delivered);
+        var status = await AskAsync(stage, agent, subject, operation, delivered);
         await stage.RunAsync();
         var ok = (int)status is >= 200 and < 300;
         if (Gives.Contains(operation) && ok != IsAllowed(state, operation))
@@ -83,10 +90,10 @@ public sealed class GuardTableTests
             return "nothing was sent";
         }
 
-        return operation == "delete" && ok ? await ReviveAsync(stage, subject) : null;
+        return Takes.Contains(operation) && ok && operation is not ("pause" or "agent-pause") ? await ReviveAsync(stage, subject) : null;
     }
 
-    // After a deletion that said it worked, the genuine rows and the phone's grant come back.
+    // After a deletion or revocation that said it worked, the genuine rows and the phone's grant come back.
     private static async Task<string?> ReviveAsync(WebhookStage stage, PhoneGuardCase subject)
     {
         await subject.PutBackAsync();
@@ -94,7 +101,7 @@ public sealed class GuardTableTests
         stage.Sender.Messages.Clear();
         await stage.UploadAsync(1);
         await stage.RunAsync();
-        return SentRecords(stage, subject.Hook) ? "put back after a success, it delivers" : null;
+        return stage.Sender.Messages.Count > 0 || SentRecords(stage, subject.Hook) ? "put back after a success, it delivers" : null;
     }
 
     // Records sent for this hook; a swapped hook's other hook delivers its own.
@@ -102,21 +109,41 @@ public sealed class GuardTableTests
         stage.Sender.Messages.Select((m, i) => (m.Event, Index: i))
             .Any(m => m.Event == "records" && stage.Body(m.Index).GetProperty("webhookId").GetGuid() == hook);
 
-    private static async Task<HttpStatusCode> AskAsync(WebhookStage stage, Guid hook, string operation, Guid delivered)
+    private static async Task<HttpStatusCode> AskAsync(WebhookStage stage, SyntheticConsumer agent, PhoneGuardCase subject, string operation, Guid delivered)
+    {
+        var theirs = $"{ApiPath}/{subject.Hook}";
+        try
+        {
+            switch (operation)
+            {
+                case "deliver":
+                    return HttpStatusCode.OK;
+                case "revoke-key":
+                    return (await CredentialFlows.RevokeAsync(stage.Browser, subject.CredentialId)).StatusCode;
+                case "agent-redeliver":
+                    return (await SendAsync(agent, HttpMethod.Post, $"{theirs}/deliveries/{delivered}/redeliver")).Status;
+                case "agent-delete":
+                    return (await SendAsync(agent, HttpMethod.Delete, theirs)).Status;
+                case "agent-list":
+                    return (await SendAsync(agent, HttpMethod.Get, theirs)).Status;
+                case "agent-log":
+                    return (await SendAsync(agent, HttpMethod.Get, theirs + "/deliveries")).Status;
+                case "agent-ping" or "agent-pause":
+                    return (await SendAsync(agent, HttpMethod.Post, $"{theirs}/{operation["agent-".Length..]}")).Status;
+                default:
+                    return await OwnerAsync(stage, subject.Hook, operation, delivered);
+            }
+        }
+        catch (Exception exception) when (exception is not Xunit.Sdk.XunitException)
+        {
+            return HttpStatusCode.InternalServerError;
+        }
+    }
+
+    private static async Task<HttpStatusCode> OwnerAsync(WebhookStage stage, Guid hook, string operation, Guid delivered)
     {
         var mine = $"/account/webhooks/{hook}/";
-        var path = operation switch
-        {
-            "deliver" => null,
-            "redeliver" => mine + $"deliveries/{delivered}/redeliver",
-            "delete" => mine + "delete",
-            _ => mine + operation,
-        };
-        if (path is null)
-        {
-            return HttpStatusCode.OK;
-        }
-
+        var path = operation == "redeliver" ? mine + $"deliveries/{delivered}/redeliver" : mine + operation;
         using var response = await stage.Browser.PostAsync(path, operation == "delete" ? new { reason = "routine" } : new { });
         return response.StatusCode;
     }

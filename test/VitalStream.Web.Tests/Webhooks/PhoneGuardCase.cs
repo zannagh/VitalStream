@@ -28,6 +28,9 @@ internal sealed class PhoneGuardCase
 
     public Guid Hook => Row.Id;
 
+    /// <summary>Gets the id of the hook's key.</summary>
+    public Guid CredentialId => credential.Id;
+
     /// <summary>Gets the hook's row as it was while it was fine.</summary>
     public Webhook Row { get; }
 

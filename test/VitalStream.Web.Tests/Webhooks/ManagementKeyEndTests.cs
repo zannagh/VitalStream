@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using VitalStream.Authentication.Webhooks;
@@ -77,20 +76,23 @@ public sealed class ManagementKeyEndTests
     public async Task AKeyRevokedWhileItMakesAHook_MakesNone()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (keyId, key) = await KeyAsync(stage.Browser, ["activity"]);
-        using var agent = new SyntheticConsumer(stage.Host, key);
-        var body = JsonSerializer.SerializeToElement(await BodyAsync(agent, "activity"), JsonSerializerOptions.Web);
-        var manager = await CredentialFlows.RowAsync(stage.Host, stage.UserId, keyId);
-        var source = new AgentKeySource(manager, body.GetProperty("credentialId").GetGuid(), body.GetProperty("wraps").Deserialize<List<AgentWrap>>(JsonSerializerOptions.Web)!);
-        Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(stage.Browser, keyId)).StatusCode);
+        var (keyId, _) = await KeyAsync(stage.Browser, ["activity"]);
+        var spec = new WebhookSpec("late", WebhookFlows.Url, ReceiverKey.Shared.PublicBytes, [TypeGroup.Activity], null);
 
+        // Control: the same call, made as a phone-keyed account's management key makes it, makes the hook while the key stands.
         await using var scope = stage.Host.Factory.Services.CreateAsyncScope();
-        var (outcome, issued) = await scope.ServiceProvider.GetRequiredService<WebhookIssuer>()
-            .IssueAsync(stage.UserId, source, new WebhookSpec("late", WebhookFlows.Url, ReceiverKey.Shared.PublicBytes, [TypeGroup.Activity], null), null, CancellationToken.None);
+        var issuer = scope.ServiceProvider.GetRequiredService<WebhookIssuer>();
+        var (control, made) = await issuer.IssueAsync(stage.UserId, new PhoneApprovalKeySource(keyId), spec, null, CancellationToken.None);
+        Assert.Equal(WebhookOutcome.Done, control);
+        Assert.NotNull(made);
 
-        Assert.NotEqual(WebhookOutcome.Done, outcome);
+        Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(stage.Browser, keyId)).StatusCode);
+        var (outcome, issued) = await issuer.IssueAsync(stage.UserId, new PhoneApprovalKeySource(keyId), spec, null, CancellationToken.None);
+
+        // Refused for the revoked key itself, not for a key change.
+        Assert.Equal(WebhookOutcome.NoKeys, outcome);
         Assert.Null(issued);
         await using var context = stage.Host.Contexts.For(stage.UserId);
-        Assert.False(await context.Webhooks.AnyAsync());
+        Assert.Equal(1, await context.Webhooks.CountAsync());
     }
 }
