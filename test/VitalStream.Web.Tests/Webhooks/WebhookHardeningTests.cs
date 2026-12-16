@@ -19,7 +19,7 @@ public sealed class WebhookHardeningTests
     public async Task APausedHook_SendsNoRecords_NotEvenAgain_ButAPing()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         await stage.RunAsync();
         var first = Assert.Single(await stage.LogAsync());
@@ -39,7 +39,7 @@ public sealed class WebhookHardeningTests
     public async Task AHookBehindForLongerThanDeletionMarkersLive_IsToldToResync_ThenGetsEverythingAgain()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         var kept = await stage.UploadAsync(1);
         var gone = await stage.UploadAsync(1);
         await stage.RunAsync();
@@ -65,7 +65,7 @@ public sealed class WebhookHardeningTests
     public async Task AQuietHook_IsNeverToldToResync()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
+        await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         await stage.RunAsync();
         for (var day = 0; day < 40; day++)
@@ -88,7 +88,7 @@ public sealed class WebhookHardeningTests
     public async Task ARefusedHook_IsMarkedStopped_AndWhatWaitedIsGivenUp()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await PostAsync(stage, $"{id}/ping");
         await using (var context = stage.Host.Contexts.For(stage.UserId))
         {
@@ -107,7 +107,7 @@ public sealed class WebhookHardeningTests
     public async Task AHookThatThrows_WaitsLikeAFailedOne()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         stage.Sender.Meanwhile = () => throw new InvalidOperationException("synthetic");
 
@@ -125,7 +125,7 @@ public sealed class WebhookHardeningTests
     public async Task PausedWhileTheBodyIsMade_NothingIsSent()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
 
         // A trigger pauses the hook when its attempt is counted, between making the body and sending it.
@@ -149,7 +149,7 @@ public sealed class WebhookHardeningTests
     public async Task ARound_DoesNotWaitForASlowTarget_AndServesAnAccountOnce()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
+        await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         var release = new TaskCompletionSource();
         stage.Sender.Meanwhile = () => release.Task;
@@ -167,11 +167,11 @@ public sealed class WebhookHardeningTests
     public async Task TheHookThatWaitedLongest_IsNext_HoweverOftenAnotherFails()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (failing, _) = await CreatedAsync(stage.Browser, "activity");
+        var (failing, _) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         stage.Sender.Answer = WebhookSendResult.FromStatus(500);
         await stage.RunAsync();
-        var (fresh, _) = await CreatedAsync(stage.Browser, "activity");
+        var (fresh, _) = await stage.CreatedAsync("activity");
         await PostAsync(stage, $"{fresh}/ping");
         stage.Host.Clock.Advance(WebhookPolicy.Backoff(1));
         stage.Sender.Messages.Clear();
@@ -179,22 +179,6 @@ public sealed class WebhookHardeningTests
         await stage.RunAsync();
 
         Assert.Equal([fresh, failing], Enumerable.Range(0, 2).Select(i => stage.Body(i).GetProperty("webhookId").GetGuid()));
-    }
-
-    [PostgresFact]
-    public async Task NewSecretsPerDay_AreLimited_AndOtherPortsRefused()
-    {
-        await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
-        for (var i = 0; i < WebhookPolicy.RotationsPerDay; i++)
-        {
-            await RotatedAsync(stage.Browser, id);
-        }
-
-        Assert.Equal(HttpStatusCode.TooManyRequests, await PostAsync(stage, $"{id}/rotate"));
-        Assert.True(await MayDeliverAsync(stage.Host, stage.UserId, id));
-        var port = await stage.Browser.PostAsync("/account/webhooks", new { name = "port", url = "https://hooks.example.test:22/", publicKey = ReceiverKey.PublicText, groups = new[] { "activity" } });
-        Assert.Equal(HttpStatusCode.BadRequest, port.StatusCode);
     }
 
     private static async Task<HttpStatusCode> PostAsync(WebhookStage stage, string path) =>

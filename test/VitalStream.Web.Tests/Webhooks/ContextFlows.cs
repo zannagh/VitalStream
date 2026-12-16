@@ -18,7 +18,7 @@ internal static class ContextFlows
     /// <summary>A stage whose account has context data on, so location and device records can be stored and hooks made for them.</summary>
     public static async Task<WebhookStage> ContextStageAsync()
     {
-        var stage = await WebhookStage.StartAsync();
+        var stage = await WebhookStage.ServerKeyedAsync();
         await SwitchAsync(stage.Browser, on: true);
         return stage;
     }

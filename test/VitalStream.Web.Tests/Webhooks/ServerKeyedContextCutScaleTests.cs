@@ -11,7 +11,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>A cut feed walks the rows it returns, not the stored context rows it leaves out.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ContextCutScaleTests
+public sealed class ServerKeyedContextCutScaleTests
 {
     private const int Stored = 50_000;
 

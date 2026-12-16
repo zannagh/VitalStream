@@ -38,11 +38,12 @@ internal sealed class ApiAccount
 
     /// <summary>
     /// The phone approves <paramref name="credentialId"/> to read <paramref name="groups"/>: it signs a grant, lists it with
-    /// the earlier ones in its next manifest, and uploads wraps of its own group keys for the credential's receiver key.
+    /// the earlier ones in its next manifest, and uploads wraps of its own group keys for the credential's receiver key. The
+    /// grant runs <paramref name="days"/> days.
     /// </summary>
-    public async Task GrantAsync(IdentityHost host, Guid credentialId, IReadOnlyList<string> groups)
+    public async Task GrantAsync(IdentityHost host, Guid credentialId, IReadOnlyList<string> groups, int days = 30)
     {
-        var grant = CredentialGrantFlows.Grant(Moved, credentialId, host.Clock.GetUtcNow(), groups: groups);
+        var grant = CredentialGrantFlows.Grant(Moved, credentialId, host.Clock.GetUtcNow(), days: days, groups: groups);
         grants.Add(grant);
         counter++;
         head = await CredentialGrantFlows.ListAfterAsync(host, Moved, counter, head, [.. grants]);

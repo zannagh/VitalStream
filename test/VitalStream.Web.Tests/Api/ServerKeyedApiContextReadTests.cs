@@ -13,7 +13,7 @@ namespace VitalStream.Web.Tests.Api;
 
 /// <summary>API reads of location and device data follow the account's context switch.</summary>
 [Trait("Db", "Postgres")]
-public sealed class ApiContextReadTests
+public sealed class ServerKeyedApiContextReadTests
 {
     [PostgresFact]
     public async Task WhileOff_ContextPagesAndSamplesAre423_TheFeedKeepsOnlyTheirDeletions_AndHealthReadsGoOn()
@@ -43,7 +43,7 @@ public sealed class ApiContextReadTests
     [PostgresFact]
     public async Task WhileNotVouchedFor_ContextPagesAre423()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var older = await ManifestAsync(stage);
         await SwitchAsync(stage, on: true);
         var (_, consumer) = await ContextConsumerAsync(stage, "location");
@@ -77,7 +77,7 @@ public sealed class ApiContextReadTests
     [PostgresFact]
     public async Task TypesAndSyncStatus_LeaveContextGroupsOut_WhileNotVouchedFor()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var older = await ManifestAsync(stage);
         await SwitchAsync(stage, on: true);
         var (_, consumer) = await ContextConsumerAsync(stage, "location");

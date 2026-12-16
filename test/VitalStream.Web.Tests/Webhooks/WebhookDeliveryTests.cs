@@ -1,7 +1,6 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,7 +23,7 @@ public sealed class WebhookDeliveryTests
     {
         await using var stage = await WebhookStage.StartAsync();
         await stage.UploadAsync(1, marker: "before the hook");
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         var uuids = await stage.UploadAsync(3, marker: "marker-in-plaintext-");
         await stage.UploadAsync(2, "vitals", ApiReadFlows.HeartType);
 
@@ -43,7 +42,7 @@ public sealed class WebhookDeliveryTests
     public async Task TheSignature_IsMadeWithTheKeyOfTheSecret()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (_, secret) = await CreatedAsync(stage.Browser, "activity");
+        var (_, secret) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         await stage.RunAsync();
 
@@ -58,7 +57,7 @@ public sealed class WebhookDeliveryTests
     public async Task ADeletedRecord_ArrivesAsDeleted_WithoutItsData()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
+        await stage.CreatedAsync("activity");
         var uuids = await stage.UploadAsync(1);
         await stage.RunAsync();
         await using (var context = stage.Host.Contexts.For(stage.UserId))
@@ -79,7 +78,7 @@ public sealed class WebhookDeliveryTests
     public async Task ManyRecords_AreSplit_InOrder_WithoutGapsOrRepeats()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
+        await stage.CreatedAsync("activity");
         var uuids = await stage.UploadAsync(WebhookPolicy.MaxRecords + 5);
         while (await stage.RunAsync() > 0)
         {
@@ -91,14 +90,18 @@ public sealed class WebhookDeliveryTests
     }
 
     [PostgresFact]
-    public async Task AfterAGroupRotation_NewRecordsStillOpen()
+    public async Task AfterAPhoneRotation_NothingGoes_UntilThePhoneGrantsTheHookAgain_ThenNewRecordsOpen()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
-        var (leaked, _) = await CreatedAsync(stage.Browser, "activity");
-        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(stage.Browser, leaked, "leaked")).StatusCode);
+        var (_, secret) = await stage.CreatedAsync("activity");
+        stage.Host.Clock.Advance(TimeSpan.FromSeconds(1));
+        await stage.RotateKeysAsync();
         await stage.UploadAsync(1, marker: "after rotation ");
 
+        await stage.RunAsync();
+        Assert.Empty(stage.Sender.Messages);
+
+        await stage.GrantAsync(CredentialId(secret), ["activity"]);
         await stage.RunAsync();
 
         Assert.Equal(["after rotation 0"], Open(stage.Body(0)));
@@ -109,9 +112,9 @@ public sealed class WebhookDeliveryTests
     public async Task ATamperedPausedOrDeletedHook_SendsNothing()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (tampered, _) = await CreatedAsync(stage.Browser, "activity");
-        var (paused, _) = await CreatedAsync(stage.Browser, "activity");
-        var (deleted, _) = await CreatedAsync(stage.Browser, "activity");
+        var (tampered, _) = await stage.CreatedAsync("activity");
+        var (paused, _) = await stage.CreatedAsync("activity");
+        var (deleted, _) = await stage.CreatedAsync("activity");
         await using (var context = stage.Host.Contexts.For(stage.UserId))
         {
             await context.Webhooks.Where(h => h.Id == tampered).ExecuteUpdateAsync(u => u.SetProperty(h => h.Url, "https://evil.example.test/"));
@@ -129,7 +132,7 @@ public sealed class WebhookDeliveryTests
     public async Task Logs_NeverHoldTheSecretTheAddressOrTheBody()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (_, secret) = await CreatedAsync(stage.Browser, "activity");
+        var (_, secret) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         stage.Sender.Answer = new WebhookSendResult(null, WebhookSendResult.Connection);
         await stage.RunAsync();

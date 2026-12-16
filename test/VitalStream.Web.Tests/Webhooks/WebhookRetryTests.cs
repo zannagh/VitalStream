@@ -17,7 +17,7 @@ public sealed class WebhookRetryTests
     public async Task AFailedDelivery_IsTriedAgainLater_UnderTheSameId_WithAFreshTimestamp()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
+        await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         stage.Sender.Answer = WebhookSendResult.FromStatus(500);
         Assert.Equal(1, await stage.RunAsync());
@@ -45,7 +45,7 @@ public sealed class WebhookRetryTests
     public async Task TooManyFailures_PauseTheHookWithOneNotice_AndResumingLosesNothing()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         var uuids = await stage.UploadAsync(2);
         stage.Sender.Answer = new WebhookSendResult(null, WebhookSendResult.Timeout);
         for (var i = 0; i < WebhookPolicy.MaxConsecutiveFailures + 3; i++)
@@ -73,7 +73,7 @@ public sealed class WebhookRetryTests
     public async Task AHook_HasOneAttemptAtATime()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         var inside = 0;
         stage.Sender.Meanwhile = async () => inside += await stage.DispatchAsync(id) ? 1 : 0;
@@ -88,7 +88,7 @@ public sealed class WebhookRetryTests
     public async Task APing_IsTriedOnce_CarriesNoRecords_AndDoesNotCountAsAFailure()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         stage.Sender.Answer = WebhookSendResult.FromStatus(404);
 
         Assert.Equal(HttpStatusCode.Accepted, (await stage.Browser.PostAsync($"/account/webhooks/{id}/ping", new { })).StatusCode);
@@ -105,7 +105,7 @@ public sealed class WebhookRetryTests
     public async Task ARedelivery_SendsTheSameRecordsUnderANewId()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(2);
         await stage.RunAsync();
         var first = Assert.Single(await stage.LogAsync());
@@ -123,7 +123,7 @@ public sealed class WebhookRetryTests
     public async Task AsksPerMinuteAndAttemptsPerMinute_AreLimited()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         for (var i = 0; i < WebhookPolicy.AccountManualPerMinute; i++)
         {
             Assert.Equal(HttpStatusCode.Accepted, (await stage.Browser.PostAsync($"/account/webhooks/{id}/ping", new { })).StatusCode);
@@ -151,7 +151,7 @@ public sealed class WebhookRetryTests
     public async Task TheLog_IsDroppedAfterAWeek()
     {
         await using var stage = await WebhookStage.StartAsync();
-        await CreatedAsync(stage.Browser, "activity");
+        await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         await stage.RunAsync();
 

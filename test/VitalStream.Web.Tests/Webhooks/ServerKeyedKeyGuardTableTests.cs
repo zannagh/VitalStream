@@ -11,9 +11,9 @@ using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
-/// <summary>As <see cref="GuardTableTests"/>, for what API keys and management keys are given, and for making new ones.</summary>
+/// <summary>As <see cref="ServerKeyedGuardTableTests"/>, for what API keys and management keys are given, and for making new ones.</summary>
 [Trait("Db", "Postgres")]
-public sealed class KeyGuardTableTests
+public sealed class ServerKeyedKeyGuardTableTests
 {
     [PostgresTheory]
     [InlineData(GuardState.Healthy)]
@@ -22,7 +22,7 @@ public sealed class KeyGuardTableTests
     [InlineData(GuardState.BadScopes)]
     public async Task EveryOperation_InThisState(GuardState state)
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (reader, readerKey) = await CredentialFlows.CreatedAsync(stage.Browser, CredentialFlows.Body(read: ["activity"]));
         var (manager, managerKey) = await KeyAsync(stage.Browser, ["activity"]);
         using var consumer = new SyntheticConsumer(stage.Host, readerKey);
@@ -62,7 +62,7 @@ public sealed class KeyGuardTableTests
     [PostgresFact]
     public async Task ALeakedManagementKey_ChangesEveryGroup()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var (manager, _) = await KeyAsync(stage.Browser, ["activity"]);
 
         Assert.Equal(HttpStatusCode.NoContent, (await CredentialFlows.RevokeAsync(stage.Browser, manager, "leaked")).StatusCode);

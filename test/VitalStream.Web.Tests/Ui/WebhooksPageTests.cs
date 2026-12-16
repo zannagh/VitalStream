@@ -96,7 +96,7 @@ public sealed class WebhooksPageTests
     public async Task AResend_FromTheLog_IsQueued()
     {
         await using var stage = await WebhookStage.StartAsync();
-        var (id, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity");
+        var (id, _) = await stage.CreatedAsync("activity");
         await stage.UploadAsync(1);
         await stage.RunAsync();
         var first = Assert.Single(await stage.LogAsync());

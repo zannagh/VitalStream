@@ -17,7 +17,7 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>The edges of the context switch for webhooks: races, a switch nobody vouches for, and a marker a writer resets.</summary>
 [Trait("Db", "Postgres")]
-public sealed class WebhookContextSwitchTests
+public sealed class ServerKeyedWebhookContextSwitchTests
 {
     [PostgresFact]
     public async Task ARecordStoredAfterTheSwitchCameBackOn_IsNeverPassedOver_ByARangeChosenWhileItWasOff()
@@ -48,7 +48,7 @@ public sealed class WebhookContextSwitchTests
     [PostgresFact]
     public async Task FlagOn_WithAManifestNobodyVouchesFor_HoldsAContextHook_WithoutPassingAnythingOver()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var older = await ManifestAsync(stage);
         await SwitchAsync(stage, on: true);
         var current = await ManifestAsync(stage);
@@ -70,7 +70,7 @@ public sealed class WebhookContextSwitchTests
     [PostgresFact]
     public async Task AHookHeldForAnUnconfirmedSwitch_SaysSoToItsOwner_AndAHealthOnlyHookDoesNot()
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         var older = await ManifestAsync(stage);
         await SwitchAsync(stage, on: true);
         var current = await ManifestAsync(stage);

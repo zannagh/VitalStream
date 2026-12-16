@@ -12,14 +12,14 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>A webhook that once had more groups: its receiver still has their keys, whether or not the earlier key's rows are there.</summary>
 [Trait("Db", "Postgres")]
-public sealed class LeakedHistoryTests
+public sealed class ServerKeyedLeakedHistoryTests
 {
     [PostgresTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task AHookThatOnceHadMoreGroups_DeletedAsLeaked_ChangesThemToo(bool hidden)
     {
-        await using var stage = await WebhookStage.StartAsync();
+        await using var stage = await WebhookStage.ServerKeyedAsync();
         using var agent = new SyntheticConsumer(stage.Host, (await KeyAsync(stage.Browser, ["activity", "vitals"])).Key);
         var (hook, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity", "vitals");
         var earlier = (await WebhookFlows.RowsAsync(stage.Host, stage.UserId, hook)).Credential.Id;
