@@ -31,13 +31,22 @@ public actor DeviceSession {
     public func send(
         _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
     ) async throws -> Data {
+        try await enqueue(DeviceRequest(path: path, method: method, body: body), atItsTurn: atItsTurn)
+    }
+
+    /// As `send`, but an endpoint's own refusal (a 409 with a reason) is thrown as `DeviceEndpointRefusal`.
+    public func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data {
+        try await enqueue(DeviceRequest(path: path, method: method, body: body, readsRefusal: true), atItsTurn: {})
+    }
+
+    private func enqueue(_ request: DeviceRequest, atItsTurn: @escaping @Sendable () async throws -> Void) async throws -> Data {
         try Task.checkCancellation()
         let previous = tail
         let task = Task {
             await previous?.value
             try Task.checkCancellation()
             try await atItsTurn()
-            return try await self.perform(DeviceRequest(path: path, method: method, body: body), atItsTurn: atItsTurn)
+            return try await self.perform(request, atItsTurn: atItsTurn)
         }
         tail = Task { _ = await task.result }
         // The request runs in a task of its own so that requests queue; a cancelled caller cancels it, so a request
@@ -61,6 +70,7 @@ public actor DeviceSession {
             let client = client(record, pending)
             let (data, http) = try await client.response(request.path, method: request.method, body: request.body)
             if !Self.refusesCredential(http) {
+                try Self.throwEndpointRefusal(request, data, http)
                 try await client.check(http)
                 try ensureStillPaired(record)
                 try promote(pending)
@@ -79,13 +89,16 @@ public actor DeviceSession {
         record: PairingRecord
     ) async throws -> Data {
         let next = try secret(.pendingSecret) ?? newPending()
+        let client = client(record, current)
         do {
-            let data = try await client(record, current).send(
+            let (data, http) = try await client.response(
                 request.path,
                 method: request.method,
                 body: request.body,
                 headers: [Self.nextSecretHeader: Base64URL.encode(next.hash)]
             )
+            try Self.throwEndpointRefusal(request, data, http)
+            try await client.check(http)
             // An unpairing during the request must not get its secrets written back.
             try ensureStillPaired(record)
             // If this cannot be stored, the same proposal is simply made again.
@@ -95,6 +108,12 @@ public actor DeviceSession {
             throw DeviceSessionError.unpaired
         } catch APIError.status(409) {
             throw DeviceSessionError.conflict
+        }
+    }
+
+    private static func throwEndpointRefusal(_ request: DeviceRequest, _ data: Data, _ http: HTTPURLResponse) throws {
+        if request.readsRefusal, let refusal = DeviceEndpointRefusal.read(data, http) {
+            throw refusal
         }
     }
 

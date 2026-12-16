@@ -119,6 +119,26 @@ struct DeviceSessionTests {
         }
     }
 
+    @Test func anEndpointsOwnRefusal_IsReadOnlyByACallerThatAsks_OnBothSecrets() async throws {
+        let setup = try setup()
+        setup.server.state.withLock { $0.endpointRefusal = Data(#"{"reason":"Rollback"}"#.utf8) }
+        let refusal = DeviceEndpointRefusal(reason: "Rollback")
+        // The current secret, proposing the next one.
+        await #expect(throws: refusal) { try await setup.session.sendReadingRefusal("sync/v1/phone-manifest", method: "POST", body: nil) }
+        await #expect(throws: DeviceSessionError.conflict) { try await call(setup) }
+        try setup.store.save(try #require(setup.server.state.withLock { $0.pending }), in: .pendingAcknowledged)
+        // The acknowledged pending secret.
+        await #expect(throws: refusal) { try await setup.session.sendReadingRefusal("sync/v1/phone-manifest", method: "POST", body: nil) }
+    }
+
+    @Test func aConflictWithoutAReason_IsTheSessionsConflict_EvenForACallerThatReadsRefusals() async throws {
+        let setup = try setup()
+        setup.server.state.withLock { $0.pending = Data(count: 32) }
+        await #expect(throws: DeviceSessionError.conflict) {
+            try await setup.session.sendReadingRefusal("sync/v1/phone-manifest", method: "POST", body: nil)
+        }
+    }
+
     @Test func aRequestInFlightDuringAnUnpairingWritesNothingBack() async throws {
         let secret = DeviceSecret.random()
         let server = RotatingServer(secret: secret.bytes)

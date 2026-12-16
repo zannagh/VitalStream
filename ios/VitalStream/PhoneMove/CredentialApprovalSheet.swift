@@ -25,6 +25,12 @@ struct CredentialApprovalSheet: View {
                 if let maker = CredentialApprovalRow.maker(entry) {
                     Section { Text(maker) }
                 }
+                if proposal?.stopNotApplied == true {
+                    Section {
+                        Text("Your last stop of this key was not applied: the server refused it, so the key still reads your data. Stop it again below.")
+                            .foregroundStyle(.orange)
+                    }
+                }
                 wordsSection
                 if let proposal, let choice {
                     CredentialChoiceSection(proposal: proposal, choice: choice, isWriter: entry.isWriter) { self.choice = $0 }

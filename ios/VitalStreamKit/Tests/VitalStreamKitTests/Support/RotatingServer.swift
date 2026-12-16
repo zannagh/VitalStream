@@ -18,6 +18,8 @@ final class RotatingServer: Sendable {
         var limitRefusals = false
         /// Accepted requests get a 429 afterwards, as the request limit and the upload budget do.
         var limitAccepted = false
+        /// Accepted requests are refused by the endpoint itself: 409 with this body.
+        var endpointRefusal: Data?
         var presented: [Data] = []
         var proposals: [Data] = []
     }
@@ -42,6 +44,9 @@ final class RotatingServer: Sendable {
             if status == 401 {
                 let headers = ["WWW-Authenticate": "Bearer"]
                 return (state.limitRefusals ? 429 : 401, headers, Data())
+            }
+            if status == 204, let refusal = state.endpointRefusal {
+                return (409, [:], refusal)
             }
             return (state.limitAccepted && status == 204 ? 429 : status, [:], Data())
         }

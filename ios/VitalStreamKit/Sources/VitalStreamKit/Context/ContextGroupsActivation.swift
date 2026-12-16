@@ -54,9 +54,7 @@ public struct ContextGroupsActivation: Sendable {
         }
         do {
             try await sendSeals(seals)
-        } catch DeviceSessionError.conflict {
-            return
-        } catch let error as APIError where PhoneWaitingManifests.refusedForSure(error) {
+        } catch DeviceSessionError.conflict, APIError.status(400), APIError.status(403), APIError.status(409) {
             return
         }
     }

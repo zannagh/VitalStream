@@ -54,11 +54,11 @@ final class ContextGroupsActivationTests {
         let moved = try await kit.moved()
         try await kit.resendSeals(moved)
         #expect(kit.server.sealUploads.withLock { $0.isEmpty })
-        kit.server.refuseNextManifest.withLock { $0 = 503 }
-        await #expect(throws: APIError.status(503)) { try await self.kit.turnOnContext(moved) }
+        kit.server.refuseNextManifest.withLock { $0 = .status(503) }
+        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(moved) }
         kit.server.loseSeals()
         let waiting = try #require(kit.server.manifestUploads.withLock { $0.first })
-        await #expect(throws: APIError.status(409)) {
+        await #expect(throws: DeviceSessionError.conflict) {
             _ = try await self.kit.server.send("sync/v1/phone-manifest", method: "POST", body: waiting)
         }
 

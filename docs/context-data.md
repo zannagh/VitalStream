@@ -78,9 +78,11 @@ tick box (with a confirmation, like workout routes) to read each of them.
   the next try, or any flow that sends what waits, sends the same bytes, and a retry before that takes the same keys
   from the key file again. Every flow that sends what waits (turning it on, a grant's approval or stop, a new kit)
   first sends the seals of keys not listed yet again, so a change 0 the server refused for want of them goes through.
-  If the server clearly refuses what waits (400, 403, 409, 422), the phone drops it (confirming one the server's head
-  names, after a lost reply) so nothing stays blocked behind it; the keys stay in the key file, and the next try sends
-  them again. Recording starts once the next sync has verified the new manifest. A new kit, a move to a
+  Only when the manifest intake itself refuses what waits for good (a 409 with one of its reasons that never pass,
+  such as `seals` or `Rollback`) and the server's head, read with a 200, names none of it, does the phone drop it, so
+  nothing stays blocked behind it; any other answer (a 409 or 400 from the device check, a proxy's 403, a 404 head, a
+  freeze) leaves it waiting. The keys stay in the key file, and the next try sends them again. A grant's stop dropped
+  this way shows on the key's screen, so the owner can stop it again. Recording starts once the next sync has verified the new manifest. A new kit, a move to a
   new phone and a recovery copy the listed groups (new keys one epoch up, the old ones sealed as history), and a
   grant's change 0 keeps them, so it stays on.
 - **Turning it off on the phone stops recording only.** The groups stay listed: a reader or webhook grant ends as soon

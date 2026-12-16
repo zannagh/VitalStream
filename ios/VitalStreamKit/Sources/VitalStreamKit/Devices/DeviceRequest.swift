@@ -5,4 +5,6 @@ struct DeviceRequest: Sendable {
     let path: String
     let method: String
     let body: Data?
+    /// Whether an endpoint's own refusal (a 409 with a `reason`) is thrown as `DeviceEndpointRefusal`.
+    var readsRefusal = false
 }

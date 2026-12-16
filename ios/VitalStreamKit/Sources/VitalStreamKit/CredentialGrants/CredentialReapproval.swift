@@ -83,7 +83,7 @@ public struct CredentialReapproval: Sendable {
         let (grant, wraps) = try CredentialGrantBuilder.grant(entry, choice, keys: keys, nowMs: clock.nowMs)
         let dropping = CredentialGrantBuilder.listedIds(record, pin: pin)
         let waiting = PendingCredentialGrant(grant: try grant.signed(by: try keys.identityKey()), wraps: wraps)
-        record.pending = waiting
+        (record.pending, record.stopAskedAt) = (waiting, nil)
         try records.save(entry.id, record)
         let listing = try CredentialGrantBuilder.listing(waiting.grant)
         try await sign(try CredentialGrantBuilder.next(after: pin, adding: listing, dropping: dropping), keys: keys, slots: slots, clock: clock)
@@ -98,8 +98,11 @@ public struct CredentialReapproval: Sendable {
         var record = try records.load(entry.id)
         let dropping = CredentialGrantBuilder.listedIds(record, pin: keys.pin)
         guard !dropping.isEmpty else { throw CredentialReapprovalError.notGranted }
+        // Kept until the stop's change 0 is taken, so a stop the server never applied shows on the key's screen.
+        record.stopAskedAt = clock.now
+        try records.save(entry.id, record)
         try await sign(try CredentialGrantBuilder.next(after: keys.pin, adding: nil, dropping: dropping), keys: keys, slots: slots, clock: clock)
-        (record.pending, record.refused) = (nil, [])
+        (record.pending, record.refused, record.stopAskedAt) = (nil, [], nil)
         try records.save(entry.id, record)
     }
 
