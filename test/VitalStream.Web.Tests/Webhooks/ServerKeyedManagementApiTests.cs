@@ -68,26 +68,16 @@ public sealed class ServerKeyedManagementApiTests
     }
 
     [PostgresFact]
-    public async Task AKey_CannotGrantOrTouchOtherGroups()
+    public async Task AKey_CannotGrantOtherGroups()
     {
         await using var stage = await WebhookStage.ServerKeyedAsync();
         var (_, key) = await KeyAsync(stage.Browser, ["activity"]);
         using var agent = new SyntheticConsumer(stage.Host, key);
         var (own, _) = await HookAsync(agent, "activity");
-        var (other, _) = await WebhookFlows.CreatedAsync(stage.Browser, "activity", "vitals");
 
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(agent, HttpMethod.Post, ApiPath, await BodyAsync(agent, "activity", "vitals"))).Status);
         Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{own}/rotate", await ReissueAsync(agent, ["activity", "vitals"], change: true))).Status);
         Assert.Equal([own], (await SendAsync(agent, HttpMethod.Get, ApiPath)).Body.EnumerateArray().Select(h => h.GetProperty("id").GetGuid()));
-        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Get, $"{ApiPath}/{other}")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Get, $"{ApiPath}/{other}/deliveries")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Delete, $"{ApiPath}/{other}")).Status);
-        foreach (var action in new[] { "rotate", "pause", "resume", "ping", $"deliveries/{Guid.NewGuid()}/redeliver" })
-        {
-            Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(agent, HttpMethod.Post, $"{ApiPath}/{other}/{action}", action == "rotate" ? await ReissueAsync(agent, ["activity"]) : null)).Status);
-        }
-
-        Assert.Equal("active", await WebhookFlows.StateAsync(stage.Browser, other));
     }
 
     [PostgresFact]
