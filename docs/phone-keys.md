@@ -1052,8 +1052,10 @@ is vouched for by the anchor; older ones only through the chain below.
 
 A change 0 may list a group the pin does not (context data: `location` and `device`, which the genesis leaves out). The
 server must then hold that key's seal under RK at the pin's key epoch, or a recovery, a new phone and the next kit could
-never open it: the intake refuses a run whose newest pin lists a group (name, epoch, key) the stored pin did not, unless
-a `key-seal` of exactly that target, group epoch and public key is stored at the key epoch (`409 {"reason":"seals"}`).
+never open it: the intake refuses a run in which any manifest lists a group (name, epoch, key) the stored pin did not,
+unless a `key-seal` of exactly that target, group epoch and public key is stored at the key epoch (`409 {"reason":"seals"}`).
+Every manifest of the run counts, not only the newest: a run that lists a group with one key and later with another would
+otherwise anchor the first key without a seal.
 So the phone sends the seals before the manifest:
 
 `POST /sync/v1/phone-manifest/seals` `{"seals": [{target, groupEpoch, publicKey, sealed}, …]}`, at most 8, one per group.
@@ -1065,11 +1067,22 @@ last listed it with in this key epoch. A seal replaces any earlier unlisted seal
 key. 204 when stored; 404 for an account whose keys the server holds; 503 when the anchor does not vouch for the head.
 
 Sending the seals first means any later send of the change 0, by whichever flow, finds them, also after a lost reply.
-A seal sent and never listed stays opaque on the server: the recovery seal read (`GET /sync/v1/recovery`) serves only
-seals of the identity key and of groups the manifest lists, so a recovery or a new phone never takes an unlisted key on.
+A seal sent and never listed stays opaque on the server: the recovery seal read (`GET /sync/v1/recovery`) serves a
+group's seals only up to the epoch the pin last listed it at, so a recovery or a new phone never takes a key on that no
+manifest listed. History stays: the seals of a group a change 0 dropped are still served, so its stored data stays
+readable after a recovery.
 Once listed, the key is in every seal set the server serves at that key epoch, and every later plan (a grant's change 0,
 a new kit, a recovery, a move to a new phone) copies the listed groups. The server's context switch (`ContextSwitch`)
 follows the anchored manifest, so listing both context groups turns context data on for uploads, webhooks and API reads.
+
+**No new key for a listed group.** The seals endpoint refuses a group the pin lists, so a change 0 cannot give a listed
+group a new key: the intake would refuse it for want of the seal. A listed group gets a new key only with a new kit, which gives every
+group one. The phone never asks for that in a change 0 today; allowing it needs the endpoint to take the seal of a
+listed group's next epoch.
+
+**What the server cannot check.** The server checks a seal's shape, its target, group epoch and public key, but it cannot
+open it: it never holds RK. A phone that sends bytes that are no real seal of that key under RK gets its change 0 taken;
+only a recovery or a new phone finds out, when the seal does not open.
 
 **No dropping.** A change 0 may also leave a group out, but a reader or webhook grant is in force only while the
 manifest lists every group it names, so dropping a context group would end every such grant at once. The phone never

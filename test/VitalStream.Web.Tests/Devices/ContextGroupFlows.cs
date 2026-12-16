@@ -38,26 +38,35 @@ internal static class ContextGroupFlows
     public static (byte[] Signed, PhoneManifest Manifest) Change0(
         IdentityHost host, MovedWithClients moved, long counter, byte[] previous, IReadOnlyDictionary<string, byte[]> keys, params byte[][] grants)
     {
+        var groups = moved.Change2.Manifest.Groups.Concat(keys.Select(k => new ManifestGroupKey(k.Key, 1, PublicOf(k.Value))));
+        return Listing(host, moved, counter, previous, groups, grants);
+    }
+
+    /// <summary>
+    /// The change 0 at <paramref name="counter"/> after <paramref name="previous"/> that lists exactly <paramref name="groups"/>
+    /// and <paramref name="grants"/>, signed with the moved account's identity key.
+    /// </summary>
+    public static (byte[] Signed, PhoneManifest Manifest) Listing(
+        IdentityHost host, MovedWithClients moved, long counter, byte[] previous, IEnumerable<ManifestGroupKey> groups, params byte[][] grants)
+    {
         var manifest = moved.Change2.Manifest;
         var now = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
         var listed = grants
             .Select(g => new ManifestGrant(CredentialGrantVerifier.Verify(g, moved.UserId, manifest.IdentityPublicKey, now).GrantId, SHA256.HashData(g)))
             .OrderBy(g => g.GrantId.ToString("N"), StringComparer.Ordinal)
             .ToList();
-        var groups = manifest.Groups.Concat(keys.Select(k => new ManifestGroupKey(k.Key, 1, PublicOf(k.Value))))
-            .OrderBy(g => g.Group, StringComparer.Ordinal)
-            .ToList();
         var next = manifest with
         {
             Counter = counter, SignedAtMs = now, PreviousHash = SHA256.HashData(previous), Change = KeyChange.None,
-            PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = listed, Groups = groups,
+            PreviousIdentityPublicKey = [], PreviousIdentitySignature = [], Grants = listed,
+            Groups = [.. groups.OrderBy(g => g.Group, StringComparer.Ordinal)],
         };
         using var identity = SigningKeys.FromSeed(moved.Change2.IdentitySeed);
         return (PhoneManifestSigner.Sign(next, identity), next);
     }
 
-    public static Task<HttpResponseMessage> PostManifestAsync(MovedWithClients moved, byte[] signed) =>
-        moved.Phone.SendAsync(HttpMethod.Post, ManifestPath, body: new { manifests = new[] { signed } });
+    public static Task<HttpResponseMessage> PostManifestAsync(MovedWithClients moved, params byte[][] signed) =>
+        moved.Phone.SendAsync(HttpMethod.Post, ManifestPath, body: new { manifests = signed });
 
     /// <summary>
     /// Turns context data on after <paramref name="previous"/> (the change 2 unless named): seals, then the change 0. The

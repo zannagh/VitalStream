@@ -4,6 +4,7 @@
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
+using VitalStream.Authentication.Notices;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
@@ -34,12 +35,25 @@ public sealed class ContextData(BoundContextFactory contexts, ManifestAnchors an
         return new ContextDataState(state == ContextSwitchState.On, stored);
     }
 
-    /// <summary>Deletes the stored location points and device events. Returns how many there were.</summary>
+    /// <summary>
+    /// Deletes the stored location points and device events, with a notice to the owner when there were any (a stolen
+    /// passkey could otherwise erase them unseen). Returns how many there were.
+    /// </summary>
     public Task<int> DeleteStoredAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var pastUndo = time.GetUtcNow() - DeviceDeletes.UndoWindow;
-        return RunAsync(userId, context => ContextSamples(context)
-            .ExecuteUpdateAsync(u => u.SetProperty(s => s.DeletedAt, pastUndo), cancellationToken));
+        var now = time.GetUtcNow();
+        var pastUndo = now - DeviceDeletes.UndoWindow;
+        return RunAsync(userId, async context =>
+        {
+            var deleted = await ContextSamples(context).ExecuteUpdateAsync(u => u.SetProperty(s => s.DeletedAt, pastUndo), cancellationToken);
+            if (deleted > 0)
+            {
+                context.Notices.Add(NoticeRows.New(userId, NoticeKind.ContextDataDeleted, now));
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            return deleted;
+        });
     }
 
     private static IQueryable<Sample> ContextSamples(VitalStreamDbContext context) =>

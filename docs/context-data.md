@@ -121,7 +121,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
 - The web has no switch any more: on an account whose phone holds the keys, the phone's manifest is the switch. Turning
   it off keeps stored data. The owner deletes it on `/security/context` (`POST /account/context/delete`, a passkey
   sign-in at most 10 minutes old): every location and device sample is marked deleted with no undo window, so the
-  hourly purge drops their ciphertext (the change feed only carries a tombstone).
+  hourly purge drops their ciphertext (the change feed only carries a tombstone). It leaves
+  the owner a notice (`ContextDataDeleted`, shown on the web and on the phone).
 - Phones skip a group without a key. Deploy the server before a phone build that sends these types.
 - `/context` lists points and events for one day in time order, read and opened in a browser the phone approved by
   the [browser reader](web-reading.md); the server renders only the frame and sees no position. Days and times are in

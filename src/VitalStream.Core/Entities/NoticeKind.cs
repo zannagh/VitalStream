@@ -211,4 +211,7 @@ public enum NoticeKind
 
     /// <summary>The phone sealed a group's last record from before the move again under its keys: nothing of it is left under the old ones.</summary>
     HistoryResealed,
+
+    /// <summary>The stored location points and device events were deleted on the web.</summary>
+    ContextDataDeleted,
 }
