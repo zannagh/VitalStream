@@ -13,34 +13,30 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
-/// Revokes a credential: it is refused from then on, and its access key (both copies) and every group wrap are deleted,
-/// so its secret opens nothing in a later backup either. This takes the account lock, which a group rotation holds while
-/// it wraps the new key for the remaining credentials, so a rotation never wraps for a credential revoked meanwhile.
-/// Revoking as leaked then rotates every group it could read (<see cref="KeyManifestUpdates.RotateGroupAsync"/>): data
-/// uploaded afterwards is sealed to keys it never had, and the remaining credentials of those groups get the new keys.
-/// Which groups it could read is taken from the group wraps it held (read before they are deleted), together with its
-/// read scopes when the row's integrity tag holds; when the tag does not hold, every group is rotated. A scope removed
-/// in the database therefore cannot make a leaked revoke skip a group. What it could already read stays readable to a
-/// holder of its secret and an older backup (accepted residual). The leaked mark is set only once every rotation is
-/// done, and is never a reason to skip: every leaked revoke rotates the groups again, so a mark set by a database
-/// writer cannot turn the owner's leaked revoke into a no-op (the database also allows the mark only on a revoked row).
-/// Its entry in <see cref="WriteGrants"/> is removed first, before the row is looked up, so it can never write again,
-/// even if its row is hidden during the revoke or put back in the database later.
+/// Revokes a credential: it is refused from then on, and its access key (both copies), any group wrap left from before
+/// the move to phone keys and its grants from the phone are deleted, so its secret opens nothing in a later backup
+/// either. This takes the account lock. The server holds no group key, so a revoke never gives a group new keys: a leak
+/// that would need them answers <see cref="RevokeOutcome.PhoneKeys"/>, as changing the keys is the phone's
+/// (docs/phone-keys.md). Its entry in <see cref="WriteGrants"/> is removed first, before the row is looked up, so it
+/// can never write again, even if its row is hidden during the revoke or put back in the database later.
 /// </summary>
 public sealed class CredentialRevocation(
     BoundContextFactory contexts,
-    KeyManifestUpdates manifests,
     CredentialIntegrity integrity,
     ManifestAnchors anchors,
     WriteGrants grants,
     TimeProvider time)
 {
-    public Task<RevokeOutcome> RevokeAsync(Guid userId, Guid sessionId, Guid credentialId, bool asLeaked, CancellationToken cancellationToken) =>
-        RevokeAllAsync(userId, sessionId, [credentialId], asLeaked, everyGroup: false, cancellationToken);
+    public Task<RevokeOutcome> RevokeAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken) =>
+        RevokeAllAsync(userId, [credentialId], asLeaked: false, cancellationToken);
 
-    /// <summary>Revokes all of them; as leaked, each group any of them could read is rotated once, or every group there is (always for a webhook's or a management key).</summary>
-    public async Task<RevokeOutcome> RevokeAllAsync(
-        Guid userId, Guid sessionId, IReadOnlyList<Guid> credentialIds, bool asLeaked, bool everyGroup, CancellationToken cancellationToken)
+    /// <summary>
+    /// Revokes all of them (a webhook's keys). As leaked, each is ended all the same, and so is every key a management key
+    /// among them made, and the management keys and rows that fail their tag are anchored as leaked. Every group any of
+    /// them could read, or any group there is (an earlier key of a webhook, whose rows may be hidden, may have had any),
+    /// would need new keys then: <see cref="RevokeOutcome.PhoneKeys"/>, unless the account has none.
+    /// </summary>
+    public async Task<RevokeOutcome> RevokeAllAsync(Guid userId, IReadOnlyList<Guid> credentialIds, bool asLeaked, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(credentialIds);
         var ended = new List<ApiCredential>();
@@ -63,7 +59,6 @@ public sealed class CredentialRevocation(
             return RevokeOutcome.NotFound;
         }
 
-        // Never skipped on the stored leaked mark: a repeat rotates again, which costs a new group epoch and is safe.
         if (!asLeaked)
         {
             foreach (var manager in ended.Where(c => CredentialScopes.IsManagement(c.Scopes)))
@@ -86,19 +81,10 @@ public sealed class CredentialRevocation(
         }
 
         await using var context = contexts.For(userId);
-
-        // A webhook's key, or a management key: an earlier key, or a webhook it made, whose rows may be hidden, may have had any group.
-        if (everyGroup || ended.Exists(c => CredentialScopes.IsHook(c.Scopes) || CredentialScopes.IsManagement(c.Scopes)))
+        readable.UnionWith(await context.GroupKeys.Select(g => g.Group).Distinct().ToListAsync(cancellationToken));
+        if (readable.Count > 0)
         {
-            readable.UnionWith(await context.GroupKeys.Select(g => g.Group).Distinct().ToListAsync(cancellationToken));
-        }
-
-        foreach (var group in readable)
-        {
-            if (!await manifests.RotateGroupAsync(userId, sessionId, group, cancellationToken))
-            {
-                return RevokeOutcome.RotationFailed;
-            }
+            return RevokeOutcome.PhoneKeys;
         }
 
         await context.ApiCredentials.Where(c => credentialIds.Contains(c.Id))
@@ -186,9 +172,9 @@ public sealed class CredentialRevocation(
         await hooks.ExecuteUpdateAsync(u => u.SetProperty(h => h.State, WebhookState.Stopped), cancellationToken);
     }
 
-    // The webhooks a leaked management key made, or gave their secret or public key: revoked before the groups rotate, so none of them
-    // gets a new key. The key itself is revoked already, and making a hook checks that under the account lock, so none
-    // can be added in between. Returns the groups they had.
+    // The webhooks a leaked management key made, or gave their secret or public key: revoked with it. The key itself is
+    // revoked already, and making a hook checks that under the account lock, so none can be added in between. Returns the
+    // groups they had.
     private async Task<IReadOnlyList<TypeGroup>> RevokeIssuedAsync(Guid userId, Guid managementKeyId, CancellationToken cancellationToken)
     {
         List<Guid> issued;
@@ -211,9 +197,9 @@ public sealed class CredentialRevocation(
     }
 
     // The credential as it is after revocation and the groups it could read; null when the account has no such
-    // credential. Repeat-safe. Wraps are deleted even for a row already marked revoked, so a row a database writer
-    // marked revoked while leaving its wraps in place is cleaned up, and its groups are still counted. A row whose tag
-    // did not hold before keeps a failing tag, so a later leaked revoke still rotates every group.
+    // credential. Repeat-safe. Wraps and grants are deleted even for a row already marked revoked, so a row a database
+    // writer marked revoked while leaving them in place is cleaned up, and its groups are still counted. A row whose tag
+    // did not hold before keeps a failing tag, so a later leaked revoke still counts every group.
     private async Task<(ApiCredential? Credential, IReadOnlyList<TypeGroup> Groups)> RevokeRowAsync(Guid userId, Guid credentialId, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
@@ -261,19 +247,9 @@ public sealed class CredentialRevocation(
         : CredentialScopes.IsManagement(scopes) ? NoticeKind.ManagementKeyEnded
         : NoticeKind.CredentialRevoked;
 
-    // The groups of its wraps, plus its read scopes if the row is authentic; every group that has a key otherwise.
-    private async Task<IReadOnlyList<TypeGroup>> ReadableGroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken)
-    {
-        if (!integrity.Verify(credential))
-        {
-            return await context.GroupKeys.Select(g => g.Group).Distinct().OrderBy(g => g).ToListAsync(cancellationToken);
-        }
-
-        var wrapped = await context.KeyWraps
-            .Where(w => w.CredentialId == credential.Id && w.Group != null)
-            .Select(w => w.Group!.Value)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        return [.. wrapped.Union(CredentialScopes.AllGroups(credential.Scopes)).Order()];
-    }
+    // Its groups if the row is authentic; every group that has a key otherwise.
+    private async Task<IReadOnlyList<TypeGroup>> ReadableGroupsAsync(VitalStreamDbContext context, ApiCredential credential, CancellationToken cancellationToken) =>
+        integrity.Verify(credential)
+            ? [.. CredentialScopes.AllGroups(credential.Scopes).Order()]
+            : await context.GroupKeys.Select(g => g.Group).Distinct().OrderBy(g => g).ToListAsync(cancellationToken);
 }

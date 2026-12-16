@@ -33,7 +33,7 @@ public sealed record SealedReader
         return Credential(credential.Id, credential.UserId, credential.KeyEpoch);
     }
 
-    /// <summary>A credential's own wraps in <c>key_wraps</c>.</summary>
+    /// <summary>A credential with no grant in force: it is served no wraps.</summary>
     public static SealedReader Credential(Guid credentialId, Guid userId, int keyEpoch) =>
         new(credentialId, userId, keyEpoch, SealedReaderKind.Credential, null);
 

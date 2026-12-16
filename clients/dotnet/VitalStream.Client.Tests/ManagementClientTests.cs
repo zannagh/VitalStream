@@ -2,9 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using System.Security.Cryptography;
 using System.Text.Json;
-using VitalStream.Client.Crypto;
 using VitalStream.Client.Management;
 using VitalStream.Client.Records;
 
@@ -18,64 +16,46 @@ public sealed class ManagementClientTests
 
     private readonly ReceiverKey agent = ReceiverKey.Generate();
     private readonly ReceiverKey receiver = ReceiverKey.Generate();
-    private readonly Dictionary<string, byte[]> groupKeys = new() { ["activity"] = RandomNumberGenerator.GetBytes(32), ["vitals"] = RandomNumberGenerator.GetBytes(32) };
-    private readonly ManagementKeys keys;
-
-    public ManagementClientTests()
-    {
-        var bare = new ManagementKeys(Guid.NewGuid(), Guid.NewGuid(), 1, []);
-        keys = bare with
-        {
-            Groups = [.. groupKeys.Select(g =>
-            {
-                var wrap = new AgentWrap(Guid.NewGuid(), g.Key, 1, [], []);
-                var (enc, ciphertext) = Hpke.Seal(Convert.FromBase64String(agent.PublicKey), AgentSealing.Info(bare, wrap.WrapId, bare.CredentialId, wrap), g.Value);
-                return wrap with { Enc = enc, Ciphertext = ciphertext };
-            })],
-        };
-    }
+    private readonly ManagementKeys keys = new(Guid.NewGuid(), Guid.NewGuid(), 1, [], AwaitsPhone: true);
 
     [Fact]
-    public async Task Create_LocksOnlyTheChosenGroups_ToTheReceiver()
+    public async Task Create_MakesTheWebhookWithoutWraps_AndItWaitsForThePhone()
     {
         var id = Guid.NewGuid();
         var server = Server(id);
-
-        var created = await Client(server).CreateAsync(new WebhookSpec("Synthetic hook", "https://hooks.example.test/in", receiver.PublicKey, ["activity"]));
-
-        var body = JsonSerializer.Deserialize<JsonElement>(server.Requests[1].Body!);
-        var credential = body.GetProperty("credentialId").GetGuid();
-        var wrap = JsonSerializer.Deserialize<AgentWrap>(Assert.Single(body.GetProperty("wraps").EnumerateArray()).GetRawText(), Vectors.Web)!;
-        var opened = Hpke.Open(Convert.FromBase64String(receiver.ExportPrivateKey()), wrap.Enc, AgentSealing.Info(keys, wrap.WrapId, credential, wrap), wrap.Ciphertext);
-        Assert.Equal(groupKeys["activity"], opened);
-        Assert.Equal(JsonValueKind.Null, body.GetProperty("expiresInDays").ValueKind);
-        Assert.Equal(id, created.Id);
-        Assert.Equal(Secret, created.Secret.Reveal());
-        Assert.DoesNotContain("Ycanaryq8", created.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task WhenThePhoneHoldsTheKeys_TheWebhookIsMadeWithoutWraps_AndWaitsForIt()
-    {
-        var server = Server(Guid.NewGuid(), keys with { Groups = [], AwaitsPhone = true });
 
         var created = await Client(server).CreateAsync(new WebhookSpec("Synthetic hook", "https://hooks.example.test/in", receiver.PublicKey, ["sleep"]));
 
         var body = JsonSerializer.Deserialize<JsonElement>(server.Requests[1].Body!);
         Assert.Empty(body.GetProperty("wraps").EnumerateArray());
         Assert.NotEqual(Guid.Empty, body.GetProperty("credentialId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("expiresInDays").ValueKind);
         Assert.True(created.AwaitsPhone);
+        Assert.Equal(id, created.Id);
+        Assert.Equal(Secret, created.Secret.Reveal());
+        Assert.DoesNotContain("Ycanaryq8", created.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task AGroupTheKeyDoesNotHold_IsRefused_BeforeAnythingIsSent()
+    public async Task AServerThatDoesNotSayThePhoneHoldsTheKeys_GetsNothingSent()
+    {
+        var server = Server(Guid.NewGuid(), keys with { AwaitsPhone = false });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Client(server).CreateAsync(new WebhookSpec("x", "https://hooks.example.test/in", receiver.PublicKey, ["sleep"])));
+
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task AMalformedReceiverKey_IsRefused_BeforeAnythingIsSent()
     {
         var server = Server(Guid.NewGuid());
 
         await Assert.ThrowsAsync<ArgumentException>(
-            () => Client(server).CreateAsync(new WebhookSpec("x", "https://hooks.example.test/in", receiver.PublicKey, ["sleep"])));
+            () => Client(server).CreateAsync(new WebhookSpec("x", "https://hooks.example.test/in", "AAAA", ["sleep"])));
 
-        Assert.Single(server.Requests);
+        Assert.Empty(server.Requests);
     }
 
     [Theory]

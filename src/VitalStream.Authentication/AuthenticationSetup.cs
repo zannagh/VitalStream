@@ -89,10 +89,8 @@ public static class AuthenticationSetup
 
         services.AddSingleton<CredentialIntegrity>();
         services.AddSingleton<CredentialGuard>();
-        services.AddScoped<CredentialIssuer>();
         services.AddScoped<PhoneCredentialIssuer>();
         services.AddScoped<CredentialRevocation>();
-        services.AddScoped<CredentialRewraps>();
         services.AddSingleton<UnreadableKeyLog>();
         services.AddScoped<CredentialAuthenticator>();
         services.AddScoped<CredentialUsage>();

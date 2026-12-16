@@ -16,7 +16,7 @@ namespace VitalStream.Web.Webhooks;
 /// <summary>
 /// Webhooks, managed from a web session. Making one needs the owner's step-up (<see cref="OwnerStepUpFilter"/>), since it
 /// starts data leaving the server. Pausing and deleting need only a sign-in, so a hook can be stopped at once; deleting
-/// one as leaked also rotates its groups and needs the step-up.
+/// one as leaked needs the step-up, ends its keys and answers 409, since its groups would need new keys from the phone.
 /// </summary>
 public static class WebhookEndpoints
 {
@@ -62,7 +62,7 @@ public static class WebhookEndpoints
             return Results.Unauthorized();
         }
 
-        return await webhooks.SetPausedAsync(userId, id, paused: true, cancellationToken) switch
+        return await webhooks.PauseAsync(userId, id, cancellationToken) switch
         {
             PauseOutcome.Done => Results.NoContent(),
             PauseOutcome.NotFound => Results.NotFound(),
@@ -73,7 +73,7 @@ public static class WebhookEndpoints
     internal static async Task<IResult> DeleteAsync(
         Guid id, RevokeRequest? body, RequestUser user, TimeProvider time, WebhookDeletion webhooks, CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        if (user.UserId is not { } userId || user.SessionId is null)
         {
             return Results.Unauthorized();
         }
@@ -89,7 +89,7 @@ public static class WebhookEndpoints
             return refusal;
         }
 
-        return await webhooks.DeleteAsync(userId, sessionId, id, leaked, cancellationToken) switch
+        return await webhooks.DeleteAsync(userId, id, leaked, cancellationToken) switch
         {
             RevokeOutcome.Revoked => Results.NoContent(),
             RevokeOutcome.NotFound => Results.NotFound(),

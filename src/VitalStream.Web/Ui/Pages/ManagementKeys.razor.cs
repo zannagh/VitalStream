@@ -78,7 +78,7 @@ public partial class ManagementKeys
 
         var outcome = await Actions.StepUpAsync(
             Http,
-            () => ManagementKeyEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
+            () => ManagementKeyEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
         {
             (created, chosen) = (view, []);
@@ -94,7 +94,7 @@ public partial class ManagementKeys
         var reason = Http.Request.Form["Reason"].ToString();
         var leaked = reason == RevokeRequest.Leaked;
         var id = Guid.TryParse(Http.Request.Form["Key"], out var parsed) ? parsed : Guid.Empty;
-        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Revocation, PhoneKeyed, Time, Http.RequestAborted);
+        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Revocation, Time, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {

@@ -14,31 +14,23 @@ namespace VitalStream.Authentication.Webhooks;
 public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookGate gate, ManifestAnchors anchors)
 {
     /// <summary>
-    /// The owner pauses the hook (cancelling what was asked for) or lets it deliver again, from where it stopped. A pause only takes away, so it is never
-    /// refused; running again is, unless the rows are to be believed. The pause
-    /// is anchored outside Postgres, so nobody who can only write the database undoes it.
+    /// The owner pauses the hook, cancelling what was asked for. A pause only takes away, so it is never refused. It is
+    /// anchored outside Postgres, so nobody who can only write the database undoes it, and no management key resumes it.
     /// </summary>
-    public async Task<PauseOutcome> SetPausedAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
+    public async Task<PauseOutcome> PauseAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken)
     {
-        if (await RefusalAsync(userId, webhookId, paused, cancellationToken) is { } refusal)
+        if (await RefusalAsync(userId, webhookId, paused: true, cancellationToken) is { } refusal)
         {
             return refusal;
         }
 
-        if (paused)
-        {
-            anchors.PauseWebhook(userId, webhookId);
-        }
-        else
-        {
-            anchors.ResumeWebhook(userId, webhookId);
-        }
-
-        return await ChangeStateAsync(userId, webhookId, paused, cancellationToken);
+        anchors.PauseWebhook(userId, webhookId);
+        return await ChangeStateAsync(userId, webhookId, paused: true, cancellationToken);
     }
 
     /// <summary>
-    /// As <see cref="SetPausedAsync"/>, but through a management key, which does not undo the owner's pause.
+    /// Pauses or resumes the hook through a management key. Resuming is refused while the owner's pause stands, and unless
+    /// the rows are to be believed.
     /// </summary>
     public async Task<PauseOutcome> SetPausedByKeyAsync(Guid userId, Guid webhookId, bool paused, CancellationToken cancellationToken)
     {

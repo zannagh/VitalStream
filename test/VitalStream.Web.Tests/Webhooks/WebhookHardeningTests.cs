@@ -43,7 +43,7 @@ public sealed class WebhookHardeningTests
         var kept = await stage.UploadAsync(1);
         var gone = await stage.UploadAsync(1);
         await stage.RunAsync();
-        await PostAsync(stage, $"{id}/pause");
+        Assert.True(await new WebhookLifecycleProbe(stage.Host).PauseAsync(stage.UserId, id));
         await using (var context = stage.Host.Contexts.For(stage.UserId))
         {
             // Deleted while paused, and the marker purged.
@@ -51,7 +51,7 @@ public sealed class WebhookHardeningTests
         }
 
         stage.Host.Clock.Advance(TimeSpan.FromDays(31));
-        await new WebhookLifecycleProbe(stage.Host).ResumeAsync(stage.UserId, id);
+        Assert.True(await new WebhookLifecycleProbe(stage.Host).ResumeAsync(stage.UserId, id));
         while (await stage.RunAsync() > 0)
         {
         }

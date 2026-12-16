@@ -154,7 +154,7 @@ public sealed class WebhookIssuer(
             webhook.StartSeq = await SampleQueries.NewestChangeAsync(context, cancellationToken);
             webhook.RowMac = webhooks.Tag(webhook);
             (webhook.Cursor, webhook.State) = (webhook.StartSeq, WebhookState.Paused);
-            context.ApiCredentials.Add(CredentialIssuer.Copy(credential));
+            context.ApiCredentials.Add(PhoneCredentialIssuer.Copy(credential));
             context.Webhooks.Add(webhook);
             context.Notices.Add(NoticeRows.New(credential.UserId, NoticeKind.WebhookCreated, time.GetUtcNow(), credentialId: credential.Id));
             await context.SaveChangesAsync(cancellationToken);

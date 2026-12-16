@@ -62,7 +62,8 @@ const created = await manager.create({ name: "Home server", url: "https://hooks.
 // created.secret.reveal() is the signing secret, shown once: move it into the receiver's secret store.
 ```
 
-The group keys are opened with the agent's key and locked to the receiver here; VitalStream sees neither.
+The account's phone holds the group keys: the webhook is made without any and sends nothing until the owner approves it
+on the phone, after comparing the receiver key's eight words.
 
 ## Webhooks
 

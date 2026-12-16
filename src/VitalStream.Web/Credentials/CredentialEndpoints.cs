@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
@@ -12,9 +11,9 @@ namespace VitalStream.Web.Credentials;
 
 /// <summary>
 /// API credentials, managed from a web session only (the API cannot reach these). Listing needs a sign-in. Creating
-/// needs the passphrase typed within the step-up window, since the server wraps group keys for the new credential from
-/// the session's unlocked keys. Revoking needs a sign-in, so a credential can be stopped at once; revoking it as leaked
-/// also rotates its groups and so needs the step-up too. Every lookup goes through a context bound to the session's
+/// needs the owner's step-up; the credential waits for the phone's approval (<see cref="PhoneCredentialIssuer"/>), and
+/// an account whose phone does not hold the keys gets none. Revoking needs a sign-in, so a credential can be stopped at
+/// once; revoking it as leaked needs the step-up too. Every lookup goes through a context bound to the session's
 /// account: another account's credential is simply not found.
 /// </summary>
 public static class CredentialEndpoints
@@ -62,9 +61,7 @@ public static class CredentialEndpoints
         HttpContext http,
         CredentialRequest? body,
         RequestUser user,
-        CredentialIssuer issuer,
-        PhoneCredentialIssuer phoneIssuer,
-        PhoneKeyedAccount phoneKeyed,
+        PhoneCredentialIssuer issuer,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -75,19 +72,17 @@ public static class CredentialEndpoints
             return Results.BadRequest();
         }
 
-        var forPhone = await phoneKeyed.IsAsync(cancellationToken);
-        var (valid, publicKey) = Key(body, scopes, forPhone);
+        var (valid, publicKey) = Key(body, scopes);
         if (!valid)
         {
             return Results.BadRequest();
         }
 
-        var (outcome, issued) = forPhone
-            ? await phoneIssuer.CreateAsync(user.UserId!.Value, name, scopes, publicKey ?? [], days, cancellationToken)
-            : await issuer.CreateAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, days, cancellationToken);
+        // The issuer checks under the account lock that the phone holds the keys; NotForPhone otherwise.
+        var (outcome, issued) = await issuer.CreateAsync(user.UserId!.Value, name, scopes, publicKey ?? [], days, cancellationToken);
         return outcome switch
         {
-            CreateOutcome.Created => Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt, forPhone)),
+            CreateOutcome.Created => Results.Ok(new CreatedCredentialView(issued!.Id, issued.Token, issued.ExpiresAt, AwaitsPhone: true)),
             CreateOutcome.NotForPhone => PhoneKeysRefusal.Result(),
             _ => Results.Conflict(),
         };
@@ -98,11 +93,10 @@ public static class CredentialEndpoints
         RevokeRequest? body,
         RequestUser user,
         CredentialRevocation revocation,
-        PhoneKeyedAccount phoneKeyed,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId || user.SessionId is not { } sessionId)
+        if (user.UserId is not { } userId || user.SessionId is null)
         {
             return Results.Unauthorized();
         }
@@ -118,14 +112,11 @@ public static class CredentialEndpoints
             return refusal;
         }
 
-        // On a phone-keyed account a leaked management key ends with every webhook it made; a leak that needs the groups
-        // rotated is the phone's (409 phone_keys).
-        if (leaked && await phoneKeyed.IsAsync(cancellationToken))
-        {
-            return Answer(await revocation.RevokeLeakedManagerAsync(userId, id, cancellationToken));
-        }
-
-        return Answer(await revocation.RevokeAsync(userId, sessionId, id, leaked, cancellationToken));
+        // A leaked management key ends with every webhook it made; a leak that needs new group keys is the phone's
+        // (409 phone_keys).
+        return Answer(leaked
+            ? await revocation.RevokeLeakedManagerAsync(userId, id, cancellationToken)
+            : await revocation.RevokeAsync(userId, id, cancellationToken));
     }
 
     private static IResult Answer(RevokeOutcome outcome) => outcome switch
@@ -136,9 +127,9 @@ public static class CredentialEndpoints
         _ => Results.Conflict(),
     };
 
-    // Reading needs a public key to seal to. A key that only writes has nothing to seal, but on a phone-keyed account it
-    // brings the signing key it signs each write with.
-    private static (bool Valid, byte[]? Key) Key(CredentialRequest body, string[] scopes, bool forPhone)
+    // Reading needs a public key to seal to. A key that only writes has nothing to seal, but it brings the signing key it
+    // signs each write with.
+    private static (bool Valid, byte[]? Key) Key(CredentialRequest body, string[] scopes)
     {
         if (CredentialScopes.ReadGroups(scopes).Count > 0)
         {
@@ -151,7 +142,7 @@ public static class CredentialEndpoints
             return (false, null);
         }
 
-        return forPhone && !string.IsNullOrEmpty(body.SigningKey)
+        return !string.IsNullOrEmpty(body.SigningKey)
             ? (ClientSigningKey.TryParse(body.SigningKey, out var signingKey), signingKey)
             : (string.IsNullOrEmpty(body.SigningKey), null);
     }

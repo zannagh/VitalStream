@@ -8,8 +8,8 @@ using VitalStream.Authentication.Context;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Api;
+using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.PhoneKeyFlows;
@@ -110,7 +110,7 @@ public sealed class ContextDataTests
     public async Task AKeyForLocationOrDeviceNeedsTheConfirmationOnTheJsonRouteToo()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
+        var (_, browser) = await CredentialFlows.AccountAsync(host);
 
         foreach (var group in new[] { "location", "device" })
         {

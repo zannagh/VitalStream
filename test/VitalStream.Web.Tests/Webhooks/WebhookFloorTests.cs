@@ -71,10 +71,10 @@ public sealed class WebhookFloorTests
         await stage.RunAsync();
         Assert.Empty(stage.Sender.Messages);
 
-        // Still the owner's to resume, with nothing lost.
-        await new WebhookLifecycleProbe(stage.Host).ResumeAsync(stage.UserId, id);
+        // The owner's pause stands: a management key resumes nothing either.
+        Assert.False(await new WebhookLifecycleProbe(stage.Host).ResumeAsync(stage.UserId, id));
         await stage.RunAsync();
-        Assert.Single(stage.Sender.Messages);
+        Assert.Empty(stage.Sender.Messages);
     }
 
     private static async Task ChangeAsync(WebhookStage stage, Func<VitalStreamDbContext, Task<int>> change)

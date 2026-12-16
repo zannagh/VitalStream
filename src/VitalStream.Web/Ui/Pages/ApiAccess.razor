@@ -6,8 +6,7 @@
 @using VitalStream.Web.Hosting
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
-@inject CredentialIssuer Issuer
-@inject PhoneCredentialIssuer PhoneIssuer
+@inject PhoneCredentialIssuer Issuer
 @inject CredentialRevocation Revocation
 @inject CredentialIntegrity Integrity
 @inject CredentialGuard Guard
@@ -263,7 +262,7 @@
 
         replacing = null;
         var revoked = await Actions.PostAsync(Http, () => CredentialEndpoints.RevokeAsync(
-            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Revocation, PhoneKeyed, Clock, Http.RequestAborted));
+            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Revocation, Clock, Http.RequestAborted));
         error = revoked.Succeeded ? null : "The new credential was made, but the old one could not be revoked. Revoke it from the list.";
         await LoadAsync();
     }
@@ -289,7 +288,7 @@
         phoneKeyedAccount = await PhoneKeyed.IsAsync();
         var outcome = await Actions.StepUpAsync(
             Http,
-            () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
+            () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
         {
             (created, chosen, Name, PublicKey) = (view, [], null, null);
@@ -311,7 +310,7 @@
     {
         var leaked = Reason == RevokeRequest.Leaked;
         Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(
-            RevokeTarget, new RevokeRequest(Reason), Viewer, Revocation, PhoneKeyed, Clock, Http.RequestAborted);
+            RevokeTarget, new RevokeRequest(Reason), Viewer, Revocation, Clock, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {

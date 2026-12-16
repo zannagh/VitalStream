@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Devices;
 using VitalStream.Crypto.Hpke;
@@ -110,8 +111,8 @@ internal sealed class WriteFlows : IAsyncDisposable
     public static async Task<JsonElement> JsonAsync(HttpResponseMessage response) => await response.Content.ReadFromJsonAsync<JsonElement>();
 
     /// <summary>
-    /// A credential made through the web with the given writes (and consent for the restricted ones among them). On a
-    /// phone-keyed account it is a write client of those groups with its own signing key, which the phone approves; such a
+    /// A credential with the given writes (and consent for the restricted ones among them). On a phone-keyed account it is
+    /// made through the web as a write client of those groups with its own signing key, which the phone approves; such a
     /// client neither reads nor writes restricted types.
     /// </summary>
     public async Task<(Guid Id, SyntheticConsumer Consumer)> ConsumerAsync(string[] writes, string[]? consent = null, bool readsOwnWrites = true, string[]? read = null)
@@ -124,17 +125,9 @@ internal sealed class WriteFlows : IAsyncDisposable
                 : await WriterAsync(writes);
         }
 
-        var body = new
-        {
-            name = "Synthetic consumer",
-            readGroups = read ?? [],
-            writes,
-            readsOwnWrites,
-            consentedRestrictedTypes = consent,
-            expiresInDays = (int?)null,
-            publicKey = read is { Length: > 0 } ? Webhooks.ReceiverKey.PublicText : null,
-        };
-        var (id, credential) = await CredentialFlows.CreatedAsync(Browser, body);
+        // A server-keyed account: no web route makes a credential for it any more, so it is stored as the server made it.
+        var request = new CredentialRequest("Synthetic consumer", read ?? [], writes, readsOwnWrites, consent, null);
+        var (id, credential) = await ServerKeyedWriters.SeedAsync(Host, UserId, request);
         return (id, new SyntheticConsumer(Host, credential));
     }
 

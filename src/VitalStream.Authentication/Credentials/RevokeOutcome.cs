@@ -5,14 +5,11 @@ namespace VitalStream.Authentication.Credentials;
 
 public enum RevokeOutcome
 {
-    /// <summary>Revoked now or before; as leaked, every group it could read was rotated.</summary>
+    /// <summary>Revoked now or before.</summary>
     Revoked,
 
     /// <summary>No such credential in this account.</summary>
     NotFound,
-
-    /// <summary>Revoked, but a group could not be rotated (the session's keys are locked or stale); asking again retries.</summary>
-    RotationFailed,
 
     /// <summary>
     /// What was found is revoked, but the rows do not say whether that is all, so this is no success. A webhook's row is
@@ -20,6 +17,6 @@ public enum RevokeOutcome
     /// </summary>
     Unclear,
 
-    /// <summary>On a phone-keyed account: revoking this as leaked would rotate groups, which only the phone can.</summary>
+    /// <summary>A leak that would need new group keys, which only the account's phone can make.</summary>
     PhoneKeys,
 }

@@ -102,18 +102,6 @@ internal static class AccountSetupFlows
         }
     }
 
-    /// <summary>
-    /// Rotates <paramref name="group"/> with the keys the session of <paramref name="browser"/> unlocked, as revoking a
-    /// leaked credential does; there is no web route for it any more. False when the session is not unlocked or the
-    /// keys changed meanwhile.
-    /// </summary>
-    public static async Task<bool> RotateGroupAsync(IdentityHost host, Guid userId, Browser browser, TypeGroup group)
-    {
-        var sessionId = await SessionIdAsync(host, userId, browser);
-        using var scope = host.Factory.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<KeyManifestUpdates>().RotateGroupAsync(userId, sessionId, group, CancellationToken.None);
-    }
-
     /// <summary>What an unlock that started now would have read and opened, with its ticket.</summary>
     public static async Task<(UnlockedKeys Keys, long Ticket)> ReadOldKeysAsync(IdentityHost host, Guid userId, string passphrase)
     {
