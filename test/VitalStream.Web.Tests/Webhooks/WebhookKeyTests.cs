@@ -124,24 +124,6 @@ public sealed class WebhookKeyTests
     }
 
     [PostgresFact]
-    public async Task ANewSecret_KeepsTheHook_AndRetiresTheOldKeys()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (id, old) = await CreatedAsync(browser, "sleep");
-
-        var (same, secret) = await RotatedAsync(browser, id);
-
-        Assert.Equal(id, same);
-        Assert.NotEqual(old, secret);
-        Assert.Equal([TypeGroup.Sleep], (await OpenedAsync(host, userId, id)).Select(o => o.Group));
-        await using var context = host.Contexts.For(userId);
-        var retired = await context.ApiCredentials.AsNoTracking().SingleAsync(c => c.Id == CredentialId(old));
-        Assert.NotNull(retired.RevokedAt);
-        Assert.Empty(await context.KeyWraps.Where(w => w.CredentialId == retired.Id).ToListAsync());
-    }
-
-    [PostgresFact]
     public async Task AGroupRotation_GivesTheHookTheNewKey_UnlessItWasDeletedAsLeaked()
     {
         await using var host = IdentityHost.Start();
@@ -155,21 +137,6 @@ public sealed class WebhookKeyTests
         await using var context = host.Contexts.For(userId);
         Assert.Empty(await context.KeyWraps.Where(w => w.CredentialId == CredentialId(leakedSecret)).ToListAsync());
         Assert.False(await context.Webhooks.AnyAsync(h => h.Id == leaked));
-    }
-
-    [PostgresFact]
-    public async Task ANewReceiverKey_ReplacesTheOldOne()
-    {
-        await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (id, _) = await CreatedAsync(browser, "sleep");
-        var next = new ReceiverKey();
-
-        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsync($"/account/webhooks/{id}/rotate", new { publicKey = "not a key" })).StatusCode);
-        (await browser.PostAsync($"/account/webhooks/{id}/rotate", new { publicKey = next.Text })).EnsureSuccessStatusCode();
-
-        Assert.Equal([TypeGroup.Sleep], (await OpenedAsync(host, userId, id, next)).Select(o => o.Group));
-        await Assert.ThrowsAnyAsync<System.Security.Cryptography.CryptographicException>(() => OpenedAsync(host, userId, id));
     }
 
     [PostgresFact]

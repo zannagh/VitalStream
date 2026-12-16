@@ -67,8 +67,6 @@ public sealed class PhoneKeyedWebTests
 
     [PostgresTheory]
     [InlineData("DELETE", "/account/devices/{device}")]
-    [InlineData("POST", "/account/webhooks/{hook}/rotate")]
-    [InlineData("POST", "/account/webhooks/{hook}/resume")]
     public async Task WhatNeedsServerKeys_SaysPhoneKeys_EvenWithAFreshPasskey(string method, string route)
     {
         await using var host = IdentityHost.Start();
@@ -88,12 +86,15 @@ public sealed class PhoneKeyedWebTests
     [InlineData("/account/groups/vitals/rotate")]
     [InlineData("/account/devices/{device}/discard")]
     [InlineData("/account/export")]
+    [InlineData("/account/webhooks/{hook}/rotate")]
+    [InlineData("/account/webhooks/{hook}/resume")]
     public async Task WhatWentWithTheServerKeys_IsNotFound(string route)
     {
         await using var host = IdentityHost.Start();
         var moved = await MovedWithClientsAsync(host);
         using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
-        var path = route.Replace("{device}", moved.Phone.DeviceId.ToString(), StringComparison.Ordinal);
+        var path = route.Replace("{device}", moved.Phone.DeviceId.ToString(), StringComparison.Ordinal)
+            .Replace("{hook}", moved.HookId.ToString(), StringComparison.Ordinal);
 
         using var response = await browser.PostAsync(path, new { since = host.Clock.GetUtcNow() });
 

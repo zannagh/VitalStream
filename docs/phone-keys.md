@@ -368,8 +368,9 @@ phone approves them like any paused key:
 - The phone lists it in `GET /sync/v1/credential-grants` and approves it with a credential grant (below). Until then a
   reader reads nothing and a webhook sends nothing but keeps what arrives; a webhook not approved within 7 days is
   stopped, as after the move.
-- Only a reader with a receiver key, or a webhook, is made this way. A write client (it needs its own signing key) and
-  a new secret for an existing webhook answer `409 {"reason":"phone_keys"}`; write clients came with PR 12c and 12d.
+- Only a reader with a receiver key, or a webhook, is made this way. A write client (it needs its own signing key)
+  answers `409 {"reason":"phone_keys"}`; write clients came with PR 12c and 12d. The web offers no new secret and no
+  resume for an existing webhook (the routes are gone).
 
 **Management keys after the move** (PR 12b; the owner's decision: one tap per webhook). The server holds no group key, so
 a management key cannot hand any out; instead every webhook it makes waits for the phone:

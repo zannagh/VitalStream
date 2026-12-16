@@ -60,10 +60,6 @@ else
                         {
                             <button type="submit" name="Act" value="pause:@hook.Id">Pause</button>
                         }
-                        @if (hook.State is "paused" or "failing")
-                        {
-                            <button type="submit" name="Act" value="resume:@hook.Id">Resume</button>
-                        }
                         @if (hook.State is "active" or "paused" or "failing")
                         {
                             <button type="submit" name="Act" value="ping:@hook.Id">Send a test ping</button>
@@ -72,10 +68,6 @@ else
                         @if (hook.LocationEvents is not null)
                         {
                             <a class="button" href="/webhooks?location=@hook.Id">Location records</a>
-                        }
-                        @if (hook.State is not "tampered")
-                        {
-                            <a class="button" href="/webhooks?rotate=@hook.Id">@(hook.State is "stopped" ? "Create a replacement secret" : "New secret")</a>
                         }
                         <a class="button danger" href="/webhooks?delete=@hook.Id">Delete</a>
                     </div>

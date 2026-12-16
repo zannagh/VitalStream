@@ -9,20 +9,14 @@ public enum GuardState
     /// <summary>Nothing wrong; the control.</summary>
     Healthy,
 
-    /// <summary>Deleted as leaked by the owner, then every row put back.</summary>
+    /// <summary>Deleted by the owner, then every row put back.</summary>
     PutBack,
 
-    /// <summary>The webhook's row points at the key it had before its last new secret.</summary>
+    /// <summary>The webhook's row points at the key of another webhook, whose own row is gone.</summary>
     Swapped,
-
-    /// <summary>It got a new secret for more groups; that key's row is hidden, and the older key's and webhook's rows are put back.</summary>
-    FewerGroups,
 
     /// <summary>Its key was revoked, then the key's row and the webhook's put back as they were.</summary>
     Revoked,
-
-    /// <summary>Its public key came from a management key revoked as leaked while the rows were hidden.</summary>
-    Leaked,
 
     /// <summary>The owner paused it; the database says active.</summary>
     Paused,

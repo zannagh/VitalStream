@@ -13,7 +13,7 @@ using static VitalStream.Web.Tests.Webhooks.ManagementFlows;
 
 namespace VitalStream.Web.Tests.Webhooks;
 
-/// <summary>As <see cref="ServerKeyedGuardTableTests"/>, for what API keys and management keys are given, and for making new ones.</summary>
+/// <summary>Every bad state of a webhook on an account whose server holds the keys, for what API keys and management keys are given, and for making new ones.</summary>
 [Trait("Db", "Postgres")]
 public sealed class ServerKeyedKeyGuardTableTests
 {

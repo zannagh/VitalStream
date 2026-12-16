@@ -207,10 +207,12 @@ Locked keys use HPKE (RFC 9180): X25519, HKDF-SHA256, ChaCha20-Poly1305.
 ## When sending fails
 
 - The next try comes after 30 seconds, then twice as long each time, at most one hour.
-- After 10 failures in a row the webhook pauses and you get a notice. **Resume** continues where it stopped.
+- After 10 failures in a row the webhook pauses and you get a notice. A management key can resume it
+  (`POST /api/v1/webhooks/{id}/resume`); it continues where it stopped.
 - Deletions are kept 30 days. A webhook that was behind for 29 days sends a `resync` first.
-- Your pause holds until **you** resume it. It is also recorded outside the database, so nobody who can only edit the
-  database undoes it.
+- Your own pause holds: neither a management key nor an approval from your phone undoes it. It is also recorded outside
+  the database, so nobody who can only edit the database undoes it. The web cannot resume a webhook: delete it and make
+  a new one.
 - A webhook starts with what changes after it was made. Someone who can edit the database could still make it send older
   records: a record that is deleted and put back counts as a new change. They could also make it send records again. Both
   only ever go to the same receiver, locked to its key, and only for the groups it may have.
@@ -253,7 +255,7 @@ the encrypted records. Give it only the groups it needs.
 | `GET /api/v1/webhooks` and `/{id}` | List, show one |
 | `POST /api/v1/webhooks` | Create. **The answer holds the signing secret, once.** |
 | `POST /api/v1/webhooks/{id}/rotate` | New signing secret. Can change the receiver's public key and the groups too. |
-| `POST /api/v1/webhooks/{id}/pause` and `/resume` | Pause and resume. 409 when you paused it yourself: only you can resume it. |
+| `POST /api/v1/webhooks/{id}/pause` and `/resume` | Pause and resume. 409 when you paused it yourself, or while it waits for your phone. |
 | `POST /api/v1/webhooks/{id}/ping` | Test ping |
 | `DELETE /api/v1/webhooks/{id}` | Delete |
 | `GET /api/v1/webhooks/{id}/deliveries` | Delivery log of the last 7 days |
@@ -320,7 +322,6 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
 
 ## Keys and leaks
 
-- **New secret** retires the old one. You can give a new public key at the same time.
 - **The private key leaked?** Choose **Delete it, its private key leaked**. **All** your data groups get new keys, also the
   ones this webhook never had: it may have had more groups before, and the database alone cannot prove that it did not.
   The leaked key cannot open data stored from then on. Data it could already open stays open to whoever has it.
@@ -333,8 +334,10 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
 - **The server's record file is lost or damaged?** Then nothing is sent, made, renewed or resumed until it is repaired.
 - **Never go back to an older version of VitalStream** without reading the [restore guide](restore.md): it forgets pauses,
   deletions and leaked management keys.
-- **Only the signing secret leaked?** Make a new secret. No data is exposed, but someone could fake messages to you.
-- **You lost the private key?** VitalStream cannot help: make a new key pair and a new secret. Old messages stay closed.
-- A full key replacement or account recovery stops every webhook. **Create a replacement secret** starts it again.
+- **Only the signing secret leaked?** Delete the webhook and make a new one. No data is exposed, but someone could fake
+  messages to you.
+- **You lost the private key?** VitalStream cannot help: make a new key pair and a new webhook. Old messages stay closed.
+- A key change on your phone pauses every webhook until your phone approves it again; one not approved within 7 days
+  stops.
 - Keep the private key in a file only your server can read. Never put it in code, logs or chats.
 - The receiver and anyone between can see which record types changed and when, but not their content.

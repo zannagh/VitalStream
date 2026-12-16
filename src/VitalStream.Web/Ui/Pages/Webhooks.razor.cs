@@ -35,9 +35,6 @@ public partial class Webhooks
     [SupplyParameterFromQuery(Name = "delete")]
     private Guid? DeleteId { get; set; }
 
-    [SupplyParameterFromQuery(Name = "rotate")]
-    private Guid? RotateId { get; set; }
-
     [SupplyParameterFromQuery(Name = "log")]
     private Guid? LogId { get; set; }
 
@@ -64,7 +61,6 @@ public partial class Webhooks
         "deleted" => "The webhook was deleted.",
         "leaked" => "The webhook was deleted, and all your data groups got new keys.",
         "pause" => "The webhook is paused.",
-        "resume" => "The webhook sends again, from where it stopped.",
         "ping" => "A test ping was queued. Look at the deliveries in a few seconds.",
         "again" => "It will be sent again in a few seconds.",
         "location" => "From now on it sends the location records you chose.",
@@ -103,16 +99,13 @@ public partial class Webhooks
 
         var request = new WebhookRequest(
             Name, Url, PublicKey, [.. chosen], Days is null or 0 ? null : Days, RestrictedGroups.Confirmed(Http.Request.Form), events, collect);
-        if (await IssueAsync(invalid, serverKeys: false, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, PhoneKeyed, Http.RequestAborted)))
+        if (await IssueAsync(invalid, () => WebhookEndpoints.CreateAsync(Http, request, Viewer, Vault, Issuer, PhoneKeyed, Http.RequestAborted)))
         {
             (chosen, Name, Url, PublicKey) = ([], null, null, null);
         }
     }
 
-    private Task<bool> RotateAsync() =>
-        IssueAsync(null, serverKeys: true, () => WebhookEndpoints.RotateAsync(Http, Field("Webhook"), new WebhookRotation(Http.Request.Form["PublicKey"]), Viewer, Vault, Lifecycle, Http.RequestAborted));
-
-    private async Task<bool> IssueAsync(string? invalid, bool serverKeys, Func<Task<IResult>> handler)
+    private async Task<bool> IssueAsync(string? invalid, Func<Task<IResult>> handler)
     {
         if (invalid is null && !Nonces.TrySpend(Viewer.SessionId ?? Guid.Empty, Http.Request.Form["Nonce"]))
         {
@@ -125,7 +118,7 @@ public partial class Webhooks
             return false;
         }
 
-        var outcome = serverKeys ? await Actions.ServerKeysStepUpAsync(Http, handler) : await Actions.StepUpAsync(Http, handler);
+        var outcome = await Actions.StepUpAsync(Http, handler);
         if (outcome.Value is CreatedWebhookView view)
         {
             created = view;
@@ -136,9 +129,8 @@ public partial class Webhooks
         var message = outcome.Status switch
         {
             StatusCodes.Status400BadRequest => "Give it a name, an address that starts with https:// on an allowed port (normally 443 or 8443), the receiver's public key, and at least one group.",
-            StatusCodes.Status404NotFound => "That webhook does not exist.",
-            StatusCodes.Status409Conflict => "Your keys changed meanwhile, or the webhook failed an integrity check. Sign in with your passkey again and retry.",
-            StatusCodes.Status429TooManyRequests => "Too many webhooks or new secrets today. Try again tomorrow.",
+            StatusCodes.Status409Conflict => "Your keys changed meanwhile. Sign in with your passkey again and retry.",
+            StatusCodes.Status429TooManyRequests => "Too many new webhooks today. Try again tomorrow.",
             StatusCodes.Status422UnprocessableEntity => "You have the most webhooks an account can have. Delete one first.",
             var status => CommonMessages.For(status),
         };
@@ -162,11 +154,10 @@ public partial class Webhooks
         var outcome = parts[0] switch
         {
             "pause" => await Actions.PostAsync(Http, () => WebhookEndpoints.PauseAsync(id, Viewer, Lifecycle, Http.RequestAborted)),
-            "resume" => await Actions.ServerKeysStepUpAsync(Http, () => WebhookEndpoints.ResumeAsync(id, Viewer, Lifecycle, Http.RequestAborted)),
             "ping" => await Actions.PostAsync(Http, () => WebhookDeliveryEndpoints.PingAsync(id, Viewer, Manual, Http.RequestAborted)),
             _ => new PageOutcome(StatusCodes.Status400BadRequest, null),
         };
-        Finish(outcome, parts[0], "That could not be done. A stopped webhook needs a new secret first.");
+        Finish(outcome, parts[0], "That could not be done. A stopped webhook can only be deleted.");
     }
 
     private async Task RedeliverAsync()

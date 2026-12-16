@@ -25,12 +25,6 @@ internal static class WebhookFlows
         return await IssuedAsync(response);
     }
 
-    public static async Task<(Guid Id, string Secret)> RotatedAsync(Browser browser, Guid id)
-    {
-        using var response = await browser.PostAsync($"/account/webhooks/{id}/rotate", new { });
-        return await IssuedAsync(response);
-    }
-
     public static Task<HttpResponseMessage> DeleteAsync(Browser browser, Guid id, string reason = "routine") =>
         browser.PostAsync($"/account/webhooks/{id}/delete", new { reason });
 
