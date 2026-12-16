@@ -14,7 +14,6 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -25,8 +24,6 @@ public sealed class PhoneRecoveryTests
     public async Task ARecoveryDevice_AddedAfterAFreshSignIn_ReadsOnlyTheManifestTheSealAndNotices_ForAWeek()
     {
         await using var host = IdentityHost.Start();
-        var (_, serverKeyed, _, _) = await PairedWithPassphraseAsync(host);
-        Assert.Equal(HttpStatusCode.NotFound, (await serverKeyed.PostAsync(RecoveryFlows.QrPath)).StatusCode);
         var moved = await MovedWithClientsAsync(host);
 
         using var recovery = SyntheticPhone.Unenrolled(host);

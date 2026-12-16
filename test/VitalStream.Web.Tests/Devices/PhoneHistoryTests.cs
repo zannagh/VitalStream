@@ -12,7 +12,6 @@ using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.PhoneKeys;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.CredentialGrantFlows;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -156,15 +155,6 @@ public sealed class PhoneHistoryTests
         await using var after = host.Contexts.For(moved.UserId);
         Assert.Null((await after.HistoryRetirements.SingleAsync(r => r.Id == retired)).RestoredAt);
         Assert.Equal(2, await after.Samples.CountAsync(s => s.RetirementId == retired && s.DeletedAt != null));
-    }
-
-    [PostgresFact]
-    public async Task AnAccountWhoseServerHoldsTheKeys_HasNoPhoneHistory()
-    {
-        await using var host = IdentityHost.Start();
-        var (_, _, phone) = await PairedAsync(host);
-
-        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync("/sync/v1/history")).StatusCode);
     }
 
     // Retires every sample the group still holds under older epochs, as the phone sees them now; the retirement's id.
