@@ -17,7 +17,8 @@ namespace VitalStream.Authentication.PhoneKeys;
 /// before the manifest that lists them, so every resend of that manifest, by whichever flow, finds them stored, and the
 /// intake refuses a newly listed group without one (<see cref="PhoneManifestIntake.SealsReason"/>). Only at the pin's key
 /// epoch, only for groups the pin does not list, each at a group epoch and key the manifest may still list. A group's
-/// earlier unlisted seal of such an epoch is replaced, so a retry with new keys leaves one seal per group.
+/// earlier unlisted seal of such an epoch is replaced, so a retry with new keys leaves one seal per group; a stored seal of
+/// the very same key at the same epoch is kept as it is, so a resend never replaces the seal a recovery reads.
 /// </summary>
 public sealed class PhoneGroupSeals(BoundContextFactory contexts, ManifestAnchors anchors)
 {
@@ -95,27 +96,39 @@ public sealed class PhoneGroupSeals(BoundContextFactory contexts, ManifestAnchor
 
         foreach (var seal in seals)
         {
-            // An unlisted seal above the group's last listed epoch is an earlier try at adding the group, never history; one
-            // at the seal's own epoch holds the same key (MayList) and is replaced too.
-            var floor = pin.Groups.FirstOrDefault(m => m.Group == seal.Target)?.GroupEpoch ?? 0;
-            await context.PhoneKeySeals
-                .Where(s => !s.IsRecovery && s.KeyEpoch == pin.KeyEpoch && s.Target == seal.Target
-                    && (s.GroupEpoch > floor || s.GroupEpoch == seal.GroupEpoch))
-                .ExecuteDeleteAsync(cancellationToken);
-            context.PhoneKeySeals.Add(new PhoneKeySealRow
-            {
-                UserId = userId,
-                Id = Guid.NewGuid(),
-                KeyEpoch = pin.KeyEpoch,
-                Target = seal.Target!,
-                GroupEpoch = seal.GroupEpoch,
-                PublicKey = seal.PublicKey!,
-                Sealed = seal.Sealed!,
-            });
+            await StoreOneAsync(context, userId, pin, seal, cancellationToken);
         }
 
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return PhoneGroupSealsOutcome.Stored;
+    }
+
+    // An unlisted seal above the group's last listed epoch is an earlier try at adding the group, never history, and is
+    // replaced. A row at the seal's own epoch with the very same key (a dropped group's history seal, or a resend) is kept
+    // as it is: the server cannot check sealed bytes, so a resend never swaps the seal a recovery reads.
+    private static async Task StoreOneAsync(
+        VitalStreamDbContext context, Guid userId, PhoneManifestPin pin, MoveSeal seal, CancellationToken cancellationToken)
+    {
+        var floor = pin.Groups.FirstOrDefault(m => m.Group == seal.Target)?.GroupEpoch ?? 0;
+        var rows = context.PhoneKeySeals.Where(s => !s.IsRecovery && s.KeyEpoch == pin.KeyEpoch && s.Target == seal.Target);
+        var kept = await rows.AnyAsync(s => s.GroupEpoch == seal.GroupEpoch && s.PublicKey == seal.PublicKey, cancellationToken);
+        await rows.Where(s => (s.GroupEpoch > floor || s.GroupEpoch == seal.GroupEpoch) && !(kept && s.GroupEpoch == seal.GroupEpoch))
+            .ExecuteDeleteAsync(cancellationToken);
+        if (kept)
+        {
+            return;
+        }
+
+        context.PhoneKeySeals.Add(new PhoneKeySealRow
+        {
+            UserId = userId,
+            Id = Guid.NewGuid(),
+            KeyEpoch = pin.KeyEpoch,
+            Target = seal.Target!,
+            GroupEpoch = seal.GroupEpoch,
+            PublicKey = seal.PublicKey!,
+            Sealed = seal.Sealed!,
+        });
     }
 }

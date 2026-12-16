@@ -1064,7 +1064,7 @@ Only the pinned phone may send them (403; a recovery device never may). Under th
 the pin does not list, at an epoch and key the next manifest may list (`409 {"reason":"listed"}` otherwise): an epoch
 above the group's last listed one with a key the pin never saw (the phone takes the next one), or the very key the pin
 last listed it with in this key epoch. A seal replaces any earlier unlisted seal of that group at that epoch or above (an earlier try), never a history
-key. 204 when stored; 404 for an account whose keys the server holds; 503 when the anchor does not vouch for the head.
+key: a stored seal of the very same key at that epoch is kept as it is, since the server cannot check sealed bytes. 204 when stored; 404 for an account whose keys the server holds; 503 when the anchor does not vouch for the head.
 
 Sending the seals first means any later send of the change 0, by whichever flow, finds them, also after a lost reply.
 A seal sent and never listed stays opaque on the server: the recovery seal read (`GET /sync/v1/recovery`) serves a

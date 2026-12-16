@@ -56,6 +56,26 @@ public sealed class PhoneContextGroupEdgeTests
     }
 
     [PostgresFact]
+    public async Task ASealResentWithTheKeyADroppedGroupHad_KeepsTheStoredHistorySeal()
+    {
+        await using var host = IdentityHost.Start();
+        var moved = await MovedWithClientsAsync(host);
+        var on = await TurnOnAsync(host, moved);
+        var location = on.Change2.Manifest.Groups.Single(g => g.Group == "location");
+        var (dropped, _) = Listing(host, on, on.Change2.Manifest.Counter + 1, on.Change2.Signed, on.Change2.Manifest.Groups.Where(g => g.Group != "location"));
+        Assert.Equal(HttpStatusCode.OK, (await PostManifestAsync(on, dropped)).StatusCode);
+        var stored = await LocationSealsAsync(host, on.UserId);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SendSealsAsync(on.Phone, Seal("location", 1, location.PublicKey))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await SendSealsAsync(on.Phone, Seal("location", 1, location.PublicKey))).StatusCode);
+
+        var after = await LocationSealsAsync(host, on.UserId);
+        Assert.Single(after);
+        Assert.Equal(stored.Single().Id, after.Single().Id);
+        Assert.Equal(stored.Single().Sealed, after.Single().Sealed);
+    }
+
+    [PostgresFact]
     public async Task ARunThatListsAGroupWithOneKeyAndThenAnother_IsRefused_WhenTheFirstKeyHasNoSeal()
     {
         await using var host = IdentityHost.Start();
@@ -117,6 +137,13 @@ public sealed class PhoneContextGroupEdgeTests
         Assert.Equal(2, (await fresh.PostForJsonAsync("/account/context/delete")).GetProperty("deleted").GetInt32());
         await using var after = host.Contexts.For(account.UserId);
         Assert.Equal(1, await after.Notices.CountAsync(n => n.Kind == NoticeKind.ContextDataDeleted));
+    }
+
+    private static async Task<List<(Guid Id, byte[] Sealed)>> LocationSealsAsync(IdentityHost host, Guid userId)
+    {
+        await using var context = host.Contexts.For(userId);
+        return [.. (await context.PhoneKeySeals.AsNoTracking().Where(s => !s.IsRecovery && s.Target == "location").ToListAsync())
+            .Select(s => (s.Id, s.Sealed))];
     }
 
     private static Task<HttpResponseMessage> SendSealsAsync(SyntheticPhone phone, params object[] seals) =>
