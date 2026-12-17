@@ -7,8 +7,6 @@ public enum WebhookOutcome
 {
     Done,
 
-    NotFound,
-
     /// <summary>The session holds no current keys (locked, or opened before a key change).</summary>
     NoKeys,
 
@@ -23,7 +21,4 @@ public enum WebhookOutcome
 
     /// <summary>The operator does not allow the address's port.</summary>
     PortRefused,
-
-    /// <summary>The stored row fails its integrity tag: it can only be deleted.</summary>
-    Tampered,
 }

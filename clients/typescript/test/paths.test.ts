@@ -12,7 +12,7 @@ const SECRET = `vsw_${"0".repeat(32)}_${"A".repeat(43)}`;
 const answer = { types: [], groups: [], records: [], keys: null, nextCursor: "c", hasMore: false, id: crypto.randomUUID(), secret: SECRET, expiresAt: null };
 
 test("every path the clients call is in the API document", async () => {
-  const fake = fakeFetch(({ url }) => (url.pathname.endsWith("/keys") ? { status: 200, body: JSON.stringify({ ...answer, groups: [] }) } : { status: 200, body: JSON.stringify(answer) }));
+  const fake = fakeFetch(({ url }) => (url.pathname.endsWith("/keys") ? { status: 200, body: JSON.stringify({ ...answer, groups: [], awaitsPhone: true }) } : { status: 200, body: JSON.stringify(answer) }));
   const options = { fetch: fake.fetch, sleep: fake.sleep };
   const key = ReceiverKey.generate();
   const id = crypto.randomUUID();
@@ -30,7 +30,6 @@ test("every path the clients call is in the API document", async () => {
   await manager.list();
   await manager.get(id);
   await manager.create({ name: "x", url: "https://hooks.example.test/in", receiverPublicKey: key.publicKey, groups: [] });
-  await manager.rotate(id, key.publicKey, []);
   await manager.pause(id);
   await manager.resume(id);
   await manager.ping(id);
@@ -40,5 +39,5 @@ test("every path the clients call is in the API document", async () => {
   const called = fake.requests.map((r) => `${r.method} ${r.url.pathname.replaceAll(id, "{id}")}`);
   const unlisted = called.filter((c) => ![...listed].some((l) => l.replace(/\{[^}]+\}/g, "{id}") === c));
   assert.deepEqual(unlisted, []);
-  assert.equal(new Set(called).size, 20);
+  assert.equal(new Set(called).size, 19);
 });

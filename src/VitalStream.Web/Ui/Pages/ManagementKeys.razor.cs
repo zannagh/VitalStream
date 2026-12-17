@@ -38,9 +38,7 @@ public partial class ManagementKeys
     private string? DoneText => Done switch
     {
         "revoked" => "The management key was revoked.",
-        "leaked" => phoneKeyedAccount
-            ? "The management key was revoked and every webhook it made was stopped."
-            : "The management key was revoked, its webhooks were stopped, and all your data groups got new keys.",
+        "leaked" => "The management key was revoked and every webhook it made was stopped.",
         _ => null,
     };
 
@@ -78,7 +76,7 @@ public partial class ManagementKeys
 
         var outcome = await Actions.StepUpAsync(
             Http,
-            () => ManagementKeyEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
+            () => ManagementKeyEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
         {
             (created, chosen) = (view, []);
@@ -94,7 +92,7 @@ public partial class ManagementKeys
         var reason = Http.Request.Form["Reason"].ToString();
         var leaked = reason == RevokeRequest.Leaked;
         var id = Guid.TryParse(Http.Request.Form["Key"], out var parsed) ? parsed : Guid.Empty;
-        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Revocation, PhoneKeyed, Time, Http.RequestAborted);
+        Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(id, new RevokeRequest(reason), Viewer, Revocation, Time, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {
@@ -102,7 +100,7 @@ public partial class ManagementKeys
             return;
         }
 
-        Refuse(outcome, "It may be revoked, but a data group could not get a new key. Sign in with your passkey again and revoke it again.");
+        Refuse(outcome, "It could not be revoked. Sign in with your passkey again and revoke it again.");
     }
 
     private void Refuse(PageOutcome outcome, string message)

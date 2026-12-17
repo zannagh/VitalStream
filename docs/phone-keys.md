@@ -397,10 +397,11 @@ a management key cannot hand any out; instead every webhook it makes waits for t
 - **What a leak gives away.** The key holds no group key and reads no data. A leaked key can make webhooks, but each one
   sends nothing until the owner approves it on the phone, after comparing the eight words of a receiver key they
   expect. Revoking it "as leaked" (PR 12b-2) needs the owner's step-up (a passkey sign-in at most 10 minutes old) and
-  ends, in one step, the key and every webhook it made, approved or not (`RevokeLeakedManagerAsync`; the leaked mark is
-  anchored as before). No group is rotated: the key never held one, and changing the keys is the phone's. Only the part
-  that needs the passphrase answers `409 phone_keys`: revoking a reader, writer or webhook key as leaked, which would
-  rotate groups. If a receiver's private key may have leaked too, the owner changes the keys on the phone.
+  ends, in one step, the key and every webhook it made, approved or not (`RevokeLeakedAsync`; the leaked mark is
+  anchored as before). No group is rotated: the key never held one, and changing the keys is the phone's. A reader,
+  writer or webhook key revoked as leaked is likewise ended at once and marked revoked for cause; its groups keep their
+  keys. If a private key may have leaked too, the owner makes a new recovery kit on the phone, which gives every group
+  new keys.
 - **Clients.** `manage.py`, and `WebhookManagementClient` of the .NET and TypeScript packages, send no wraps when the
   keys answer says `awaitsPhone`, and report that the webhook waits for the phone (`AwaitsPhone`/`awaitsPhone`).
 

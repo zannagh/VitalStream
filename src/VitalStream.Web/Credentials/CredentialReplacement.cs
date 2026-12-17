@@ -8,13 +8,14 @@ using VitalStream.Core.Data;
 namespace VitalStream.Web.Credentials;
 
 /// <summary>
-/// What a replacement of a credential may read. Never taken from the credential's scopes text alone: the row must pass
-/// its integrity tag, and while its keys are current the groups must also be ones its key wraps cover, so a scope added
-/// in the database earns nothing. Only a credential that reads and nothing else can be replaced from the web.
+/// What a replacement of a stopped credential may read: the read scopes of its row, which must pass its integrity tag, so
+/// a scope added in the database earns nothing; the replacement waits for the phone's approval like any new reader. Only
+/// a credential that reads and nothing else, and that a key change of the server stopped (its key epoch is not the
+/// account's), can be replaced from the web: one still current holds no server wraps to take groups from.
 /// </summary>
 public static class CredentialReplacement
 {
-    /// <summary>The group names to give the replacement; null when the credential cannot be replaced (not found, revoked, tampered, or it writes).</summary>
+    /// <summary>The group names to give the replacement; null when the credential cannot be replaced (not found, revoked, tampered, current, or it writes).</summary>
     public static async Task<IReadOnlyList<string>?> GroupsAsync(
         Guid credentialId,
         IDbContextFactory<VitalStreamDbContext> contexts,
@@ -29,18 +30,13 @@ public static class CredentialReplacement
             return null;
         }
 
-        var groups = CredentialScopes.ReadGroups(row.Scopes).ToList();
         var epoch = await context.Users.Select(u => u.KeyEpoch).SingleAsync(cancellationToken);
         if (row.KeyEpoch == epoch)
         {
-            var wrapped = await context.KeyWraps.AsNoTracking()
-                .Where(w => w.CredentialId == credentialId && w.Group != null)
-                .Select(w => w.Group!.Value)
-                .Distinct()
-                .ToListAsync(cancellationToken);
-            groups = [.. groups.Intersect(wrapped)];
+            return null;
         }
 
+        var groups = CredentialScopes.ReadGroups(row.Scopes);
         return groups.Count == 0 ? null : [.. groups.Order().Select(TypeGroupNames.NameOf)];
     }
 

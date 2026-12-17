@@ -6,8 +6,7 @@
 @using VitalStream.Web.Hosting
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
-@inject CredentialIssuer Issuer
-@inject PhoneCredentialIssuer PhoneIssuer
+@inject PhoneCredentialIssuer Issuer
 @inject CredentialRevocation Revocation
 @inject CredentialIntegrity Integrity
 @inject CredentialGuard Guard
@@ -57,8 +56,8 @@
             </div>
         </form>
         <p class="meta">
-            If the secret leaked, the data groups it could read also get new keys, so data stored from now on stays out of
-            its reach. That needs a passkey sign-in at most 10 minutes old.
+            If the secret leaked, it is revoked at once all the same, which needs a passkey sign-in at most 10 minutes old.
+            The data groups it could read keep their keys. @CommonMessages.NewKeysOnPhone
         </p>
     </section>
 }
@@ -198,7 +197,9 @@
     private string? DoneText => Done switch
     {
         "revoked" => "The credential was revoked. Its secret no longer opens anything.",
-        "leaked" => "The credential was revoked, and the data groups it could read got new keys.",
+        "leaked" => "The credential was revoked and can no longer read or write. The data groups it could read keep their keys, so "
+            + "whoever also has its private key can still open what it read before, and the same data in an older copy of the "
+            + "server's database. " + CommonMessages.NewKeysOnPhone,
         _ => null,
     };
 
@@ -263,7 +264,7 @@
 
         replacing = null;
         var revoked = await Actions.PostAsync(Http, () => CredentialEndpoints.RevokeAsync(
-            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Revocation, PhoneKeyed, Clock, Http.RequestAborted));
+            old.Id, new RevokeRequest(RevokeRequest.Routine), Viewer, Revocation, Clock, Http.RequestAborted));
         error = revoked.Succeeded ? null : "The new credential was made, but the old one could not be revoked. Revoke it from the list.";
         await LoadAsync();
     }
@@ -289,7 +290,7 @@
         phoneKeyedAccount = await PhoneKeyed.IsAsync();
         var outcome = await Actions.StepUpAsync(
             Http,
-            () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, PhoneIssuer, PhoneKeyed, Http.RequestAborted));
+            () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
         if (outcome.Value is CreatedCredentialView view)
         {
             (created, chosen, Name, PublicKey) = (view, [], null, null);
@@ -311,7 +312,7 @@
     {
         var leaked = Reason == RevokeRequest.Leaked;
         Task<IResult> Revoke() => CredentialEndpoints.RevokeAsync(
-            RevokeTarget, new RevokeRequest(Reason), Viewer, Revocation, PhoneKeyed, Clock, Http.RequestAborted);
+            RevokeTarget, new RevokeRequest(Reason), Viewer, Revocation, Clock, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Revoke) : await Actions.PostAsync(Http, Revoke);
         if (outcome.Succeeded)
         {
@@ -323,7 +324,6 @@
         Refuse(outcome, outcome.Status switch
         {
             StatusCodes.Status404NotFound => "That credential does not exist.",
-            StatusCodes.Status409Conflict => "It was revoked, but a data group could not get a new key. Sign in with your passkey again and revoke it again.",
             var status => CommonMessages.For(status),
         });
     }

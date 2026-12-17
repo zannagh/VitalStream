@@ -59,7 +59,8 @@ public partial class Webhooks
     private string? DoneText => Done switch
     {
         "deleted" => "The webhook was deleted.",
-        "leaked" => "The webhook was deleted, and all your data groups got new keys.",
+        "leaked" => "The webhook was deleted. Your data groups keep their keys, so whoever has the receiver's private key can "
+            + "still open what it received, and the same data in an older copy of the server's database. " + CommonMessages.NewKeysOnPhone,
         "pause" => "The webhook is paused.",
         "ping" => "A test ping was queued. Look at the deliveries in a few seconds.",
         "again" => "It will be sent again in a few seconds.",

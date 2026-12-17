@@ -10,10 +10,6 @@ public sealed partial class ManifestAnchors
     public void PauseWebhook(Guid userId, Guid webhookId) =>
         ChangeOrAdd(userId, entry => !entry.PausedWebhooks.Contains(webhookId), entry => entry.PausedWebhooks.Add(webhookId));
 
-    /// <summary>Forgets a pause, because the owner resumed the webhook.</summary>
-    public void ResumeWebhook(Guid userId, Guid webhookId) =>
-        ChangeOrAdd(userId, entry => entry.PausedWebhooks.Contains(webhookId), entry => entry.PausedWebhooks.Remove(webhookId));
-
     /// <summary>Whether the owner paused the webhook.</summary>
     public bool IsWebhookPaused(Guid userId, Guid webhookId)
     {

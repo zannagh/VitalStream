@@ -6,8 +6,7 @@
 @using VitalStream.Web.Webhooks
 @inject RequestUser Viewer
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
-@inject CredentialIssuer Issuer
-@inject PhoneCredentialIssuer PhoneIssuer
+@inject PhoneCredentialIssuer Issuer
 @inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject CredentialRevocation Revocation
 @inject CredentialGuard Guard
@@ -62,20 +61,10 @@
                 <a class="button" href="/webhooks/keys">Keep it</a>
             </div>
         </form>
-        @if (phoneKeyedAccount)
-        {
-            <p class="meta">
-                If it leaked, every webhook it made is stopped for good, approved or not. That needs a passkey sign-in at most
-                10 minutes old. If a webhook's receiver may have leaked too, change your keys on your phone.
-            </p>
-        }
-        else
-        {
-            <p class="meta">
-                If it leaked, every webhook it made is stopped for good, and all your data groups get new keys. That needs a passkey
-                sign-in at most 10 minutes old.
-            </p>
-        }
+        <p class="meta">
+            If it leaked, every webhook it made is stopped for good, approved or not. That needs a passkey sign-in at most
+            10 minutes old. If a webhook's receiver may have leaked too: @CommonMessages.NewKeysOnPhone
+        </p>
     </section>
 }
 

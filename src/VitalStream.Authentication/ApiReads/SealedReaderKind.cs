@@ -6,7 +6,7 @@ namespace VitalStream.Authentication.ApiReads;
 /// <summary>Whose wraps a sealed read hands out.</summary>
 public enum SealedReaderKind
 {
-    /// <summary>An API credential: wraps in <c>key_wraps</c>, made by the server from an unlocked session.</summary>
+    /// <summary>An API credential with no grant in force: it is served no wraps.</summary>
     Credential,
 
     /// <summary>A browser reader grant: wraps in <c>browser_grant_wraps</c>, made by the phone (docs/web-reading.md).</summary>

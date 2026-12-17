@@ -70,7 +70,7 @@ public sealed class ApiCredential
 
     public DateTimeOffset? RevokedAt { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether it was revoked as leaked and its groups were rotated.</summary>
+    /// <summary>Gets or sets a value indicating whether it was revoked as leaked (its groups keep their keys).</summary>
     public bool RevokedForCause { get; set; }
 
     /// <summary>

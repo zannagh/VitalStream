@@ -4,10 +4,9 @@
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Keys;
-using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Identity;
 
@@ -26,18 +25,20 @@ public sealed class AnchorContentTests
     public async Task ARevokedKeyPutBack_GetsNothing_AndTheFileIsLost(string content)
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var (id, _) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
+        var (userId, browser) = await CredentialFlows.AccountAsync(host);
+        var (id, secret) = await CredentialFlows.CreatedAsync(browser, CredentialFlows.Body(read: ["sleep"]));
         var copy = await RestoredRows.CopyAsync(host, userId, id);
-        (await CredentialFlows.RevokeAsync(browser, id, "leaked")).EnsureSuccessStatusCode();
+        (await CredentialFlows.RevokeAsync(browser, id)).EnsureSuccessStatusCode();
         await copy.PutBackAsync(host);
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         Forget(anchors);
         await File.WriteAllTextAsync(host.AnchorFile, content);
 
-        await Record.ExceptionAsync(() => AccountSetupFlows.RotateGroupAsync(host, userId, browser, TypeGroup.Sleep));
+        // Refused, or the request fails: either way the key gets nothing.
+        CredentialAuthOutcome? outcome = null;
+        await Record.ExceptionAsync(async () => outcome = await CredentialFlows.AuthenticateAsync(host, secret));
 
-        Assert.DoesNotContain(await CredentialFlows.WrapsAsync(host, userId, id), w => w.GroupEpoch > 1);
+        Assert.NotEqual(CredentialAuthOutcome.Accepted, outcome);
         Assert.True(anchors.IsLost);
         Assert.Equal(content, await File.ReadAllTextAsync(host.AnchorFile));
         Assert.True(await host.Factory.Services.GetServices<IHostedService>().OfType<AnchorFileCheck>().Single().IsMissingAsync(default));

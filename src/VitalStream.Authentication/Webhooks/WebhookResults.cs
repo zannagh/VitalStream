@@ -42,7 +42,7 @@ public sealed class WebhookResults(BoundContextFactory contexts, TimeProvider ti
         });
     }
 
-    /// <summary>The gate refuses the hook: it is marked stopped, and what waited is given up, until it gets a new secret or is resumed.</summary>
+    /// <summary>The gate refuses the hook: it is marked stopped for good, and what waited is given up.</summary>
     public async Task StopAsync(Guid userId, Guid webhookId, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);

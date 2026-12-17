@@ -12,8 +12,6 @@ namespace VitalStream.Authentication.ApiReads;
 /// </summary>
 public sealed record ApiReadAccess(SealedReader Reader, IReadOnlyList<TypeGroup> Groups)
 {
-    public static ApiReadAccess For(ApiCredential credential, IReadOnlyList<TypeGroup> groups) => new(SealedReader.Of(credential), groups);
-
     public bool CanRead(TypeGroup group) => Groups.Contains(group);
 
     public override string ToString() => nameof(ApiReadAccess);

@@ -116,6 +116,25 @@ public sealed class CredentialManagementTests
     }
 
     [PostgresFact]
+    public async Task ALeakedReader_OfAPhoneKeyedAccount_IsCutOffAtOnce()
+    {
+        await using var host = IdentityHost.Start();
+        var (moved, id, credential) = await CredentialGrantFlows.GrantedReaderAsync(host);
+        using var consumer = new SyntheticConsumer(host, credential);
+        Assert.Equal(HttpStatusCode.OK, (await consumer.MeAsync()).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await RevokeAsync(moved.Browser, id, "leaked")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await consumer.MeAsync()).StatusCode);
+        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, credential));
+        var row = await RowAsync(host, moved.UserId, id);
+        Assert.True(row.RevokedAt is not null && row.RevokedForCause);
+        var (grants, wraps) = await GrantedKeysAsync(host, moved.UserId, id);
+        Assert.Empty(grants);
+        Assert.Empty(wraps);
+    }
+
+    [PostgresFact]
     public async Task ExpiredCredential_IsRefused()
     {
         await using var host = IdentityHost.Start();

@@ -39,19 +39,18 @@ public sealed class OpenApiContractTests
         [typeof(ManagementKeys)] = "ApiManagementKeys",
         [typeof(AgentWrap)] = "AgentWrap",
         [typeof(WebhookCreateBody)] = "ApiWebhookCreate",
-        [typeof(WebhookReissueBody)] = "ApiWebhookReissue",
         [typeof(CreatedWebhookBody)] = "CreatedWebhookView",
         [typeof(WebhookView)] = "WebhookView",
         [typeof(WebhookDelivery)] = "WebhookDeliveryView",
     };
 
     // Bodies the client only sends: they may be stricter than the schema, which accepts null to answer 400 itself.
-    private static readonly HashSet<Type> SentOnly = [typeof(WriteRequest), typeof(WebhookCreateBody), typeof(WebhookReissueBody)];
+    private static readonly HashSet<Type> SentOnly = [typeof(WriteRequest), typeof(WebhookCreateBody)];
 
     // The webhook body is not part of the API document; docs/webhooks.md describes it.
     private static readonly HashSet<Type> NotInTheDocument = [typeof(WebhookMessage)];
 
-    // Sent by the client and read from GET /webhooks/keys. The schema allows null; a null field fails the unsealing.
+    // Sent by the client and read from GET /webhooks/keys (empty lists now). The schema allows null; the client has none.
     private static readonly HashSet<string> Stricter = ["AgentWrap.group", "AgentWrap.enc", "AgentWrap.ciphertext"];
 
     public static TheoryData<string> Pairs() => new(Map.Keys.Select(t => t.Name));

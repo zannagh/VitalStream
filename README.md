@@ -658,10 +658,9 @@ management keys work the same way.
 writes), verifier, scopes, expiry,
 revocation and key epoch, under a key derived from the instance pepper (`canon("VS1","credential-row")`), which is not in
 the database or its backups. A row someone made, revived, extended or widened in the database fails the tag and is
-refused; a leaked revoke of such a row rotates every group. Upgrading to the version that added the name to the tag, and replacing the pepper, both invalidate every credential:
-make them again afterwards. Group rotations seal the new key to a credential's public key only if its tag holds, the group is among its tagged scopes,
-and the anchor file lists neither it nor the management key behind it as revoked or leaked. A stored wrap proves nothing. While
-the anchor is lost, nobody gets a new key. A skipped one is named in a notice, and the rotation goes on. The tag also covers
+refused; a leaked revoke of such a row also anchors it as leaked, whatever its scopes say. Upgrading to the version that added the name to the tag, and replacing the pepper, both invalidate every credential:
+make them again afterwards. The server makes and seals no group key: a credential gets keys only through its phone's grant
+(docs/phone-keys.md), and a stored wrap proves nothing. The tag also covers
 the creation time, so the length of an expiry cannot be stretched.
 
 **Scopes.** `read:<group>`; `write:<group>` for exactly the group's standard-tier types (refused for a group that has
@@ -676,10 +675,12 @@ otherwise, at most after 365.
 last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
 `readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes`, `expiresInDays` and `publicKey` (needed exactly when it reads) needs the passphrase within 10
 minutes, because the server seals the group keys from the unlocked session. `POST /account/credentials/{id}/revoke` with
-`reason` `routine` needs only a sign-in, so a credential can be stopped at once; `leaked` needs the passphrase within 10
-minutes. Revoking deletes every group wrap, so the private key opens nothing in a later backup either. As `leaked`, every group it could read is rotated: data uploaded afterwards is sealed to keys it never
-had, and the remaining credentials of those groups get the new keys. What it could already read stays readable to whoever
-holds the private key and an older backup. If a rotation fails, the request gets 409 and asking again rotates again. Creation,
+`reason` `routine` needs only a sign-in, so a credential can be stopped at once; `leaked` needs a passkey sign-in at most 10
+minutes old. Revoking deletes the credential's grants and any wrap left from before the move to phone keys, so the private
+key opens nothing in a later backup either. `leaked` ends it at once the same way (a management key with every webhook it
+made) and marks it revoked for cause. No group gets new keys: only the phone makes them (a new recovery kit gives every
+group new keys). Until then, what it could read stays readable to whoever holds the private key and that data or an older
+backup. Creation,
 revocation and the first use from a network (the very first use included) raise a notice naming the credential.
 
 **Revocations are anchored.** Revoking a credential first records its id and expiry in the manifest anchor file
@@ -753,7 +754,7 @@ Replacing the pepper invalidates all cursors: clients then start their change fe
 
 **Reads may rely on the key gate; writes must not.** Reads hand out nothing readable: whoever presents an old credential
 still needs its private key, and only gets wraps that key opened before (to cut a holder off from a group's data, revoke
-the credential as leaked so the group rotates). A write endpoint gains nothing from keys, so the same restored
+the credential and have the phone give the group new keys, as a new recovery kit does). A write endpoint gains nothing from keys, so the same restored
 row would let a revoked credential write. Write endpoints therefore check the credential's current state against files
 the database cannot roll back (see Write queue), never what a key opens.
 

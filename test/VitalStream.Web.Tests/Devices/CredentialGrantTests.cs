@@ -39,7 +39,7 @@ public sealed class CredentialGrantTests
         using (var scope = host.Factory.Services.CreateScope())
         {
             var lifecycle = scope.ServiceProvider.GetRequiredService<WebhookLifecycle>();
-            Assert.Equal(PauseOutcome.Refused, await lifecycle.SetPausedAsync(moved.UserId, moved.HookId, false, CancellationToken.None));
+            Assert.Equal(PauseOutcome.Refused, await lifecycle.SetPausedByKeyAsync(moved.UserId, moved.HookId, false, CancellationToken.None));
             Assert.Empty(await scope.ServiceProvider.GetRequiredService<CredentialKeyring>().ReadableGroupsAsync(reader, CancellationToken.None));
         }
 

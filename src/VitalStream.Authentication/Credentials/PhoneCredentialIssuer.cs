@@ -15,8 +15,8 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
-/// Makes an API reader for an account whose phone holds the keys (docs/phone-keys.md): the id, secret and verifier as
-/// <see cref="CredentialIssuer"/> makes them, but no wraps, since the server holds no key. It starts paused as
+/// Makes an API reader for an account whose phone holds the keys (docs/phone-keys.md): a random id, a 256-bit secret
+/// that only authenticates, and its verifier, but no wraps, since the server holds no key. It starts paused as
 /// <see cref="CredentialPause.New"/> and reads nothing until the phone approves it with a credential grant, comparing the
 /// receiver key's eight words. A reader with a receiver key, or a write client of whole groups with its Ed25519 signing key
 /// (kept in <see cref="ApiCredential.PublicKey"/>; the phone approves it with a write grant), may be made this way.
@@ -51,6 +51,14 @@ public sealed class PhoneCredentialIssuer(
             ? IssueAsync(userId, name, scopes, publicKey, lifetime, cancellationToken)
             : Task.FromResult<(CreateOutcome, IssuedCredential?)>((CreateOutcome.NotForPhone, null));
     }
+
+    // A fresh entity per attempt, so a retried attempt never sees rows a failed one was tracking.
+    internal static ApiCredential Copy(ApiCredential c) => new()
+    {
+        Id = c.Id, UserId = c.UserId, Name = c.Name, Verifier = c.Verifier, Scopes = c.Scopes, KeyEpoch = c.KeyEpoch,
+        CreatedAt = c.CreatedAt, ExpiresAt = c.ExpiresAt, RowMac = c.RowMac, PublicKey = c.PublicKey, IssuedBy = c.IssuedBy, PublicKeyFrom = c.PublicKeyFrom,
+        WebhookId = c.WebhookId, PausedAt = c.PausedAt, PauseReason = c.PauseReason,
+    };
 
     private async Task<(CreateOutcome Outcome, IssuedCredential? Issued)> IssueAsync(
         Guid userId, string name, string[] scopes, byte[] publicKey, TimeSpan lifetime, CancellationToken cancellationToken)
@@ -107,7 +115,7 @@ public sealed class PhoneCredentialIssuer(
 
             // A management key reads nothing and is in force at once; anything else waits for the phone.
             var management = CredentialScopes.IsManagement(credential.Scopes);
-            var row = CredentialIssuer.Copy(credential);
+            var row = Copy(credential);
             row.KeyEpoch = epoch;
             row.RowMac = integrity.Tag(row);
             if (!management)

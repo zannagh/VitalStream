@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Webhooks;
@@ -15,8 +14,9 @@ namespace VitalStream.Web.Webhooks;
 
 /// <summary>
 /// Management keys, made and listed from a web session only. Making one needs the owner's step-up; they are revoked like
-/// API credentials (<c>/account/credentials/{id}/revoke</c>), as leaked together with every webhook they made. On a
-/// phone-keyed account a key holds no group keys and needs no approval; each webhook it makes waits for the phone's.
+/// API credentials (<c>/account/credentials/{id}/revoke</c>), as leaked together with every webhook they made. A key
+/// holds no group keys and needs no approval; each webhook it makes waits for the phone's. An account whose phone does
+/// not hold the keys gets none (409).
 /// </summary>
 public static class ManagementKeyEndpoints
 {
@@ -48,9 +48,7 @@ public static class ManagementKeyEndpoints
         HttpContext http,
         ManagementKeyRequest? body,
         RequestUser user,
-        CredentialIssuer issuer,
-        PhoneCredentialIssuer phoneIssuer,
-        PhoneKeyedAccount phoneKeyed,
+        PhoneCredentialIssuer issuer,
         CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -61,10 +59,7 @@ public static class ManagementKeyEndpoints
             return Results.BadRequest();
         }
 
-        var lifetime = TimeSpan.FromHours(hours);
-        var (outcome, issued) = await phoneKeyed.IsAsync(cancellationToken)
-            ? await phoneIssuer.CreateManagementAsync(user.UserId!.Value, name, scopes, publicKey, lifetime, cancellationToken)
-            : await issuer.CreateManagementAsync(user.UserId!.Value, user.SessionId!.Value, name, scopes, publicKey, lifetime, cancellationToken);
+        var (outcome, issued) = await issuer.CreateManagementAsync(user.UserId!.Value, name, scopes, publicKey, TimeSpan.FromHours(hours), cancellationToken);
 
         // The key itself never waits for the phone; the webhooks it makes do.
         return outcome == CreateOutcome.Created

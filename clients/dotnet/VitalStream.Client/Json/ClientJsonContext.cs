@@ -24,7 +24,6 @@ namespace VitalStream.Client.Json;
 [JsonSerializable(typeof(SampleWrite))]
 [JsonSerializable(typeof(ManagementKeys))]
 [JsonSerializable(typeof(WebhookCreateBody))]
-[JsonSerializable(typeof(WebhookReissueBody))]
 [JsonSerializable(typeof(CreatedWebhookBody))]
 [JsonSerializable(typeof(WebhookView))]
 [JsonSerializable(typeof(IReadOnlyList<WebhookView>))]

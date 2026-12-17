@@ -21,7 +21,7 @@ namespace VitalStream.Authentication.Webhooks;
 public sealed class WebhookDeletion(
     BoundContextFactory contexts, WebhookGate gate, CredentialGuard guard, CredentialRevocation revocation, ManifestAnchors anchors, TimeProvider time)
 {
-    public async Task<RevokeOutcome> DeleteAsync(Guid userId, Guid sessionId, Guid webhookId, bool asLeaked, CancellationToken cancellationToken)
+    public async Task<RevokeOutcome> DeleteAsync(Guid userId, Guid webhookId, bool asLeaked, CancellationToken cancellationToken)
     {
         await using (var context = contexts.For(userId))
         {
@@ -34,9 +34,8 @@ public sealed class WebhookDeletion(
         anchors.DeleteWebhook(userId, webhookId);
         var found = await FindAsync(userId, webhookId, asLeaked, cancellationToken);
 
-        // As leaked, every group: an earlier key of it, whose rows may be hidden, may have had any.
-        // A failed rotation leaves the (stopped) hook listed, so the owner can ask again.
-        var outcome = await revocation.RevokeAllAsync(userId, sessionId, found.Keys, asLeaked, everyGroup: true, cancellationToken);
+        // As leaked too: new group keys are the phone's, so nothing waits for them.
+        var outcome = await revocation.RevokeAllAsync(userId, found.Keys, asLeaked, cancellationToken);
         if (outcome != RevokeOutcome.Revoked)
         {
             return outcome;

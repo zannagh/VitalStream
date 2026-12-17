@@ -22,7 +22,7 @@ export interface WebhookSpec {
   collectMinutes?: number;
 }
 
-/** A new webhook or a new secret. The secret is shown once: move secret.reveal() into the receiver's secret store. */
+/** A new webhook. The secret is shown once: move secret.reveal() into the receiver's secret store. */
 export interface CreatedWebhook {
   id: string;
   secret: WebhookSecret;
@@ -32,16 +32,15 @@ export interface CreatedWebhook {
 }
 
 /**
- * Sets up webhooks with a management key. Creating one and making a new secret lock the group keys to the receiver
- * here, with the agent's private key; VitalStream can open neither.
+ * Sets up webhooks with a management key. The account's phone holds the group keys: a webhook is made without any, and
+ * sends nothing until the owner approves it on the phone. `agentKey`, the private key the management key was made with,
+ * is no longer used.
  */
 export class WebhookManagementClient {
   readonly #transport: Transport;
-  readonly #agentKey: ReceiverKey;
 
-  constructor(baseAddress: string | URL, key: ManagementKey, agentKey: ReceiverKey, options: ClientOptions = {}) {
+  constructor(baseAddress: string | URL, key: ManagementKey, _agentKey: ReceiverKey, options: ClientOptions = {}) {
     this.#transport = new Transport(baseAddress, key.token(), resolveOptions(options));
-    this.#agentKey = agentKey;
   }
 
   keys(signal?: AbortSignal): Promise<ManagementKeys> {
@@ -56,9 +55,9 @@ export class WebhookManagementClient {
     return this.#transport.json("GET", path(webhookId), undefined, signal);
   }
 
-  /** Creates a webhook; a group the key does not hold is refused before anything is sent. */
+  /** Creates a webhook, which waits for the phone's approval; refused before anything is made unless the server says `awaitsPhone`. */
   async create(spec: WebhookSpec, signal?: AbortSignal): Promise<CreatedWebhook> {
-    const sealed = sealFor(await this.keys(signal), this.#agentKey, spec.receiverPublicKey, spec.groups);
+    const sealed = sealFor(await this.keys(signal), spec.receiverPublicKey);
     const body = {
       name: spec.name, url: spec.url, publicKey: spec.receiverPublicKey, groups: spec.groups,
       expiresInDays: spec.expiresInDays ?? null, ...sealed,
@@ -66,13 +65,6 @@ export class WebhookManagementClient {
       ...(spec.collectMinutes !== undefined ? { collectMinutes: spec.collectMinutes } : {}),
     };
     return created(await this.#transport.json<CreatedWebhookBody>("POST", "webhooks", body, signal));
-  }
-
-  /** A new signing secret; the receiver's public key and the groups may change too. */
-  async rotate(webhookId: string, receiverPublicKey: string, groups: string[], signal?: AbortSignal): Promise<CreatedWebhook> {
-    const sealed = sealFor(await this.keys(signal), this.#agentKey, receiverPublicKey, groups);
-    const body = { publicKey: receiverPublicKey, groups, ...sealed };
-    return created(await this.#transport.json<CreatedWebhookBody>("POST", `${path(webhookId)}/rotate`, body, signal));
   }
 
   pause(webhookId: string, signal?: AbortSignal): Promise<void> {

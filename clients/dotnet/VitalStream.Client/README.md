@@ -58,7 +58,8 @@ var created = await manager.CreateAsync(new WebhookSpec("Home server", "https://
 // created.Secret.Reveal() is the signing secret, shown once: move it into the receiver's secret store.
 ```
 
-The group keys are opened with the agent's key and locked to the receiver here; VitalStream sees neither.
+The account's phone holds the group keys: the webhook is made without any and sends nothing until the owner approves it
+on the phone, after comparing the receiver key's eight words.
 
 ## Webhooks
 
@@ -104,7 +105,14 @@ See `docs/webhooks.md` and `docs/api.md` in the repository for the formats.
 
 ## Changes
 
-### 0.2.0 (next release)
+### Next release
+
+- **Breaking:** `WebhookManagementClient.RotateAsync` is gone: the server answers a new secret with `409 phone_keys`.
+  Delete the webhook and make a new one.
+- **Breaking:** `CreateAsync` no longer seals group keys for the receiver. It throws `InvalidOperationException` before
+  anything is made when `GET /webhooks/keys` does not answer `awaitsPhone`. The agent's key is no longer used.
+
+### 0.2.0
 
 - `ReceiverKey.Words`: the public key's eight words, which the phone shows before approving the key (vector
   `vs1/receiver-words.json`).

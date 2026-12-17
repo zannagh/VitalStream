@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Core.Data;
@@ -22,10 +23,14 @@ public static class ApiWebhookEndpoints
         ArgumentNullException.ThrowIfNull(api);
         var hooks = api.MapGroup("/webhooks").WithTags("webhooks");
         hooks.MapGet(string.Empty, ListAsync).Produces<IReadOnlyList<WebhookView>>();
-        hooks.MapGet("/keys", KeysAsync).Produces<ApiManagementKeys>().Produces(StatusCodes.Status403Forbidden);
+        hooks.MapGet("/keys", KeysAsync).Produces<ApiManagementKeys>().Produces(StatusCodes.Status403Forbidden).Produces(StatusCodes.Status409Conflict);
         hooks.MapGet("/{id:guid}", GetAsync).Produces<WebhookView>().Produces(StatusCodes.Status404NotFound);
         Issues(hooks.MapPost(string.Empty, CreateAsync)).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status422UnprocessableEntity);
-        Issues(hooks.MapPost("/{id:guid}/rotate", RotateAsync)).Produces(StatusCodes.Status400BadRequest).Produces(StatusCodes.Status404NotFound);
+        hooks.MapPost("/{id:guid}/rotate", RotateAsync)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict);
         Changes(hooks.MapPost("/{id:guid}/pause", PauseAsync), StatusCodes.Status204NoContent);
         Changes(hooks.MapPost("/{id:guid}/resume", ResumeAsync), StatusCodes.Status204NoContent).Produces(StatusCodes.Status409Conflict);
         Changes(hooks.MapDelete("/{id:guid}", DeleteAsync), StatusCodes.Status204NoContent);
@@ -62,9 +67,9 @@ public static class ApiWebhookEndpoints
 
     /// <summary>
     /// The group keys this key may hand out: none, as the account's phone holds them (<c>awaitsPhone</c>). Kept so an agent
-    /// can learn that the webhooks it makes wait for the phone.
+    /// can learn that the webhooks it makes wait for the phone. An account whose phone does not hold the keys gets 409.
     /// </summary>
-    private static IResult KeysAsync(ApiCaller caller)
+    private static async Task<IResult> KeysAsync(ApiCaller caller, BoundContextFactory contexts, CancellationToken cancellationToken)
     {
         if (!MayManage(caller))
         {
@@ -72,6 +77,14 @@ public static class ApiWebhookEndpoints
         }
 
         var manager = caller.Credential;
+        await using (var context = contexts.For(manager.UserId))
+        {
+            if (!await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
+            {
+                return Results.Conflict();
+            }
+        }
+
         return Results.Ok(new ApiManagementKeys(manager.UserId, manager.Id, manager.KeyEpoch, [], AwaitsPhone: true));
     }
 
@@ -144,8 +157,8 @@ public static class ApiWebhookEndpoints
             return refusal;
         }
 
-        // A routine deletion needs no session; deleting one as leaked is the owner's alone.
-        var outcome = await webhooks.DeleteAsync(caller.Credential.UserId, Guid.Empty, id, asLeaked: false, cancellationToken);
+        // Deleting one as leaked is the owner's alone.
+        var outcome = await webhooks.DeleteAsync(caller.Credential.UserId, id, asLeaked: false, cancellationToken);
         return outcome == RevokeOutcome.Revoked ? Results.NoContent() : Results.NotFound();
     }
 

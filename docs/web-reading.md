@@ -261,7 +261,8 @@ reuses the TypeScript client's sources.
 - **What the Worker does not stop.** It keeps opened group keys out of the page's memory. It does not keep a script on
   this origin from using the private key: a `CryptoKey` cannot be exported, but any same-origin script can still ask
   WebCrypto to use it, open wraps with it, or sign reads. Trusted Types, the CSP and integrity make such a script hard
-  to get in; once one runs, stopping the reader as leaked (which rotates its groups) is the remedy.
+  to get in; once one runs, stopping the reader cuts off further reads, and only new group keys from the phone (a new
+  recovery kit makes them) put data stored afterwards out of its reach.
 - **Pages that show values** clear what they rendered when the data closes (the `vs-lock` broadcast, as the chart does
   today) and on `pageshow` with `persisted`, so a page restored from the back-forward cache shows nothing old.
 - **The page** signs every read (`X-VS-Grant`, `X-VS-Time`, `X-VS-Auth`), passes sealed answers to the Worker and gets

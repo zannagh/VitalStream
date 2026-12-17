@@ -62,7 +62,8 @@ const created = await manager.create({ name: "Home server", url: "https://hooks.
 // created.secret.reveal() is the signing secret, shown once: move it into the receiver's secret store.
 ```
 
-The group keys are opened with the agent's key and locked to the receiver here; VitalStream sees neither.
+The account's phone holds the group keys: the webhook is made without any and sends nothing until the owner approves it
+on the phone, after comparing the receiver key's eight words.
 
 ## Webhooks
 
@@ -111,3 +112,12 @@ that anyone holding the group's key sealed, such as another receiver or an agent
 webhook proves only that VitalStream sent the message.
 
 See `docs/webhooks.md` and `docs/api.md` in the repository for the formats.
+
+## Changes
+
+### Next release
+
+- **Breaking:** `WebhookManagementClient.rotate()` is gone: the server answers a new secret with `409 phone_keys`.
+  Delete the webhook and make a new one.
+- **Breaking:** `create()` no longer seals group keys for the receiver. It throws before anything is made when
+  `GET /webhooks/keys` does not answer `awaitsPhone`. The agent's key (`agentKey`) is no longer used.
