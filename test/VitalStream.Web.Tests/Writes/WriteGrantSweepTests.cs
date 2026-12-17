@@ -47,6 +47,24 @@ public sealed class WriteGrantSweepTests
     }
 
     [PostgresFact]
+    public async Task RevokedAsLeaked_TheKeysQueuedWriteIsNotHandedToThePhone()
+    {
+        await using var host = IdentityHost.Start();
+        await using var flows = await PhoneKeyedAsync(host);
+        var (id, consumer) = await flows.ConsumerAsync(["body"]);
+        using var owned = consumer;
+        using var queued = await PostAsync(consumer, Request("k", BodyMass, flows.NowUs, 70, "kg"));
+        var write = (await JsonAsync(queued)).GetProperty("id").GetGuid();
+        Assert.Contains(await flows.FetchAsync(), w => w.GetProperty("id").GetGuid() == write);
+
+        using var revoke = await CredentialFlows.RevokeAsync(flows.Browser, id, "leaked");
+        host.Clock.Now += WriteLeases.LeaseTime + TimeSpan.FromSeconds(1);
+
+        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        Assert.DoesNotContain(await flows.FetchAsync(), w => w.GetProperty("id").GetGuid() == write);
+    }
+
+    [PostgresFact]
     public async Task ARowNobodyCanRead_LosesItsGrant_AndDoesNotStopTheSweep()
     {
         await using var host = IdentityHost.Start();

@@ -60,6 +60,21 @@ public sealed class PhoneHookRowTests
         Assert.NotNull((await RowsAsync(stage.Host, stage.UserId, hook)).Webhook.RowMac);
     }
 
+    [PostgresFact]
+    public async Task DeletingAHookAsLeaked_Answers204_AndRemovesIt()
+    {
+        await using var stage = await WebhookStage.StartAsync();
+        var (hook, _) = await stage.CreatedAsync("sleep");
+        var (fine, _) = await stage.CreatedAsync("sleep");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync(stage.Browser, hook, "leaked")).StatusCode);
+
+        var listed = (await ListedAsync(stage.Browser)).EnumerateArray().Select(h => h.GetProperty("id").GetGuid()).ToList();
+        Assert.DoesNotContain(hook, listed);
+        Assert.Contains(fine, listed);
+        Assert.Equal(HttpStatusCode.NotFound, (await DeleteAsync(stage.Browser, hook)).StatusCode);
+    }
+
     [PostgresTheory]
     [InlineData("state", "Nonsense")]
     [InlineData("state", "99")]

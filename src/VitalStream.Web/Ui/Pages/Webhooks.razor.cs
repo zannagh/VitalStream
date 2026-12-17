@@ -145,7 +145,7 @@ public partial class Webhooks
         var leaked = reason == RevokeRequest.Leaked;
         Task<IResult> Delete() => WebhookEndpoints.DeleteAsync(Field("Webhook"), new RevokeRequest(reason), Viewer, Time, Deletion, Http.RequestAborted);
         var outcome = leaked ? await Actions.StepUpAsync(Http, Delete) : await Actions.PostAsync(Http, Delete);
-        Finish(outcome, leaked ? "leaked" : "deleted", "It was stopped, but deleting it could not be finished. If it is still listed, sign in with your passkey again and delete it again. If that does not help, or it is no longer listed, replace all your keys.");
+        Finish(outcome, leaked ? "leaked" : "deleted", "It was stopped, but deleting it could not be finished. If it is still listed, sign in with your passkey again and delete it again. If that does not help, or it is no longer listed, its keys may still be live. " + CommonMessages.NewKeysOnPhone);
     }
 
     private async Task ActAsync()

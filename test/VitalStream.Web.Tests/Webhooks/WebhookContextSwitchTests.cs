@@ -71,7 +71,7 @@ public sealed class WebhookContextSwitchTests
     }
 
     [PostgresFact]
-    public async Task AHookHeldForAnUnconfirmedSwitch_SaysSoToItsOwner_AndAHealthOnlyHookDoesNot()
+    public async Task AHookHeldForAnUnconfirmedSwitch_SaysSoToItsOwner_AndSoDoesAHealthOnlyHook()
     {
         await using var stage = await WebhookStage.StartAsync();
         var older = await HeadAsync(stage);
@@ -83,11 +83,12 @@ public sealed class WebhookContextSwitchTests
 
         await SetHeadAsync(stage, older);
         Assert.Equal(WebhookView.ContextUnconfirmed, await WaitingForAsync(stage, held));
-        Assert.Null(await WaitingForAsync(stage, health));
+        Assert.Equal(WebhookView.ContextUnconfirmed, await WaitingForAsync(stage, health));
         Assert.Contains("health records included", (await stage.Browser.OpenAsync("/webhooks")).Text, StringComparison.Ordinal);
 
         await SetHeadAsync(stage, current);
         Assert.Null(await WaitingForAsync(stage, held));
+        Assert.Null(await WaitingForAsync(stage, health));
         Assert.DoesNotContain("health records included", (await stage.Browser.OpenAsync("/webhooks")).Text, StringComparison.Ordinal);
 
         await SwitchAsync(stage, on: false);

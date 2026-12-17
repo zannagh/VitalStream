@@ -11,9 +11,8 @@ namespace VitalStream.Web.Tests.Webhooks;
 
 /// <summary>
 /// One hook of a phone-keyed account, granted by its phone, brought into one <see cref="GuardState"/> that such an account
-/// can reach, with its genuine rows (the hook, its key and the phone's grant) kept for putting back. Such an owner neither
-/// rolls a hook's secret nor deletes one as leaked (both take the server's keys): it is put back after a routine deletion,
-/// and swapped onto the key of another hook the phone granted, whose own row is gone.
+/// can reach, with its genuine rows (the hook, its key and the phone's grant) kept for putting back. It is put back after a
+/// routine deletion, and swapped onto the key of another hook the phone granted, whose own row is gone.
 /// </summary>
 internal sealed class PhoneGuardCase
 {
