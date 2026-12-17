@@ -8,8 +8,8 @@ using VitalStream.Crypto.Keys;
 namespace VitalStream.Crypto.Manifest;
 
 /// <summary>
-/// The stored and served form of a manifest (<c>users.manifest</c>): <c>canon(body, ed25519_signature)</c>. Parsing is
-/// strict: the body must re-encode to exactly the bytes that were signed.
+/// The signed form of a manifest (once stored in <c>users.manifest</c>, now only in old backups and phone handovers):
+/// <c>canon(body, ed25519_signature)</c>. Parsing is strict: the body must re-encode to exactly the bytes that were signed.
 /// </summary>
 internal static class SignedManifest
 {

@@ -33,7 +33,6 @@ public sealed class PhoneSetupAccountTests
         {
             var user = await UserAsync(host, userId);
             Assert.Equal((KeyAuthority.Phone, AccountState.AwaitingPhone), (user.KeyAuthority, user.AccountState));
-            Assert.Null(user.Manifest);
             Assert.True(anchors.HoldsNoManifest(userId));
             Assert.True(anchors.HoldsPhoneOptInWithoutManifest(userId));
         }

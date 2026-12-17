@@ -16,15 +16,6 @@ public sealed class User
 
     public int KeyEpoch { get; set; }
 
-    /// <summary>Public half of the identity key; null until account setup has created the keys.</summary>
-    public byte[]? IdentityPublicKey { get; set; }
-
-    /// <summary>Private half of the identity key, wrapped under the root key. Opaque here.</summary>
-    public byte[]? WrappedIdentityKey { get; set; }
-
-    /// <summary>The signed key manifest. Opaque here.</summary>
-    public byte[]? Manifest { get; set; }
-
     public long ManifestCounter { get; set; }
 
     /// <summary>Version of the health-data consent text the user agreed to at account setup; null before that.</summary>
@@ -43,13 +34,7 @@ public sealed class User
 
     public DateTimeOffset? DeleteDueAt { get; set; }
 
-    /// <summary>
-    /// Whether the owner turned on context data (location points and device events). Off by default; while off, uploads
-    /// of the location and device groups are refused.
-    /// </summary>
-    public bool ContextDataEnabled { get; set; }
-
-    /// <summary>Who makes and holds the account's keys; <see cref="KeyAuthority.Phone"/> for accounts created now, <see cref="KeyAuthority.Server"/> for older ones that have not opted in.</summary>
+    /// <summary>Who makes and holds the account's keys: always <see cref="KeyAuthority.Phone"/>.</summary>
     public KeyAuthority KeyAuthority { get; set; }
 
     /// <summary>How far setup has come; <see cref="AccountState.Ready"/> for every account made before phone keys at setup.</summary>

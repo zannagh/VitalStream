@@ -117,9 +117,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
   sync and a batch is refused with 409 instead, the phone fetches the manifest again, sees the groups gone and pauses
   them the same way. On either refusal the phone fetches the manifest at once, so recording stops without waiting for
   the next sync. Whether a batch may still go is asked when its turn on the device session comes, retries too.
-- One check (`ContextSwitch`) serves uploads, webhooks and API reads. The web flag has no say: **on** is the newest
-  phone manifest the anchor vouches for listing both groups; **off** is such a manifest without them; no manifest the
-  anchor vouches for, or an account that does not read as phone-keyed (a server manifest still in its row), is
+- One check (`ContextSwitch`) serves uploads, webhooks and API reads: **on** is the newest phone manifest the anchor
+  vouches for listing both groups; **off** is such a manifest without them; no manifest the anchor vouches for is
   **not known**.
 - Webhooks send stored location and device records only while it is on. The dispatcher reads the newest change, then
   the switch, when it chooses a range, and asks again before every attempt, so a switch turned off in between still

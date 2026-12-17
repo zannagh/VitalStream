@@ -125,12 +125,6 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             return PhoneIntakeResult.Of(PhoneIntakeOutcome.NotPhoneAccount);
         }
 
-        // Moving an account from server-made keys to its phone comes with the recovery path.
-        if (user.Manifest is not null)
-        {
-            return PhoneIntakeResult.Refused(PhoneIntakeResult.HandoverReason);
-        }
-
         var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, userId, user.PhonePin, cancellationToken);
         if (!vouched)
         {

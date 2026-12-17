@@ -15,8 +15,8 @@ namespace VitalStream.Crypto.Manifest;
 public static class ManifestSigner
 {
     /// <summary>
-    /// Signs a manifest; returns the bytes to store in <c>users.manifest</c> and serve to phones. A cross-signature in
-    /// the manifest is checked first, so the server never publishes a chain that phones would refuse.
+    /// Signs a manifest; returns the signed bytes (the server no longer stores or serves one; phones sign their own). A
+    /// cross-signature in the manifest is checked first, so the server never publishes a chain that phones would refuse.
     /// </summary>
     /// <exception cref="ArgumentException">The key is not the manifest's identity key.</exception>
     /// <exception cref="CryptographicException">The manifest breaks a rule or its cross-signature is invalid.</exception>
@@ -58,8 +58,9 @@ public static class ManifestSigner
         Math.Max(checked(storedCounter + 1), now.ToUnixTimeMilliseconds());
 
     /// <summary>
-    /// Reads a manifest this server stored, checking its encoding and rules but not its signature. Only for the
-    /// server's own <c>users.manifest</c> (to see which keys it lists); phones and clients use <see cref="ManifestVerifier"/>.
+    /// Reads a manifest this server stored, checking its encoding and rules but not its signature. Only for a server
+    /// manifest it signed before phone keys (to see which keys it lists); phones and clients use
+    /// <see cref="ManifestVerifier"/>.
     /// </summary>
     /// <exception cref="CryptographicException">The bytes are not a well-formed signed manifest.</exception>
     public static KeyManifest Decode(byte[] signedManifest)

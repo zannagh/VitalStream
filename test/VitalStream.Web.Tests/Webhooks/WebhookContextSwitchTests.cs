@@ -96,17 +96,13 @@ public sealed class WebhookContextSwitchTests
     }
 
     [PostgresFact]
-    public async Task FlagOn_WhileTheSignedManifestLacksAContextGroup_IsOff()
+    public async Task SignedManifestWithoutAContextGroup_IsOff()
     {
         await using var stage = await ContextStageAsync();
         var (id, _) = await stage.CreatedAsync("activity", "location");
         await stage.UploadAsync(1, "location", LocationType);
         await SwitchAsync(stage, on: false);
         var steps = await stage.UploadAsync(1);
-        await using (var writer = stage.Host.Contexts.For(stage.UserId))
-        {
-            await writer.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
-        }
 
         Assert.Equal(1, await stage.RunAsync());
         Assert.Equal(steps, Uuids(stage, 0));

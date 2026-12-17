@@ -26,8 +26,8 @@ public static class ContextSwitch
     public static async Task<ContextSwitchState> ReadAsync(VitalStreamDbContext context, ManifestAnchors anchors, Guid userId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var account = await context.Users.Select(u => new { u.Manifest, u.KeyAuthority, u.PhonePin }).SingleAsync(cancellationToken);
-        if (account.KeyAuthority != KeyAuthority.Phone || account.Manifest is not null)
+        var account = await context.Users.Select(u => new { u.KeyAuthority, u.PhonePin }).SingleAsync(cancellationToken);
+        if (account.KeyAuthority != KeyAuthority.Phone)
         {
             return ContextSwitchState.Unvouched;
         }

@@ -8,14 +8,21 @@ namespace VitalStream.Web.Tests.Ui;
 /// <summary>What the content security policy refuses must not be in a page in the first place.</summary>
 internal static partial class MarkupAssert
 {
+    /// <summary>
+    /// A script is either one of the site's own files under /js/, or the browser reader's content-named module under /reader/,
+    /// which every account's pages load and which must carry its integrity.
+    /// </summary>
+    private const string OwnScript = "^<script(?=[^>]*\\ssrc=\"/js/)|^<script(?=[^>]*\\ssrc=\"/reader/[^\"]+\\.js\")(?=[^>]*\\sintegrity=\"sha(?:256|384|512)-)";
+
     /// <summary>No inline script or style element, no style or event handler attribute, no script from elsewhere.</summary>
     public static void NothingInline(string html)
     {
-        Assert.All(ScriptTag().Matches(html), tag => Assert.Contains("src=\"/js/", tag.Value, StringComparison.Ordinal));
+        Assert.All(ScriptTag().Matches(html), tag => Assert.Matches(OwnScript, tag.Value));
+        Assert.DoesNotMatch("<script[^>]*>\\s*[^\\s<]", html);
         Assert.DoesNotContain("<style", html, StringComparison.OrdinalIgnoreCase);
         var tags = string.Join('\n', OpeningTag().Matches(html).Select(m => QuotedValue().Replace(m.Value, "\"\"")));
         Assert.DoesNotMatch("\\s(style|on[a-z]+)\\s*=", tags);
-        Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch("(?i)=\\s*[\"']?\\s*javascript:", html);
     }
 
     /// <summary>

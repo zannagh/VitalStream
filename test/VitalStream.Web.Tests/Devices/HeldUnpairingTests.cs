@@ -98,9 +98,6 @@ public sealed class HeldUnpairingTests
                 await using var transaction = await context.Database.BeginTransactionAsync();
                 await context.Users.ExecuteUpdateAsync(u => u
                     .SetProperty(x => x.ResetDueAt, (DateTimeOffset?)null)
-                    .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
-                    .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
-                    .SetProperty(x => x.Manifest, (byte[]?)null)
                     .SetProperty(x => x.PhonePin, (byte[]?)null));
                 await unpairings.MarkAsync(context, userId, host.Clock.Now, CancellationToken.None);
                 await transaction.CommitAsync();

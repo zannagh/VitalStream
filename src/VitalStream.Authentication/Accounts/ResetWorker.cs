@@ -148,13 +148,9 @@ public sealed partial class ResetWorker(
             .Where(u => u.ResetDueAt != null && u.ResetDueAt <= now)
             .ExecuteUpdateAsync(
                 u => u.SetProperty(x => x.ResetDueAt, (DateTimeOffset?)null)
-                    .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
-                    .SetProperty(x => x.WrappedIdentityKey, (byte[]?)null)
-                    .SetProperty(x => x.Manifest, (byte[]?)null)
                     .SetProperty(x => x.PhonePin, (byte[]?)null)
                     .SetProperty(x => x.SupersededManifest, (byte[]?)null)
                     .SetProperty(x => x.SupersededAt, (DateTimeOffset?)null)
-                    .SetProperty(x => x.ContextDataEnabled, false)
                     .SetProperty(x => x.FirstReadyAt, x => x.AccountState == AccountState.Ready ? x.FirstReadyAt ?? now : x.FirstReadyAt)
                     .SetProperty(
                         x => x.AccountState,
@@ -183,7 +179,7 @@ public sealed partial class ResetWorker(
             {
                 u.Id,
                 u.ResetDueAt,
-                KeysGone = u.IdentityPublicKey == null && u.Manifest == null && u.PhonePin == null,
+                KeysGone = u.PhonePin == null && u.ResetDueAt == null,
                 Setup = u.KeyAuthority == KeyAuthority.Phone && u.AccountState == AccountState.AwaitingPhone,
             })
             .ToDictionaryAsync(u => u.Id, cancellationToken);

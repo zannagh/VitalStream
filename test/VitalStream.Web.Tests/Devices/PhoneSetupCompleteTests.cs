@@ -38,7 +38,6 @@ public sealed class PhoneSetupCompleteTests
             var user = await context.Users.AsNoTracking().SingleAsync();
             Assert.Equal(AccountState.Ready, user.AccountState);
             Assert.NotNull(user.PhonePin);
-            Assert.Null(user.Manifest);
             Assert.Equal(1, await context.PhoneManifests.CountAsync());
             Assert.Equal(chain.Groups.Count + 1, await context.PhoneKeySeals.CountAsync(s => !s.IsRecovery));
             Assert.Equal(1, await context.PhoneKeySeals.CountAsync(s => s.IsRecovery && s.Verifier != null));

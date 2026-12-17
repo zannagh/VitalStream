@@ -3,7 +3,7 @@
 
 namespace VitalStream.Core.Entities;
 
-/// <summary>The root key or a group private key, wrapped for a passphrase, recovery code or API credential.</summary>
+/// <summary>A group private key wrapped for an API credential, left from before phone keys; nothing writes one now.</summary>
 public sealed class KeyWrap
 {
     public Guid Id { get; set; }
@@ -24,8 +24,6 @@ public sealed class KeyWrap
 
     /// <summary>Key derivation parameters as a JSON object.</summary>
     public required string Kdf { get; set; }
-
-    public string? PepperId { get; set; }
 
     public byte[]? Salt { get; set; }
 

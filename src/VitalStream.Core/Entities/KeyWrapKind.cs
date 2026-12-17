@@ -3,10 +3,8 @@
 
 namespace VitalStream.Core.Entities;
 
-/// <summary>Which secret can open a key wrap.</summary>
+/// <summary>Which secret can open a key wrap: only an API credential is left (wraps from before phone keys).</summary>
 public enum KeyWrapKind
 {
-    Passphrase,
-    Recovery,
     Credential,
 }

@@ -44,12 +44,10 @@ public sealed class PhoneSetupReadyResetTests
 
         Assert.DoesNotContain(host.Factory.Services.GetRequiredService<DeviceGrants>().GrantedBefore(DateTimeOffset.MaxValue), g => g.UserId == userId);
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync(PhoneAccounts.ManifestRead)).StatusCode);
-        await AssertNoServerManifestAsync(host, userId);
 
         using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
         Assert.Equal("awaiting_phone", (await StateAsync(signedIn)).GetProperty("state").GetString());
         using var next = await PhoneSetupFlows.EnrolledAsync(host, signedIn);
-        await AssertNoServerManifestAsync(host, userId);
         using var chain = new SyntheticPhoneChain(userId, next.DeviceId);
         using var completed = await PhoneSetupFlows.CompleteAsync(next, PhoneSetupFlows.CompleteBody(chain, chain.Genesis(Start(host))));
 
@@ -57,7 +55,6 @@ public sealed class PhoneSetupReadyResetTests
         Assert.Equal("ready", (await StateAsync(signedIn)).GetProperty("state").GetString());
         var manifest = await (await next.GetAsync(PhoneAccounts.ManifestRead)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.String, manifest.GetProperty("manifest").ValueKind);
-        await AssertNoServerManifestAsync(host, userId);
     }
 
     [PostgresFact]
@@ -107,7 +104,6 @@ public sealed class PhoneSetupReadyResetTests
         Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
         Assert.Equal(AccountState.Ready, (await PhoneSetupAccountTests.UserAsync(host, userId)).AccountState);
         Assert.False(anchors.HoldsNoManifest(userId));
-        await AssertNoServerManifestAsync(host, userId);
     }
 
     /// <summary>A ready account made by phone setup: owner, setup phone and its genesis.</summary>
@@ -128,13 +124,6 @@ public sealed class PhoneSetupReadyResetTests
         Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
         host.Clock.Advance(AccountReset.Delay);
         await PhoneSetupResetTests.RunResetsAsync(host);
-    }
-
-    // The row holds no server manifest, so the account reads as phone-keyed.
-    private static async Task AssertNoServerManifestAsync(IdentityHost host, Guid userId)
-    {
-        await using var context = host.Contexts.For(userId);
-        Assert.Null(await context.Users.Select(u => u.Manifest).SingleAsync());
     }
 
     private static async Task<JsonElement> StateAsync(Browser browser)

@@ -10,13 +10,14 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.BrowserReaders;
 
 /// <summary>
-/// Whether the signed-in account's phone holds its keys (phone authority, and no manifest the server made): the one rule
-/// every page and endpoint uses for it. Scoped, so the layout and the page of one request share one query.
+/// Whether the signed-in account's phone holds its keys (phone authority, which every account has; a row with anything
+/// else fails to read): the one rule every page and endpoint uses for it. Scoped, so the layout and the page of one
+/// request share one query.
 /// </summary>
 public sealed class PhoneKeyedAccount(BoundContextFactory contexts, RequestUser user)
 {
     /// <summary>The rule itself, for queries that check it on their own context.</summary>
-    public static readonly Expression<Func<User, bool>> Rule = u => u.KeyAuthority == KeyAuthority.Phone && u.Manifest == null;
+    public static readonly Expression<Func<User, bool>> Rule = u => u.KeyAuthority == KeyAuthority.Phone;
 
     private Task<bool>? answer;
 

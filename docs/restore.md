@@ -89,3 +89,6 @@ delete every webhook afterwards, and change the keys of the groups they had.
   owner is not enough: whoever can write the database can delete it.
 - The `ApiReadIndexes` migration blocks writes to `samples` while it builds two indexes: on a large database, upgrade
   at a quiet time, and raise `migration.activeDeadlineSeconds` if needed.
+- The `RemoveServerKeys` migration drops columns the version before it reads: **set `replicas: 0` in a sync of its own
+  first** (see the chart README), then upgrade. Going back needs a database restore, or a manual migration down to
+  `FirstReadyAt`, which brings the columns back empty; the passphrase and recovery wraps it deletes are gone for good.

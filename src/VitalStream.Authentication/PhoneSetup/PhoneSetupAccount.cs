@@ -8,7 +8,7 @@ namespace VitalStream.Authentication.PhoneSetup;
 
 /// <summary>
 /// The one rule for an account that waits for its first phone: set to phone keys and awaiting a phone in the database,
-/// with no keys, manifest or pin there, and the anchor holding its opt-in with nothing anchored since
+/// with no phone pin there, and the anchor holding its opt-in with nothing anchored since
 /// (<see cref="ManifestAnchors.HoldsPhoneOptInWithoutManifest"/>; a reset alone, which also leaves no manifest, is not
 /// enough). A database writer who flips a row to this state gets nowhere for an
 /// account whose opt-in the anchor never recorded.
@@ -23,7 +23,7 @@ public static class PhoneSetupAccount
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(anchors);
-        var keyless = user.Manifest is null && user.IdentityPublicKey is null && user.WrappedIdentityKey is null && user.PhonePin is null;
+        var keyless = user.PhonePin is null;
         return keyless && user.KeyAuthority == KeyAuthority.Phone && user.AccountState != AccountState.Ready
             && anchors.HoldsPhoneOptInWithoutManifest(user.Id);
     }
