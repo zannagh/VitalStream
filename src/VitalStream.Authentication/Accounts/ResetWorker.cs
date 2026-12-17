@@ -179,7 +179,7 @@ public sealed partial class ResetWorker(
             {
                 u.Id,
                 u.ResetDueAt,
-                KeysGone = u.PhonePin == null,
+                KeysGone = u.PhonePin == null && u.ResetDueAt == null,
                 Setup = u.KeyAuthority == KeyAuthority.Phone && u.AccountState == AccountState.AwaitingPhone,
             })
             .ToDictionaryAsync(u => u.Id, cancellationToken);

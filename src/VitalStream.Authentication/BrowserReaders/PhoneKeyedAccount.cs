@@ -11,7 +11,8 @@ namespace VitalStream.Authentication.BrowserReaders;
 
 /// <summary>
 /// Whether the signed-in account's phone holds its keys (phone authority, which every account has; a row with anything
-/// else fails to read): the one rule every page and endpoint uses for it. Scoped, so the layout and the page of one request share one query.
+/// else fails to read): the one rule every page and endpoint uses for it. Scoped, so the layout and the page of one
+/// request share one query.
 /// </summary>
 public sealed class PhoneKeyedAccount(BoundContextFactory contexts, RequestUser user)
 {

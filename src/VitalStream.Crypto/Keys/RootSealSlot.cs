@@ -8,7 +8,7 @@ using VitalStream.Crypto.TypeGroups;
 namespace VitalStream.Crypto.Keys;
 
 /// <summary>
-/// Where a private key sealed under the root key belongs: the user's identity key (<c>users.wrapped_identity_key</c>) or
+/// Where a private key sealed under the root key belongs: the user's identity key (formerly <c>users.wrapped_identity_key</c>) or
 /// one group key (<c>group_keys.wrapped_private_key</c>). AAD = <c>canon("VS1", "rk-seal", user_id, key_epoch, target,
 /// group_epoch)</c> with target <c>identity</c> or the group name, and group epoch 0 for the identity key.
 /// </summary>

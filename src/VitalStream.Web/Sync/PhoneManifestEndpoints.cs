@@ -34,7 +34,7 @@ public static class PhoneManifestEndpoints
     /// The newest phone-signed manifest with the queue-signing key's freshness statement, once the account has one and the
     /// anchor vouches for it; before that, the signed "no manifest" answer, only when the database holds no manifest and the
     /// anchor agrees (<see cref="ManifestAnchors.HoldsNoManifest"/>). 503 whenever the anchor does not vouch for what the
-    /// database holds. An account that still has server-made keys gets 409: moving it comes with the recovery path. Every
+    /// database holds. Every
     /// request carries the phone's <paramref name="challenge"/> (32 bytes, base64url), which the "no manifest" answer signs,
     /// so it cannot be replayed; without one, or with a malformed one, 400 before anything is read.
     /// </summary>
@@ -109,7 +109,7 @@ public static class PhoneManifestEndpoints
     /// The manifests after counter <paramref name="after"/>, for a reader that is behind: only rows on the chain that ends in
     /// the head the anchor vouches for (<see cref="PhoneManifestHistory"/>). An empty list with head counter 0 only where
     /// the signed "no manifest" answer would be given; 503 whenever the anchor does not vouch for the head or the stored
-    /// rows break the chain; 400 for a missing or negative counter. 404 and 409 as for <c>GET /phone-manifest</c>.
+    /// rows break the chain; 400 for a missing or negative counter. 404 as for <c>GET /phone-manifest</c>.
     /// </summary>
     private static async Task<IResult> GetChainAsync(
         long? after,
