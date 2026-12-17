@@ -1,11 +1,8 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
-using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
 namespace VitalStream.Web.Identity;
@@ -54,43 +51,24 @@ public static class DeletionEndpoints
         return Results.Accepted(value: new DeletionView(dueAt));
     }
 
+    // Every account has keys (on its phone, or anchored while its setup runs), so cancelling always needs the step-up.
     internal static async Task<IResult> CancelAsync(
         RequestUser user,
         AccountDeletion deletion,
-        ManifestAnchors anchors,
-        BoundContextFactory contexts,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        if (user.UserId is not { } userId || user.SessionId is not { } sessionId || user.SignedInAt is not { } signedInAt)
+        if (user.UserId is not { } userId || user.SessionId is null || user.SignedInAt is null)
         {
             return Results.Unauthorized();
         }
 
-        if (!StatusStepUp.Allows(user, time)
-            && !(await HasNoKeysAsync(anchors, contexts, userId, cancellationToken) && time.GetUtcNow() - signedInAt < RecentSignIn.Window))
+        if (!StatusStepUp.Allows(user, time))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         return await deletion.CancelAsync(userId, cancellationToken) ? Results.NoContent() : Results.NotFound();
-    }
-
-    // The anchor decides: an account whose anchor holds a manifest has keys, whatever the database row says. Only when the
-    // anchor holds none (an account never set up, or one from before the anchor) does the row get a say, and only to
-    // make the answer stricter: an account whose phone holds the keys, or whose row names an identity key, is never
-    // keyless, even before its phone's first manifest is anchored.
-    private static async Task<bool> HasNoKeysAsync(ManifestAnchors anchors, BoundContextFactory contexts, Guid userId, CancellationToken cancellationToken)
-    {
-        if (anchors.HasAnchoredKeys(userId))
-        {
-            return false;
-        }
-
-        await using var context = contexts.For(userId);
-        return await context.Users
-            .Select(u => u.IdentityPublicKey == null && u.KeyAuthority == KeyAuthority.Server)
-            .SingleAsync(cancellationToken);
     }
 
     private static IResult View(RequestUser user, AccountDeletion deletion) =>

@@ -13,7 +13,6 @@ using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Tests;
-using VitalStream.Crypto.Wraps;
 
 namespace VitalStream.Web.Tests.Identity;
 
@@ -49,7 +48,6 @@ internal sealed class IdentityHost : IAsyncDisposable
                 builder.ConfigureTestServices(services =>
                 {
                     services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
-                    services.Replace(ServiceDescriptor.Singleton(new KdfPolicy(KdfParameters.Floor)));
                     Logs.Register(services);
                     services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(Spans));
                     configure?.Invoke(services);

@@ -138,7 +138,6 @@ public static class AuthenticationSetup
         services.AddSingleton<IValidateOptions<InstanceKeyOptions>, InstanceKeysValidation>();
         services.AddSingleton(provider => InstanceKeys.Load(provider.GetRequiredService<IOptions<InstanceKeyOptions>>().Value.File));
         services.AddHostedService<KeyFileWarnings>();
-        services.TryAddSingleton(_ => new KdfPolicy());
         services.AddSingleton<ManifestAnchors>();
         services.AddHostedService<AnchorFileCheck>();
         services.AddScoped<PhoneManifestIntake>();
@@ -171,7 +170,7 @@ public static class AuthenticationSetup
         services.AddHostedService<ResetWorker>();
         services.AddHostedService<DeletionWorker>();
         services.AddHostedService<UnfinishedAccountSweeper>();
-        services.AddHostedService<ServerKeyedAccountCount>();
+        services.AddHostedService<NotPhoneKeyedAccountCount>();
     }
 
     // RP id = host of the public origin, and that origin is the only one accepted. Without an origin, nothing verifies.

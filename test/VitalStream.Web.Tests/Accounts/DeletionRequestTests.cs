@@ -86,20 +86,19 @@ public sealed class DeletionRequestTests
     }
 
     [PostgresFact]
-    public async Task AccountWithoutKeys_AsksAndCancelsWithAFreshSignIn()
+    public async Task AccountWithoutKeys_AsksWithAFreshSignIn_ButOnlyAFreshPasskeyCancels()
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
         using var browser = await IdentityFlows.SignedInAsync(host, userId, SignInMethod.Apple);
+        using var passkey = await IdentityFlows.SignedInAsync(host, userId);
 
         await RequestAsync(browser);
         Assert.True(Anchors(host).HasDeleteRequest(userId));
-        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync("/account/deletion")).StatusCode);
-        Assert.False(Anchors(host).HasDeleteRequest(userId));
-
-        await RequestAsync(browser);
-        host.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.DeleteAsync("/account/deletion")).StatusCode);
+        Assert.True(Anchors(host).HasDeleteRequest(userId));
+        Assert.Equal(HttpStatusCode.NoContent, (await passkey.DeleteAsync("/account/deletion")).StatusCode);
+        Assert.False(Anchors(host).HasDeleteRequest(userId));
     }
 
     [PostgresFact]

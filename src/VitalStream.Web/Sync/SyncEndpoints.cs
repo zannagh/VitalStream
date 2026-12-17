@@ -1,13 +1,11 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
-using VitalStream.Crypto.Sync;
 using VitalStream.Web.Devices;
 using VitalStream.Web.Identity;
 using VitalStream.Web.Limits;
@@ -34,7 +32,10 @@ public static class SyncEndpoints
 
         // Authenticated by DeviceAuthMiddleware before anything here runs.
         var device = sync.MapGroup(string.Empty);
-        device.MapGet("/manifest", ManifestAsync);
+
+        // No account has a server-signed manifest any more: its phone holds the keys.
+        device.MapGet("/manifest", () => Results.StatusCode(StatusCodes.Status410Gone));
+
         device.MapPhoneManifests();
         device.MapPhoneMoveDevice();
         device.MapPhoneRecoveryDevice();
@@ -52,46 +53,6 @@ public static class SyncEndpoints
         device.MapDelete("/unpairing", RefuseUnpairAsync);
         device.MapDelete("/reset", CancelResetAsync);
         device.MapDelete("/deletion", CancelDeletionAsync);
-    }
-
-    private static async Task<IResult> ManifestAsync(
-        DeviceCaller caller,
-        BoundContextFactory contexts,
-        InstanceKeys instance,
-        ManifestAnchors anchors,
-        TimeProvider time,
-        CancellationToken cancellationToken)
-    {
-        // Moved to phone keys through this server, for good: whatever the database says, no server manifest is served.
-        if (anchors.IsMoved(caller.UserId))
-        {
-            return Results.StatusCode(StatusCodes.Status410Gone);
-        }
-
-        await using var context = contexts.For(caller.UserId);
-        var account = await context.Users.Select(u => new { u.Manifest, u.KeyAuthority }).SingleAsync(cancellationToken);
-
-        // Also between the switch's commit and the anchor's record of it: an account whose phone holds the keys has none.
-        if (account.KeyAuthority == KeyAuthority.Phone)
-        {
-            return Results.StatusCode(StatusCodes.Status410Gone);
-        }
-
-        var manifest = account.Manifest;
-        if (manifest is null)
-        {
-            return Results.Conflict();
-        }
-
-        // The database holds a manifest older than one this server signed (rolled back or restored): vouch for nothing.
-        if (anchors.Check(caller.UserId, manifest) is null)
-        {
-            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-        }
-
-        var issuedAt = time.GetUtcNow().ToUnixTimeMilliseconds();
-        var signature = SyncFreshness.Sign(instance.QueueSigningKey, caller.UserId, manifest, issuedAt);
-        return Results.Ok(new ManifestView(manifest, issuedAt, signature));
     }
 
     private static async Task<IResult> NoticesAsync(DeviceCaller caller, BoundContextFactory contexts, ManifestAnchors anchors, CancellationToken cancellationToken)

@@ -4,7 +4,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
-using VitalStream.Core.Entities;
 using VitalStream.Crypto.Manifest;
 
 namespace VitalStream.Authentication.Keys;
@@ -74,33 +73,6 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         lock (gate)
         {
             Store(userId, Promoted(Copy(Load().GetValueOrDefault(userId)), confirmed));
-        }
-    }
-
-    /// <summary>
-    /// Whether the account's stored identity key and key epoch are those of its stored manifest, and the anchor vouches
-    /// for that manifest. Server-held keys are opened only then: an identity key, group keys or wraps
-    /// someone planted in the database do not match the anchored manifest.
-    /// </summary>
-    public bool VouchesFor(User user)
-    {
-        ArgumentNullException.ThrowIfNull(user);
-        if (user.Manifest is null || user.IdentityPublicKey is null || Check(user.Id, user.Manifest) is null)
-        {
-            return false;
-        }
-
-        var manifest = ManifestSigner.Decode(user.Manifest);
-        return manifest.UserId == user.Id && manifest.KeyEpoch == user.KeyEpoch
-            && CryptographicOperations.FixedTimeEquals(manifest.IdentityPublicKey, user.IdentityPublicKey);
-    }
-
-    /// <summary>The accounts whose anchored manifest does not record its identity key yet.</summary>
-    public IReadOnlyList<Guid> WithoutIdentityKey()
-    {
-        lock (gate)
-        {
-            return [.. Load().Where(e => e.Value.Committed is { IdentityKey: null }).Select(e => e.Key)];
         }
     }
 

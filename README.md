@@ -448,9 +448,8 @@ when a deletion is due**: pages, the banner, the notice feed, the unpairing hold
 `users.delete_due_at` is written for display only, so clearing or setting that column in the database neither stops,
 hastens nor fakes a deletion. Cancelling clears the anchored request first, whatever the database says. A new request
 wakes the account's phones with the usual push hint where APNs is on (at most one per phone every 20 minutes), so they
-read the notice well within the grace; phones that only poll see it at their next sync. Whether an account without
-keys may cancel with a fresh sign-in is also the anchor's call: an account whose anchor holds a manifest has keys,
-whatever its row says. Deleting the owner account leaves the server without an owner: it opens its setup again at its
+read the notice well within the grace; phones that only poll see it at their next sync. Every account cancels the
+same way, also one whose phone has not made its keys yet: a fresh sign-in alone is not enough. Deleting the owner account leaves the server without an owner: it opens its setup again at its
 next start, and the delete page says so. While a deletion is pending the last
 enrolled phone cannot be unpaired (see Devices); cancelling completes such a held-back unpairing.
 
@@ -518,10 +517,8 @@ minute). A conflicting proposal raises at most one unread notice per device.
 
 **Sync API** (`/sync/v1`, bearer only, paths matched ignoring case). It skips the Origin check and the session
 middleware: a cookie sent there is ignored. Its own middleware checks the credential before a body is read, and a body
-larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET manifest` returns the signed key manifest with the queue-signing key's statement that it is current
-(`Ed25519(qsk, canon("VS1","sync-fresh",user_id,SHA-256(manifest),issued_at_ms))`), so someone who can write the
-database but lacks that key cannot serve a phone an old manifest as current; the phone checks it against its pinned
-key and its own clock. No new move from server keys to phone keys starts; `GET phone-move/head` still gives the phone
+larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET manifest` answers 410 for every account: the
+server signs no key manifest any more, the phone does. No new move from server keys to phone keys starts; `GET phone-move/head` still gives the phone
 that holds the keys the account's newest phone manifest. `GET phone-manifest`, `GET phone-manifest/chain` and `POST phone-manifest` answer only accounts whose phone holds the keys
 (none so far; every other account gets 404): the newest phone-signed manifest or a signed "no manifest" statement, the
 older ones on the anchored chain, and taking new phone-signed manifests (see docs/phone-keys.md). `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
