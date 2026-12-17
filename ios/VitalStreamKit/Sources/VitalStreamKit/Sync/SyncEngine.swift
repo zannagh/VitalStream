@@ -1,6 +1,6 @@
 import Foundation
 
-/// One sync: verify the manifest, then read every type in rounds of one page each, the recent window first and the
+/// One sync: load this phone's keys, then read every type in rounds of one page each, the recent window first and the
 /// history after it, seal each group's part and upload it, and save that group's anchors only after the server
 /// acknowledged. Every type of every group gets a page in each round, so a long history of one type does not hold the
 /// others back. A refusal with a long `Retry-After` pauses uploads until then; the anchors stay.
@@ -22,7 +22,6 @@ public struct SyncEngine: SyncRunning {
     let seen = LastSeenLog()
     let progressLog = TypeProgressLog()
     let now: @Sendable () -> Date
-    private let onRotation: @Sendable () async -> Void
     let onContextAllowed: @Sendable (ContextSwitchReport) async -> Void
     let contextWait: Deadline.Wait
     let permission: @Sendable () async -> UploadPermission
@@ -41,7 +40,6 @@ public struct SyncEngine: SyncRunning {
         source: any HealthChangeSource,
         states: any SyncStateStore,
         now: @escaping @Sendable () -> Date = { Date() },
-        onRotation: @escaping @Sendable () async -> Void = {},
         onContextAllowed: @escaping @Sendable (ContextSwitchReport) async -> Void = { _ in },
         contextWait: @escaping Deadline.Wait = { try await Task.sleep(for: $0) },
         permission: @escaping @Sendable () async -> UploadPermission = { .everything },
@@ -59,14 +57,13 @@ public struct SyncEngine: SyncRunning {
         self.source = source
         self.states = states
         self.now = now
-        self.onRotation = onRotation
         self.onContextAllowed = onContextAllowed
         self.contextWait = contextWait
         self.permission = permission
         self.writes = writes
         self.breadcrumb = breadcrumb
         self.summaries = summaries
-        gate = ManifestGate(store: store, device: device, now: now)
+        gate = ManifestGate(store: store)
         uploader = BatchUploader(device: device, wait: wait, now: now)
     }
 
@@ -130,10 +127,6 @@ public struct SyncEngine: SyncRunning {
             state.contextPausedUntil = nil
             try? persist(state, for: record)
         }
-    }
-
-    public func confirm(_ change: KeyChange) async throws {
-        try await gate.confirm(change, for: try pairing())
     }
 
     public func run(_ scope: SyncScope) async throws -> SyncReport {
@@ -212,21 +205,17 @@ public struct SyncEngine: SyncRunning {
         return try await body()
     }
 
-    /// Under phone keys, this phone's own confirmed manifest (`PhoneSyncKeySource`); otherwise the server's, verified.
+    /// This phone's own confirmed manifest (`PhoneSyncKeySource`). A phone without keys for the account syncs nothing.
     func syncKeys(for record: PairingRecord) async throws -> SyncKeys {
-        if let phoneKeys, let userId = try gate.pinnedUserId(for: record),
-           let keys = try await phoneKeys.load(userId: userId, record: record, device: device) {
-            return keys
+        guard let phoneKeys else {
+            throw SyncStop.storageUnavailable
         }
-        return SyncKeys(manifest: try await verifiedManifest(for: record), phoneGrants: nil)
-    }
-
-    func verifiedManifest(for record: PairingRecord) async throws -> KeyManifest {
-        let check = try await gate.verified(for: record)
-        if check.outcome == .identityRotated {
-            await Deadline.atMost(Self.notifyLimit) { [onRotation] in await onRotation() }
+        guard let userId = try gate.pinnedUserId(for: record),
+              let keys = try await phoneKeys.load(userId: userId, record: record, device: device)
+        else {
+            throw SyncStop.noPhoneKeys
         }
-        return check.manifest
+        return keys
     }
 
     /// A "Sync now" since `seen` ended the pauses the copy read here may still hold: they are neither kept nor saved.

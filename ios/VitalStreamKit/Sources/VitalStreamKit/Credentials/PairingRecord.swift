@@ -1,7 +1,8 @@
 import Foundation
 
-/// A finished pairing: the server, this device's id there, and the pinned fingerprints of the identity key and the
-/// queue-signing key, against which every manifest is checked from the first one on.
+/// A finished pairing: the server, this device's id there, the account (for a phone set up with phone keys), and the pinned
+/// fingerprint of the queue-signing key, which the server must name at every sync. A phone paired the old way also holds
+/// the identity key's fingerprint, which nothing checks any more.
 public struct PairingRecord: Equatable, Sendable, Codable {
     public let server: ServerAddress
     public let deviceId: UUID

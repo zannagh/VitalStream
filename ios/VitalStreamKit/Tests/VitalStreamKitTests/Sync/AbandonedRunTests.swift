@@ -18,7 +18,7 @@ struct AbandonedRunTests {
         let source = GatedHealthSource(type: Self.heartRate)
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: source, states: fixture.states,
-            now: { FakeSyncServer.now }, breadcrumb: CrashBreadcrumb(url: url), wait: { _ in })
+            now: { FakeSyncServer.now }, breadcrumb: CrashBreadcrumb(url: url), phoneKeys: fixture.phoneKeys, wait: { _ in })
         let old = Task { try await engine.run() }
         await source.waitForReads(1)
         let new = Task { try await engine.run() }

@@ -81,7 +81,6 @@ final class AppServices {
                 isEnabled: { ContextSettings.isRecording },
                 marks: WorkoutMarkReader(routes: HealthKitRouteEnds(store: store), state: ContextSettings.workoutMarks)),
             states: states,
-            onRotation: { await notifier.keysRotated() },
             onContextAllowed: { report in
                 // Under the run lease: a replaced or late report changes nothing.
                 await report.apply(
@@ -110,7 +109,7 @@ final class AppServices {
         self.engine = engine
         self.store = store
         coordinator = SyncCoordinator(
-            engine: engine, owner: owner, notifier: notifier, defaults: .standard,
+            engine: engine, notifier: notifier, defaults: .standard,
             isEnabled: { consent.isGiven })
         let wakes = SyncWakes(
             coordinator: coordinator, log: WakeLog(defaults: .standard),

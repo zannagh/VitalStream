@@ -23,7 +23,6 @@ public final class SyncCoordinator {
     public private(set) var lastSeen: [String: Date] = [:]
 
     @ObservationIgnored private let engine: any SyncRunning
-    @ObservationIgnored private let owner: any OwnerAuthenticating
     @ObservationIgnored private let notifier: (any SyncNotifying)?
     @ObservationIgnored private let isEnabled: @MainActor () -> Bool
     @ObservationIgnored private var current: Task<Bool, Never>?
@@ -43,7 +42,6 @@ public final class SyncCoordinator {
     /// `isEnabled` says whether the owner has turned syncing on for the current pairing.
     public init(
         engine: any SyncRunning,
-        owner: any OwnerAuthenticating,
         notifier: (any SyncNotifying)? = nil,
         watchdog: SyncWatchdog = SyncWatchdog(),
         defaults: UserDefaults? = nil,
@@ -52,7 +50,6 @@ public final class SyncCoordinator {
     ) {
         self.isEnabled = isEnabled
         self.engine = engine
-        self.owner = owner
         self.notifier = notifier
         self.watchdog = watchdog
         self.defaults = defaults
@@ -158,23 +155,6 @@ public final class SyncCoordinator {
             }
             await self?.sync()
         }
-    }
-
-    /// "This was me" for a for-cause rotation: device-owner authentication, then the new pin, then a sync.
-    public func confirmKeyChange() async {
-        guard case .confirmationRequired(let change) = stop,
-              await owner.authenticate(reason: "Confirm that you replaced your server's keys.")
-        else {
-            return
-        }
-        do {
-            try await engine.confirm(change)
-        } catch {
-            stop = error as? SyncStop ?? .tryLater
-            return
-        }
-        stop = nil
-        await sync()
     }
 
     private func runUntilSettled(_ scope: SyncScope) async -> Bool {

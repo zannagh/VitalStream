@@ -52,10 +52,10 @@ struct NetworkingTests {
     @Test func sendsTheCredentialAsABearerToken() async throws {
         let (session, base) = StubURLProtocol.session { _ in (204, [:], Data()) }
         let client = APIClient(baseURL: base, authorizer: BearerAuthorizer(credential: "synthetic"), session: session)
-        try await client.send("sync/v1/manifest", method: "GET")
+        try await client.send("sync/v1/phone-manifest", method: "GET")
         let request = try #require(StubURLProtocol.recorded(for: base).first)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
-        #expect(request.url?.path() == "/sync/v1/manifest")
+        #expect(request.url?.path() == "/sync/v1/phone-manifest")
     }
 
     @Test func everyRequestCarriesTheMobileDataChoice() async throws {
@@ -159,7 +159,7 @@ struct NetworkingTests {
         StubURLProtocol.answer(host: target) { _ in (200, [:], Data("{}".utf8)) }
         let (session, base) = StubURLProtocol.session { _ in (302, ["Location": "https://\(target)/steal"], Data()) }
         let client = APIClient(baseURL: base, authorizer: BearerAuthorizer(credential: "synthetic"), session: session)
-        await #expect(throws: APIError.status(302)) { try await client.send("sync/v1/manifest", method: "GET") }
+        await #expect(throws: APIError.status(302)) { try await client.send("sync/v1/phone-manifest", method: "GET") }
         #expect(StubURLProtocol.recorded(host: target).isEmpty)
         #expect(StubURLProtocol.recorded(for: base).count == 1)
     }

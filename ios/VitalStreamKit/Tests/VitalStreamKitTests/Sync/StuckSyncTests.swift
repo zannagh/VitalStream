@@ -6,10 +6,9 @@ import Testing
 @MainActor
 struct StuckSyncTests {
     let engine = HangingSync()
-    let owner = StubOwner()
 
     private func coordinator(_ watchdog: SyncWatchdog) -> SyncCoordinator {
-        SyncCoordinator(engine: engine, owner: owner, watchdog: watchdog, now: { PairingFixtures.now })
+        SyncCoordinator(engine: engine, watchdog: watchdog, now: { PairingFixtures.now })
     }
 
     /// Ticks come at once; only the grace is real time, and short.
@@ -95,7 +94,7 @@ struct StuckSyncTests {
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         LastSyncError(text: "Made up.", date: PairingFixtures.now).save(defaults)
-        let coordinator = SyncCoordinator(engine: engine, owner: owner, defaults: defaults)
+        let coordinator = SyncCoordinator(engine: engine, defaults: defaults)
         coordinator.loadSaved()
         #expect(coordinator.lastError?.text == "Made up.")
         #expect(await coordinator.sync())

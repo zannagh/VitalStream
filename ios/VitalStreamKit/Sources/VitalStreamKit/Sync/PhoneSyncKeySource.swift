@@ -4,7 +4,8 @@ import Foundation
 /// newest manifest the server confirmed, from this phone's own slot. Its listed group keys, key epoch and account are what
 /// batches are sealed under and checked against, and its grants are what writes are checked with. Only the queue-signing
 /// key comes from the server (`GET /sync/v1/phone-manifest`), and only when it is the one pinned at pairing. A phone
-/// without a slot for the account uses the server's manifest as before; no Secure Enclave key is made to find that out.
+/// without a slot for the account holds no keys (`load` answers nil, the sync stops with `SyncStop.noPhoneKeys`); no
+/// Secure Enclave key is made to find that out.
 public struct PhoneSyncKeySource: Sendable {
     private let folder: URL
     private let slots: @Sendable () async throws -> any PhoneManifestSlots

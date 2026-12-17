@@ -48,7 +48,7 @@ extension PairingStore {
     /// Best effort, as when the server unpairs the phone: a missing slot (an account without phone keys) is fine, and
     /// one that cannot be set aside stays where it is, for the same account.
     func archiveSlot(of record: PairingRecord, in slots: FilePhoneManifestSlots) {
-        guard let userId = try? ManifestGate(store: credentials, device: deviceSession).pinnedUserId(for: record) else {
+        guard let userId = try? ManifestGate(store: credentials).pinnedUserId(for: record) else {
             return
         }
         try? slots.archive(userId, nowMs: Int64(now().timeIntervalSince1970 * 1000))

@@ -7,7 +7,8 @@ public struct SignedManifest: Sendable {
     public let body: Data
     public let signature: Data
 
-    /// Parses and validates the structure. Signatures are checked by `ManifestVerifier`.
+    /// Parses and validates the structure only; no signature is checked here. A server-made manifest is trusted only through
+    /// the hash of the pin that names it (`PhoneManifestSteps.handover`).
     public init(parsing signed: Data) throws {
         do {
             var outer = CanonReader(signed)

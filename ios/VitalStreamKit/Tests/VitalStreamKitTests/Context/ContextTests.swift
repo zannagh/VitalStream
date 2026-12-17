@@ -278,7 +278,7 @@ import Testing
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: FakeHealthSource([:]), states: fixture.states,
             now: { FakeSyncServer.now },
-            onContextAllowed: { report in report.apply { seen.withLock { $0.append(report.allowed) } } }, wait: { _ in })
+            onContextAllowed: { report in report.apply { seen.withLock { $0.append(report.allowed) } } }, phoneKeys: fixture.phoneKeys, wait: { _ in })
         _ = try await engine.run()
         fixture.change { $0.keys.groups["location"] = .init(); $0.keys.groups["device"] = .init(); $0.counter += 1 }
         _ = try await engine.run()

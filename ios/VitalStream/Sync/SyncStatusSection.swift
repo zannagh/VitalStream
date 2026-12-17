@@ -1,8 +1,8 @@
 import SwiftUI
 import VitalStreamKit
 
-/// The Sync section: a key change to confirm if there is one, the status chip with what it means, when the last sync
-/// completed and the last error, whether the server answers when nothing came back, and the actions (`SyncActions`).
+/// The Sync section: the status chip with what it means, when the last sync completed and the last error, whether the
+/// server answers when nothing came back, and the actions (`SyncActions`).
 struct SyncStatusSection: View {
     let record: PairingRecord
 
@@ -20,11 +20,6 @@ struct SyncStatusSection: View {
     }
 
     var body: some View {
-        if case .confirmationRequired(let change) = coordinator.stop {
-            KeyChangeSection(change: change) {
-                Task { await coordinator.confirmKeyChange() }
-            }
-        }
         Section {
             overview
             if let failure {

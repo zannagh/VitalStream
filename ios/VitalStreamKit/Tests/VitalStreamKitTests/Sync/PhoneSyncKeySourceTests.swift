@@ -22,16 +22,59 @@ struct PhoneSyncKeySourceTests {
         #expect(loaded.phoneGrants == PhoneWriteTrust(pin: pin))
     }
 
-    @Test func withoutASlotTheServersManifestIsUsed_AndNoStoreIsOpened() async throws {
+    @Test func withoutASlotTheSyncStopsWithNoPhoneKeys_NoStoreIsOpened_AndTheServersManifestIsNeverAsked() async throws {
         defer { folder.remove() }
         let opened = Locked(false)
         let source = PhoneSyncKeySource(folder: folder.url) {
             opened.withLock { $0 = true }
             return try folder.store()
         }
-        let loaded = try await source.load(userId: userId, record: try keys.pairing(deviceId: deviceId), device: answering(keys.queueSigning))
+        let record = try keys.pairing(deviceId: deviceId, accountId: userId)
+        let loaded = try await source.load(userId: userId, record: record, device: answering(keys.queueSigning))
         #expect(loaded == nil)
+
+        let (server, health) = (FakeSyncServer(), FakeHealthSource([:]))
+        let engine = try engine(record: record, device: server, health: health, phoneKeys: source)
+        await #expect(throws: SyncStop.noPhoneKeys) { _ = try await engine.run() }
         #expect(!opened.withLock { $0 })
+        #expect(health.queries.isEmpty)
+        // Not even the server's key list is asked for, and never `GET sync/v1/manifest`.
+        #expect(server.state.withLock { $0.requests.isEmpty })
+        #expect(SyncStop.noPhoneKeys.concernsKeys && !SyncStop.noPhoneKeys.isWaiting)
+        #expect(SyncStop.noPhoneKeys.explanation == "This iPhone holds no keys for this account. Unpair it, then recover with the recovery kit on this or another iPhone, or set the account up again.")
+        #expect(SyncStop.noPhoneKeys.label == "No keys on this iPhone")
+    }
+
+    @Test func aPhoneThatNamesNoAccountHoldsNoKeys_AndASyncWithoutAKeySourceCannotReadItsKeys() async throws {
+        defer { folder.remove() }
+        let server = FakeSyncServer()
+        let unnamed = try keys.pairing(deviceId: deviceId)
+        let withoutAccount = try engine(record: unnamed, device: server, health: FakeHealthSource([:]), phoneKeys: source())
+        await #expect(throws: SyncStop.noPhoneKeys) { _ = try await withoutAccount.run() }
+
+        let named = try keys.pairing(deviceId: deviceId, accountId: userId)
+        let withoutSource = try engine(record: named, device: server, health: FakeHealthSource([:]), phoneKeys: nil)
+        await #expect(throws: SyncStop.storageUnavailable) { _ = try await withoutSource.run() }
+        #expect(server.state.withLock { $0.requests.isEmpty })
+    }
+
+    @Test func aKeyChangeThatWaitsForTheServer_StopsTheSync_UntilItIsConfirmed() async throws {
+        defer { folder.remove() }
+        let record = try keys.pairing(deviceId: deviceId, accountId: userId)
+        // A new account whose first manifest is not stored yet.
+        try SlotFolder.startNewAccount(try folder.store(), userId)
+        await #expect(throws: SyncStop.manifestNotCurrent) {
+            try await source().load(userId: userId, record: record, device: answering(keys.queueSigning))
+        }
+        // A move from server keys whose handover the server does not name as its head.
+        let old = PhoneSlotStoreContractTests.pin()
+        let other = UUID()
+        try folder.store().create(other, base: .serverKeys(signed: Data([0]), pin: ManifestPin(
+            userId: other, identityKey: old.identityKey, keyEpoch: 1, counter: 1, manifestHash: Data(repeating: 3, count: 32))))
+        await #expect(throws: SyncStop.manifestNotCurrent) {
+            try await source().load(userId: other, record: record, device: answering(keys.queueSigning))
+        }
+        #expect(SyncStop.manifestNotCurrent.explanation == "A key change on this iPhone waits for the server. Open the app to finish it.")
     }
 
     @Test func anotherPhoneOrAnotherQueueSigningKeyIsRefused() async throws {
@@ -80,6 +123,16 @@ struct PhoneSyncKeySourceTests {
             try await source().load(userId: userId, record: record, device: noManifest(signer: Curve25519.Signing.PrivateKey()))
         }
         #expect(SyncStop.serverHasNoKeyList.concernsKeys && SyncStop.keyListRefused(400).concernsKeys)
+    }
+
+    private func engine(
+        record: PairingRecord, device: FakeSyncServer, health: FakeHealthSource, phoneKeys: PhoneSyncKeySource?
+    ) throws -> SyncEngine {
+        let credentials = InMemoryCredentialStore()
+        try credentials.save(try JSONEncoder().encode(record), in: .pairing)
+        return SyncEngine(
+            store: credentials, device: device, source: health, states: MemoryStateStore(),
+            now: { FakeSyncServer.now }, phoneKeys: phoneKeys, wait: { _ in })
     }
 
     private func source() -> PhoneSyncKeySource {

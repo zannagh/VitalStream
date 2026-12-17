@@ -35,7 +35,7 @@ struct BusyServerTests {
         let waits = Locked<[Duration]>([])
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: source(), states: fixture.states,
-            now: { FakeSyncServer.now }, wait: { wait in waits.withLock { $0.append(wait) } })
+            now: { FakeSyncServer.now }, phoneKeys: fixture.phoneKeys, wait: { wait in waits.withLock { $0.append(wait) } })
         #expect(try await engine.run().uploaded == 1)
         #expect(waits.withLock { $0 } == [1, 2, 4, 8, 15].map { .seconds($0) })
         #expect(Set(fixture.server.posts.map(\.body)).count == 1)
@@ -76,7 +76,7 @@ struct BusyServerTests {
         let waits = Locked<[Duration]>([])
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: source(), states: fixture.states,
-            now: { FakeSyncServer.now }, wait: { wait in waits.withLock { $0.append(wait) } })
+            now: { FakeSyncServer.now }, phoneKeys: fixture.phoneKeys, wait: { wait in waits.withLock { $0.append(wait) } })
         let stop = await fixture.stop { _ = try await engine.run() }
         #expect(stop == .serverBusy)
         #expect(waits.withLock { $0 } == [60, 60].map { .seconds($0) })

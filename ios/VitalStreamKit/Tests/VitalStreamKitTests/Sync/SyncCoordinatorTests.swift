@@ -5,12 +5,11 @@ import Testing
 @MainActor
 struct SyncCoordinatorTests {
     let engine = StubSync()
-    let owner = StubOwner()
     let notifier = StubNotifier()
     let coordinator: SyncCoordinator
 
     init() {
-        coordinator = SyncCoordinator(engine: engine, owner: owner, notifier: notifier)
+        coordinator = SyncCoordinator(engine: engine, notifier: notifier)
     }
 
     @Test func triggersNeverOverlapAndALateOneRunsAgain() async {
@@ -72,7 +71,7 @@ struct SyncCoordinatorTests {
     }
 
     @Test func nothingSyncsBeforeTheOwnerTurnedItOn() async {
-        let disabled = SyncCoordinator(engine: engine, owner: owner, isEnabled: { false })
+        let disabled = SyncCoordinator(engine: engine, isEnabled: { false })
         #expect(await disabled.sync())
         #expect(engine.runs == 0)
     }
@@ -83,20 +82,6 @@ struct SyncCoordinatorTests {
         await coordinator.sync()
         #expect(coordinator.stop == .manifestRefused(.brokenChain))
         #expect(notifier.stops.withLock { $0.count } == 1)
-    }
-
-    @Test func confirmingAKeyChangeNeedsTheOwner() async {
-        let change = KeyChange(pinnedFingerprint: Data([1]), newFingerprint: Data([2]))
-        engine.fail(with: .confirmationRequired(change))
-        await coordinator.sync()
-        owner.allows = false
-        await coordinator.confirmKeyChange()
-        #expect(engine.confirmed.isEmpty)
-        owner.allows = true
-        engine.fail(with: nil)
-        await coordinator.confirmKeyChange()
-        #expect(engine.confirmed == [change])
-        #expect(coordinator.stop == nil)
     }
 
     @Test func theForegroundSyncsAtOnceAndOnEveryTick() async {
@@ -173,7 +158,7 @@ struct SyncCoordinatorScopeTests {
     let engine = StubSync()
 
     @Test func aWiderTriggerThatJoinsARecentOnlySyncRunsItAgainInFull() async {
-        let coordinator = SyncCoordinator(engine: engine, owner: StubOwner())
+        let coordinator = SyncCoordinator(engine: engine)
         engine.upload(2)
         engine.hold()
         let first = Task { await coordinator.sync(.recentOnly) }
