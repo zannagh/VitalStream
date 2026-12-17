@@ -8,7 +8,6 @@ using VitalStream.Authentication.Devices;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.NoticeTests;
@@ -146,7 +145,6 @@ public sealed class CredentialRotationTests
     internal static async Task<(Guid UserId, Browser Browser, string Passphrase, SyntheticPhone Phone)> PairedWithPassphraseAsync(IdentityHost host)
     {
         var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         return (userId, browser, passphrase, await SyntheticPhone.SeededAsync(host, userId));
     }
 

@@ -12,15 +12,14 @@ namespace VitalStream.Authentication.Keys;
 /// through <c>/proc</c>. Keys live in libsodium memory,
 /// which is locked against swapping when the process may lock memory; libsodium does not report a failure, so this
 /// checks once at start that a lock of <see cref="ProbeBytes"/> succeeds, and refuses to start otherwise unless
-/// <see cref="InstanceKeyOptions.AllowUnlockedMemory"/> is set. The managed heap (passphrase strings, request bodies)
+/// <see cref="InstanceKeyOptions.AllowUnlockedMemory"/> is set. The managed heap (request bodies)
 /// is not covered; that residual is documented.
 /// </summary>
 public static class MemoryGuard
 {
     /// <summary>
-    /// An unlocked session holds 11 keys, each locking at least one page: about 44 KiB with 4 KiB pages, 176 KiB with
-    /// 16 KiB pages. 4 MiB covers about 90 or 23 sessions; libsodium does not report a lock that fails beyond the limit,
-    /// so run with an unlimited memlock limit (<c>--ulimit memlock=-1</c>) where possible.
+    /// The instance keys lock a few pages; libsodium does not report a lock that fails beyond the limit, so run with an
+    /// unlimited memlock limit (<c>--ulimit memlock=-1</c>) where possible.
     /// </summary>
     public const int ProbeBytes = 4 * 1024 * 1024;
 

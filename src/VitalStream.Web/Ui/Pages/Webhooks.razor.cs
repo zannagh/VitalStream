@@ -217,6 +217,6 @@ public partial class Webhooks
     private void Refuse(PageOutcome outcome, string message)
     {
         stepUpNeeded = outcome.StepUpRequired;
-        error = stepUpNeeded ? null : outcome.PhoneKeys ? CommonMessages.PhoneKeys : message;
+        error = stepUpNeeded ? null : message;
     }
 }

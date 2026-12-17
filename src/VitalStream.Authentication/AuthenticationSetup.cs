@@ -139,11 +139,8 @@ public static class AuthenticationSetup
         services.AddSingleton(provider => InstanceKeys.Load(provider.GetRequiredService<IOptions<InstanceKeyOptions>>().Value.File));
         services.AddHostedService<KeyFileWarnings>();
         services.TryAddSingleton(_ => new KdfPolicy());
-        services.AddSingleton<KeyVault>();
         services.AddSingleton<ManifestAnchors>();
         services.AddHostedService<AnchorFileCheck>();
-        services.AddHostedService<KeyVaultSweeper>();
-        services.AddScoped<KeyManifestUpdates>();
         services.AddScoped<PhoneManifestIntake>();
         services.AddScoped<PhoneGroupSeals>();
         services.AddScoped<PhoneMoveHead>();

@@ -1,38 +1,48 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 
 namespace VitalStream.Web.Tests.Ui;
 
-/// <summary>What <c>js/lock.js</c> reads to tell other tabs: every page says whether the data is open.</summary>
+/// <summary>
+/// What <c>js/lock.js</c> reads to tell other tabs: a phone-keyed account's pages keep the browser reader, every other
+/// page says closed, so the browser forgets its reader keys.
+/// </summary>
 [Trait("Db", "Postgres")]
 public sealed class LockSignalTests
 {
-    private const string Open = "data-lock=\"open\"";
+    private const string Reader = "data-lock=\"reader\"";
 
     private const string Closed = "data-lock=\"closed\"";
 
     [PostgresFact]
-    public async Task APageSaysWhetherTheDataIsOpen_AndTheOneAfterALockSaysClosed()
+    public async Task PhoneKeyedPage_KeepsTheReader_SignedOutAndMisreadPagesSayClosed()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, _) = await PairedAsync(host);
-        using var stranger = host.NewBrowser();
-        var open = await browser.OpenAsync("/data");
+        var (_, browser, _) = await PhoneSetupFlows.PairedAsync(host);
+        var (misreadId, misread, _) = await PhoneSetupFlows.PairedAsync(host);
+        await using (var context = host.Contexts.For(misreadId))
+        {
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, RandomNumberGenerator.GetBytes(64)));
+        }
 
-        AccountSetupFlows.Lock(host, userId);
-        var locked = await browser.OpenAsync("/data");
+        using var stranger = host.NewBrowser();
+        var reader = await browser.OpenAsync("/data");
+        var leftover = await misread.OpenAsync("/data");
         var signedOut = await stranger.OpenAsync("/signin");
 
-        Assert.Contains(Open, open.Html, StringComparison.Ordinal);
-        Assert.All([locked, signedOut], page =>
+        Assert.Contains(Reader, reader.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Closed, reader.Html, StringComparison.Ordinal);
+        Assert.Contains("src=\"/js/lock.js\"", reader.Html, StringComparison.Ordinal);
+        Assert.All([leftover, signedOut], page =>
         {
             Assert.Contains(Closed, page.Html, StringComparison.Ordinal);
-            Assert.DoesNotContain(Open, page.Html, StringComparison.Ordinal);
+            Assert.DoesNotContain(Reader, page.Html, StringComparison.Ordinal);
             Assert.Contains("src=\"/js/lock.js\"", page.Html, StringComparison.Ordinal);
             MarkupAssert.NothingInline(page.Html);
         });

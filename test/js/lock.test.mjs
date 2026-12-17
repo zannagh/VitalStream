@@ -32,7 +32,7 @@ test("only a page that came up closed tells the other tabs, and forgets the brow
   const deleted = [];
   const databases = { deleteDatabase: (name) => deleted.push(name) };
   listen(Channel, () => heard++);
-  announce(page("open"), Channel, databases);
+  announce(page("reader"), Channel, databases);
   assert.deepEqual([heard, deleted], [0, []]);
   announce(page("closed"), Channel, databases);
   assert.deepEqual([heard, deleted], [1, ["vs-reader"]]);

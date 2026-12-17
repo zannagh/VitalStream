@@ -15,7 +15,7 @@ Two separate things, for two jobs:
 1. **Make a key pair** on your server, with one of the files under [Code you can copy](#code-you-can-copy):
    `python3 receiver.py keygen receiver.key` or `node receiver.mjs keygen receiver.key`.
    It saves the private key in `receiver.key` and prints the public key.
-2. Sign in, unlock your data and open **Webhooks**.
+2. Sign in and open **Webhooks**.
 3. Enter a name, an address that starts with `https://`, and the **public** key. Choose the data groups. Nothing is chosen
    for you.
 4. Type your passphrase if asked, then **copy the signing secret**. It looks like `vsw_<32 hex>_<43 characters>` and is
