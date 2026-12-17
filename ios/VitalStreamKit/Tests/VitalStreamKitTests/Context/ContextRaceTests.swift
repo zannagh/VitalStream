@@ -114,7 +114,7 @@ import Testing
             store: fixture.store, device: device, source: contextSource(), states: fixture.states,
             now: { FakeSyncServer.now },
             onContextAllowed: { report in report.apply { reports.withLock { $0.append(report.allowed) } } },
-            wait: { _ in })
+            phoneKeys: fixture.phoneKeys, wait: { _ in })
 
         _ = try await engine.run()
 

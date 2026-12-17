@@ -10,7 +10,7 @@ import Testing
         let store = ClearingStateStore(fixture.states)
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: FakeHealthSource([:]), states: store,
-            now: { FakeSyncServer.now }, wait: { _ in })
+            now: { FakeSyncServer.now }, phoneKeys: fixture.phoneKeys, wait: { _ in })
         store.engine.withLock { $0 = engine }
         var saved = SyncState(deviceId: fixture.record.deviceId, now: FakeSyncServer.now)
         saved.scan = SyncState.currentScan - 1

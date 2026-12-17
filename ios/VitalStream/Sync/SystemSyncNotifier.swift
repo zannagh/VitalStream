@@ -1,13 +1,9 @@
 import UserNotifications
 import VitalStreamKit
 
-/// Local notifications about the server's keys. Provisional authorization delivers them quietly and never shows a
+/// Local notifications about the keys. Provisional authorization delivers them quietly and never shows a
 /// permission prompt.
 struct SystemSyncNotifier: SyncNotifying {
-    func keysRotated() async {
-        await post("keys-rotated", "Your server's keys were rotated, signed by your previous key. Sync continues.")
-    }
-
     func syncStopped(_ explanation: String) async {
         await post("sync-stopped", explanation)
     }

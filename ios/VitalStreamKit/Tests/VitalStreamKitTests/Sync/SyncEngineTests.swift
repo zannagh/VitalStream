@@ -24,10 +24,10 @@ struct SyncEngineTests {
         await fixture.stop { _ = try await fixture.engine(source).run() }
     }
 
-    @Test func nothingIsReadOrSentWithoutAVerifiedManifest() async {
-        fixture.change { $0.keys.identity = .init() }
+    @Test func nothingIsReadOrSentUnderAQueueSigningKeyThatIsNotThePinnedOne() async {
+        fixture.change { $0.keys.queueSigning = .init() }
         let source = oneSample()
-        #expect(await run(source) == .manifestRefused(.fingerprintMismatch))
+        #expect(await run(source) == .queueSigningKeyChanged)
         #expect(source.queries.isEmpty)
         #expect(fixture.server.posts.isEmpty)
     }

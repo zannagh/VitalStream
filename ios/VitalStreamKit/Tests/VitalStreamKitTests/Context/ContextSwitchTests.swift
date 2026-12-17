@@ -14,7 +14,7 @@ import Testing
         SyncEngine(
             store: fixture.store, device: device ?? fixture.server, source: FakeHealthSource([:]),
             states: fixture.states, now: { FakeSyncServer.now }, onContextAllowed: report, contextWait: contextWait,
-            wait: { _ in })
+            phoneKeys: fixture.phoneKeys, wait: { _ in })
     }
 
     @Test func aRunReplacedDuringTheManifestRequestReportsNothing() async throws {

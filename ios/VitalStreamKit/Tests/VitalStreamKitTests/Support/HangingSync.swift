@@ -41,8 +41,6 @@ final class HangingSync: SyncRunning {
         return SyncReport()
     }
 
-    func confirm(_ change: KeyChange) async throws {}
-
     func clearPause() {}
 
     func savedState() -> SyncState? { nil }

@@ -12,7 +12,7 @@ struct SyncWakesTests {
     let time = HeldTime()
 
     init() {
-        coordinator = SyncCoordinator(engine: engine, owner: StubOwner())
+        coordinator = SyncCoordinator(engine: engine)
     }
 
     private func wakes() -> SyncWakes {
@@ -102,7 +102,7 @@ struct SyncWakesTests {
     }
 
     @Test func nothingRunsWhileSyncingIsOff() async {
-        let off = SyncCoordinator(engine: engine, owner: StubOwner(), isEnabled: { false })
+        let off = SyncCoordinator(engine: engine, isEnabled: { false })
         let wakes = SyncWakes(coordinator: off, log: log, protectedDataAvailable: { true }, holdTime: time.hold)
         #expect(await wakes.wake(.observer) == .syncOff)
         #expect(await wakes.wake(.observer) == .syncOff)

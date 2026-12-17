@@ -9,7 +9,6 @@ final class StubSync: SyncRunning {
         var maxConcurrent = 0
         var held = false
         var failure: SyncStop?
-        var confirmed: [KeyChange] = []
         var saved: SyncState?
         var pauseCleared = 0
         var scopes: [SyncScope] = []
@@ -21,7 +20,6 @@ final class StubSync: SyncRunning {
 
     var runs: Int { state.withLock { $0.runs } }
     var maxConcurrent: Int { state.withLock { $0.maxConcurrent } }
-    var confirmed: [KeyChange] { state.withLock { $0.confirmed } }
     var pauseCleared: Int { state.withLock { $0.pauseCleared } }
     /// The scope of each run, in order.
     var scopes: [SyncScope] { state.withLock { $0.scopes } }
@@ -64,10 +62,6 @@ final class StubSync: SyncRunning {
             throw failure
         }
         return SyncReport(uploaded: state.withLock { $0.uploads })
-    }
-
-    func confirm(_ change: KeyChange) async throws {
-        state.withLock { $0.confirmed.append(change) }
     }
 
     func clearPause() {

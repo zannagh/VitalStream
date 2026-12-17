@@ -13,7 +13,7 @@ struct SyncResumeTests {
     func itGoesOnAfterThePause(stop: SyncStop, delay: Duration) async {
         let engine = StubSync()
         engine.fail(with: stop)
-        let coordinator = SyncCoordinator(engine: engine, owner: StubOwner(), now: { PairingFixtures.now })
+        let coordinator = SyncCoordinator(engine: engine, now: { PairingFixtures.now })
         let waits = Locked<[Duration]>([])
         coordinator.startForeground(every: .seconds(300)) { wait in
             guard wait != .seconds(300) else {
@@ -35,7 +35,7 @@ struct SyncResumeTests {
     @Test func itDoesNotGoOnInTheBackground() async {
         let engine = StubSync()
         engine.fail(with: .serverBusy)
-        let coordinator = SyncCoordinator(engine: engine, owner: StubOwner())
+        let coordinator = SyncCoordinator(engine: engine)
         #expect(!(await coordinator.sync()))
         for _ in 0..<50 {
             await Task.yield()

@@ -67,7 +67,7 @@ struct PhoneSetupPairingTests {
             return
         }
         #expect(again == record)
-        let gate = ManifestGate(store: credentials, device: restarted.deviceSession)
+        let gate = ManifestGate(store: credentials)
         #expect(try gate.pinnedUserId(for: record) == account)
     }
 

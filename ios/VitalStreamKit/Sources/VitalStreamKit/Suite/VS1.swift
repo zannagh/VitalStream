@@ -85,9 +85,6 @@ public enum VS1 {
     /// Label of the queue-signing key's signature over a write-queue item.
     public static let writeItemLabel = "write-item"
 
-    /// Label of the queue-signing key's statement that a manifest is current.
-    public static let syncFreshnessLabel = "sync-fresh"
-
     /// Label of the queue-signing key's statement that the server holds no manifest for an account.
     public static let noManifestLabel = "no-manifest"
 

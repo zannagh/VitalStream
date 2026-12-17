@@ -30,7 +30,7 @@ struct HealthTimeoutTests {
         let source = FakeHealthSource([Self.heartRate: [([FakeHealthSource.sample(Self.heartRate)], [])]])
         let engine = fixture.engine(source)
         let record = try engine.pairing()
-        let manifest = try await engine.verifiedManifest(for: record)
+        let manifest = try await engine.syncKeys(for: record).manifest
         let old = SyncRun(
             record: record, manifest: manifest, state: SyncState(deviceId: record.deviceId, now: FakeSyncServer.now),
             lease: engine.lease.begin(), pauseClears: 0)

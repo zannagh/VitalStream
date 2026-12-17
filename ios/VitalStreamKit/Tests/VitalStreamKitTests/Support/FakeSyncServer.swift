@@ -1,19 +1,16 @@
-import CryptoKit
 import Foundation
 @testable import VitalStreamKit
 
-/// A server that signs real manifests with test keys and records what it is sent. No network.
+/// A server of a phone-keyed account: it names the queue-signing key at `GET /sync/v1/phone-manifest` and records what it
+/// is sent. The account's keys are the phone's (`FixtureSlots` reads them from `State`). No network.
 final class FakeSyncServer: DeviceRequesting {
     struct State {
         var keys = TestKeys()
         var counter: Int64 = 1
         var groupEpoch: Int64 = 1
-        var statementAge: TimeInterval = 0
         var requests: [(path: String, body: Data?)] = []
         /// Thrown by the next POSTs, one each.
         var postFailures: [any Error] = []
-        /// As the real server, one signed form per manifest: CryptoKit signs differently every time.
-        var signed: [Data: Data] = [:]
     }
 
     static let userId = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
@@ -38,33 +35,14 @@ final class FakeSyncServer: DeviceRequesting {
         if let failure {
             throw failure
         }
-        return method == "GET" ? try envelope() : Data()
+        return method == "GET" && path.hasPrefix("sync/v1/phone-manifest") ? try phoneManifest() : Data()
     }
 
-    private func envelope() throws -> Data {
-        let (keys, counter, groupEpoch, age) = state.withLock {
-            ($0.keys, $0.counter, $0.groupEpoch, $0.statementAge)
-        }
-        let manifest = keys.manifest(counter: counter, groupEpoch: groupEpoch)
-        let signed = try stored(manifest, keys: keys)
-        let issued = Int64((Self.now.timeIntervalSince1970 - age) * 1000)
-        let message = try SyncFreshness.message(userId: manifest.userId, signedManifest: signed, issuedAtMs: issued)
-        return try JSONEncoder().encode(ManifestEnvelope(
-            manifest: signed, issuedAtMs: issued, freshnessSignature: try keys.queueSigning.signature(for: message)))
-    }
-
-    /// The bytes this server signed for `manifest` (signed once, kept), as its manifest endpoint gives them.
-    func signed(_ manifest: KeyManifest, keys: TestKeys) throws -> Data {
-        try stored(manifest, keys: keys)
-    }
-
-    private func stored(_ manifest: KeyManifest, keys: TestKeys) throws -> Data {
-        let body = try manifest.body()
-        if let signed = state.withLock({ $0.signed[body] }) {
-            return signed
-        }
-        let signed = try keys.sign(manifest)
-        state.withLock { $0.signed[body] = signed }
-        return signed
+    /// The answer of `GET /sync/v1/phone-manifest`: the account's queue-signing key (the manifest itself is the phone's).
+    private func phoneManifest() throws -> Data {
+        let queueSigning = state.withLock { $0.keys.queueSigning.publicKey.rawRepresentation }
+        return try JSONSerialization.data(withJSONObject: [
+            "manifest": Data([1, 2, 3]).base64EncodedString(), "queueSigningKey": queueSigning.base64EncodedString(),
+        ])
     }
 }

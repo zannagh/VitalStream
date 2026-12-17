@@ -16,7 +16,7 @@ struct SyncPollsQueueTests {
         let poller = Poller()
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: FakeHealthSource([:]), states: fixture.states,
-            now: { FakeSyncServer.now }, writes: poller)
+            now: { FakeSyncServer.now }, writes: poller, phoneKeys: fixture.phoneKeys)
         _ = try await engine.run()
         let contexts = poller.contexts.withLock { $0 }
         #expect(contexts.count == 1)
@@ -25,13 +25,13 @@ struct SyncPollsQueueTests {
         #expect(contexts[0].queueSigningKey == keys.queueSigning.publicKey.rawRepresentation)
     }
 
-    @Test func aRefusedManifestMeansNoPoll() async throws {
+    @Test func aQueueSigningKeyThatIsNotThePinnedOneMeansNoPoll() async throws {
         let fixture = try SyncFixture()
-        fixture.change { $0.keys.identity = .init() }
+        fixture.change { $0.keys.queueSigning = .init() }
         let poller = Poller()
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: FakeHealthSource([:]), states: fixture.states,
-            now: { FakeSyncServer.now }, writes: poller)
+            now: { FakeSyncServer.now }, writes: poller, phoneKeys: fixture.phoneKeys)
         _ = try? await engine.run()
         #expect(poller.contexts.withLock { $0.isEmpty })
     }

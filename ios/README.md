@@ -44,7 +44,7 @@ which the tests read from the repository (never copied).
 | `TypeGroups` | HealthKit type to key group; a byte-for-byte copy of the server's map, a test fails on drift | – |
 | `Writes` | Write-item message, payload hash and signature check (the policy comes with the write queue) | `vs1/write-item.json` |
 | `Devices` | Opening payloads sealed to this device's key | `vs1/wraps.json` (device seal) |
-| `Manifest` | Parsing, signature and cross-signature checks, pin rules (rotation, for-cause, rollback) | `vs1/manifest.json` |
+| `Manifest` | Parsing and structural rules of a manifest, the pin an old pairing stored | `vs1/manifest.json` |
 | `Wraps` | Wrap AAD, root-seal AAD, KEK and verifier derivations, KDF floor, recovery-code parsing | `vs1/wraps.json` |
 | `Networking` | Server URL parsing, a JSON client with same-origin redirects and Bearer credentials | – |
 | `Pairing` | Pairing offers (QR JSON), server addresses, the server choice and `/auth/instance`, fingerprint words, the pairing state machine | `vs1/fingerprint-words.json` |
@@ -92,11 +92,13 @@ an `apple-app-site-association` file on the server). Neither exists yet.
 
 Nothing syncs until the owner taps "Allow access to Health and start syncing"; a new pairing has to be turned on again.
 
-- **Manifest gate.** Every sync first fetches the signed key manifest. The first one must match the fingerprints pinned
-  at pairing, later ones must follow the pinned identity key (`prev_ik_sig`); the server's freshness statement must be
-  signed by the pinned queue-signing key and be at most 5 minutes from the phone's clock. A for-cause rotation waits for
-  Face ID or the passcode and "This was me". A broken chain or a rollback stops sync and says why; the way on is to
-  unpair and pair again. Nothing is read, sealed or sent before the gate passed.
+- **Keys gate.** Every sync first loads this iPhone's own confirmed manifest from its slot (`PhoneSyncKeySource`): its
+  listed group keys, key epoch, account and grants are what is sealed and checked. Only the queue-signing key comes from
+  the server (`GET /sync/v1/phone-manifest`), and it must be the one pinned at pairing. The account is the one the
+  pairing names, or the one an old stored pin names. A phone without a slot for the account stops with "No keys on this
+  iPhone"; a key change that waits for the server's confirmation stops the sync until it is confirmed; the server's
+  signed "no manifest" for an account this iPhone holds keys for stops it too. Nothing is read, sealed or sent before
+  the keys loaded.
 - **Upload.** In rounds: each round reads one anchored query page (500) of every type of every group, so no type's
   long history holds the others back. A round goes group by group, starting with the group whose turn it is (saved in
   the state after each group), so a run cut short by the system hands the next group its turn rather than starting
@@ -104,8 +106,8 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   recent data of every type arrives early), then everything before. A round's pages are sealed per group in batches
   (at most 500 samples and 1 MiB, a fresh data key each) and that group's anchors are saved only after the server
   acknowledged them. Deletions go to `/sync/v1/deletes`. A retry sends the same bytes; after a restart the same samples
-  are sealed again and the server refuses those it holds (they cost no upload budget). On 409 the manifest is fetched
-  again and, if the keys moved on, the page is sealed anew. A 429 with a `Retry-After` above 60 seconds, or a 413,
+  are sealed again and the server refuses those it holds (they cost no upload budget). On 409 the keys are loaded
+  again and, if they moved on, the page is sealed anew. A 429 with a `Retry-After` above 60 seconds, or a 413,
   pauses uploads until then (at most 36 hours; a day for 413); nothing is read or sent before, and the anchors stay.
   "Sync now" ends the pause.
 - **Re-scan.** A state saved by the first version is read again once from the start (its salt stays): that version
@@ -125,8 +127,8 @@ Nothing syncs until the owner taps "Allow access to Health and start syncing"; a
   may already read (it asks for no access). Read on the phone only; nothing of it is uploaded, and the screen is
   covered while the app is not in the foreground, so the app switcher shows none of it. It also lists types this iOS
   version does not know, and the steps that were unfinished when the app last ended (a crash, or iOS ending it), from
-  `Application Support/VitalStream/breadcrumb.json`, which holds step names only. Wiping the pairing removes the file and the "syncing is on" setting. The
-  manifest pin is in the Keychain.
+  `Application Support/VitalStream/breadcrumb.json`, which holds step names only. Wiping the pairing removes the file and the "syncing is on" setting. A
+  manifest pin that an old pairing stored stays in the Keychain, read only.
 - **Triggers,** all through one serialized `SyncCoordinator`, so runs never overlap: HealthKit observers with
   background delivery (registered at launch, completion always called), `BGAppRefreshTask` (earliest 15 min, scheduled
   again each run), `BGProcessingTask` (network required; earliest 15 min while history is incomplete, then 12 h), the
@@ -236,7 +238,7 @@ the network now and why uploads wait. A sync that waited goes on when Wi-Fi retu
 - Retention: nothing is stored beyond one `UserDefaults` value. Nothing waits on disk in plain text; the anchors stay
   where they were, so a held history is read again later from HealthKit.
 - Opt-in and opt-out: the default (Recent only) sends less over mobile data than before; Off sends nothing.
-- The setting is checked before the manifest request and again before every batch and delete, and the path is treated
+- The setting is checked before the keys are loaded and again before every batch and delete, and the path is treated
   as metered until the system reports it. Requests made with the device credential (sync, notices, write queue) are
   also sent with the system's "no expensive, no constrained network" flags while Off, so the system itself refuses them
   on mobile data, a hotspot or Low Data Mode. What still uses mobile data under Off: pairing, sign-in and the server

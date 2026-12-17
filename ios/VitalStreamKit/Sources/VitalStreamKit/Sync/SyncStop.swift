@@ -7,17 +7,19 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// 409: stale key epochs, no keys set up yet, or a second proposed device secret.
     case conflict
     case manifestRefused(ManifestRefusal)
-    /// The server's statement that the manifest is current is missing, wrong or too old.
+    /// This iPhone's slot is not at a confirmed manifest: a key change waits for the server's head, or an account was reset
+    /// and its first manifest is not stored yet.
     case manifestNotCurrent
     case queueSigningKeyChanged
     /// The server cannot vouch for the account's keys (503 without `Retry-After`): it needs its operator, not a retry.
     case unvouched
-    case confirmationRequired(KeyChange)
-    /// A 4xx to the request for the account's key list (`GET sync/v1/manifest` or `sync/v1/phone-manifest`).
+    /// A 4xx to the request for the account's key list (`GET sync/v1/phone-manifest`).
     case keyListRefused(Int)
     /// The server answered with its signed statement that it holds no key list for this account, while this iPhone
     /// holds the account's keys (a server reset or restore). It needs the server's operator, not a retry.
     case serverHasNoKeyList
+    /// This iPhone holds no keys for the account (no slot of its own): there is nothing to seal under or check with.
+    case noPhoneKeys
     /// 403: unpaired, or waiting for the owner's confirmation after a reset.
     case notAllowed
     case storageFull
@@ -51,10 +53,11 @@ public enum SyncStop: Error, Equatable, Sendable {
     /// The watchdog ended a sync that got nowhere in this step.
     case stalled(CrashPhase?)
 
-    /// Stops that concern the server's keys: nothing is sealed or uploaded until they are resolved.
+    /// Stops that concern the account's keys: nothing is sealed or uploaded until they are resolved.
     public var concernsKeys: Bool {
         switch self {
-        case .manifestRefused, .queueSigningKeyChanged, .confirmationRequired, .unvouched, .keyListRefused, .serverHasNoKeyList: true
+        case .manifestRefused, .queueSigningKeyChanged, .unvouched, .keyListRefused, .serverHasNoKeyList,
+             .noPhoneKeys: true
         default: false
         }
     }
@@ -76,15 +79,15 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .conflict: "The server refused the request. Check on its web page that the keys are set up and read its notices."
         case .manifestRefused(let refusal): Self.explain(refusal)
         case .manifestNotCurrent:
-            "The server could not show that its keys are current. Check the date and time on this iPhone and the server."
+            "A key change on this iPhone waits for the server. Open the app to finish it."
         case .queueSigningKeyChanged: "The server's queue-signing key is not the one this iPhone pinned at pairing."
         case .unvouched:
             "The server cannot vouch for this account's keys: what it stores is not what it last confirmed (a restore or a change to its database). Nothing is sent until its operator has looked at it."
-        case .confirmationRequired: "The server's keys were replaced because one may have leaked. Confirm that it was you."
         case .keyListRefused(let status):
             "The server refused to give this iPhone the account's key list (HTTP \(status)). Nothing is uploaded. Update the app, or check the server."
         case .serverHasNoKeyList:
             "The server says it holds no key list for this account, although this iPhone holds the account's keys (after a reset or restore of the server). Nothing is uploaded until its operator has looked at it."
+        case .noPhoneKeys: "This iPhone holds no keys for this account. Unpair it, then recover with the recovery kit on this or another iPhone, or set the account up again."
         case .notAllowed: "The server does not accept uploads from this iPhone. Check its web page."
         case .storageFull: "The server's storage limit for this account is reached."
         case .waitingForWiFiOrPower:
@@ -127,6 +130,7 @@ public enum SyncStop: Error, Equatable, Sendable {
         case .interrupted: "Interrupted"
         case .stalled: "Sync got stuck"
         case .unvouched, .serverHasNoKeyList: "Needs attention"
+        case .noPhoneKeys: "No keys on this iPhone"
         default: isWaiting ? "Waiting" : "Sync stopped"
         }
     }

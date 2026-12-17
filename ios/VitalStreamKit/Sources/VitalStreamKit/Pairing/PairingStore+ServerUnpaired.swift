@@ -23,7 +23,7 @@ extension PairingStore {
 
     // Best effort: a slot or key that cannot be opened is left as it is.
     private func retirePhoneKeys(of record: PairingRecord, in folder: URL, protectedDataAvailable: Bool) {
-        guard let userId = try? ManifestGate(store: credentials, device: deviceSession).pinnedUserId(for: record),
+        guard let userId = try? ManifestGate(store: credentials).pinnedUserId(for: record),
               let slots = try? FilePhoneManifestSlots.onThisPhone(folder: folder, protectedDataAvailable: protectedDataAvailable),
               let keyStore = try? PhoneRootKeyStore.secureEnclave(folder: folder)
         else {

@@ -27,7 +27,7 @@ struct CrashBreadcrumbTests {
         let fixture = try SyncFixture()
         let engine = SyncEngine(
             store: fixture.store, device: fixture.server, source: FailingSource(url: url), states: fixture.states,
-            now: { FakeSyncServer.now }, breadcrumb: CrashBreadcrumb(url: url), wait: { _ in })
+            now: { FakeSyncServer.now }, breadcrumb: CrashBreadcrumb(url: url), phoneKeys: fixture.phoneKeys, wait: { _ in })
         #expect(await fixture.stop { _ = try await engine.run() } == .healthLocked)
         #expect(CrashBreadcrumb(url: url).unfinished.isEmpty)
     }

@@ -16,7 +16,7 @@ struct SyncWakesUnlockTests {
     let lockedCalls = Locked(0)
 
     init() {
-        coordinator = SyncCoordinator(engine: engine, owner: StubOwner())
+        coordinator = SyncCoordinator(engine: engine)
     }
 
     private func wakes(
