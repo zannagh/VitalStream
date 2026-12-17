@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Devices;
@@ -127,7 +128,9 @@ public sealed class ResetRequestTests
             Assert.Equal(0, await context.Devices.CountAsync(d => d.RevokedAt == null));
         }
 
-        // Setup takes only an account whose row says its phone holds the keys: this one stays without keys.
+        // Setup takes only an account whose row says its phone holds the keys, and the anchor records no opt-in for this
+        // one, so flipping its row to phone keys later finds none either: it stays without keys.
+        Assert.False(host.Factory.Services.GetRequiredService<ManifestAnchors>().HoldsPhoneOptInWithoutManifest(userId));
         using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
         using var qr = await signedIn.PostAsync("/account/setup/qr");
         Assert.Equal(HttpStatusCode.Conflict, qr.StatusCode);

@@ -135,7 +135,7 @@ Set these as environment variables, with `__` in place of `:` (`VitalStream__Hos
 | `VitalStream:Keys:DeviceGrantFile` | `/var/lib/vitalstream/device-grants.json` | Which phones, with which key, the server may seal to (see Devices). Writable, outside the database and its backups |
 | `VitalStream:Keys:WriteGrantFile` | `/var/lib/vitalstream/write-grants.json` | Which API credentials may queue writes (see Write queue). Writable, outside the database and its backups |
 | `VitalStream:Keys:DataProtectionDirectory` | `/var/lib/vitalstream/data-protection` | The host's data protection key ring (antiforgery tokens), so a restart does not invalidate open forms. Writable, persistent, outside the database and its backups; each key is encrypted with a key derived from the instance pepper. The host does not start if it cannot create and write to it |
-| `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts have manifests (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
+| `VitalStream:Keys:RefuseStartWithoutAnchorFile` | `true` | Stop when the anchor file is missing although accounts exist (checked in the background at start). Set to `false` only to start anyway after checking (see Devices, manifest anchor): resets, recoveries and pairing then stay refused |
 | `VitalStream:Keys:RetagSignInRows` | `false` | Allow tagging existing passkeys and Apple links on an instance with accounts whose anchor file was missing at start or is marked lost (see Passkeys). Set only after checking those rows |
 | `VitalStream:Keys:AllowUnlockedMemory` | `false` | Start even though memory cannot be locked, so key material could be swapped out |
 | `VitalStream:Apple:Enabled` | `false` | Offer Sign in with Apple (see Sign in with Apple). Off, its endpoints do not exist and its secrets are not needed |
@@ -429,11 +429,12 @@ the account with a passkey sign-in at most 10 minutes old (and any paired phone)
 `DELETE /account/reset`; an older session or an Apple sign-in cannot. `GET /account/reset` and the notice
 feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
 (tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, unused setup and recovery codes, key
-wraps, group keys, identity key and manifest. The account, its passkeys, sessions, devices
-and notices stay; its devices no longer upload. Setup then makes new keys in
-the next key epoch; **whoever signs in first after the wipe sets it up**, so a passkey held by someone else would let them
-claim the empty account (residual: check the notices and your devices during the 72 hours); their manifest carries no cross-signature, so phones
-stop and ask their owner before uploading again. Nothing of the old samples or upload results is kept, so a phone may
+wraps, group keys, identity key, manifest and phone pin. The account, its passkeys, sessions and notices stay; its
+phones are unpaired, each with a notice, and the account goes back to awaiting its phone. Setup then starts with a new
+setup QR, and the phone makes a new genesis; **whoever signs in first after the wipe sets it up**, so a passkey held by
+someone else would let them claim the empty account (residual: check the notices and your devices during the 72 hours).
+An account whose row has server authority goes back to awaiting its phone too, but setup refuses it, so it stays
+without keys; if it was the instance owner, no one can be invited any more. Nothing of the old samples or upload results is kept, so a phone may
 upload the same sample UUIDs and batch ids again; they are new data.
 
 **Account deletion.** `POST /account/deletion` with `{"confirm":"delete"}` asks for the whole account to be deleted
@@ -541,8 +542,10 @@ otherwise it logs an error, writes `<anchor file>.lost` and stops. With the sett
 while the marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the
 database says which keys are the accounts'. Delete the marker only after restoring the file, or after checking each
 account's keys, while the host is stopped. **After restoring the database from a backup older than the anchor file**,
-the affected accounts stay at 503: the anchor vouches only for phone manifests it recorded, so removing their entries does
-not help. Such an account is reset, and its phone then makes a new genesis.
+the affected accounts stay at 503: the anchor vouches only for phone manifests it recorded, so do not remove their
+entries (without an entry an account can be reset but never set up again). The owner of such an account asks for a reset
+(a fresh passkey sign-in, then 72 hours); its phone then makes a new genesis. An account restored to a row without keys
+(still in setup) cannot ask for a reset and stays refused; there is no way back for it yet.
 
 **Reset in the anchor.** A reset request is recorded in the anchor as an intent before its transaction commits and
 confirmed after; the worker carries a reset out only once a confirmed request is 72 hours old (a due time set in the

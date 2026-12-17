@@ -130,8 +130,8 @@ public sealed class AccountCreator(
             AccountStateSince = now,
         });
 
-        // Before the user row commits: a new account under phone keys never has a moment without its opt-in anchored, so
-        // no server manifest is ever taken for it (a lost or unchecked anchor file takes nothing, and no account is made).
+        // Before the user row commits: a new account under phone keys never has a moment without its opt-in anchored (a lost
+        // or unchecked anchor file takes nothing, and no account is made).
         if (anchors.IsLost || !anchors.StartCheck.IsCompleted || !anchors.RecordPhoneOptIn(ceremony.UserId, now))
         {
             return null;

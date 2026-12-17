@@ -111,8 +111,8 @@ public sealed partial class ManifestAnchors
         Change(userId, entry => entry.ResetRequestedAt is not null, entry => entry.ResetCarryingOut = entry.ResetRequestedAt);
 
     /// <summary>
-    /// After the reset's transaction committed: the request is done, and the anchor records that the keys are gone at the committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone
-    /// chain goes with them (<see cref="KeysGone"/>). With <paramref name="keepPhoneOptIn"/> (the account went back to
+    /// After the reset's transaction committed: the request is done, and the anchor records that the keys are gone at the
+    /// committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone chain goes with them (<see cref="KeysGone"/>). With <paramref name="keepPhoneOptIn"/> (the account went back to
     /// awaiting its phone) the opt-in stays, or is recorded at <paramref name="now"/>, in the same write.
     /// </summary>
     public void FinishReset(Guid userId, DateTimeOffset now, bool keepPhoneOptIn = false) =>
@@ -167,10 +167,11 @@ public sealed partial class ManifestAnchors
 
     // A carried-out reset: the keys are gone at the committed server manifest's counter (0 when none), and the phone chain,
     // whose rows and pin the same transaction deleted, is forgotten with its proposals, so a chain put back into the database
-    // is never vouched for again; a held unpairing of its phone ends with it. An opt-in that was used (a manifest in either format was anchored) goes too: a genesis
-    // after the reset needs one recorded after it. One never used stays: the account still waits for its first phone, and
-    // without it the anchor would take a server manifest for it. An account the reset sent back to awaiting its phone keeps
-    // its opt-in (or has one recorded at optInAt), so no server manifest is ever taken for it and a new genesis may follow.
+    // is never vouched for again; server manifests an earlier server proposed and never confirmed go too, since the same
+    // transaction deleted every server key; a held unpairing of its phone ends with it. An opt-in that was used (a manifest
+    // in either format was anchored) goes too: a genesis after the reset needs one recorded after it. One never used stays:
+    // the account still waits for its first phone. An account the reset sent back to awaiting its phone under phone keys
+    // keeps its opt-in (or has one recorded at optInAt), so a new genesis may follow.
     private static void KeysGone(AnchorEntry entry, DateTimeOffset? optInAt)
     {
         var unusedOptIn = entry.Committed is null && entry.Pending.Count == 0 && entry.PhoneCommitted is null
@@ -178,6 +179,7 @@ public sealed partial class ManifestAnchors
         entry.KeysGoneAtCounter = entry.Committed?.Counter ?? 0;
         entry.PhoneCommitted = null;
         entry.PhonePending.Clear();
+        entry.Pending.Clear();
         entry.PhoneOptInAt = unusedOptIn ? entry.PhoneOptInAt ?? optInAt : optInAt;
         (entry.PhoneMove, entry.MovedAtCounter, entry.MovedAt) = (null, null, null);
         entry.PhoneUnpair = null;

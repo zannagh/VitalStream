@@ -67,6 +67,28 @@ public sealed class ManifestAbsenceTests : IDisposable
     }
 
     [Fact]
+    public void ServerManifestOnlyProposedByAnEarlierServer_BlocksTheOptIn_UntilAReset()
+    {
+        var userId = Guid.NewGuid();
+        AnchorFileEntries.Record(FilePath, userId, entry => entry.Pending.Add(AnchorFileEntries.ServerManifest(2)));
+        var anchors = Open();
+        var now = DateTimeOffset.UtcNow;
+        Assert.False(anchors.HoldsNoManifest(userId));
+        Assert.False(anchors.RecordPhoneOptIn(userId, now));
+        Assert.False(anchors.IsResetDue(userId, now, Delay));
+
+        Request(anchors, userId, now - Delay);
+        anchors.BeginReset(userId);
+        anchors.FinishReset(userId, now);
+
+        Assert.True(anchors.HoldsNoManifest(userId));
+        Assert.True(anchors.RecordPhoneOptIn(userId, now));
+        anchors.ProposePhone(userId, Head(1), null);
+        anchors.ConfirmPhone(userId, Head(1));
+        Assert.True(Open().CheckPhone(userId, Head(1)));
+    }
+
+    [Fact]
     public void CommittedManifestWithoutAReset_IsNotNoManifest()
     {
         var userId = Guid.NewGuid();
