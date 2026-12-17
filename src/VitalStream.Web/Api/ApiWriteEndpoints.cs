@@ -122,7 +122,6 @@ public static class ApiWriteEndpoints
             WriteOutcome.KeyReused => Problem(StatusCodes.Status409Conflict, "The idempotency key was used for a different write."),
             WriteOutcome.NoDevice => Problem(StatusCodes.Status409Conflict, "No paired phone can apply writes."),
             WriteOutcome.OverBudget or WriteOutcome.TooManyPending => Results.StatusCode(StatusCodes.Status429TooManyRequests),
-            WriteOutcome.Unanchored => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
             WriteOutcome.NotFound => Results.NotFound(),
             WriteOutcome.Muted => Problem(StatusCodes.Status403Forbidden, "The owner muted this consumer on the phone."),
             WriteOutcome.Unsigned => Problem(StatusCodes.Status403Forbidden, "The account's keys are on its phone: a write must carry the client's own signature."),

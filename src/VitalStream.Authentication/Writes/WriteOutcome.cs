@@ -44,7 +44,4 @@ public enum WriteOutcome
 
     /// <summary>The client's signature does not verify over this write, or was not made within five minutes of the server's clock.</summary>
     BadSignature,
-
-    /// <summary>The account's keys could not be vouched for (the database holds an older manifest than this server signed).</summary>
-    Unanchored,
 }

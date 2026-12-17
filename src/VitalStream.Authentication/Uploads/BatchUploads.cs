@@ -22,15 +22,12 @@ namespace VitalStream.Authentication.Uploads;
 /// when the first attempt committed but its reply was lost; a different hash is refused. A sample UUID the account
 /// already holds (live or tombstoned) is refused and listed, and the rest of the batch is stored; refused samples count
 /// against the daily budgets like stored ones, and their list is worked out again for a retry instead of being kept.
-/// The change feed position is set by the database. The stored manifest must be one the <see cref="ManifestAnchors"/>
-/// vouch for, and the batch's epochs those it lists; on an account whose phone holds the keys, the newest phone manifest
-/// the anchor vouches for, from the phone it pins (<see cref="PhoneKeyedUploads"/>).
+/// The change feed position is set by the database. Every account's phone holds its keys: the batch must match the newest
+/// phone manifest the <see cref="ManifestAnchors"/> vouch for, from the phone it pins (<see cref="PhoneKeyedUploads"/>).
+/// An account that does not read as phone-keyed (<see cref="PhoneKeyedAccount.Rule"/>) is refused as unanchored.
 /// </summary>
 public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors anchors, UploadBudget budget, TimeProvider time)
 {
-    /// <summary>The types of the phone's hourly summaries, accepted only for an account whose phone holds its keys.</summary>
-    public const string HourlySummaryPrefix = "VitalStreamSummary";
-
     public static readonly TimeSpan LockWait = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a batch's result is kept for retries; <see cref="DeletedSamplePurge"/> drops older ones.</summary>
@@ -53,24 +50,23 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         {
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(untilLocked);
-            int? keyEpoch;
             try
             {
-                keyEpoch = await AccountLock.TakeWithinAsync(context, userId, LockWait, untilLocked);
+                await AccountLock.TakeWithinAsync(context, userId, LockWait, untilLocked);
             }
             catch (Exception exception) when (PostgresErrors.Is(exception, PostgresErrors.LockNotAvailable))
             {
                 return new UploadResult(UploadOutcome.Busy);
             }
 
-            var result = await UploadLockedAsync(context, userId, deviceId, keyEpoch, batch, afterLocked);
+            var result = await UploadLockedAsync(context, userId, deviceId, batch, afterLocked);
             await transaction.CommitAsync(afterLocked);
             return result;
         });
     }
 
     private async Task<UploadResult> UploadLockedAsync(
-        VitalStreamDbContext context, Guid userId, Guid deviceId, int? keyEpoch, BatchUpload batch, CancellationToken cancellationToken)
+        VitalStreamDbContext context, Guid userId, Guid deviceId, BatchUpload batch, CancellationToken cancellationToken)
     {
         var stored = await context.UploadBatches.AsNoTracking()
             .SingleOrDefaultAsync(b => b.DeviceId == deviceId && b.BatchId == batch.BatchId, cancellationToken);
@@ -86,48 +82,23 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
             return UploadResult.NotAllowed;
         }
 
-        if (batch.Samples.Any(s => s.Type.StartsWith(HourlySummaryPrefix, StringComparison.Ordinal))
-            && !await BrowserReaderRequests.IsPhoneAccountAsync(context, cancellationToken))
-        {
-            return new UploadResult(UploadOutcome.SummariesRefused);
-        }
-
-        // Unvouched lets a context batch through here on purpose: the anchor check below refuses it (503) for an account
-        // whose server holds the keys, and PhoneKeyedUploads does for one whose phone holds them. Change both together.
+        // Unvouched lets a context batch through here on purpose: PhoneKeyedUploads refuses it (503). Change both together.
         if (ContextData.IsContextGroup(batch.Group) && await ContextSwitch.ReadAsync(context, anchors, userId, cancellationToken) == ContextSwitchState.Off)
         {
             return new UploadResult(UploadOutcome.ContextOff);
         }
 
-        var account = await context.Users.Select(u => new { u.Manifest }).SingleAsync(cancellationToken);
-
-        // Under phone keys the phone's own manifest, vouched for by the anchor, takes the place of the server's.
-        if (await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
-        {
-            return await PhoneKeyedUploads.RefusalAsync(context, anchors, userId, deviceId, batch, cancellationToken) is { } refused
-                ? new UploadResult(refused)
-                : await StoreAsync(context, userId, deviceId, TypeGroupNames.Parse(batch.Group), batch, cancellationToken, reseal: true);
-        }
-
-        var manifest = account.Manifest;
-        if ((manifest is null ? null : anchors.Check(userId, manifest)) is not { } anchor)
+        // An account that does not read as phone-keyed (a server manifest still stored, say) takes nothing: there is no
+        // other check to store it under.
+        if (!await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
         {
             return new UploadResult(UploadOutcome.Unanchored);
         }
 
-        var group = TypeGroupNames.Parse(batch.Group);
-        var groupEpoch = await context.GroupKeys.Where(g => g.Group == group).MaxAsync(g => (int?)g.GroupEpoch, cancellationToken);
-        if (keyEpoch != batch.KeyEpoch || groupEpoch != batch.GroupEpoch || !Matches(anchor, batch))
-        {
-            return new UploadResult(UploadOutcome.StaleKeys);
-        }
-
-        return await StoreAsync(context, userId, deviceId, group, batch, cancellationToken);
+        return await PhoneKeyedUploads.RefusalAsync(context, anchors, userId, deviceId, batch, cancellationToken) is { } refused
+            ? new UploadResult(refused)
+            : await StoreAsync(context, userId, deviceId, TypeGroupNames.Parse(batch.Group), batch, cancellationToken);
     }
-
-    // The epochs must also be those of the newest manifest this server signed, which a database writer cannot change.
-    private static bool Matches(ManifestAnchor anchor, BatchUpload batch) =>
-        anchor.KeyEpoch == batch.KeyEpoch && anchor.GroupEpochs.TryGetValue(batch.Group, out var epoch) && epoch == batch.GroupEpoch;
 
     private static int Accepted(UploadBatch stored)
     {
@@ -154,16 +125,15 @@ public sealed class BatchUploads(BoundContextFactory contexts, ManifestAnchors a
         return [.. uuids.Where(u => !mine.Contains(u))];
     }
 
-    // With reseal (an account whose phone holds the keys), a sample the account holds live under an older epoch of the
-    // group is not refused but sealed again: the history re-sync (HistoryReseal).
+    // A sample the account holds live under an older epoch of the group is not refused but sealed again: the history
+    // re-sync (HistoryReseal).
     private async Task<UploadResult> StoreAsync(
-        VitalStreamDbContext context, Guid userId, Guid deviceId, TypeGroup group, BatchUpload batch, CancellationToken cancellationToken,
-        bool reseal = false)
+        VitalStreamDbContext context, Guid userId, Guid deviceId, TypeGroup group, BatchUpload batch, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         var uuids = batch.Samples.Select(s => s.Uuid).ToList();
         var taken = (await context.Samples.Where(s => uuids.Contains(s.Uuid)).Select(s => s.Uuid).ToListAsync(cancellationToken)).ToHashSet();
-        var older = reseal ? await HistoryReseal.OlderAsync(context, group, batch.GroupEpoch, [.. batch.Samples], [.. taken], cancellationToken) : [];
+        var older = await HistoryReseal.OlderAsync(context, group, batch.GroupEpoch, [.. batch.Samples], [.. taken], cancellationToken);
         var fresh = batch.Samples.Where(s => !taken.Contains(s.Uuid)).ToList();
         var resealed = batch.Samples.Where(s => older.Contains(s.Uuid)).ToList();
         if (await budget.CheckAsync(context, userId, deviceId, batch.Samples, fresh, cancellationToken) is { } refusal)

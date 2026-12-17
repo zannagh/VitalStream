@@ -330,8 +330,7 @@ On the data and location pages every other account sees that the server cannot o
     out of time ends them between types. A type
     the owner allows later gets no summaries for days already written. Only with a summary reader, which the app passes
     for an account whose phone holds its keys; until the move to phone keys exists in the app it passes none, and no
-    summary is written. The server refuses summary types (422) for an account whose phone does not hold its keys, so
-    such accounts keep exactly the records they had.
+    summary is written.
   - **Reading rules.** A record that does not start at midnight UTC or does not last exactly one day, whose inner type
     is not a quantity type of the record's own group, whose payload is not exactly that shape, or that has an hour off a
     whole hour, outside its day, out of order or twice, a count below 1 or not whole, or numbers that are not finite with

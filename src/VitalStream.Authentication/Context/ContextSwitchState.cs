@@ -6,15 +6,15 @@ namespace VitalStream.Authentication.Context;
 /// <summary>Where an account's context data switch stands, as <see cref="ContextSwitch"/> reads it.</summary>
 public enum ContextSwitchState
 {
-    /// <summary>Off: the flag is off, or the anchored manifest does not list the location and device groups.</summary>
+    /// <summary>Off: the newest phone manifest the anchor vouches for does not list the location and device groups.</summary>
     Off,
 
-    /// <summary>On: the flag is on and the anchored manifest lists both groups.</summary>
+    /// <summary>On: the newest phone manifest the anchor vouches for lists both groups.</summary>
     On,
 
     /// <summary>
-    /// The flag is on but no manifest this server vouches for says so (a restored older manifest, say). Not known: context
-    /// data neither goes out nor is passed over for good until it is settled.
+    /// No phone manifest the anchor vouches for says either way (a restored older manifest, say), or the account does not
+    /// read as phone-keyed. Not known: context data neither goes out nor is passed over for good until it is settled.
     /// </summary>
     Unvouched,
 }

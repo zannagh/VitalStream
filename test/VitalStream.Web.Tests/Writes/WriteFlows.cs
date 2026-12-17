@@ -6,13 +6,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using NSec.Cryptography;
-using VitalStream.Authentication.Credentials;
 using VitalStream.Core.Entities;
 using VitalStream.Crypto.Devices;
 using VitalStream.Crypto.Hpke;
 using VitalStream.Crypto.Keys;
 using VitalStream.Crypto.Payload;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Api;
 using VitalStream.Web.Tests.Credentials;
 using VitalStream.Web.Tests.Devices;
@@ -20,7 +18,7 @@ using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Writes;
 
-/// <summary>An unlocked account with a paired phone whose key the test holds, and write requests with synthetic values.</summary>
+/// <summary>An account made by phone setup with a phone whose key the test holds, and write requests with synthetic values.</summary>
 internal sealed class WriteFlows : IAsyncDisposable
 {
     public const string BodyMass = "HKQuantityTypeIdentifierBodyMass";
@@ -31,10 +29,10 @@ internal sealed class WriteFlows : IAsyncDisposable
 
     public const string Insulin = "HKQuantityTypeIdentifierInsulinDelivery";
 
-    // The account's phone and what it has listed, on an account made by phone setup; null on a server-keyed one.
-    private readonly ApiAccount? account;
+    // The account's phone and what it has listed.
+    private readonly ApiAccount account;
 
-    private WriteFlows(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone, Key deviceKey, ApiAccount? account = null)
+    private WriteFlows(IdentityHost host, Guid userId, Browser browser, SyntheticPhone phone, Key deviceKey, ApiAccount account)
     {
         (Host, UserId, Browser, Phone, DeviceKey, this.account) = (host, userId, browser, phone, deviceKey, account);
     }
@@ -50,14 +48,6 @@ internal sealed class WriteFlows : IAsyncDisposable
     public Key DeviceKey { get; }
 
     public long NowUs => Host.Clock.Now.ToUnixTimeMilliseconds() * 1000;
-
-    public static async Task<WriteFlows> StartAsync(IdentityHost host, bool pairPhone = true)
-    {
-        var (userId, browser, _) = await AccountSetupFlows.UnlockedAccountAsync(host);
-        var key = GroupKeys.Create();
-        var phone = pairPhone ? await SyntheticPhone.SeededAsync(host, userId, key) : SyntheticPhone.Unenrolled(host);
-        return new WriteFlows(host, userId, browser, phone, key);
-    }
 
     /// <summary>
     /// An account made by phone setup whose setup phone holds its keys and gets the writes, sealed to
@@ -75,8 +65,8 @@ internal sealed class WriteFlows : IAsyncDisposable
         new(key, type, startUs, endUs ?? startUs, value, unit);
 
     /// <summary>
-    /// Sends <paramref name="body"/>, signed first when the consumer is a write client of a phone-keyed account. Such a client
-    /// only sends a <see cref="WriteBody"/>: any other body would go unsigned and be refused for that alone.
+    /// Sends <paramref name="body"/>, signed first when the consumer is a write client. Such a client only sends a
+    /// <see cref="WriteBody"/>: any other body would go unsigned and be refused for that alone.
     /// </summary>
     public static async Task<HttpResponseMessage> PostAsync(SyntheticConsumer consumer, object body)
     {
@@ -111,29 +101,14 @@ internal sealed class WriteFlows : IAsyncDisposable
     public static async Task<JsonElement> JsonAsync(HttpResponseMessage response) => await response.Content.ReadFromJsonAsync<JsonElement>();
 
     /// <summary>
-    /// A credential with the given writes (and consent for the restricted ones among them). On a phone-keyed account it is
-    /// made through the web as a write client of those groups with its own signing key, which the phone approves; such a
-    /// client neither reads nor writes restricted types.
+    /// A write client of the given groups, made through the web with its own signing key, which the phone approves. It
+    /// writes whole groups only: it neither reads nor writes restricted types.
     /// </summary>
-    public async Task<(Guid Id, SyntheticConsumer Consumer)> ConsumerAsync(string[] writes, string[]? consent = null, bool readsOwnWrites = true, string[]? read = null)
-    {
-        if (account is not null)
-        {
-            // A write client of a phone-keyed account writes whole groups only: no reads and no restricted types.
-            return read is { Length: > 0 } || consent is not null
-                ? throw new InvalidOperationException("A phone-keyed account's write client neither reads nor writes restricted types.")
-                : await WriterAsync(writes);
-        }
-
-        // A server-keyed account: no web route makes a credential for it any more, so it is stored as the server made it.
-        var request = new CredentialRequest("Synthetic consumer", read ?? [], writes, readsOwnWrites, consent, null);
-        var (id, credential) = await ServerKeyedWriters.SeedAsync(Host, UserId, request);
-        return (id, new SyntheticConsumer(Host, credential));
-    }
+    public Task<(Guid Id, SyntheticConsumer Consumer)> ConsumerAsync(string[] writes) => WriterAsync(writes);
 
     /// <summary>A credential of a phone-keyed account that reads <paramref name="groups"/>, granted by its phone, and writes nothing.</summary>
     public Task<(Guid Id, SyntheticConsumer Consumer)> ReaderAsync(params string[] groups) =>
-        ApiReadFlows.ConsumerAsync(Host, account ?? throw new InvalidOperationException("Only a phone-keyed account's phone grants readers."), groups);
+        ApiReadFlows.ConsumerAsync(Host, account, groups);
 
     /// <summary>The web form's body for a write client of <paramref name="writes"/> that signs with <paramref name="signingKey"/>.</summary>
     public static object WriterBody(string[] writes, byte[] signingKey, string[]? consent = null) => new
@@ -207,7 +182,7 @@ internal sealed class WriteFlows : IAsyncDisposable
         var signer = SigningKeys.Create();
         var signingKey = SigningKeys.PublicKeyBytes(signer);
         var (id, credential) = await CredentialFlows.CreatedAsync(Browser, WriterBody(groups, signingKey));
-        await account!.GrantWriterAsync(Host, id, groups, signingKey);
+        await account.GrantWriterAsync(Host, id, groups, signingKey);
         return (id, new SyntheticConsumer(Host, credential) { Writer = new WriteSigner(Host, UserId, id, signer) });
     }
 }
