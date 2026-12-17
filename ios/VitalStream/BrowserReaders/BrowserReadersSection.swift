@@ -6,7 +6,7 @@ import VitalStreamKit
 /// and scans a browser's approval code.
 struct BrowserReadersSection: View {
     let serverOrigin: String
-    /// The phone's keys for this account; nil until the account moved to phone keys, and then nothing can be approved.
+    /// The phone's keys for this account; nil while this phone holds no keys for the account, and then nothing can be approved.
     let keys: (any BrowserApprovalKeys)?
 
     @State private var readers: [BrowserReaderListing]?
@@ -79,7 +79,7 @@ struct BrowserReadersSection: View {
         return BrowserApprovalGate(fetch: { try await client.request($0) }, owner: SystemOwnerAuthenticator())
     }
 
-    /// Signs, wraps and sends an approval; nil until the move to phone keys brings this phone the account's keys.
+    /// Signs, wraps and sends an approval; nil while this phone holds no keys for the account.
     private static let signer: (@Sendable (BrowserReaderOffer, BrowserApprovalChoice) async throws -> Void)? = nil
 
     /// While there is no signer, refused before the gate, so no Face ID is asked for nothing. Then: the request checked
@@ -103,7 +103,7 @@ struct BrowserReadersSection: View {
         case BrowserReaderOfferError.otherServer: "This browser is signed in to another server."
         case BrowserReaderOfferError.otherAccount: "This browser is signed in to another account."
         case is BrowserReaderOfferError: "This is not a browser's approval code."
-        case is BrowserApprovalUnavailable: "This phone does not hold this account's keys yet, so it cannot approve a browser."
+        case is BrowserApprovalUnavailable: "This phone does not hold this account's keys, so it cannot approve a browser."
         case BrowserRequestMismatch.notFound: "The server knows no such request. Start again in the browser."
         case BrowserRequestMismatch.notPending: "This request no longer waits: it was approved or has ended. Start again in the browser."
         case is BrowserRequestMismatch: "The server's request does not match this code. Do not approve it; start again in the browser."

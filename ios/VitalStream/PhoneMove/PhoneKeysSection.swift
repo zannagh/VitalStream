@@ -48,11 +48,16 @@ struct PhoneKeysSection: View {
         }
     }
 
-    /// Whether this iPhone holds the account's keys (it has their key file), and, if so, finishes a new kit whose answer was
-    /// lost: the server's head decides it.
+    /// Finishes a move whose reply was lost, then looks whether this iPhone holds the account's keys (it has their key
+    /// file) and, if so, finishes a new kit whose answer was lost: the server's head decides both.
     private func look() async {
-        guard let folder = try? PhoneKeysFolder.url(),
-              let activation = try? AppServices.shared.pairing.contextGroupsActivation(record: record),
+        guard let folder = try? PhoneKeysFolder.url() else {
+            holdsKeys = false
+            return
+        }
+        _ = try? await AppServices.shared.pairing.settleUnfinishedMove(
+            record: record, slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+        guard let activation = try? AppServices.shared.pairing.contextGroupsActivation(record: record),
               activation.holdsKeys(slotFolder: folder)
         else {
             holdsKeys = false

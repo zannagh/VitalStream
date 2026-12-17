@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The phone's re-approval of an API reader or webhook key after the move to phone keys (docs/phone-keys.md, vector
+/// The phone's re-approval of an API reader or webhook key on the phone that holds the account's keys (docs/phone-keys.md, vector
 /// `vs1/credential-grant.json`): a browser grant's layout with kind `credential` and the credential's id in field 10, at most
 /// 366 days. The manifest lists its id with the SHA-256 of the signed bytes.
 public struct CredentialGrant: Equatable, Sendable {

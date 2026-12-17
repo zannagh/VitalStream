@@ -1,4 +1,4 @@
 /// The app's folder for the phone's keys is not there.
-enum PhoneMoveFolderError: Error {
+enum PhoneKeysFolderError: Error {
     case unavailable
 }

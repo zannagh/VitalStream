@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import VitalStreamKit
 
-/// A new kit on the phone after a move: every key of the epoch opens, the change 4 follows the phone's pin and keeps the
+/// A new kit on the phone that holds the keys: every key of the epoch opens, the change 4 follows the phone's pin and keeps the
 /// phone, the new RK is stored only once the server took it, and the intake's final refusal keeps the old keys and sets the change aside, and any other answer keeps the new kit waiting.
 final class PhoneKitRenewalTests {
     private let fixture: SyncFixture
@@ -48,7 +48,7 @@ final class PhoneKitRenewalTests {
     // Not the intake's final answer: nothing is set aside while the head cannot say, and the old keys keep working.
     @Test(arguments: [FakeRefusal.intake("a_new_reason"), .intake("RecoveryChanged"), .status(409), .status(400), .status(403), .status(422), .status(429)])
     func aRefusalThatIsNotFinal_KeepsTheNewKitWaiting(_ refusal: FakeRefusal) async throws {
-        let (slots, store, pin, oldRoot) = try await moved()
+        let (slots, store, pin, oldRoot) = try await phoneWithKeys()
         let server = FakeKitServer()
         server.reply.withLock { $0 = .rejected(refusal) }
         server.headReachable.withLock { $0 = false }
@@ -68,7 +68,7 @@ final class PhoneKitRenewalTests {
     // reachable and names the old manifest, as it does for a refusal that stored nothing.
     @Test(arguments: ["recovery_waiting", "code", "seals", "kit_pending", "Frozen"])
     func theKitEndpointsOwnFinalReason_IsARefusal_AndSetsTheChangeAside(_ reason: String) async throws {
-        let (slots, store, pin, oldRoot) = try await moved()
+        let (slots, store, pin, oldRoot) = try await phoneWithKeys()
         let server = FakeKitServer()
         server.reply.withLock { $0 = .rejected(.intake(reason)) }
         server.head.withLock { $0 = pin.manifestHash }
@@ -81,7 +81,7 @@ final class PhoneKitRenewalTests {
     // A live 409 without the intake's reason arrives as `conflict`: it is not the intake's judgement, so the change waits
     // for the head (here unreachable) instead of being set aside.
     @Test func aLiveConflict_WaitsForTheHead_NotSetAside() async throws {
-        let (slots, store, pin, _) = try await moved()
+        let (slots, store, pin, _) = try await phoneWithKeys()
         let server = FakeKitServer()
         server.reply.withLock { $0 = .rejected(.status(409)) }
         let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
@@ -92,7 +92,7 @@ final class PhoneKitRenewalTests {
     }
 
     @Test func aLostReply_IsDecidedByTheHead_AlsoAfterARestart() async throws {
-        let (slots, store, pin, oldRoot) = try await moved()
+        let (slots, store, pin, oldRoot) = try await phoneWithKeys()
         let server = FakeKitServer()
         let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
         let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
@@ -120,7 +120,7 @@ final class PhoneKitRenewalTests {
     }
 
     @Test func aServerErrorAfterTheCommit_KeepsThePendingKeys_AndTheHeadPromotesThem() async throws {
-        let (slots, store, pin, _) = try await moved()
+        let (slots, store, pin, _) = try await phoneWithKeys()
         let server = FakeKitServer()
         server.reply.withLock { $0 = .takenThenFails }
         let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
@@ -130,7 +130,7 @@ final class PhoneKitRenewalTests {
     }
 
     @Test func aServerErrorWithoutAHead_LeavesTheChangeWaitingBesideWorkingKeys() async throws {
-        let (slots, store, pin, oldRoot) = try await moved()
+        let (slots, store, pin, oldRoot) = try await phoneWithKeys()
         let server = FakeKitServer()
         server.reply.withLock { $0 = .takenThenFails }
         server.headReachable.withLock { $0 = false }
@@ -142,7 +142,7 @@ final class PhoneKitRenewalTests {
     }
 
     @Test func aNewKitWithoutTheCodeWaits_KeepingTheOldKeys_UntilCancelled() async throws {
-        let (slots, store, pin, oldRoot) = try await moved()
+        let (slots, store, pin, oldRoot) = try await phoneWithKeys()
         let server = FakeKitServer()
         server.reply.withLock { $0 = .held }
         let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
@@ -196,7 +196,7 @@ final class PhoneKitRenewalTests {
         #expect(confirmed?.keyEpoch == pin.keyEpoch + 1)
     }
 
-    private func moved() async throws -> (FakeManifestSlots, PhoneRootKeyStore, PhoneManifestPin, SymmetricKey) {
+    private func phoneWithKeys() async throws -> (FakeManifestSlots, PhoneRootKeyStore, PhoneManifestPin, SymmetricKey) {
         let genesis = try await GenesisKit.make(
             server: FakeMoveServer(fixture.server), phoneId: fixture.record.deviceId, folder: folder, deviceKey: deviceKey)
         let pin = try genesis.slots.update(FakeSyncServer.userId) { slot -> PhoneManifestPin in
@@ -207,16 +207,13 @@ final class PhoneKitRenewalTests {
     }
 
     private func renewedOnce() async throws -> (FakeManifestSlots, PhoneRootKeyStore, PhoneManifestPin, SymmetricKey) {
-        let (slots, store, pin, _) = try await moved()
-        let server = FakeKitServer()
-        server.reply.withLock { $0 = .taken }
-        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
-        try await finishSayingYes(PhoneKitRenewal(device: server, userId: FakeSyncServer.userId), prepared, slots, store)
-        let renewed = try slots.update(FakeSyncServer.userId) { slot -> PhoneManifestPin in
+        let renewed = try await GenesisKit.renewed(
+            server: FakeMoveServer(fixture.server), phoneId: fixture.record.deviceId, folder: folder, deviceKey: deviceKey)
+        let pin = try renewed.slots.update(FakeSyncServer.userId) { slot -> PhoneManifestPin in
             guard case .confirmed(let pin) = slot.base else { throw PhoneManifestSigningError.noSlot }
             return pin
         }
-        return (slots, store, renewed, prepared.plan.keys.rootKey)
+        return (renewed.slots, renewed.store, pin, renewed.plan.keys.rootKey)
     }
 
     private func finishSayingYes(

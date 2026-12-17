@@ -10,6 +10,8 @@ final class FakeMoveServer: DeviceRequesting {
     let completions = Locked([Data]())
     /// The hash of the manifest the server stored last, if any.
     let head = Locked<Data?>(nil)
+    /// The counter the head names: that of the last completed manifest (the genesis: 1).
+    let headCounter = Locked(1)
     /// What `GET /sync/v1/credential-grants` answers (JSON), and what the phone posted to it and to the phone manifests.
     let credentials = Locked(Data("[]".utf8))
     let grantUploads = Locked([Data]())
@@ -57,7 +59,7 @@ final class FakeMoveServer: DeviceRequesting {
             guard let hash = head.withLock({ $0 }) else {
                 throw FakeRefusal.surfaced(404)
             }
-            return try JSONSerialization.data(withJSONObject: ["counter": 2, "hash": hash.base64EncodedString()])
+            return try JSONSerialization.data(withJSONObject: ["counter": headCounter.withLock { $0 }, "hash": hash.base64EncodedString()])
         }
         return try await base.send(path, method: method, body: body)
     }
@@ -91,6 +93,9 @@ final class FakeMoveServer: DeviceRequesting {
         let fields = try JSONSerialization.jsonObject(with: body) as? [String: Any]
         let manifest = Data(base64Encoded: fields?["manifest"] as? String ?? "") ?? Data()
         head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
+        if let parsed = try? SignedPhoneManifest(parsing: manifest) {
+            headCounter.withLock { $0 = Int(parsed.manifest.counter) }
+        }
         return Data("{}".utf8)
     }
 }

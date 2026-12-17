@@ -5,7 +5,7 @@ import Testing
 
 /// Turning context data on from the phone that holds the keys: the location and device keys are made and kept with the
 /// other group keys, their seals go to the server before the change 0 that lists them, a lost reply sends the same keys
-/// again, and every later plan (a new kit, a move, a grant's change 0) carries the groups on.
+/// again, and every later plan (a new kit, a move between phones, a grant's change 0) carries the groups on.
 final class ContextGroupsActivationTests {
     let kit: ReapprovalKit
 
@@ -14,21 +14,21 @@ final class ContextGroupsActivationTests {
     }
 
     @Test func turningOn_SendsTheSealsOfNewKeysFirst_ThenAChange0ThatListsThemBesideTheOtherGroups() async throws {
-        let moved = try await kit.moved()
-        #expect(!moved.pin.listed.contains { SyncEngine.contextGroups.contains($0.group) })
+        let held = try await kit.held()
+        #expect(!held.pin.listed.contains { SyncEngine.contextGroups.contains($0.group) })
 
-        try await kit.turnOnContext(moved)
+        try await kit.turnOnContext(held)
 
         let seals = try kit.seals(0)
         #expect(seals.map(\.target) == ["location", "device"] && seals.allSatisfy { $0.groupEpoch == 1 && $0.sealed.count == 80 })
         let change0 = try kit.manifest(0)
-        #expect(change0.change == .none && change0.counter == moved.pin.counter + 1 && change0.keyEpoch == moved.pin.keyEpoch)
-        #expect(change0.identityKey == moved.pin.identityKey && change0.phones == [moved.pin.phone] && change0.grants == moved.pin.grants)
-        #expect(change0.groups.map(\.group) == (moved.pin.listed.map(\.group) + ["device", "location"]).sorted())
+        #expect(change0.change == .none && change0.counter == held.pin.counter + 1 && change0.keyEpoch == held.pin.keyEpoch)
+        #expect(change0.identityKey == held.pin.identityKey && change0.phones == [held.pin.phone] && change0.grants == held.pin.grants)
+        #expect(change0.groups.map(\.group) == (held.pin.listed.map(\.group) + ["device", "location"]).sorted())
         for seal in seals {
             #expect(change0.groups.contains(ManifestGroupKey(group: seal.target, groupEpoch: 1, publicKey: seal.publicKey)))
         }
-        let after = try kit.refreshed(moved)
+        let after = try kit.refreshed(held)
         #expect(after.pin.counter == change0.counter)
         let keys = try kit.heldKeys(after, groups: ["location", "device"])
         for seal in seals {
@@ -37,49 +37,49 @@ final class ContextGroupsActivationTests {
     }
 
     @Test func aLostReply_SendsTheSameKeysAndManifestAgain_AndOnceListedNothingMoreIsSent() async throws {
-        let moved = try await kit.moved()
+        let held = try await kit.held()
         kit.server.loseNextManifestReply.withLock { $0 = true }
-        await #expect(throws: URLError.self) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: URLError.self) { try await self.kit.turnOnContext(held) }
 
-        try await kit.turnOnContext(moved)
+        try await kit.turnOnContext(held)
 
         #expect(try kit.seals(1) == kit.seals(0))
         let uploads = kit.server.manifestUploads.withLock { $0 }
         #expect(uploads.count == 2 && uploads[0] == uploads[1])
-        try await kit.turnOnContext(try kit.refreshed(moved))
+        try await kit.turnOnContext(try kit.refreshed(held))
         #expect(kit.server.sealUploads.withLock { $0.count } == 2 && kit.server.manifestUploads.withLock { $0.count } == 2)
     }
 
     @Test func beforeWhatWaitsGoesAgain_TheSealsOfUnlistedKeysGoAgain_SoARefusalForWantOfThemClears() async throws {
-        let moved = try await kit.moved()
-        try await kit.resendSeals(moved)
+        let held = try await kit.held()
+        try await kit.resendSeals(held)
         #expect(kit.server.sealUploads.withLock { $0.isEmpty })
         kit.server.refuseNextManifest.withLock { $0 = .status(503) }
-        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(held) }
         kit.server.loseSeals()
         let waiting = try #require(kit.server.manifestUploads.withLock { $0.first })
         await #expect(throws: DeviceSessionError.conflict) {
             _ = try await self.kit.server.send("sync/v1/phone-manifest", method: "POST", body: waiting)
         }
 
-        let pin = try await kit.currentPin(moved)
+        let pin = try await kit.currentPin(held)
 
         #expect(try kit.seals(1) == kit.seals(0))
         #expect(SyncEngine.contextGroups.allSatisfy { group in pin.listed.contains { $0.group == group } })
-        try await kit.resendSeals(try kit.refreshed(moved))
+        try await kit.resendSeals(try kit.refreshed(held))
         #expect(kit.server.sealUploads.withLock { $0.count } == 2)
     }
 
     @Test func onlyAPhoneWithTheAccountsKeyFile_HoldsTheKeys() async throws {
-        let moved = try await kit.moved()
-        #expect(PhoneRootKeyStore.holdsKeys(folder: moved.store.folder, userId: FakeSyncServer.userId))
-        #expect(!PhoneRootKeyStore.holdsKeys(folder: moved.store.folder, userId: UUID()))
+        let held = try await kit.held()
+        #expect(PhoneRootKeyStore.holdsKeys(folder: held.store.folder, userId: FakeSyncServer.userId))
+        #expect(!PhoneRootKeyStore.holdsKeys(folder: held.store.folder, userId: UUID()))
     }
 
     @Test func everyLaterPlan_CarriesTheContextGroups() async throws {
-        let moved = try await kit.moved()
-        try await kit.turnOnContext(moved)
-        let on = try kit.refreshed(moved)
+        let held = try await kit.held()
+        try await kit.turnOnContext(held)
+        let on = try kit.refreshed(held)
         let handoff = try kit.allKeys(on)
 
         let renewal = try PhoneMovePlan.renewing(pin: on.pin, handoff: handoff)

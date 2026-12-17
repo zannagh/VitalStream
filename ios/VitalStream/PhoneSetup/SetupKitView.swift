@@ -62,7 +62,7 @@ struct SetupKitView: View {
             onDone()
         } catch PhoneManifestSigningError.askOwner(let asked) {
             question = asked
-        } catch PhoneMoveFolderError.unavailable {
+        } catch PhoneKeysFolderError.unavailable {
             failure = "This iPhone has no place for the keys. Nothing was sent."
         } catch PhoneMoveRefusal.recoveryNotConfirmed {
             failure = "These groups do not match the code. Check what you wrote down."

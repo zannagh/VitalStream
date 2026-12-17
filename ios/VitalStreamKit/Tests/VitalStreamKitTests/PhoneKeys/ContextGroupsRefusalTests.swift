@@ -15,36 +15,36 @@ final class ContextGroupsRefusalTests {
 
     @Test(arguments: [409, 403, 503])
     func aSealUploadThatDoesNotGoThrough_SignsNothing_AndTheNextTrySendsTheSameKeys(status: Int) async throws {
-        let moved = try await kit.moved()
+        let held = try await kit.held()
         kit.server.refuseNextSeals.withLock { $0 = status }
-        await #expect(throws: (any Error).self) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: (any Error).self) { try await self.kit.turnOnContext(held) }
         #expect(kit.server.manifestUploads.withLock { $0.isEmpty })
 
-        try await kit.turnOnContext(moved)
+        try await kit.turnOnContext(held)
 
         #expect(try kit.seals(1) == kit.seals(0))
         #expect(try kit.manifest(0).groups.contains { $0.group == "location" })
     }
 
     @Test func aGrantsApproval_SendsTheSealsOfUnlistedKeysBeforeAWaitingChange0_SoTheServerTakesIt() async throws {
-        let moved = try await kit.moved()
+        let held = try await kit.held()
         kit.server.refuseNextManifest.withLock { $0 = .status(503) }
-        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(held) }
         kit.server.loseSeals()
 
-        let pin = try await kit.currentPin(moved)
+        let pin = try await kit.currentPin(held)
 
         #expect(try kit.seals(1) == kit.seals(0))
-        #expect(pin.counter == moved.pin.counter + 1 && pin.listed.contains { $0.group == "device" })
+        #expect(pin.counter == held.pin.counter + 1 && pin.listed.contains { $0.group == "device" })
     }
 
     @Test func aNewKit_SendsTheSealsBeforeAWaitingChange0_AndCarriesTheGroupsItLists() async throws {
-        let moved = try await kit.moved()
+        let held = try await kit.held()
         kit.server.refuseNextManifest.withLock { $0 = .status(503) }
-        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(held) }
         kit.server.loseSeals()
 
-        let prepared = try await kit.prepareKit(moved)
+        let prepared = try await kit.prepareKit(held)
 
         #expect(try kit.seals(1) == kit.seals(0))
         for group in SyncEngine.contextGroups {
@@ -53,46 +53,46 @@ final class ContextGroupsRefusalTests {
     }
 
     @Test func aNewKit_WhileAKeyNoManifestListsIsInTheKeyFile_ListsOnlyTheListedGroups_AndKeepsTheKeyAsHistory() async throws {
-        let moved = try await kit.moved()
+        let held = try await kit.held()
         kit.server.refuseNextSeals.withLock { $0 = 409 }
-        await #expect(throws: DeviceSessionError.conflict) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: DeviceSessionError.conflict) { try await self.kit.turnOnContext(held) }
         let made = try kit.seals(0)
 
-        let prepared = try await kit.prepareKit(moved)
+        let prepared = try await kit.prepareKit(held)
 
         #expect(kit.server.manifestUploads.withLock { $0.isEmpty })
-        #expect(prepared.plan.manifest.groups.map(\.group).sorted() == moved.pin.listed.map(\.group).sorted())
+        #expect(prepared.plan.manifest.groups.map(\.group).sorted() == held.pin.listed.map(\.group).sorted())
         for seal in made {
             #expect(prepared.plan.seals.contains { $0.target == seal.target && $0.groupEpoch == 1 && $0.publicKey == seal.publicKey })
         }
     }
 
     @Test func aChange0TheIntakeRefusesForGood_IsDropped_TheKeysStay_AndTheNextTryGoesThrough() async throws {
-        let moved = try await kit.moved()
+        let held = try await kit.held()
         kit.server.refuseNextManifest.withLock { $0 = .status(503) }
-        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: APIError.unvouched) { try await self.kit.turnOnContext(held) }
         kit.server.refuseNextManifest.withLock { $0 = .intake("Rollback") }
 
-        await #expect(throws: DeviceSessionError.conflict) { _ = try await self.kit.currentPin(moved) }
+        await #expect(throws: DeviceSessionError.conflict) { _ = try await self.kit.currentPin(held) }
 
-        #expect(try moved.slots.update(FakeSyncServer.userId) { $0.unconfirmed.isEmpty })
-        #expect(try await kit.currentPin(moved).counter == moved.pin.counter)
-        try await kit.turnOnContext(moved)
+        #expect(try held.slots.update(FakeSyncServer.userId) { $0.unconfirmed.isEmpty })
+        #expect(try await kit.currentPin(held).counter == held.pin.counter)
+        try await kit.turnOnContext(held)
         let sent = try kit.seals(2)
         #expect(try sent == kit.seals(0))
-        #expect(try kit.refreshed(moved).pin.listed.contains { $0.group == "location" && $0.publicKey == sent[0].publicKey })
+        #expect(try kit.refreshed(held).pin.listed.contains { $0.group == "location" && $0.publicKey == sent[0].publicKey })
     }
 
     @Test func aChange0TheServerTookBeforeALostReply_IsConfirmedByTheResend_WhichTheIntakeAnswersWith200() async throws {
-        let moved = try await kit.moved()
+        let held = try await kit.held()
         kit.server.loseNextManifestReply.withLock { $0 = true }
-        await #expect(throws: URLError.self) { try await self.kit.turnOnContext(moved) }
+        await #expect(throws: URLError.self) { try await self.kit.turnOnContext(held) }
         // The intake would refuse anything new; what it stored already it answers with its head.
         kit.server.refuseNextManifest.withLock { $0 = .intake("Rollback") }
 
-        _ = try await kit.currentPin(moved)
+        _ = try await kit.currentPin(held)
 
-        let pin = try kit.refreshed(moved).pin
-        #expect(pin.counter == moved.pin.counter + 1 && pin.listed.contains { $0.group == "location" })
+        let pin = try kit.refreshed(held).pin
+        #expect(pin.counter == held.pin.counter + 1 && pin.listed.contains { $0.group == "location" })
     }
 }

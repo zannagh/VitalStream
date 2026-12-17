@@ -1,6 +1,16 @@
 import Foundation
 
 public extension PairingStore {
+    /// After the app stopped while a move from server keys waited for the server (a lost reply): confirms the waiting handover
+    /// if the server names it as this phone's manifest. True when this phone's slot holds the account's keys.
+    func settleUnfinishedMove(record: PairingRecord, slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
+        guard let userId = try ManifestGate(store: credentials, device: deviceSession).pinnedUserId(for: record) else {
+            return false
+        }
+        let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        return try await PhoneMoveSettlement.settle(userId, slots: slots, device: deviceSession, now: Date())
+    }
+
     /// A new recovery kit for the account whose keys this phone holds; nil while it holds none.
     func kitRenewal(record: PairingRecord) throws -> PhoneKitRenewal? {
         let gate = ManifestGate(store: credentials, device: deviceSession)

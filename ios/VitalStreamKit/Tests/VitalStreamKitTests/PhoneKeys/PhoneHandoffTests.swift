@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import VitalStreamKit
 
-/// A move between phones after a real move: the new phone's QR code reads back strictly; the old phone hands over its upload
+/// A move between phones from a phone that holds keys with history: the new phone's QR code reads back strictly; the old phone hands over its upload
 /// key sealed to that code and signed; the new phone opens the old keys with the recovery code, checks the handed key is
 /// the pinned phone's, and sends a co-signed change 3 naming itself with the QR code's key and the phone-change proof; the
 /// old phone then archives its slot.
@@ -30,18 +30,21 @@ final class PhoneHandoffTests {
     }
 
     @Test func theOldPhoneHandsOver_TheNewPhoneTakesOverWithTheKit_AndTheOldSlotIsArchived() async throws {
-        let moved = try await move()
+        let held = try await phoneWithHistory()
         let user = FakeSyncServer.userId
-        let server = FakeHandoffServer(answer: try answer(moved))
+        let server = FakeHandoffServer(answer: try answer(held))
         let session = PhoneHandoffSession(server: fixture.record.server.origin, accountId: user, deviceId: newDevice)
         let handoffId = try await PhoneHandoffSender(device: server, userId: user).send(
-            session.offer, upload: moved.plan.keys.upload, now: FakeSyncServer.now)
+            session.offer, upload: held.plan.keys.upload, now: FakeSyncServer.now)
         let takeover = PhoneHandoffTakeover(device: server, session: session)
         #expect(try await takeover.isHandedOver())
 
         let prepared = try await takeover.prepare(
-            code: moved.plan.keys.recoveryCode, minKeyEpoch: moved.plan.manifest.keyEpoch, minCounter: moved.plan.manifest.counter,
+            code: held.plan.keys.recoveryCode, minKeyEpoch: held.plan.manifest.keyEpoch, minCounter: held.plan.manifest.counter,
             now: FakeSyncServer.now)
+        // Every key of the old epoch, history ones included, is sealed again under the new RK.
+        #expect(held.plan.seals.count > 1 + held.plan.manifest.groups.count)
+        #expect(prepared.plan.seals.count == 1 + prepared.plan.manifest.groups.count + (held.plan.seals.count - 1))
         let slots = FakeManifestSlots([user: PhoneManifestSlot(base: .confirmed(prepared.oldPin))])
         try FilePhoneManifestSlots.prepare(folder.url)
         let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
@@ -54,9 +57,9 @@ final class PhoneHandoffTests {
         #expect(check.manifest.change == .rotation)
         #expect(check.manifest.phones.map(\.phoneId) == [newDevice])
         #expect(check.manifest.phones.first?.uploadKey == session.offer.uploadKey)
-        let code = moved.plan.keys.recoveryCode.key.withUnsafeBytes { Data($0) }
+        let code = held.plan.keys.recoveryCode.key.withUnsafeBytes { Data($0) }
         let proof = try RecoveryVerifier.phoneChangeProof(
-            code: code, userId: user, recoveryId: moved.plan.keys.recoveryId, handoffId: handoffId, manifest: manifest)
+            code: code, userId: user, recoveryId: held.plan.keys.recoveryId, handoffId: handoffId, manifest: manifest)
         #expect(try Self.bytes(body["proof"]) == proof)
         #expect(!String(decoding: try #require(server.changes.withLock { $0.first }), as: UTF8.self).contains(code.base64EncodedString()))
 
@@ -64,7 +67,7 @@ final class PhoneHandoffTests {
         let files = try folder.store()
         try files.create(user, base: .confirmed(prepared.oldPin))
         let oldKeys = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
-        try oldKeys.store(moved.plan)
+        try oldKeys.store(held.plan)
         try PhoneKeyRetirement.markHandedOver(user, folder: folder.url)
         #expect(try await PhoneHandoffSender(device: server, userId: user).settle(slots: files, keyStore: oldKeys, folder: folder.url))
         #expect(!FileManager.default.fileExists(atPath: files.file(user).path))
@@ -73,15 +76,15 @@ final class PhoneHandoffTests {
     }
 
     @Test func theOldPhoneKeepsItsSlotUntilTheServerSaysUnpaired_ANotFoundIsNotEnough() async throws {
-        let moved = try await move()
+        let held = try await phoneWithHistory()
         let user = FakeSyncServer.userId
-        let server = FakeHandoffServer(answer: try answer(moved))
+        let server = FakeHandoffServer(answer: try answer(held))
         try FilePhoneManifestSlots.prepare(folder.url)
         let files = try folder.store()
         let pin = try PhoneManifestVerifier.verifyFirstUse(
-            moved.signed,
+            held.signed,
             PhoneManifestFirstUse(
-                userId: user, identityFingerprint: try Fingerprint.of(moved.plan.manifest.identityKey, role: .phoneIdentity),
+                userId: user, identityFingerprint: try Fingerprint.of(held.plan.manifest.identityKey, role: .phoneIdentity),
                 minKeyEpoch: 1, minCounter: 1),
             now: FakeSyncServer.now).pin
         try files.create(user, base: .confirmed(try #require(pin)))
@@ -104,26 +107,26 @@ final class PhoneHandoffTests {
     }
 
     @Test func withoutAHandoff_WithASwappedHandoffId_OrAWrongNewCode_NothingIsSent_AndARefusalIsReported() async throws {
-        let moved = try await move()
+        let held = try await phoneWithHistory()
         let user = FakeSyncServer.userId
-        let server = FakeHandoffServer(answer: try answer(moved))
+        let server = FakeHandoffServer(answer: try answer(held))
         let session = PhoneHandoffSession(server: fixture.record.server.origin, accountId: user, deviceId: newDevice)
         let takeover = PhoneHandoffTakeover(device: server, session: session)
-        let (epoch, counter) = (moved.plan.manifest.keyEpoch, moved.plan.manifest.counter)
+        let (epoch, counter) = (held.plan.manifest.keyEpoch, held.plan.manifest.counter)
         await #expect(throws: PhoneRecoveryRefusal.notHandedOver) {
-            _ = try await takeover.prepare(code: moved.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
+            _ = try await takeover.prepare(code: held.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
         }
-        _ = try await PhoneHandoffSender(device: server, userId: user).send(session.offer, upload: moved.plan.keys.upload, now: FakeSyncServer.now)
+        _ = try await PhoneHandoffSender(device: server, userId: user).send(session.offer, upload: held.plan.keys.upload, now: FakeSyncServer.now)
 
         // The seal names the handoff: a server naming another one gets nothing opened.
         server.swappedHandoffId.withLock { $0 = UUID() }
         await #expect(throws: (any Error).self) {
-            _ = try await takeover.prepare(code: moved.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
+            _ = try await takeover.prepare(code: held.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
         }
         server.swappedHandoffId.withLock { $0 = nil }
 
         let prepared = try await takeover.prepare(
-            code: moved.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
+            code: held.plan.keys.recoveryCode, minKeyEpoch: epoch, minCounter: counter, now: FakeSyncServer.now)
         let slots = FakeManifestSlots([user: PhoneManifestSlot(base: .confirmed(prepared.oldPin))])
         try FilePhoneManifestSlots.prepare(folder.url)
         let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
@@ -139,15 +142,15 @@ final class PhoneHandoffTests {
     }
 
     @Test func aHandedKeyThatIsNotThePinnedPhonesIsRefused() async throws {
-        let moved = try await move()
-        let server = FakeHandoffServer(answer: try answer(moved))
+        let held = try await phoneWithHistory()
+        let server = FakeHandoffServer(answer: try answer(held))
         let session = PhoneHandoffSession(server: fixture.record.server.origin, accountId: FakeSyncServer.userId, deviceId: newDevice)
         _ = try await PhoneHandoffSender(device: server, userId: FakeSyncServer.userId).send(
             session.offer, upload: Curve25519.Signing.PrivateKey(), now: FakeSyncServer.now)
         await #expect(throws: PhoneRecoveryRefusal.keysDoNotFit) {
             _ = try await PhoneHandoffTakeover(device: server, session: session).prepare(
-                code: moved.plan.keys.recoveryCode, minKeyEpoch: moved.plan.manifest.keyEpoch,
-                minCounter: moved.plan.manifest.counter, now: FakeSyncServer.now)
+                code: held.plan.keys.recoveryCode, minKeyEpoch: held.plan.manifest.keyEpoch,
+                minCounter: held.plan.manifest.counter, now: FakeSyncServer.now)
         }
     }
 
@@ -167,20 +170,21 @@ final class PhoneHandoffTests {
         }
     }
 
-    private func move() async throws -> (signed: Data, plan: PhoneMovePlan) {
-        let genesis = try await GenesisKit.make(
+    /// A phone whose keys hold history keys: its setup and one new kit after it.
+    private func phoneWithHistory() async throws -> (signed: Data, plan: PhoneMovePlan) {
+        let renewed = try await GenesisKit.renewed(
             server: FakeMoveServer(fixture.server), phoneId: fixture.record.deviceId, folder: folder,
             deviceKey: P256.KeyAgreement.PrivateKey())
-        return (genesis.signed, genesis.plan)
+        return (renewed.signed, renewed.plan)
     }
 
-    private func answer(_ moved: (signed: Data, plan: PhoneMovePlan)) throws -> Data {
-        let manifest = moved.plan.manifest
+    private func answer(_ held: (signed: Data, plan: PhoneMovePlan)) throws -> Data {
+        let manifest = held.plan.manifest
         let fields: [String: Any] = [
-            "recoveryId": moved.plan.keys.recoveryId.uuidString, "keyEpoch": manifest.keyEpoch,
+            "recoveryId": held.plan.keys.recoveryId.uuidString, "keyEpoch": manifest.keyEpoch,
             "identityPublicKey": manifest.identityKey.base64EncodedString(),
-            "sealed": moved.plan.recovery.sealed.base64EncodedString(), "manifest": moved.signed.base64EncodedString(),
-            "seals": try moved.plan.seals.map { try JSONSerialization.jsonObject(with: try JSONEncoder().encode($0)) },
+            "sealed": held.plan.recovery.sealed.base64EncodedString(), "manifest": held.signed.base64EncodedString(),
+            "seals": try held.plan.seals.map { try JSONSerialization.jsonObject(with: try JSONEncoder().encode($0)) },
         ]
         return try JSONSerialization.data(withJSONObject: fields)
     }
