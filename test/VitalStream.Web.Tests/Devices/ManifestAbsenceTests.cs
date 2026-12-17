@@ -1,9 +1,9 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
-using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -13,6 +13,8 @@ public sealed class ManifestAbsenceTests : IDisposable
     private static readonly TimeSpan Delay = TimeSpan.FromHours(72);
 
     private readonly string directory = Path.Combine(Path.GetTempPath(), "vitalstream-absence-" + Guid.NewGuid().ToString("N"));
+
+    private string FilePath => Path.Combine(directory, "anchors.json");
 
     [Fact]
     public void NeverAnchored_HoldsNoManifest_OnlyAfterAPhoneOptIn_AndOnceTheStartCheckRan()
@@ -36,29 +38,30 @@ public sealed class ManifestAbsenceTests : IDisposable
     }
 
     [Fact]
-    public void PhoneOptIn_IsRefusedOnceAManifestIsAnchored()
+    public void PhoneOptIn_IsRefusedWhileAServerManifestIsAnchored()
     {
-        var anchors = Open();
         var userId = Guid.NewGuid();
-        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        AnchorFileEntries.ServerAnchored(FilePath, userId);
+        var anchors = Open();
 
         Assert.False(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
         Assert.False(anchors.HoldsNoManifest(userId));
     }
 
     [Fact]
-    public void ManifestProposedAfterAReset_EndsTheResetsNoManifest()
+    public void PhoneGenesisProposedAfterAReset_EndsTheResetsNoManifest()
     {
-        var anchors = Open();
         var userId = Guid.NewGuid();
-        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        AnchorFileEntries.ServerAnchored(FilePath, userId);
+        var anchors = Open();
         var now = DateTimeOffset.UtcNow;
         Request(anchors, userId, now - Delay);
         anchors.BeginReset(userId);
         anchors.FinishReset(userId, now);
         Assert.True(anchors.HoldsNoManifest(userId));
+        Assert.True(anchors.RecordPhoneOptIn(userId, now));
 
-        anchors.Propose(userId, Fresh(userId, 3, epoch: 2));
+        anchors.ProposePhone(userId, Head(1), null);
 
         Assert.False(anchors.HoldsNoManifest(userId));
     }
@@ -66,9 +69,9 @@ public sealed class ManifestAbsenceTests : IDisposable
     [Fact]
     public void CommittedManifestWithoutAReset_IsNotNoManifest()
     {
-        var anchors = Open();
         var userId = Guid.NewGuid();
-        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        AnchorFileEntries.ServerAnchored(FilePath, userId);
+        var anchors = Open();
 
         Assert.False(anchors.HoldsNoManifest(userId));
     }
@@ -76,9 +79,9 @@ public sealed class ManifestAbsenceTests : IDisposable
     [Fact]
     public void CarriedOutReset_HoldsNoManifest_UntilANewManifestIsProposed_AndAfterARestart()
     {
-        var anchors = Open();
         var userId = Guid.NewGuid();
-        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        AnchorFileEntries.ServerAnchored(FilePath, userId);
+        var anchors = Open();
         var now = DateTimeOffset.UtcNow;
         Request(anchors, userId, now - Delay);
         Assert.False(anchors.HoldsNoManifest(userId));
@@ -89,22 +92,23 @@ public sealed class ManifestAbsenceTests : IDisposable
 
         Assert.True(anchors.HoldsNoManifest(userId));
         Assert.True(Open().HoldsNoManifest(userId));
-        var renewed = Fresh(userId, 3, epoch: 2);
-        anchors.Propose(userId, renewed);
+        Assert.True(anchors.RecordPhoneOptIn(userId, now));
+        anchors.ProposePhone(userId, Head(1), null);
         Assert.False(anchors.HoldsNoManifest(userId));
-        anchors.Confirm(userId, renewed);
+        anchors.ConfirmPhone(userId, Head(1));
         Assert.False(anchors.HoldsNoManifest(userId));
     }
 
     [Fact]
     public void ResetFinishedByReconcile_HoldsNoManifest_OnlyWhenTheKeysAreGone()
     {
-        var anchors = Open();
         var (kept, gone) = (Guid.NewGuid(), Guid.NewGuid());
+        AnchorFileEntries.ServerAnchored(FilePath, kept);
+        AnchorFileEntries.ServerAnchored(FilePath, gone);
+        var anchors = Open();
         var now = DateTimeOffset.UtcNow;
         foreach (var userId in new[] { kept, gone })
         {
-            Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
             Request(anchors, userId, now - Delay);
             anchors.BeginReset(userId);
         }
@@ -119,10 +123,10 @@ public sealed class ManifestAbsenceTests : IDisposable
     [Fact]
     public void LostAnchorFile_OrDeletedAccount_IsNeverNoManifest()
     {
-        var anchors = Open();
         var deleted = Guid.NewGuid();
+        AnchorFileEntries.ServerAnchored(FilePath, deleted);
+        var anchors = Open();
         var now = DateTimeOffset.UtcNow;
-        Assert.NotNull(anchors.Check(deleted, Signed(deleted, 1)));
         anchors.IntendDeleteRequest(deleted, now);
         anchors.ConfirmDeleteRequest(deleted, now);
         anchors.BeginDelete(deleted, now);
@@ -146,6 +150,9 @@ public sealed class ManifestAbsenceTests : IDisposable
         }
     }
 
+    private static PhoneAnchor Head(long counter) =>
+        new(counter, SHA256.HashData(BitConverter.GetBytes(counter)), SHA256.HashData(BitConverter.GetBytes(counter + 1000)));
+
     private static void Request(ManifestAnchors anchors, Guid userId, DateTimeOffset at)
     {
         anchors.IntendResetRequest(userId, at);
@@ -154,7 +161,7 @@ public sealed class ManifestAbsenceTests : IDisposable
 
     private ManifestAnchors Open(bool startChecked = true)
     {
-        var anchors = new ManifestAnchors(Options.Create(new InstanceKeyOptions { AnchorFile = Path.Combine(directory, "anchors.json") }), TimeProvider.System);
+        var anchors = new ManifestAnchors(Options.Create(new InstanceKeyOptions { AnchorFile = FilePath }), TimeProvider.System);
         if (startChecked)
         {
             anchors.CompleteStartCheck();

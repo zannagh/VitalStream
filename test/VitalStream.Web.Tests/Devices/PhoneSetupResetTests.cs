@@ -10,7 +10,6 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -39,7 +38,6 @@ public sealed class PhoneSetupResetTests
 
         var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
         Assert.True(anchors.HoldsPhoneOptInWithoutManifest(userId));
-        Assert.Null(anchors.Check(userId, Signed(userId, 1)));
         using var phone = SyntheticPhone.Unenrolled(host);
         using var stale = await phone.EnrolForSetupAsync(old);
         using var signedIn = await IdentityFlows.SignedInAsync(host, userId);

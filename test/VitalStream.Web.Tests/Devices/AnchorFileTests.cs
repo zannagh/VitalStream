@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,18 +21,20 @@ public sealed class AnchorFileTests
         var directory = Path.Combine(Path.GetTempPath(), "vitalstream-anchor-" + Guid.NewGuid().ToString("N"));
         var settings = new InstanceKeyOptions { AnchorFile = Path.Combine(directory, "anchors.json") };
         var anchors = new ManifestAnchors(Options.Create(settings), TimeProvider.System);
+        anchors.CompleteStartCheck();
         var userId = Guid.NewGuid();
-        var (one, two) = (ManifestAnchorsTests.Signed(userId, 1), ManifestAnchorsTests.Signed(userId, 2));
-        Assert.NotNull(anchors.Check(userId, one));
+        var head = new PhoneAnchor(1, SHA256.HashData(BitConverter.GetBytes(1L)), SHA256.HashData(BitConverter.GetBytes(1001L)));
+        Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
         var blocker = Path.Combine(directory, "not-a-directory");
         File.WriteAllText(blocker, string.Empty);
 
         settings.AnchorFile = Path.Combine(blocker, "anchors.json");
-        Assert.ThrowsAny<IOException>(() => anchors.Propose(userId, two));
+        Assert.ThrowsAny<IOException>(() => anchors.ProposePhone(userId, head, null));
         settings.AnchorFile = Path.Combine(directory, "anchors.json");
 
-        Assert.Null(anchors.Check(userId, two));
-        Assert.NotNull(anchors.Check(userId, one));
+        Assert.True(anchors.HoldsPhoneOptInWithoutManifest(userId));
+        anchors.ConfirmPhone(userId, head);
+        Assert.False(anchors.CheckPhone(userId, head));
         Directory.Delete(directory, recursive: true);
     }
 

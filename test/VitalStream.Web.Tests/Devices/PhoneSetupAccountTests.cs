@@ -10,7 +10,6 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -36,8 +35,7 @@ public sealed class PhoneSetupAccountTests
             Assert.Equal((KeyAuthority.Phone, AccountState.AwaitingPhone), (user.KeyAuthority, user.AccountState));
             Assert.Null(user.Manifest);
             Assert.True(anchors.HoldsNoManifest(userId));
-            Assert.Null(anchors.Check(userId, Signed(userId, 1)));
-            Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Signed(userId, 1)));
+            Assert.True(anchors.HoldsPhoneOptInWithoutManifest(userId));
         }
     }
 

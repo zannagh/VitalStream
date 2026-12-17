@@ -11,8 +11,8 @@ namespace VitalStream.Web.Identity;
 /// Deleting the account, after a grace of seven days. Asking needs the word "delete" and a sign-in
 /// of any kind within 10 minutes. Cancelling needs the passkey step-up (or an enrolled phone, on the sync API), never a
 /// session that only signed in some other way, such as with Apple, so someone holding only that cannot keep the owner's
-/// deletion from happening; a server-keyed account without keys, which has no step-up to give, cancels with a fresh
-/// sign-in. Every step leaves a notice.
+/// deletion from happening. That holds for every account, also one whose phone has not made its keys yet. Every step
+/// leaves a notice.
 /// </summary>
 public static class DeletionEndpoints
 {

@@ -525,40 +525,31 @@ older ones on the anchored chain, and taking new phone-signed manifests (see doc
 `DELETE device` unpairs the device itself, and `DELETE unpairing` lets the phone that holds the keys refuse its held
 unpairing.
 
-**Manifest anchor.** The server keeps, per account, the counter and hash of the newest manifest it signed, with its key
-and group epochs, in `VitalStream:Keys:AnchorFile`, outside Postgres. Each manifest is recorded there before its
-transaction commits and marked committed after; each write goes through a flushed temporary file and a rename, and the
-directory is flushed too, so it survives a power loss. The freshness statement is signed, and uploads accepted, only while the
-database holds the committed manifest or one recorded since; a manifest below that (a database writer putting back an
-older one, or a restore of an older database backup) gets 503, and an upload's epochs must also match the anchor. An
-account without an entry adopts its current manifest once. If the whole file is missing while accounts already have
-manifests (a lost or replaced data volume), the host stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`, on by
-default). An instance counts as fresh only if it has no account row at all and neither the row-tag nor the lost marker
-exists next to the anchor file. It finds out without holding up its start: whenever the file is missing at start, resets, recoveries and
-pairing are refused until the database has answered; with no manifests there (a fresh instance) that ends, otherwise it
-logs an error, writes `<anchor file>.lost` and stops. With the setting `false` it keeps running instead; while the
-marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database
-says which keys are the accounts'. Delete the marker only after restoring the file, or after checking
-each account's keys, while the host is stopped. **After restoring the database from a backup older than the
-anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
-removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
-restored manifest as on first use. Phones still refuse any manifest older than the one they pinned.
+**Manifest anchor.** The server keeps, per account, the head of the phone-signed manifest chain (counter, hash and the
+hash of the pin) in `VitalStream:Keys:AnchorFile`, outside Postgres, with the account's reset, deletion, revocations and
+pauses. Each phone manifest is recorded there before its transaction commits and marked committed after; each write goes
+through a flushed temporary file and a rename, and the directory is flushed too, so it survives a power loss. The
+freshness statement is signed, and uploads accepted, only while the database holds the anchored head or one recorded
+since; anything else (a database writer putting back an older chain, or a restore of an older database backup) gets 503.
+The server signs no key manifest of its own any more; an entry written by an earlier server may still hold the last
+server manifest it anchored, and such an account takes no phone genesis until it is reset. If the whole file is missing
+while accounts exist (a lost or replaced data volume), the host stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`, on
+by default). An instance counts as fresh only if it has no account row at all and neither the row-tag nor the lost marker
+exists next to the anchor file. It finds out without holding up its start: whenever the file is missing at start, resets,
+recoveries and pairing are refused until the database has answered; with no accounts there (a fresh instance) that ends,
+otherwise it logs an error, writes `<anchor file>.lost` and stops. With the setting `false` it keeps running instead;
+while the marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the
+database says which keys are the accounts'. Delete the marker only after restoring the file, or after checking each
+account's keys, while the host is stopped. **After restoring the database from a backup older than the anchor file**,
+the affected accounts stay at 503: the anchor vouches only for phone manifests it recorded, so removing their entries does
+not help. Such an account is reset, and its phone then makes a new genesis.
 
-**Identity key anchor.** The anchor also records the identity key of each anchored manifest, so the account's keys are
-pinned outside Postgres the way a phone pins them. The server no longer opens an account's keys. A new manifest is anchored only if it follows an anchored
-one as a phone would accept it: the same identity key with a higher counter, or a new identity key cross-signed by the
-anchored one (as full rotation and recovery made them; both are removed, and no server path makes one now). The one
-other way to a new identity key is a reset. Its request is recorded in the anchor as an intent
-before its transaction commits and confirmed after; the worker carries a reset out only once a confirmed request is 72
-hours old (a due time set in the database alone does nothing), again as an intent before the commit, finished after.
-Intents whose commit failed are settled at the next worker run against the database and dropped unless it shows the
-step (fail closed). Cancelling clears the anchored request first, whatever the database says.
-A finished reset gives a single allowance, bound to that reset and valid for 14 days, to anchor one new identity key
-without a cross-signature; it is used up the moment a manifest with a new identity key becomes the committed one,
-whether that happens at the commit or at the next check. Anchor entries written before identity keys were recorded are completed at start (and at the
-next sync) from the stored manifest when its hash matches; an entry that cannot be completed refuses key changes until
-the operator removes it while the host is stopped, as above, which is also how an operator confirms a key change the
-anchor cannot see.
+**Reset in the anchor.** A reset request is recorded in the anchor as an intent before its transaction commits and
+confirmed after; the worker carries a reset out only once a confirmed request is 72 hours old (a due time set in the
+database alone does nothing), again as an intent before the commit, finished after. Intents whose commit failed are
+settled at the next worker run against the database and dropped unless it shows the step (fail closed). Cancelling
+clears the anchored request first, whatever the database says. A reset forgets the phone chain and sends the account back
+to awaiting its phone; the next phone makes a new genesis.
 
 **Upload.** `POST /sync/v1/batches` takes one batch: batch id, content hash, key and group epoch, the data key as the
 phone sealed it to the group key, and up to 500 samples (1 MiB of ciphertext) of that one group, each with its plaintext

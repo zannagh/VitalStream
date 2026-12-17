@@ -4,16 +4,16 @@
 namespace VitalStream.Authentication.Keys;
 
 /// <summary>
-/// One account's anchor: the newest manifest known to be committed, and manifests signed since whose commit has not
-/// been confirmed yet (oldest first, a few at most); and the account's reset as far as this server saw it: when one was
-/// requested, intents written before a reset's transaction commits (finalized after it, dropped if the database does not
-/// show it), and the allowance a carried-out reset gives, which alone lets a new identity key without a cross-signature
-/// be anchored; and, the same way, the account's deletion request.
+/// One account's anchor: the last server manifest an earlier server anchored (no longer written), the phone chain, and the
+/// account's reset as far as this server saw it: when one was requested, and intents written before a reset's transaction
+/// commits (finalized after it, dropped if the database does not show it); the same way, the account's deletion request.
 /// </summary>
 public sealed class AnchorEntry
 {
+    /// <summary>Gets or sets the last committed server manifest an earlier server anchored; never written now.</summary>
     public ManifestAnchor? Committed { get; set; }
 
+    /// <summary>Gets or sets server manifests an earlier server proposed and never confirmed; never written now.</summary>
     public List<ManifestAnchor> Pending { get; set; } = [];
 
     /// <summary>Gets or sets when a committed reset request was made through this server; null when none waits.</summary>
@@ -24,9 +24,6 @@ public sealed class AnchorEntry
 
     /// <summary>Gets or sets the request of a reset the worker is carrying out, until its transaction committed or failed.</summary>
     public DateTimeOffset? ResetCarryingOut { get; set; }
-
-    /// <summary>Gets or sets the leave a carried-out reset gives to anchor a new identity key without a cross-signature.</summary>
-    public NewIdentityAllowance? Allowance { get; set; }
 
     /// <summary>
     /// Gets or sets the counter of the committed manifest (0 when none) at the moment a reset was carried out and the

@@ -29,10 +29,10 @@ refuse any manifest older than the one they pinned.
 2. Copy the files volume and the current database, so that every step can be undone.
 3. Restore the database, and apply the migrations of the version you will start (a sync does this).
 4. Start the app and see which accounts get 503.
-5. **Only after checking that the restore was intended** and that nobody else changed the database: stop the app,
-   remove those accounts' entries from the anchor file (`manifest-anchors.json`) and start it. Each account then adopts
-   its restored manifest as on first use. The README also allows removing the whole file; then read "Lost files volume"
-   first, because with manifests in the database the start stops.
+5. **Only after checking that the restore was intended** and that nobody else changed the database: the anchor
+   vouches only for phone manifests it recorded, so removing an account's entry does not bring it back. Reset each
+   affected account; its phone then makes a new genesis. Do not remove the whole anchor file: read "Lost files volume"
+   first, because with accounts in the database the start stops.
 6. Review what the restore brought back (below). A phone that pinned a newer manifest keeps refusing the restored one;
    the README gives no way to lower a phone's pin, so plan to pair such a phone again.
 

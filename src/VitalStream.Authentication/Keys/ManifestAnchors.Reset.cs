@@ -12,9 +12,6 @@ namespace VitalStream.Authentication.Keys;
 /// </summary>
 public sealed partial class ManifestAnchors
 {
-    /// <summary>How long a carried-out reset leaves to set up new keys under a new identity key.</summary>
-    public static readonly TimeSpan AllowanceLifetime = TimeSpan.FromDays(14);
-
     /// <summary>How old a request intent must be before reconciling may drop it (its transaction may still be committing).</summary>
     public static readonly TimeSpan IntentSettle = TimeSpan.FromMinutes(5);
 
@@ -114,16 +111,13 @@ public sealed partial class ManifestAnchors
         Change(userId, entry => entry.ResetRequestedAt is not null, entry => entry.ResetCarryingOut = entry.ResetRequestedAt);
 
     /// <summary>
-    /// After the reset's transaction committed: the request is done, the account may anchor one new identity key without a
-    /// cross-signature, bound to this reset, until <see cref="AllowanceLifetime"/> has passed, and the anchor records that
-    /// the keys are gone at the committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone
+    /// After the reset's transaction committed: the request is done, and the anchor records that the keys are gone at the committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone
     /// chain goes with them (<see cref="KeysGone"/>). With <paramref name="keepPhoneOptIn"/> (the account went back to
     /// awaiting its phone) the opt-in stays, or is recorded at <paramref name="now"/>, in the same write.
     /// </summary>
     public void FinishReset(Guid userId, DateTimeOffset now, bool keepPhoneOptIn = false) =>
         Change(userId, entry => entry.ResetCarryingOut is not null, entry =>
         {
-            entry.Allowance = new NewIdentityAllowance(entry.ResetCarryingOut!.Value, now + AllowanceLifetime);
             KeysGone(entry, keepPhoneOptIn ? now : null);
             (entry.ResetRequestedAt, entry.ResetCarryingOut) = (null, null);
         });
@@ -158,7 +152,6 @@ public sealed partial class ManifestAnchors
             {
                 if (keysGone)
                 {
-                    entry.Allowance = new NewIdentityAllowance(carried, now + AllowanceLifetime);
                     KeysGone(entry, keepPhoneOptIn ? now : null);
                     entry.ResetRequestedAt = null;
                 }

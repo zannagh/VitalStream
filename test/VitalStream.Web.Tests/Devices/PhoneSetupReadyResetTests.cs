@@ -13,7 +13,6 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 using static VitalStream.Web.Tests.Devices.PhoneManifestChainTests;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -45,12 +44,12 @@ public sealed class PhoneSetupReadyResetTests
 
         Assert.DoesNotContain(host.Factory.Services.GetRequiredService<DeviceGrants>().GrantedBefore(DateTimeOffset.MaxValue), g => g.UserId == userId);
         Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync(PhoneAccounts.ManifestRead)).StatusCode);
-        AssertNoServerManifest(host, userId);
+        await AssertNoServerManifestAsync(host, userId);
 
         using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
         Assert.Equal("awaiting_phone", (await StateAsync(signedIn)).GetProperty("state").GetString());
         using var next = await PhoneSetupFlows.EnrolledAsync(host, signedIn);
-        AssertNoServerManifest(host, userId);
+        await AssertNoServerManifestAsync(host, userId);
         using var chain = new SyntheticPhoneChain(userId, next.DeviceId);
         using var completed = await PhoneSetupFlows.CompleteAsync(next, PhoneSetupFlows.CompleteBody(chain, chain.Genesis(Start(host))));
 
@@ -58,7 +57,7 @@ public sealed class PhoneSetupReadyResetTests
         Assert.Equal("ready", (await StateAsync(signedIn)).GetProperty("state").GetString());
         var manifest = await (await next.GetAsync(PhoneAccounts.ManifestRead)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.String, manifest.GetProperty("manifest").ValueKind);
-        AssertNoServerManifest(host, userId);
+        await AssertNoServerManifestAsync(host, userId);
     }
 
     [PostgresFact]
@@ -82,19 +81,22 @@ public sealed class PhoneSetupReadyResetTests
     }
 
     [PostgresFact]
-    public async Task MovedAccount_Reset_RefusesServerManifests_AndTakesANewGenesis()
+    public async Task MovedAccount_Reset_ClearsTheMove_AndTakesANewGenesis()
     {
         await using var host = IdentityHost.Start();
         var moved = await CredentialGrantFlows.MovedWithClientsAsync(host);
         var userId = moved.UserId;
-        var (counter, epoch) = await ServerHeadAsync(host, userId);
+
+        // As an earlier server left a move from its own manifest: the last server manifest and the moved mark.
+        AnchorFileEntries.RecordInHost(host, userId, entry =>
+            (entry.Committed, entry.MovedAtCounter, entry.MovedAt) = (AnchorFileEntries.ServerManifest(1), 1, host.Clock.GetUtcNow()));
+        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        Assert.True(anchors.IsMoved(userId));
         await ResetAsync(host, userId);
 
         Assert.Equal(AccountState.AwaitingPhone, (await PhoneSetupAccountTests.UserAsync(host, userId)).AccountState);
-        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        Assert.False(anchors.IsMoved(userId));
         Assert.True(anchors.HoldsPhoneOptInWithoutManifest(userId));
-        Assert.Null(anchors.Check(userId, Signed(userId, counter + 1)));
-        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, counter + 1, epoch + 1)));
 
         using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
         await PhoneSetupFlows.ConsentAsync(signedIn);
@@ -104,7 +106,8 @@ public sealed class PhoneSetupReadyResetTests
 
         Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
         Assert.Equal(AccountState.Ready, (await PhoneSetupAccountTests.UserAsync(host, userId)).AccountState);
-        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Fresh(userId, counter + 1, epoch + 1)));
+        Assert.False(anchors.HoldsNoManifest(userId));
+        await AssertNoServerManifestAsync(host, userId);
     }
 
     /// <summary>A ready account made by phone setup: owner, setup phone and its genesis.</summary>
@@ -127,12 +130,11 @@ public sealed class PhoneSetupReadyResetTests
         await PhoneSetupResetTests.RunResetsAsync(host);
     }
 
-    // Neither adopted from the database nor proposed: the anchor still holds the opt-in.
-    private static void AssertNoServerManifest(IdentityHost host, Guid userId)
+    // The row holds no server manifest, so the account reads as phone-keyed.
+    private static async Task AssertNoServerManifestAsync(IdentityHost host, Guid userId)
     {
-        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
-        Assert.Null(anchors.Check(userId, Signed(userId, 1)));
-        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Signed(userId, 1)));
+        await using var context = host.Contexts.For(userId);
+        Assert.Null(await context.Users.Select(u => u.Manifest).SingleAsync());
     }
 
     private static async Task<JsonElement> StateAsync(Browser browser)
@@ -140,13 +142,6 @@ public sealed class PhoneSetupReadyResetTests
         using var response = await browser.GetAsync("/account/setup");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<JsonElement>();
-    }
-
-    private static async Task<(long Counter, int Epoch)> ServerHeadAsync(IdentityHost host, Guid userId)
-    {
-        await using var context = host.Contexts.For(userId);
-        var user = await context.Users.AsNoTracking().SingleAsync();
-        return (user.ManifestCounter, user.KeyEpoch);
     }
 
     private static Task SweepAsync(IdentityHost host) =>
