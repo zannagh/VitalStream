@@ -19,8 +19,8 @@ namespace VitalStream.Authentication.Writes;
 /// (<see cref="WriteRules"/>), then against the credential's current state, never against what its secret opens: the
 /// credential must be in <see cref="WriteGrants"/> (outside Postgres), its write scopes must cover the type (a group
 /// scope covers only the group's standard types), and the account's phone must hold its keys and have approved the
-/// client's signed write (<see cref="ClientWriteCheck"/>). A create goes to the account's newest active phone that is recorded with its stored key in
-/// <see cref="DeviceGrants"/> (outside Postgres); a delete only targets a sample this same credential
+/// client's signed write (<see cref="ClientWriteCheck"/>). A create goes to the account's newest active phone that is
+/// recorded with its stored key in <see cref="DeviceGrants"/> (outside Postgres); a delete only targets a sample this same credential
 /// wrote (verified when it came back in an upload) and goes to the phone that uploaded it, under the same device checks. Items are sealed to that
 /// phone's key and signed with the queue-signing key. A restricted type needs the owner's confirmation on the phone for
 /// every write; a standard type for the first create (and the first delete) of each credential and type that the phone
