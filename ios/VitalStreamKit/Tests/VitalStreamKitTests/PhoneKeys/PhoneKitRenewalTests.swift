@@ -45,7 +45,7 @@ final class PhoneKitRenewalTests {
     }
 
     // Not the intake's final answer: nothing is set aside while the head cannot say, and the old keys keep working.
-    @Test(arguments: [FakeRefusal.intake("Frozen"), .intake("a_new_reason"), .status(409), .status(400), .status(403), .status(422), .status(429)])
+    @Test(arguments: [FakeRefusal.intake("a_new_reason"), .intake("RecoveryChanged"), .status(409), .status(400), .status(403), .status(422), .status(429)])
     func aRefusalThatIsNotFinal_KeepsTheNewKitWaiting(_ refusal: FakeRefusal) async throws {
         let (slots, store, pin, oldRoot) = try await moved()
         let server = FakeKitServer()
@@ -61,6 +61,20 @@ final class PhoneKitRenewalTests {
         server.reply.withLock { $0 = .taken }
         try await finishSayingYes(renewal, prepared, slots, store)
         try expectNewKeys(slots, store, prepared, pin)
+    }
+
+    // The kit endpoint's own final reasons are refusals even though the intake's list does not know them; the head is
+    // reachable and names the old manifest, as it does for a refusal that stored nothing.
+    @Test(arguments: ["recovery_waiting", "code", "seals", "kit_pending", "Frozen"])
+    func theKitEndpointsOwnFinalReason_IsARefusal_AndSetsTheChangeAside(_ reason: String) async throws {
+        let (slots, store, pin, oldRoot) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .rejected(.intake(reason)) }
+        server.head.withLock { $0 = pin.manifestHash }
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        await #expect(throws: PhoneRecoveryRefusal.refused) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        try expectOldKeys(slots, store, oldRoot)
     }
 
     // A live 409 without the intake's reason arrives as `conflict`: it is not the intake's judgement, so the change waits
