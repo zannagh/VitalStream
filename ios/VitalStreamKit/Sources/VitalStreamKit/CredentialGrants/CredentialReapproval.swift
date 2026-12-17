@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import LocalAuthentication
 
-/// The phone re-approves an API reader or webhook key after the move to phone keys, or after its own key change, and
+/// The phone re-approves an API reader or webhook key on the phone that holds the account's keys, or after its own key change, and
 /// stops one it approved (docs/phone-keys.md). The server only lists keys: the owner first types back the key's eight
 /// words from the client tool (`CredentialWordsCheck`), sees the groups and end (`proposal`, bounded by the phone's own
 /// earlier grant), and Face ID opens only the keys of the chosen groups. The phone then signs a grant for exactly that key,

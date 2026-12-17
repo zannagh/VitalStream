@@ -104,7 +104,7 @@ final class AppServices {
             writes: writes,
             breadcrumb: breadcrumb,
             // When this phone holds the account's keys, it syncs under its own manifest.
-            phoneKeys: (try? PhoneMoveView.folder()).map { folder in
+            phoneKeys: (try? PhoneKeysFolder.url()).map { folder in
                 PhoneSyncKeySource(folder: folder, protectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable })
             })
         self.engine = engine
@@ -133,7 +133,7 @@ final class AppServices {
             onUnpaired: {
                 // The phone keys this iPhone held are retired with the pairing: archived, and deleted if it handed them over.
                 AppServices.shared.pairing.serverUnpairedThisPhone(
-                    slotFolder: try? PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+                    slotFolder: try? PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             })
     }
 

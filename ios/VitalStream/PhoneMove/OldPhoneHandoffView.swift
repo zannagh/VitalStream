@@ -62,7 +62,7 @@ struct OldPhoneHandoffView: View {
         else { return }
         do {
             try await sender.send(
-                offer, slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
+                offer, slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
                 owner: owner)
             sent = true
         } catch BrowserReaderOfferError.otherAccount {
@@ -76,7 +76,7 @@ struct OldPhoneHandoffView: View {
         isWorking = true
         defer { isWorking = false }
         moved = (try? await sender.settle(
-            slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)) ?? false
+            slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)) ?? false
         if !moved {
             failure = "The new iPhone has not taken over yet."
         }

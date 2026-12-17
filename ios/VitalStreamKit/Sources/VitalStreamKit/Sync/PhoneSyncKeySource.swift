@@ -28,6 +28,8 @@ public struct PhoneSyncKeySource: Sendable {
         guard FileManager.default.fileExists(atPath: slotFile.path) else {
             return nil
         }
+        // A move from server keys whose reply was lost: the server's head may name its waiting handover.
+        _ = try? await PhoneMoveSettlement.settle(userId, slots: try await slots(), device: device, now: Date())
         let pin = try await confirmedPin(userId)
         // Only the phone the manifest pins uploads (the server checks the same).
         guard pin.userId == userId, pin.phone.phoneId == record.deviceId else {

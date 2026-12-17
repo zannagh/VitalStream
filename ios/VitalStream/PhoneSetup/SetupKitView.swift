@@ -57,12 +57,12 @@ struct SetupKitView: View {
         defer { isWorking = false }
         do {
             try await flow.finish(
-                prepared, typed: typed, slotFolder: try PhoneMoveView.folder(),
+                prepared, typed: typed, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             onDone()
         } catch PhoneManifestSigningError.askOwner(let asked) {
             question = asked
-        } catch PhoneMoveFolderError.unavailable {
+        } catch PhoneKeysFolderError.unavailable {
             failure = "This iPhone has no place for the keys. Nothing was sent."
         } catch PhoneMoveRefusal.recoveryNotConfirmed {
             failure = "These groups do not match the code. Check what you wrote down."

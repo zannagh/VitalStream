@@ -74,8 +74,6 @@ public enum VS1 {
     /// The label of the owner's proof of the recovery code for a move to a new phone, bound to the handoff.
     public static let phoneChangeProofLabel = "phone-change-proof"
 
-    /// Label of the server's keys sealed to the phone at the move to phone keys, followed by its version.
-    public static let keyHandoffLabel = "key-handoff"
     /// The HPKE info label of the old phone's upload key sealed to a new phone's QR code.
     public static let phoneHandoffSealLabel = "phone-handoff-seal"
     /// The fingerprint label of the comparison words over a new phone's QR code.

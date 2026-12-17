@@ -1,11 +1,10 @@
 import CryptoKit
 import Foundation
 
-/// What the phone makes for a move (docs/phone-keys.md, §1 steps 4 to 6), or for a new account's first manifest (`genesis`), from the server's last manifest and the keys it
-/// handed over, which the test read checked: new keys, the change 2 (not signed yet: `PhoneManifestSigner` signs it on a
-/// slot whose base is the server's last manifest, with the old identity key's `key-change`), the identity key and every
-/// new group key sealed under the new root key, every old group key sealed under it as a history key, and the root key
-/// sealed under the recovery code with the code's verifier.
+/// What the phone makes for a new account's first manifest (`genesis`), a recovery, a new kit or a move between phones,
+/// from the keys it holds or the recovery code opened: new keys, the manifest (not signed yet: `PhoneManifestSigner`
+/// signs it on the account's slot), the identity key and every new group key sealed under the new root key, every old group
+/// key sealed under it as a history key, and the root key sealed under the recovery code with the code's verifier.
 struct PhoneMovePlan: Sendable {
     let userId: UUID
     let keys: PhoneMoveKeys
@@ -14,16 +13,6 @@ struct PhoneMovePlan: Sendable {
     let recovery: PhoneMoveRecovery
     /// The two groups of the recovery code (0 to 7, ascending) the owner must type back, drawn at random: 40 bits.
     let recoveryChallenge: [Int]
-
-    static func make(userId: UUID, phoneId: UUID, oldSigned: Data, handoff: KeyHandoffKeys) throws -> PhoneMovePlan {
-        let old = try SignedManifest(parsing: oldSigned).manifest
-        guard old.userId == userId, handoff.identity.publicKey.rawRepresentation == old.identityKey else {
-            throw VS1Error.unacceptableKey
-        }
-        return try make(
-            userId: userId, phoneId: phoneId, previousHash: Data(SHA256.hash(data: oldSigned)),
-            old: (old.keyEpoch, old.counter, old.groups), history: handoff.groups, change: .handover)
-    }
 
     /// A new account's first manifest, at setup: a change 1 with key epoch 1 and counter 1 and no previous manifest, a
     /// first key (epoch 1) for every group but the context ones (listed once the owner turns context on), and no history.
@@ -110,11 +99,6 @@ struct PhoneMovePlan: Sendable {
             return false
         }
         return keys.rootKey.withUnsafeBytes { ConstantTime.equals(Data($0), opened) }
-    }
-
-    /// The upload for `POST /sync/v1/phone-move/complete`, with the change 2 as the signer returned it.
-    func completion(moveId: UUID, signed: Data) -> PhoneMoveCompletion {
-        PhoneMoveCompletion(moveId: moveId, manifest: signed, seals: seals, recovery: recovery)
     }
 
     private static let recoveryGroups = 8

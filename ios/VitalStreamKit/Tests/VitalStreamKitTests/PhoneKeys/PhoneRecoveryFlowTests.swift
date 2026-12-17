@@ -3,8 +3,8 @@ import Foundation
 import Testing
 @testable import VitalStreamKit
 
-/// A recovery on another phone after a move: the code from the kit opens RK, RK the old keys; the change 4 follows the
-/// moved manifest, names this phone, and goes with a proof of the code, never the code; it is confirmed once the server
+/// A recovery on another phone: the code from the kit opens RK, RK the old keys, history keys included; the change 4 follows the
+/// newest manifest, names this phone, and goes with a proof of the code, never the code; it is confirmed once the server
 /// names it. A wrong code, a swapped manifest or a key that does not fit stops it before anything is made.
 final class PhoneRecoveryFlowTests {
     private let fixture: SyncFixture
@@ -20,13 +20,16 @@ final class PhoneRecoveryFlowTests {
     }
 
     @Test func theCodeOpensTheOldKeys_AndTheChange4GoesWithAProofNotTheCode_ThenSettles() async throws {
-        let moved = try await move()
-        let server = FakeRecoveryServer(answer: try answer(moved))
+        let held = try await phoneWithHistory()
+        let server = FakeRecoveryServer(answer: try answer(held))
         let flow = PhoneRecoveryFlow(device: server)
         let prepared = try await flow.prepare(
-            code: moved.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId,
-            minKeyEpoch: moved.plan.manifest.keyEpoch, minCounter: moved.plan.manifest.counter, now: FakeSyncServer.now)
-        #expect(prepared.kitKeyEpoch == moved.plan.manifest.keyEpoch + 1)
+            code: held.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId,
+            minKeyEpoch: held.plan.manifest.keyEpoch, minCounter: held.plan.manifest.counter, now: FakeSyncServer.now)
+        #expect(prepared.kitKeyEpoch == held.plan.manifest.keyEpoch + 1)
+        // Every key of the old epoch, history ones included, is sealed again under the new RK.
+        #expect(held.plan.seals.count > 1 + held.plan.manifest.groups.count)
+        #expect(prepared.plan.seals.count == 1 + prepared.plan.manifest.groups.count + (held.plan.seals.count - 1))
         let slots = FakeManifestSlots([FakeSyncServer.userId: PhoneManifestSlot(base: .confirmed(prepared.oldPin))])
         let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
         try FilePhoneManifestSlots.prepare(folder.url)
@@ -44,9 +47,9 @@ final class PhoneRecoveryFlowTests {
         let check = try PhoneManifestVerifier.verify(manifest, against: prepared.oldPin, now: FakeSyncServer.now)
         #expect(check.manifest.change == .rotationForCause)
         #expect(check.manifest.phones.map(\.phoneId) == [phoneId])
-        let code = moved.plan.keys.recoveryCode.key.withUnsafeBytes { Data($0) }
+        let code = held.plan.keys.recoveryCode.key.withUnsafeBytes { Data($0) }
         let proof = try RecoveryVerifier.proof(
-            code: code, userId: FakeSyncServer.userId, recoveryId: moved.plan.keys.recoveryId, manifest: manifest)
+            code: code, userId: FakeSyncServer.userId, recoveryId: held.plan.keys.recoveryId, manifest: manifest)
         #expect(body["proof"] as? String == proof.base64EncodedString())
         #expect(!String(decoding: sent, as: UTF8.self).contains(code.base64EncodedString()))
 
@@ -55,7 +58,7 @@ final class PhoneRecoveryFlowTests {
         try files.update(FakeSyncServer.userId) { $0.unconfirmed = [manifest] }
         // Until the server carries it out: no manifest for this phone, then another one (the request was overtaken).
         #expect(try await !flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
-        server.head.withLock { $0 = Data(SHA256.hash(data: moved.signed)) }
+        server.head.withLock { $0 = Data(SHA256.hash(data: held.signed)) }
         #expect(try await !flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         #expect(try await flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
@@ -63,16 +66,16 @@ final class PhoneRecoveryFlowTests {
     }
 
     @Test func theStageGoesFromTheKitToWaiting_BackOnCancel_AndToDoneOnceTheServerCarriesItOut() async throws {
-        let moved = try await move()
-        let server = FakeRecoveryServer(answer: try answer(moved))
+        let held = try await phoneWithHistory()
+        let server = FakeRecoveryServer(answer: try answer(held))
         let flow = PhoneRecoveryFlow(device: server)
         let user = FakeSyncServer.userId
         let files = try folder.store()
         #expect(try await flow.stage(user, phoneId: phoneId, in: files, now: FakeSyncServer.now) == .enterKit)
 
         let prepared = try await flow.prepare(
-            code: moved.plan.keys.recoveryCode, phoneId: phoneId, minKeyEpoch: moved.plan.manifest.keyEpoch,
-            minCounter: moved.plan.manifest.counter, now: FakeSyncServer.now)
+            code: held.plan.keys.recoveryCode, phoneId: phoneId, minKeyEpoch: held.plan.manifest.keyEpoch,
+            minCounter: held.plan.manifest.counter, now: FakeSyncServer.now)
         try PhoneRecoveryFlow.startSlot(prepared, in: files)
         let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
         _ = try await requestSayingYes(flow, prepared, slots: files, keyStore: store)
@@ -90,11 +93,11 @@ final class PhoneRecoveryFlowTests {
     }
 
     @Test func withoutTheKitsNumbers_OrWithAManifestOlderThanThem_TheRecoveryIsRefused() async throws {
-        let moved = try await move()
-        let flow = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(moved)))
-        let code = moved.plan.keys.recoveryCode
-        let epoch = moved.plan.manifest.keyEpoch
-        let counter = moved.plan.manifest.counter
+        let held = try await phoneWithHistory()
+        let flow = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(held)))
+        let code = held.plan.keys.recoveryCode
+        let epoch = held.plan.manifest.keyEpoch
+        let counter = held.plan.manifest.counter
         await #expect(throws: PhoneRecoveryRefusal.kitNumbersMissing) {
             _ = try await flow.prepare(
                 code: code, userId: FakeSyncServer.userId, phoneId: phoneId, minKeyEpoch: 0, minCounter: 0, now: FakeSyncServer.now)
@@ -112,8 +115,8 @@ final class PhoneRecoveryFlowTests {
     }
 
     @Test func aWrongCode_ASwappedManifest_OrAKeyThatDoesNotFit_StopBeforeAnythingIsMade() async throws {
-        let moved = try await move()
-        let flow = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(moved)))
+        let held = try await phoneWithHistory()
+        let flow = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(held)))
         await #expect(throws: PhoneRecoveryRefusal.wrongCode) {
             _ = try await flow.prepare(
                 code: try RecoveryCode(bytes: Data(repeating: 1, count: RecoveryCode.size)), userId: FakeSyncServer.userId,
@@ -122,43 +125,36 @@ final class PhoneRecoveryFlowTests {
         }
         await #expect(throws: PhoneRecoveryRefusal.notTheAccountsSeal) {
             _ = try await flow.prepare(
-                code: moved.plan.keys.recoveryCode, userId: UUID(), phoneId: phoneId, minKeyEpoch: 1, minCounter: 1,
+                code: held.plan.keys.recoveryCode, userId: UUID(), phoneId: phoneId, minKeyEpoch: 1, minCounter: 1,
                 now: FakeSyncServer.now)
         }
-        var seals = moved.plan.seals
+        var seals = held.plan.seals
         let first = seals[0]
         seals[0] = PhoneMoveSeal(
             target: first.target, groupEpoch: first.groupEpoch, publicKey: first.publicKey, sealed: seals[1].sealed)
-        let damaged = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(moved, seals: seals)))
+        let damaged = PhoneRecoveryFlow(device: FakeRecoveryServer(answer: try answer(held, seals: seals)))
         await #expect(throws: PhoneRecoveryRefusal.keysDoNotFit) {
             _ = try await damaged.prepare(
-                code: moved.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId, minKeyEpoch: 1, minCounter: 1,
+                code: held.plan.keys.recoveryCode, userId: FakeSyncServer.userId, phoneId: phoneId, minKeyEpoch: 1, minCounter: 1,
                 now: FakeSyncServer.now)
         }
     }
 
-    private func move() async throws -> (signed: Data, plan: PhoneMovePlan) {
-        let server = FakeMoveServer(fixture.server)
-        let gate = ManifestGate(store: fixture.store, device: server, now: { FakeSyncServer.now })
-        let flow = PhoneMoveFlow(device: server, gate: gate, record: fixture.record)
-        let prepared = try await flow.prepare(try PhoneMoveTestKit.offer(fixture, account: FakeSyncServer.userId))
-        let slots = FakeManifestSlots([
-            FakeSyncServer.userId: PhoneManifestSlot(base: .serverKeys(signed: prepared.oldSigned, pin: prepared.oldPin)),
-        ])
-        try FilePhoneManifestSlots.prepare(folder.url)
-        let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
-        try await PhoneMoveTestKit.finishSayingYes(flow, prepared, slots: slots, keyStore: store)
-        let sent = try #require(server.completions.withLock { $0.first })
-        return (try Self.bytes(try Self.object(sent)["manifest"]), prepared.plan)
+    /// A phone whose keys hold history keys: its setup and one new kit after it.
+    private func phoneWithHistory() async throws -> (signed: Data, plan: PhoneMovePlan) {
+        let renewed = try await GenesisKit.renewed(
+            server: FakeMoveServer(fixture.server), phoneId: fixture.record.deviceId, folder: folder,
+            deviceKey: P256.KeyAgreement.PrivateKey())
+        return (renewed.signed, renewed.plan)
     }
 
-    private func answer(_ moved: (signed: Data, plan: PhoneMovePlan), seals: [PhoneMoveSeal]? = nil) throws -> Data {
-        let manifest = moved.plan.manifest
+    private func answer(_ held: (signed: Data, plan: PhoneMovePlan), seals: [PhoneMoveSeal]? = nil) throws -> Data {
+        let manifest = held.plan.manifest
         let fields: [String: Any] = [
-            "recoveryId": moved.plan.keys.recoveryId.uuidString, "keyEpoch": manifest.keyEpoch,
+            "recoveryId": held.plan.keys.recoveryId.uuidString, "keyEpoch": manifest.keyEpoch,
             "identityPublicKey": manifest.identityKey.base64EncodedString(),
-            "sealed": moved.plan.recovery.sealed.base64EncodedString(), "manifest": moved.signed.base64EncodedString(),
-            "seals": try (seals ?? moved.plan.seals).map { try JSONSerialization.jsonObject(with: try JSONEncoder().encode($0)) },
+            "sealed": held.plan.recovery.sealed.base64EncodedString(), "manifest": held.signed.base64EncodedString(),
+            "seals": try (seals ?? held.plan.seals).map { try JSONSerialization.jsonObject(with: try JSONEncoder().encode($0)) },
         ]
         return try JSONSerialization.data(withJSONObject: fields)
     }

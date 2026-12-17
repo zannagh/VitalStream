@@ -60,7 +60,7 @@ struct ContextAccountRow: View {
         guard (try? await owner.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true else { return }
         do {
             try await activation.turnOn(
-                slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
+                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
                 owner: owner, timeConfirmation: confirmation)
             done()
         } catch PhoneManifestSigningError.askOwner(let asked) {

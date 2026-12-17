@@ -1,12 +1,16 @@
 import Foundation
 
 public extension PairingStore {
-    /// The move to phone keys for `record`, through this pairing's device session and stored manifest pin.
-    func phoneMoveFlow(record: PairingRecord) -> PhoneMoveFlow {
-        PhoneMoveFlow(device: deviceSession, gate: ManifestGate(store: credentials, device: deviceSession), record: record)
+    /// After the app stopped while a move from server keys waited for the server (a lost reply): confirms the waiting handover
+    /// if the server names it as this phone's manifest. True when this phone's slot holds the account's keys.
+    func settleUnfinishedMove(record: PairingRecord, slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
+        guard let userId = try ManifestGate(store: credentials, device: deviceSession).pinnedUserId(for: record) else {
+            return false
+        }
+        let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        return try await PhoneMoveSettlement.settle(userId, slots: slots, device: deviceSession, now: Date())
     }
 
-    /// The re-approval of API keys and webhooks for the account this pairing's pin names; nil before a pin exists.
     /// A new recovery kit for the account whose keys this phone holds; nil while it holds none.
     func kitRenewal(record: PairingRecord) throws -> PhoneKitRenewal? {
         let gate = ManifestGate(store: credentials, device: deviceSession)
@@ -43,6 +47,7 @@ public extension PairingStore {
         return try gate.pinnedUserId(for: record).map { ContextGroupsActivation(device: deviceSession, userId: $0) }
     }
 
+    /// The re-approval of API keys and webhooks for the account this pairing's pin names; nil before a pin exists.
     func credentialReapproval(record: PairingRecord) throws -> CredentialReapproval? {
         let gate = ManifestGate(store: credentials, device: deviceSession)
         return try gate.pinnedUserId(for: record).map { CredentialReapproval(device: deviceSession, userId: $0) }

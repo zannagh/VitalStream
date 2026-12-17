@@ -109,7 +109,7 @@ struct HistoryRetirementSection: View {
                 return
             }
             let retired = try await found.control.retire(
-                group, of: status, userId: found.userId, slotFolder: try PhoneMoveView.folder(),
+                group, of: status, userId: found.userId, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, owner: owner)
             if retired == group.olderSamples {
                 done = "\(retired) records deleted. They can be brought back on the web for seven days."

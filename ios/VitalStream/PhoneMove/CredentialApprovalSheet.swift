@@ -82,7 +82,7 @@ struct CredentialApprovalSheet: View {
         check = try? CredentialWordsCheck(for: entry)
         do {
             let found = try await flow.proposal(
-                for: entry, slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+                for: entry, slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             (proposal, choice) = (found, found.choice)
         } catch CredentialReapprovalError.unreadableExpiry {
             failure = "The server gave no readable expiry for this key, so it cannot be approved."
@@ -117,7 +117,7 @@ struct CredentialApprovalSheet: View {
         let reason = stop ? "Stop \(entry.name)" : "Approve \(entry.name) to \(entry.isWriter ? "write" : "read") your data"
         guard (try? await owner.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) == true else { return }
         do {
-            let folder = try PhoneMoveView.folder()
+            let folder = try PhoneKeysFolder.url()
             let available = UIApplication.shared.isProtectedDataAvailable
             if stop {
                 try await flow.stop(entry, slotFolder: folder, protectedDataAvailable: available, owner: owner, timeConfirmation: confirmation)

@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 @testable import VitalStreamKit
 
-/// A phone after a real move against `FakeMoveServer`, with a client key the server lists for re-approval, and what the
-/// re-approval tests read back from what the phone sent.
+/// A phone after its setup against `FakeMoveServer` (a genesis, `GenesisKit`), with a client key the server lists for
+/// re-approval, and what the re-approval tests read back from what the phone sent.
 final class ReapprovalKit {
-    struct Moved {
-        let prepared: PhoneMovePrepared
+    struct Held {
+        let plan: PhoneMovePlan
         let slots: FakeManifestSlots
         let store: PhoneRootKeyStore
         let pin: PhoneManifestPin
@@ -37,22 +37,14 @@ final class ReapprovalKit {
 
     private var reapproval: CredentialReapproval { CredentialReapproval(device: server, userId: FakeSyncServer.userId) }
 
-    func moved() async throws -> Moved {
-        let gate = ManifestGate(store: fixture.store, device: server, now: { FakeSyncServer.now })
-        let flow = PhoneMoveFlow(device: server, gate: gate, record: fixture.record)
-        let prepared = try await flow.prepare(try PhoneMoveTestKit.offer(fixture, account: FakeSyncServer.userId))
-        let slots = FakeManifestSlots([
-            FakeSyncServer.userId: PhoneManifestSlot(base: .serverKeys(signed: prepared.oldSigned, pin: prepared.oldPin)),
-        ])
-        try FilePhoneManifestSlots.prepare(folder.url)
-        let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(deviceKey))
-        try await PhoneMoveTestKit.finishSayingYes(flow, prepared, slots: slots, keyStore: store)
-        return Moved(prepared: prepared, slots: slots, store: store, pin: try confirmedPin(slots))
+    func held() async throws -> Held {
+        let genesis = try await GenesisKit.make(server: server, phoneId: fixture.record.deviceId, folder: folder, deviceKey: deviceKey)
+        return Held(plan: genesis.plan, slots: genesis.slots, store: genesis.store, pin: try confirmedPin(genesis.slots))
     }
 
     /// The same phone with the pin of its newest confirmed manifest.
-    func refreshed(_ moved: Moved) throws -> Moved {
-        Moved(prepared: moved.prepared, slots: moved.slots, store: moved.store, pin: try confirmedPin(moved.slots))
+    func refreshed(_ held: Held) throws -> Held {
+        Held(plan: held.plan, slots: held.slots, store: held.store, pin: try confirmedPin(held.slots))
     }
 
     private func confirmedPin(_ slots: FakeManifestSlots) throws -> PhoneManifestPin {
@@ -82,66 +74,66 @@ final class ReapprovalKit {
         try CredentialWordsCheck(for: entry).confirm(try entry.words().map { $0.uppercased() }.joined(separator: ", "))
     }
 
-    func heldKeys(_ moved: Moved, groups: Set<String>) throws -> PhoneHeldKeys {
-        try moved.store.heldKeys(pin: moved.pin, opener: .software(deviceKey), groups: groups)
+    func heldKeys(_ held: Held, groups: Set<String>) throws -> PhoneHeldKeys {
+        try held.store.heldKeys(pin: held.pin, opener: .software(deviceKey), groups: groups)
     }
 
-    func records(_ moved: Moved) -> PhoneCredentialGrants {
+    func records(_ held: Held) -> PhoneCredentialGrants {
         PhoneCredentialGrants(folder: folder.url, userId: FakeSyncServer.userId)
     }
 
-    func proposal(_ entry: CredentialForPhone, _ moved: Moved) throws -> CredentialGrantProposal {
-        try CredentialGrantBuilder.proposal(entry, pin: moved.pin, record: try records(moved).load(entry.id), nowMs: nowMs)
+    func proposal(_ entry: CredentialForPhone, _ held: Held) throws -> CredentialGrantProposal {
+        try CredentialGrantBuilder.proposal(entry, pin: held.pin, record: try records(held).load(entry.id), nowMs: nowMs)
     }
 
-    func approve(_ entry: CredentialForPhone, groups: [String], moved: Moved) async throws {
-        try await approve(entry, words: try confirmedWords(entry), choice: CredentialGrantChoice(groups: groups, expiresAt: later), moved: moved)
+    func approve(_ entry: CredentialForPhone, groups: [String], held: Held) async throws {
+        try await approve(entry, words: try confirmedWords(entry), choice: CredentialGrantChoice(groups: groups, expiresAt: later), held: held)
     }
 
     // The first change 0 may ask for the date, which is answered with yes.
-    func approve(_ entry: CredentialForPhone, words: ConfirmedWords, choice: CredentialGrantChoice, moved: Moved) async throws {
-        let keys = try heldKeys(moved, groups: Set(choice.groups))
+    func approve(_ entry: CredentialForPhone, words: ConfirmedWords, choice: CredentialGrantChoice, held: Held) async throws {
+        let keys = try heldKeys(held, groups: Set(choice.groups))
         try await sayingYes { clock in
             try await self.reapproval.approve(
-                entry, words: words, choice: choice, keys: keys, slots: moved.slots, records: self.records(moved), clock: clock)
+                entry, words: words, choice: choice, keys: keys, slots: held.slots, records: self.records(held), clock: clock)
         }
     }
 
-    func stop(_ entry: CredentialForPhone, moved: Moved) async throws {
-        let keys = try heldKeys(moved, groups: [])
+    func stop(_ entry: CredentialForPhone, held: Held) async throws {
+        let keys = try heldKeys(held, groups: [])
         try await sayingYes { clock in
-            try await self.reapproval.stop(entry, keys: keys, slots: moved.slots, records: self.records(moved), clock: clock)
+            try await self.reapproval.stop(entry, keys: keys, slots: held.slots, records: self.records(held), clock: clock)
         }
     }
 
-    /// Turns context data on as the phone does after Face ID, from the moved phone's pin.
-    func turnOnContext(_ moved: Moved) async throws {
+    /// Turns context data on as the phone does after Face ID, from the held phone's pin.
+    func turnOnContext(_ held: Held) async throws {
         let activation = ContextGroupsActivation(device: server, userId: FakeSyncServer.userId)
         try await sayingYes { clock in
-            try await activation.turnOn(pin: moved.pin, store: moved.store, opener: .software(self.deviceKey), slots: moved.slots, clock: clock)
+            try await activation.turnOn(pin: held.pin, store: held.store, opener: .software(self.deviceKey), slots: held.slots, clock: clock)
         }
     }
 
     /// What the phone sends before anything waiting in its slot: seals of keys made for groups not listed yet.
-    func resendSeals(_ moved: Moved) async throws {
-        try await ContextGroupsActivation(device: server, userId: FakeSyncServer.userId).resendSeals(slots: moved.slots, store: moved.store)
+    func resendSeals(_ held: Held) async throws {
+        try await ContextGroupsActivation(device: server, userId: FakeSyncServer.userId).resendSeals(slots: held.slots, store: held.store)
     }
 
     /// What a grant's approval or stop and turning context data on run first: what waits in the slot goes (with the seals
     /// of keys not listed yet), then the confirmed pin.
-    func currentPin(_ moved: Moved) async throws -> PhoneManifestPin {
-        try await PhoneChange0Sender(device: server, userId: FakeSyncServer.userId).currentPin(moved.slots, keyStore: moved.store, now: signingNow)
+    func currentPin(_ held: Held) async throws -> PhoneManifestPin {
+        try await PhoneChange0Sender(device: server, userId: FakeSyncServer.userId).currentPin(held.slots, keyStore: held.store, now: signingNow)
     }
 
     /// A new kit's first step after Face ID: what waits in the slot goes, then every key of the epoch is opened.
-    func prepareKit(_ moved: Moved) async throws -> PhoneKitRenewalPrepared {
+    func prepareKit(_ held: Held) async throws -> PhoneKitRenewalPrepared {
         try await PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
-            .prepare(slots: moved.slots, keyStore: moved.store, opener: { .software(self.deviceKey) }, now: signingNow)
+            .prepare(slots: held.slots, keyStore: held.store, opener: { .software(self.deviceKey) }, now: signingNow)
     }
 
     /// Every key of the stored epoch, as a new kit opens them.
-    func allKeys(_ moved: Moved) throws -> KeyHandoffKeys {
-        try moved.store.allKeys(pin: moved.pin, opener: .software(deviceKey))
+    func allKeys(_ held: Held) throws -> KeyHandoffKeys {
+        try held.store.allKeys(pin: held.pin, opener: .software(deviceKey))
     }
 
     /// The seals of the seal upload `index`.

@@ -57,7 +57,7 @@ struct PasskeysSection: View {
                 return
             }
             try await found.control.remove(
-                passkey.id, userId: found.userId, slotFolder: try PhoneMoveView.folder(),
+                passkey.id, userId: found.userId, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, owner: owner)
         } catch PasskeyControlError.lastOne {
             failure = "This is the last passkey. Add another one on the web page first."

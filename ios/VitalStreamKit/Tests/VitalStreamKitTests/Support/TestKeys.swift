@@ -42,14 +42,15 @@ struct TestKeys {
         }
     }
 
-    func pairing(deviceId: UUID) throws -> PairingRecord {
+    func pairing(deviceId: UUID, accountId: UUID? = nil) throws -> PairingRecord {
         PairingRecord(
             server: ServerAddress("https://health.example.test")!,
             deviceId: deviceId,
             identityKeyFingerprint: try Fingerprint.of(identity.publicKey.rawRepresentation, role: .identity),
             queueSigningKeyFingerprint: try Fingerprint.of(
                 queueSigning.publicKey.rawRepresentation, role: .queueSigning),
-            pairedAt: PairingFixtures.now)
+            pairedAt: PairingFixtures.now,
+            accountId: accountId)
     }
 
     private func unsigned(counter: Int64, groups: [ManifestGroupKey], signature: Data?) -> KeyManifest {
