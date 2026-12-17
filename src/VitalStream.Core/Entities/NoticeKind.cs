@@ -60,15 +60,15 @@ public enum NoticeKind
     /// <summary>An API credential was created; <see cref="Notice.CredentialId"/> names it.</summary>
     CredentialCreated,
 
-    /// <summary>An API credential was revoked; as leaked, its groups were rotated too (with their own notices).</summary>
+    /// <summary>An API credential was revoked, routinely or as leaked.</summary>
     CredentialRevoked,
 
     /// <summary>An API credential was used from a network it had not been used from before, its first use included.</summary>
     CredentialNewNetwork,
 
     /// <summary>
-    /// A group rotation skipped an API credential whose stored key material did not open or whose row failed the
-    /// server's integrity check (corrupt or written outside the server); it does not get the group's new key.
+    /// Written by server-side group rotations, which no longer exist: an API credential whose stored key material did not
+    /// open or whose row failed the integrity check did not get a group's new key. Kept so stored notices still read.
     /// </summary>
     CredentialKeyUnusable,
 

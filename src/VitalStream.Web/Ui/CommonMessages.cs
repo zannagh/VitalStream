@@ -10,6 +10,10 @@ public static class CommonMessages
 
     public const string PhoneKeys = "Your keys are on your phone, so this is done in the app on your iPhone.";
 
+    /// <summary>After a leaked revoke: the server cannot change the group keys, the phone can.</summary>
+    public const string NewKeysOnPhone =
+        "Only your iPhone can give your data groups new keys: in the app, under Keys on this iPhone, make a new recovery kit.";
+
     public static string For(int status) => status switch
     {
         StatusCodes.Status429TooManyRequests => "Too many attempts. Wait a few minutes, then try again.",

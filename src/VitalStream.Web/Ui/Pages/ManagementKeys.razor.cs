@@ -38,9 +38,7 @@ public partial class ManagementKeys
     private string? DoneText => Done switch
     {
         "revoked" => "The management key was revoked.",
-        "leaked" => phoneKeyedAccount
-            ? "The management key was revoked and every webhook it made was stopped."
-            : "The management key was revoked, its webhooks were stopped, and all your data groups got new keys.",
+        "leaked" => "The management key was revoked and every webhook it made was stopped.",
         _ => null,
     };
 
@@ -102,7 +100,7 @@ public partial class ManagementKeys
             return;
         }
 
-        Refuse(outcome, "It may be revoked, but a data group could not get a new key. Sign in with your passkey again and revoke it again.");
+        Refuse(outcome, "It could not be revoked. Sign in with your passkey again and revoke it again.");
     }
 
     private void Refuse(PageOutcome outcome, string message)

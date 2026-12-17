@@ -318,9 +318,9 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
 
 ## Keys and leaks
 
-- **The private key leaked?** Choose **Delete it, its private key leaked**. **All** your data groups get new keys, also the
-  ones this webhook never had: it may have had more groups before, and the database alone cannot prove that it did not.
-  The leaked key cannot open data stored from then on. Data it could already open stays open to whoever has it.
+- **The private key leaked?** Choose **Delete it, its private key leaked**. It is deleted at once, and your data groups
+  keep their keys: data it could open stays open to whoever has the key until your iPhone gives the groups new keys. In
+  the app, under Keys on this iPhone, make a new recovery kit.
 - **Deleted means deleted.** It is recorded outside the database, so a webhook or key put back from a backup stays dead.
 - **Deleting answers "could not be finished"?** If the webhook is still listed, unlock and try again. If that does not
   help, or it left the list anyway (a notice then says so), someone changed the database: replace all your keys (a full

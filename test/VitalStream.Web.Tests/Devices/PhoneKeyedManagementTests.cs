@@ -143,7 +143,7 @@ public sealed class PhoneKeyedManagementTests
     }
 
     [PostgresFact]
-    public async Task ALeakedKey_EndsEveryWebhookItMade_AfterAFreshSignIn_AndALeakedReaderIsThePhones()
+    public async Task ALeakedKey_EndsEveryWebhookItMade_AfterAFreshSignIn_AndALeakedReaderEndsAtOnce()
     {
         await using var host = IdentityHost.Start();
         var moved = await MovedWithClientsAsync(host);
@@ -158,9 +158,11 @@ public sealed class PhoneKeyedManagementTests
 
         using (var reader = await CredentialFlows.RevokeAsync(browser, moved.ReaderId, "leaked"))
         {
-            Assert.Equal(HttpStatusCode.Conflict, reader.StatusCode);
-            Assert.Equal("phone_keys", (await reader.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+            Assert.Equal(HttpStatusCode.NoContent, reader.StatusCode);
         }
+
+        var leakedReader = await CredentialFlows.RowAsync(host, moved.UserId, moved.ReaderId);
+        Assert.True(leakedReader.RevokedAt is not null && leakedReader.RevokedForCause);
 
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         using (var stale = await CredentialFlows.RevokeAsync(browser, keyId, "leaked"))

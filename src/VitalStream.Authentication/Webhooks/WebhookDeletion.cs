@@ -34,7 +34,7 @@ public sealed class WebhookDeletion(
         anchors.DeleteWebhook(userId, webhookId);
         var found = await FindAsync(userId, webhookId, asLeaked, cancellationToken);
 
-        // As leaked, its groups would need new keys, which is the phone's: the (stopped) hook stays listed.
+        // As leaked too: new group keys are the phone's, so nothing waits for them.
         var outcome = await revocation.RevokeAllAsync(userId, found.Keys, asLeaked, cancellationToken);
         if (outcome != RevokeOutcome.Revoked)
         {

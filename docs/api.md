@@ -41,8 +41,9 @@ The page offers read access only. The credential opens the data groups you chose
 by keys, not only by a setting.
 
 The list shows each credential's name, groups, creation, expiry and last use, never its secret. **Revoke** stops it at once.
-If the private key or the credential may have leaked, choose "the secret leaked": its groups also get new keys, so data
-stored afterwards stays out of reach. Data that could already be read stays readable to whoever holds the private key.
+If the private key or the credential may have leaked, choose "the secret leaked": it is revoked at once all the same, and
+its groups keep their keys. Data it could read stays readable to whoever holds the private key until your iPhone gives the
+groups new keys: in the app, under Keys on this iPhone, make a new recovery kit.
 
 A full key replacement or recovery of the account stops every credential. A notice names each, and the list shows them as
 stopped with **Create a replacement**. Creation, revocation and the first use from a new network raise a notice too.

@@ -16,7 +16,4 @@ public enum RevokeOutcome
     /// removed all the same, and a notice records it.
     /// </summary>
     Unclear,
-
-    /// <summary>A leak that would need new group keys, which only the account's phone can make.</summary>
-    PhoneKeys,
 }

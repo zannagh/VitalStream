@@ -56,8 +56,8 @@
             </div>
         </form>
         <p class="meta">
-            If the secret leaked, the data groups it could read also get new keys, so data stored from now on stays out of
-            its reach. That needs a passkey sign-in at most 10 minutes old.
+            If the secret leaked, it is revoked at once all the same, which needs a passkey sign-in at most 10 minutes old.
+            The data groups it could read keep their keys. @CommonMessages.NewKeysOnPhone
         </p>
     </section>
 }
@@ -197,7 +197,9 @@
     private string? DoneText => Done switch
     {
         "revoked" => "The credential was revoked. Its secret no longer opens anything.",
-        "leaked" => "The credential was revoked, and the data groups it could read got new keys.",
+        "leaked" => "The credential was revoked and can no longer read or write. The data groups it could read keep their keys, so "
+            + "whoever also has its private key can still open what it read before, and the same data in an older copy of the "
+            + "server's database. " + CommonMessages.NewKeysOnPhone,
         _ => null,
     };
 
@@ -322,7 +324,6 @@
         Refuse(outcome, outcome.Status switch
         {
             StatusCodes.Status404NotFound => "That credential does not exist.",
-            StatusCodes.Status409Conflict => "It was revoked, but a data group could not get a new key. Sign in with your passkey again and revoke it again.",
             var status => CommonMessages.For(status),
         });
     }

@@ -174,6 +174,14 @@ public sealed class ApiAccessPageTests
         var refused = await Post(browser, Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
         Assert.Contains("from the last 10 minutes", refused.Text, StringComparison.Ordinal);
         Assert.Null((await RowAsync(host, userId, second)).RevokedAt);
+
+        using var fresh = await IdentityFlows.SignedInAsync(host, userId);
+        var leaked = await Post(fresh, Path + "?revoke=" + second, "revoke", ("Credential", second.ToString()), ("Reason", "leaked"));
+        Assert.Equal("api-access?done=leaked", leaked.Location?.TrimStart('/'));
+        Assert.Equal(CredentialAuthOutcome.Refused, await AuthenticateAsync(host, other));
+        var done = (await fresh.OpenAsync(Path + "?done=leaked")).Text;
+        Assert.Contains("can no longer read or write", done, StringComparison.Ordinal);
+        Assert.Contains("Only your iPhone can give your data groups new keys", done, StringComparison.Ordinal);
     }
 
     [PostgresFact]

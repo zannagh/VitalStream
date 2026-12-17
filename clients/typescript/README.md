@@ -112,3 +112,12 @@ that anyone holding the group's key sealed, such as another receiver or an agent
 webhook proves only that VitalStream sent the message.
 
 See `docs/webhooks.md` and `docs/api.md` in the repository for the formats.
+
+## Changes
+
+### Next release
+
+- **Breaking:** `WebhookManagementClient.rotate()` is gone: the server answers a new secret with `409 phone_keys`.
+  Delete the webhook and make a new one.
+- **Breaking:** `create()` no longer seals group keys for the receiver. It throws before anything is made when
+  `GET /webhooks/keys` does not answer `awaitsPhone`. The agent's key (`agentKey`) is no longer used.

@@ -112,10 +112,9 @@ public static class CredentialEndpoints
             return refusal;
         }
 
-        // A leaked management key ends with every webhook it made; a leak that needs new group keys is the phone's
-        // (409 phone_keys).
+        // Leaked, it ends at once all the same (a management key with every webhook it made); new group keys are the phone's.
         return Answer(leaked
-            ? await revocation.RevokeLeakedManagerAsync(userId, id, cancellationToken)
+            ? await revocation.RevokeLeakedAsync(userId, id, cancellationToken)
             : await revocation.RevokeAsync(userId, id, cancellationToken));
     }
 
@@ -123,7 +122,6 @@ public static class CredentialEndpoints
     {
         RevokeOutcome.Revoked => Results.NoContent(),
         RevokeOutcome.NotFound => Results.NotFound(),
-        RevokeOutcome.PhoneKeys => PhoneKeysRefusal.Result(),
         _ => Results.Conflict(),
     };
 
