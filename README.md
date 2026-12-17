@@ -541,7 +541,7 @@ exists next to the anchor file. It finds out without holding up its start: whene
 pairing are refused until the database has answered; with no manifests there (a fresh instance) that ends, otherwise it
 logs an error, writes `<anchor file>.lost` and stops. With the setting `false` it keeps running instead; while the
 marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database
-says which keys are the accounts' (unlocks still work). Delete the marker only after restoring the file, or after checking
+says which keys are the accounts'. Delete the marker only after restoring the file, or after checking
 each account's keys, while the host is stopped. **After restoring the database from a backup older than the
 anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
 removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
@@ -662,8 +662,8 @@ otherwise, at most after 365.
 
 **Management** (web session only; the API cannot reach it). The web page **API access** (`/api-access`, see [docs/api.md](docs/api.md)) makes, lists, replaces (a new secret and fresh keys for the same groups, taken from the verified row and its key wraps, never its scopes text alone; the old one is revoked right after, as a second call) and revokes read credentials with the same checks as these routes. `GET /account/credentials` lists them without secrets, with
 last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
-`readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes`, `expiresInDays` and `publicKey` (needed exactly when it reads) needs the passphrase within 10
-minutes, because the server seals the group keys from the unlocked session. `POST /account/credentials/{id}/revoke` with
+`readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes`, `expiresInDays` and `publicKey` (needed exactly when it reads) needs a passkey sign-in at most 10
+minutes old; the phone grants the group keys. `POST /account/credentials/{id}/revoke` with
 `reason` `routine` needs only a sign-in, so a credential can be stopped at once; `leaked` needs a passkey sign-in at most 10
 minutes old. Revoking deletes the credential's grants and any wrap left from before the move to phone keys, so the private
 key opens nothing in a later backup either. `leaked` ends it at once the same way (a management key with every webhook it

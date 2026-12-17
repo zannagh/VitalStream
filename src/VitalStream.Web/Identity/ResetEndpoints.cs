@@ -8,8 +8,8 @@ namespace VitalStream.Web.Identity;
 
 /// <summary>
 /// The delayed reset for a lost passphrase and recovery code. Asking needs no passphrase, only a passkey sign-in within
-/// 10 minutes and the word "erase"; the reset is carried out 72 hours later. Cancelling needs an unlocked session (and,
-/// with pairing, an enrolled device), never just a signed-in one: someone who only holds a passkey must not be able to
+/// 10 minutes and the word "erase"; the reset is carried out 72 hours later. Cancelling needs a passkey sign-in at most 10
+/// minutes old, or an enrolled phone, never just a signed-in session: someone who only holds a passkey must not be able to
 /// stop the owner's reset, nor the owner's cancel be undone by them. Every step leaves a notice.
 /// </summary>
 public static class ResetEndpoints

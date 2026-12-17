@@ -13,8 +13,8 @@ namespace VitalStream.Web.Identity;
 /// <summary>
 /// The account's notice feed: key changes, resets and the like, newest first, and the due times of a pending reset and
 /// a requested deletion, which a page shows as a banner whatever was read. Read through a context bound to the session's account, so another
-/// account's notice is simply not found. Marking one read needs an unlocked session, so a session that only signed in
-/// (a synced passkey elsewhere, say) cannot hide the notices from the owner.
+/// account's notice is simply not found. Marking one read needs a passkey sign-in at most ten minutes old, so an older
+/// session or an Apple sign-in cannot hide the notices from the owner.
 /// </summary>
 public static class NoticeEndpoints
 {

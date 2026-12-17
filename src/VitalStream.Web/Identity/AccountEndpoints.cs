@@ -23,7 +23,6 @@ public static class AccountEndpoints
 
     internal static async Task<IResult> LogoutAsync(
         HttpContext http,
-        RequestUser user,
         SessionStore sessions,
         CancellationToken cancellationToken)
     {

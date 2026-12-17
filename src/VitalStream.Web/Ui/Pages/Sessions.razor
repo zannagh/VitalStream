@@ -85,7 +85,7 @@
     {
         var outcome = await Actions.PostAsync(
             Http,
-            () => AccountEndpoints.LogoutAsync(Http, Viewer, Store, Http.RequestAborted));
+            () => AccountEndpoints.LogoutAsync(Http, Store, Http.RequestAborted));
         Finish(outcome, PageAccessMiddleware.SignInPath);
     }
 
