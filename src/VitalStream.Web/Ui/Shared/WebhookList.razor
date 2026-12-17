@@ -49,10 +49,9 @@ else
                     @if (hook.WaitingFor == WebhookView.ContextUnconfirmed)
                     {
                         <p class="meta">
-                            <strong>Waiting:</strong> context data is switched on, but this server cannot confirm it from your account's
-                            signed key list (this can happen after a database restore). Until it can, this webhook sends no records,
-                            health records included, because it also carries location or device data. Nothing is skipped; ask whoever
-                            runs the server.
+                            <strong>Waiting:</strong> this server cannot confirm your account's signed key list (this can happen after a
+                            database restore). Until it can, this webhook sends no records, health records included. Nothing is
+                            skipped; ask whoever runs the server.
                         </p>
                     }
                     <div class="choices">

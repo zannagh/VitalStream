@@ -50,13 +50,14 @@ public sealed class WebhookGate(WebhookIntegrity webhooks, CredentialGuard crede
         ContextSwitch.ReadAsync(context, anchors, userId, cancellationToken);
 
     /// <summary>
-    /// Whether the hook's records wait, health records too: it carries a context group while the switch is not vouched
-    /// for (<see cref="ContextSwitchState.Unvouched"/>).
+    /// Whether the hook's records wait, health records too, while the switch is not vouched for
+    /// (<see cref="ContextSwitchState.Unvouched"/>): a hook that carries a context group does. So does any hook of a
+    /// phone-keyed account (<paramref name="phoneKeyed"/>), as no grant is in force without a vouched manifest head.
     /// </summary>
-    public static bool WaitsForContext(ContextSwitchState state, ApiCredential credential)
+    public static bool WaitsForContext(ContextSwitchState state, ApiCredential credential, bool phoneKeyed = false)
     {
         ArgumentNullException.ThrowIfNull(credential);
-        return state == ContextSwitchState.Unvouched && CredentialScopes.HookGroups(credential.Scopes).Any(ContextSwitch.IsContextGroup);
+        return state == ContextSwitchState.Unvouched && (phoneKeyed || CredentialScopes.HookGroups(credential.Scopes).Any(ContextSwitch.IsContextGroup));
     }
 
     /// <summary>Whether the owner paused it, whatever its row says.</summary>

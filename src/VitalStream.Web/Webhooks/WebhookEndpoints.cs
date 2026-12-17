@@ -16,7 +16,8 @@ namespace VitalStream.Web.Webhooks;
 /// <summary>
 /// Webhooks, managed from a web session. Making one needs the owner's step-up (<see cref="OwnerStepUpFilter"/>), since it
 /// starts data leaving the server. Pausing and deleting need only a sign-in, so a hook can be stopped at once; deleting
-/// one as leaked needs the step-up, ends its keys and answers 409, since its groups would need new keys from the phone.
+/// one as leaked needs the step-up too. Either way its keys end and it answers 204; the data groups keep their keys,
+/// which only the phone can change.
 /// </summary>
 public static class WebhookEndpoints
 {

@@ -11,7 +11,7 @@ namespace VitalStream.Authentication.Writes;
 
 /// <summary>
 /// The phone's side of the queue. A phone fetches only writes addressed to it that have not expired, shared out round
-/// robin between the consumers that wrote them and skipping muted ones, each leased for <see cref="LeaseTime"/> (a fetch
+/// robin between the consumers that wrote them and skipping those of muted or revoked keys, each leased for <see cref="LeaseTime"/> (a fetch
 /// after that hands it out again). It reports each one applied or rejected, once; the
 /// same report again is a no-op, a different one is refused. Expired writes are marked so on fetch. Everything runs
 /// under the account lock, like uploads, so a report and the upload that verifies it cannot race.
@@ -43,9 +43,11 @@ public sealed class WriteLeases(BoundContextFactory contexts, DeviceGrants devic
             await context.WriteQueue
                 .Where(w => w.DeviceId == deviceId && (w.Status == WriteStatus.Pending || w.Status == WriteStatus.Leased) && w.ExpiresAt <= now)
                 .ExecuteUpdateAsync(u => u.SetProperty(w => w.Status, WriteStatus.Expired), cancellationToken);
-            var muted = context.ApiCredentials.Where(c => c.MutedAt != null).Select(c => c.Id);
+
+            // A muted key's writes wait no more, and a revoked one's (a leaked key's too) are never handed to the phone.
+            var silenced = context.ApiCredentials.Where(c => c.MutedAt != null || c.RevokedAt != null).Select(c => c.Id);
             var waiting = await context.WriteQueue
-                .Where(w => w.DeviceId == deviceId && w.ExpiresAt > now && !muted.Contains(w.CredentialId)
+                .Where(w => w.DeviceId == deviceId && w.ExpiresAt > now && !silenced.Contains(w.CredentialId)
                             && (w.Status == WriteStatus.Pending || (w.Status == WriteStatus.Leased && w.LeaseExpiresAt <= now)))
                 .OrderBy(w => w.CreatedAt)
                 .Take(MaxConsidered)
