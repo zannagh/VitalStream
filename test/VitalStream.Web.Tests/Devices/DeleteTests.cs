@@ -9,10 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Uploads;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Accounts.NoticeTests;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.UploadTests;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -24,7 +22,7 @@ public sealed class DeleteTests
     public async Task Device_DeletesOnlyItsOwnUploads_UpToItsCap_AndTheRestWaitForTheOwner()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, passphrase, phone) = await PairedWithPassphraseAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         using var other = await SyntheticPhone.SeededAsync(host, userId);
         var uuids = await UploadManyAsync(host, userId, phone, 100);
 
@@ -42,7 +40,6 @@ public sealed class DeleteTests
         host.Clock.Advance(TimeSpan.FromMinutes(11));
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsync(pendingPath + "/confirm")).StatusCode);
         browser = await IdentityFlows.SignedInAsync(host, userId);
-        await AccountSetupFlows.UnlockAsync(host, userId, browser, passphrase);
         Assert.Equal(5, (await browser.PostForJsonAsync(pendingPath + "/confirm")).GetProperty("deleted").GetInt32());
         Assert.Equal(25, await DeletedCountAsync(host, userId));
 
@@ -55,7 +52,7 @@ public sealed class DeleteTests
     public async Task DeletingASeries_DeletesItsChunksToo_AndCountsOnceAgainstTheCap()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var plain = await UploadManyAsync(host, userId, phone, 40);
         var summary = Guid.NewGuid();
         var chunks = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToList();
@@ -76,7 +73,7 @@ public sealed class DeleteTests
     public async Task ManyDeletesInADay_RaiseOneNoticePerDevice()
     {
         await using var host = IdentityHost.Start();
-        var (userId, browser, phone) = await PairedAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
         var uuids = new List<Guid>();
         for (var i = 0; i < 6; i++)
         {
@@ -94,7 +91,7 @@ public sealed class DeleteTests
     public async Task OldTombstones_LoseTheirCiphertext_ThenArePurged()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
         var uuids = await UploadManyAsync(host, userId, phone, 100);
         await DeleteAsync(phone, uuids[..2]);
 

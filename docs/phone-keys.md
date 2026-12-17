@@ -888,7 +888,8 @@ key is only unreadable, as before.
 manifest the anchor vouches for decides (`ContextSwitch.ReadAsync`), on when it lists both context groups, unvouched when
 there is none. Uploads, API reads and webhooks all ask there, so context data the phone lists stays readable by those it
 was granted to. Unvouched lets a context batch through the switch on purpose: `PhoneKeyedUploads` then refuses it as
-unanchored (503), as the server-manifest anchor check does on other accounts; the two are changed together.
+unanchored (503); the two are changed together. An account that does not read as phone-keyed (a server manifest still
+stored) reads unvouched, and its uploads and API writes are refused.
 
 **A freeze does not stop uploads.** The freeze stops key changes; the freeze page tells the owner to unpair a phone they
 think is stolen, and an unpaired device uploads nothing.

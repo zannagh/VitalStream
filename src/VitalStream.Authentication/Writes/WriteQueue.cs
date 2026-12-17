@@ -18,8 +18,8 @@ namespace VitalStream.Authentication.Writes;
 /// Queues API writes for the phone. A write is checked against the allow-list, ranges and times
 /// (<see cref="WriteRules"/>), then against the credential's current state, never against what its secret opens: the
 /// credential must be in <see cref="WriteGrants"/> (outside Postgres), its write scopes must cover the type (a group
-/// scope covers only the group's standard types), its key epoch must be the account's and the one the manifest anchor
-/// records. A create goes to the account's newest active phone that is recorded with its stored key in
+/// scope covers only the group's standard types), and the account's phone must hold its keys and have approved the
+/// client's signed write (<see cref="ClientWriteCheck"/>). A create goes to the account's newest active phone that is recorded with its stored key in
 /// <see cref="DeviceGrants"/> (outside Postgres); a delete only targets a sample this same credential
 /// wrote (verified when it came back in an upload) and goes to the phone that uploaded it, under the same device checks. Items are sealed to that
 /// phone's key and signed with the queue-signing key. A restricted type needs the owner's confirmation on the phone for
@@ -108,13 +108,13 @@ public sealed class WriteQueue(
             await using var context = contexts.For(credential.UserId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
-            // Under phone keys the write grant, checked against the manifest the anchor vouches for, stands in for the
-            // server's key epoch and manifest; and only a write the client signed may reach the phone.
-            var epoch = await AccountLock.TakeAsync(context, credential.UserId, cancellationToken);
-            var phoneKeyed = await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken);
-            var refused = phoneKeyed
+            // The write grant, checked against the manifest the anchor vouches for, decides; and only a write the client
+            // signed may reach the phone. An account that does not read as phone-keyed (a server manifest still stored,
+            // say) takes no write.
+            await AccountLock.TakeAsync(context, credential.UserId, cancellationToken);
+            var refused = await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken)
                 ? await clients.RefusalAsync(context, credential, run.Signed, run.Type, cancellationToken)
-                : epoch != credential.KeyEpoch ? WriteOutcome.Forbidden : null;
+                : WriteOutcome.Forbidden;
             if (refused is { } refusedFirst)
             {
                 return WriteResult.Of(refusedFirst);
@@ -132,7 +132,7 @@ public sealed class WriteQueue(
                 return CryptographicOperations.FixedTimeEquals(existing.RequestMac, mac) ? new WriteResult(WriteOutcome.Repeated, existing) : WriteResult.Of(WriteOutcome.KeyReused);
             }
 
-            if (await budget.RefusalAsync(context, credential, tier, phoneKeyed, cancellationToken) is { } refusal)
+            if (await budget.RefusalAsync(context, credential, tier, cancellationToken) is { } refusal)
             {
                 return WriteResult.Of(refusal);
             }
