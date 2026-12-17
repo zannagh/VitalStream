@@ -36,7 +36,7 @@ public sealed class AnchorFileTests
     }
 
     [PostgresFact]
-    public async Task MissingFile_WhileAccountsHaveManifests_IsLogged_OrRefusesTheStartWhenConfigured()
+    public async Task MissingFile_WhileAccountsExist_IsLogged_OrRefusesTheStartWhenConfigured()
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
@@ -60,7 +60,7 @@ public sealed class AnchorFileTests
         Assert.True(lifetime.Stopped);
         File.Delete(host.AnchorFile + ".lost");
 
-        host.Factory.Services.GetRequiredService<ManifestAnchors>().RecordPhoneOptIn(userId, host.Clock.GetUtcNow());
+        Assert.True(host.Factory.Services.GetRequiredService<ManifestAnchors>().RecordPhoneOptIn(userId, host.Clock.GetUtcNow()));
 
         // The running host keeps its doubt (the file was missing at its start); a host started with the file present has none.
         Assert.True(await check.IsMissingAsync(CancellationToken.None));

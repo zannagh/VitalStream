@@ -583,10 +583,10 @@ working phone is a kit renewal. If both are lost, the account is reset.
 the data HealthKit still holds is synced again. Not complete yet: today a reset sends only an account that is still
 `phone_paired` back to setup. A `ready` account that is reset is not yet returned to `awaiting_phone`.
 
-**Moving off server keys.** Accounts made before this still have server-made keys. At each start the server logs, once,
-how many accounts have `key_authority = Server` and still hold a wrapped identity key (`Accounts whose keys the server
-holds: N`; the number only, never which accounts). The server-keyed code and the move are removed only when that is 0 on
-the live instance.
+**Off server keys.** No account has server-made keys any more, and the server-keyed code is gone. At each start the
+server logs, once, how many accounts do not read as phone-keyed: `key_authority = Server`, or a server manifest still in
+the row (`Accounts that do not read as phone-keyed: N`; the number only, never which accounts). Such an account is
+refused wherever the phone-keys rule decides; the number should be 0.
 
 ## Recovery: the recovery device and the freeze
 

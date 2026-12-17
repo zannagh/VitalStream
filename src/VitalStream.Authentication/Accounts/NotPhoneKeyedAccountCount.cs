@@ -7,6 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Core.Data;
+using VitalStream.Core.Entities;
 
 namespace VitalStream.Authentication.Accounts;
 
@@ -25,8 +26,10 @@ public sealed partial class NotPhoneKeyedAccountCount(
     {
         await using var scope = scopes.CreateAsyncScope();
         await using var context = scope.ServiceProvider.GetRequiredService<BoundContextFactory>().For(null);
-        var users = context.Users.IgnoreQueryFilters().AsNoTracking();
-        return await users.CountAsync(cancellationToken) - await users.CountAsync(PhoneKeyedAccount.Rule, cancellationToken);
+
+        // The negation of the rule, in one query so the number is one snapshot.
+        return await context.Users.IgnoreQueryFilters().AsNoTracking()
+            .CountAsync(u => u.KeyAuthority != KeyAuthority.Phone || u.Manifest != null, cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

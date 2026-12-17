@@ -6,9 +6,12 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
@@ -75,6 +78,25 @@ public sealed class LeftoverAccountPhoneKeysTests
         using var handover = await PostAsync(phone, genesis);
         Assert.Equal(HttpStatusCode.Conflict, handover.StatusCode);
         Assert.Equal(PhoneIntakeResult.HandoverReason, (await handover.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+    }
+
+    [PostgresFact]
+    public async Task RowReadsAsPhoneKeyed_ButTheAnchorHoldsAServerManifestAndNoReset_TakesNoGenesis()
+    {
+        await using var host = IdentityHost.Start();
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        var (rootKey, made, _) = SyntheticKeys.Create(userId);
+        rootKey.Dispose();
+        Assert.NotNull(host.Factory.Services.GetRequiredService<ManifestAnchors>().Check(userId, made.Manifest!));
+        await SetAuthorityAsync(host, userId, KeyAuthority.Phone);
+        using var phone = await SyntheticPhone.SeededAsync(host, userId);
+        using var chain = new SyntheticPhoneChain(userId, phone.DeviceId);
+
+        using var refused = await PostAsync(phone, chain.Genesis(host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 60_000));
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+        await using var context = host.Contexts.For(userId);
+        Assert.Equal(0, await context.PhoneManifests.CountAsync());
     }
 
     private static Task<HttpResponseMessage> PostAsync(SyntheticPhone phone, byte[] manifest) =>
