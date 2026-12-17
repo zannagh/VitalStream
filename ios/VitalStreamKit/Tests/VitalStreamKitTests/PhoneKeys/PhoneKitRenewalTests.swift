@@ -4,7 +4,7 @@ import Testing
 @testable import VitalStreamKit
 
 /// A new kit on the phone after a move: every key of the epoch opens, the change 4 follows the phone's pin and keeps the
-/// phone, the new RK is stored only once the server took it, and a refusal keeps the old keys and sets the change aside.
+/// phone, the new RK is stored only once the server took it, and the intake's final refusal keeps the old keys and sets the change aside, and any other answer keeps the new kit waiting.
 final class PhoneKitRenewalTests {
     private let fixture: SyncFixture
     private let folder = SlotFolder()
@@ -42,6 +42,52 @@ final class PhoneKitRenewalTests {
         #expect(check.manifest.change == .rotationForCause)
         #expect(check.manifest.phones.map(\.phoneId) == [pin.phone.phoneId])
         try expectNewKeys(slots, store, prepared, pin)
+    }
+
+    // Not the intake's final answer: nothing is set aside while the head cannot say, and the old keys keep working.
+    @Test(arguments: [FakeRefusal.intake("a_new_reason"), .intake("RecoveryChanged"), .status(409), .status(400), .status(403), .status(422), .status(429)])
+    func aRefusalThatIsNotFinal_KeepsTheNewKitWaiting(_ refusal: FakeRefusal) async throws {
+        let (slots, store, pin, oldRoot) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .rejected(refusal) }
+        server.headReachable.withLock { $0 = false }
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        await #expect(throws: (any Error).self) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        #expect(try PhoneKeyChangeSettlement.waitingChange(FakeSyncServer.userId, slots) != nil)
+        #expect(try store.rootKey(userId: FakeSyncServer.userId, opener: .software(deviceKey)) == oldRoot)
+
+        // The server takes it on the next try: the pending keys become the phone's.
+        server.reply.withLock { $0 = .taken }
+        try await finishSayingYes(renewal, prepared, slots, store)
+        try expectNewKeys(slots, store, prepared, pin)
+    }
+
+    // The kit endpoint's own final reasons are refusals even though the intake's list does not know them; the head is
+    // reachable and names the old manifest, as it does for a refusal that stored nothing.
+    @Test(arguments: ["recovery_waiting", "code", "seals", "kit_pending", "Frozen"])
+    func theKitEndpointsOwnFinalReason_IsARefusal_AndSetsTheChangeAside(_ reason: String) async throws {
+        let (slots, store, pin, oldRoot) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .rejected(.intake(reason)) }
+        server.head.withLock { $0 = pin.manifestHash }
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        await #expect(throws: PhoneRecoveryRefusal.refused) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        try expectOldKeys(slots, store, oldRoot)
+    }
+
+    // A live 409 without the intake's reason arrives as `conflict`: it is not the intake's judgement, so the change waits
+    // for the head (here unreachable) instead of being set aside.
+    @Test func aLiveConflict_WaitsForTheHead_NotSetAside() async throws {
+        let (slots, store, pin, _) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .rejected(.status(409)) }
+        let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        server.headReachable.withLock { $0 = false }
+        await #expect(throws: (any Error).self) { try await self.finishSayingYes(renewal, prepared, slots, store) }
+        #expect(try PhoneKeyChangeSettlement.waitingChange(FakeSyncServer.userId, slots) != nil)
     }
 
     @Test func aLostReply_IsDecidedByTheHead_AlsoAfterARestart() async throws {

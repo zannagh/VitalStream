@@ -92,7 +92,7 @@ final class CredentialReapprovalTests {
 
         moved = try kit.refreshed(moved)
         let again = try await kit.listed(groups: ["vitals"], grant: first)
-        kit.server.refuseNextGrantUpload.withLock { $0 = true }
+        kit.server.refuseNextGrantUpload.withLock { $0 = .intake("wraps") }
         await #expect(throws: CredentialReapprovalError.refusedByServer(409)) { try await self.kit.approve(again, groups: ["vitals"], moved: moved) }
         let record = try kit.records(moved).load(entry.id)
         #expect(record.pending == nil && record.refused.count == 1)
@@ -103,5 +103,29 @@ final class CredentialReapprovalTests {
         #expect(try kit.manifest(2).grants.isEmpty)
         let stopped = try kit.refreshed(moved)
         await #expect(throws: CredentialReapprovalError.notGranted) { try await self.kit.stop(again, moved: stopped) }
+    }
+
+    // Not the intake's final answer: the grant stays pending, to send again, and goes through once the server takes it.
+    @Test(arguments: [FakeRefusal.intake("no_manifest"), .intake("not_listed"), .intake("a_new_reason"), .status(409), .status(400), .status(403), .status(422), .status(503)])
+    func aRefusalThatIsNotFinal_KeepsTheGrantPending(_ refusal: FakeRefusal) async throws {
+        var moved = try await kit.moved()
+        let entry = try await kit.listed(groups: ["vitals"])
+        kit.server.refuseNextGrantUpload.withLock { $0 = refusal }
+        await #expect(throws: (any Error).self) { try await self.kit.approve(entry, groups: ["vitals"], moved: moved) }
+        let record = try kit.records(moved).load(entry.id)
+        #expect(record.pending != nil && record.refused.isEmpty)
+        moved = try kit.refreshed(moved)
+        try await kit.approve(entry, groups: ["vitals"], moved: moved)
+        #expect(try kit.records(moved).load(entry.id).pending == nil)
+        #expect(kit.server.grantUploads.withLock { $0.count } == 1)
+    }
+
+    // A 409 the device middleware gives (no reason) reaches the phone as `conflict`: it is not a judgement of the grant.
+    @Test func aLiveConflict_ReachesThePhoneAsConflict_AndKeepsTheGrantPending() async throws {
+        let moved = try await kit.moved()
+        let entry = try await kit.listed(groups: ["vitals"])
+        kit.server.refuseNextGrantUpload.withLock { $0 = .status(409) }
+        await #expect(throws: DeviceSessionError.conflict) { try await self.kit.approve(entry, groups: ["vitals"], moved: moved) }
+        #expect(try kit.records(moved).load(entry.id).pending != nil)
     }
 }

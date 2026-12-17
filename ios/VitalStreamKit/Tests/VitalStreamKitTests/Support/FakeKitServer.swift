@@ -2,13 +2,15 @@ import CryptoKit
 import Foundation
 @testable import VitalStreamKit
 
-/// A server for a new kit. `reply` decides what the upload does: taken and answered, refused (409), busy (503, nothing
+/// A server for a new kit. `reply` decides what the upload does: taken and answered, refused (the intake's final 409),
+/// answered with some other refusal (`rejected`), busy (503, nothing
 /// taken), lost before the server (no head), taken with the answer lost, or taken and then answered 500 (the head names
 /// it in both). `headReachable` false makes the head
 /// question fail too, as when the phone is offline.
 final class FakeKitServer: DeviceRequesting {
     enum Reply {
         case taken, refused, busy, lostBefore, lostAfter, takenThenFails, held
+        case rejected(FakeRefusal)
     }
 
     let reply = Locked(Reply.taken)
@@ -20,9 +22,17 @@ final class FakeKitServer: DeviceRequesting {
     let waiting = Locked<Data?>(nil)
 
     func send(_ path: String, method: String, body: Data?) async throws -> Data {
+        try await answer(path, method: method, body: body, readingRefusal: false)
+    }
+
+    func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data {
+        try await answer(path, method: method, body: body, readingRefusal: true)
+    }
+
+    private func answer(_ path: String, method: String, body: Data?, readingRefusal: Bool) async throws -> Data {
         switch (path, method) {
         case ("sync/v1/phone-manifest/kit", "POST"):
-            return try upload(body ?? Data())
+            return try upload(body ?? Data(), readingRefusal: readingRefusal)
         case ("sync/v1/phone-manifest/kit", "GET"):
             guard let hash = waiting.withLock({ $0 }) else {
                 throw APIError.status(404)
@@ -50,7 +60,7 @@ final class FakeKitServer: DeviceRequesting {
         }
     }
 
-    private func upload(_ body: Data) throws -> Data {
+    private func upload(_ body: Data, readingRefusal: Bool) throws -> Data {
         let manifest = try Self.manifest(body)
         switch reply.withLock({ $0 }) {
         case .taken:
@@ -58,7 +68,9 @@ final class FakeKitServer: DeviceRequesting {
             head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
             return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
         case .refused:
-            throw APIError.status(409)
+            throw FakeRefusal.intake("Rollback").surfaced(readingRefusal: readingRefusal)
+        case .rejected(let refusal):
+            throw refusal.surfaced(readingRefusal: readingRefusal)
         case .busy:
             throw APIError.status(503)
         case .held:

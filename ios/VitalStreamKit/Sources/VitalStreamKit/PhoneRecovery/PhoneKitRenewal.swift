@@ -6,9 +6,11 @@ import LocalAuthentication
 /// every key of the current epoch and makes a change 4 with a new identity key, new group keys, a new RK and a new code
 /// (the phone stays the same). `finish` takes the owner's typed groups of the new code, signs the change 4 on the
 /// account's slot, stores the new keys as pending beside the current ones and sends the change with the new seals; once
-/// the server took it the pending keys become the phone's. Only a definite refusal (400, 403, 409, 422) sets the change
-/// aside with its pending keys; anything else (a 5xx that may follow the commit, 429, no answer) leaves it to the
-/// server's head (`PhoneKeyChangeSettlement`), now or after a restart. The change is never sent through the plain manifest upload.
+/// the server took it the pending keys become the phone's. Only a final refusal (a 409 with one of the intake's final reasons or the kit's own, `PhoneKitRefusal`)
+/// sets the change aside with its pending keys at once. Anything else (a 409 without a reason, 400, 403, 422, a 5xx that may follow the
+/// commit, 429, no answer) is left to the server's head (`PhoneKeyChangeSettlement`): it sets the change aside when the
+/// head still names the old manifest, promotes the keys when it names the change, and keeps them waiting only while the
+/// head cannot be reached, now or after a restart. The change is never sent through the plain manifest upload.
 public struct PhoneKitRenewal: Sendable {
     static let path = "sync/v1/phone-manifest/kit"
     private let device: any DeviceRequesting
@@ -92,16 +94,13 @@ public struct PhoneKitRenewal: Sendable {
             PhoneKitRenewalRequest(manifest: signed, seals: plan.seals, recovery: plan.recovery, proof: proof))
         let answer: Data
         do {
-            answer = try await device.send(Self.path, method: "POST", body: body)
-        } catch DeviceSessionError.conflict, APIError.status(409) {
+            answer = try await device.sendReadingRefusal(Self.path, method: "POST", body: body)
+        } catch let refusal as DeviceEndpointRefusal where PhoneKitRefusal.isFinal(refusal) {
+            // The intake judged it for good and stored nothing.
             try PhoneKeyChangeSettlement.setAside(userId: plan.userId, slots: slots, keyStore: keyStore)
             throw PhoneRecoveryRefusal.refused
-        } catch let error as APIError where Self.refusedForSure(error) {
-            // A definite refusal: the intake stored nothing.
-            try PhoneKeyChangeSettlement.setAside(userId: plan.userId, slots: slots, keyStore: keyStore)
-            throw error
         } catch {
-            // Anything else (5xx, 429, a timeout, no answer) may come after the commit: the server's head decides, and
+            // Anything else (a 409 without a final reason, 400, 403, 422, 5xx, 429, a timeout, no answer) may come after the commit: the server's head decides, and
             // without an answer the change waits with its pending keys.
             switch try await PhoneKeyChangeSettlement.settle(
                 userId: plan.userId, slots: slots, keyStore: keyStore, device: device, now: clock.now) {
@@ -149,14 +148,6 @@ public struct PhoneKitRenewal: Sendable {
         } catch APIError.status(404) {
             return false
         }
-    }
-
-    /// The 4xx answers that come before the intake stores anything. 401 arrives as `unauthorized` and goes to the head.
-    private static func refusedForSure(_ error: APIError) -> Bool {
-        if case .status(let code) = error {
-            return [400, 403, 409, 422].contains(code)
-        }
-        return false
     }
 
     private func settledPin(
