@@ -36,8 +36,7 @@ public static class ApiWriteEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .Produces(StatusCodes.Status403Forbidden)
-            .Produces(StatusCodes.Status429TooManyRequests)
-            .Produces(StatusCodes.Status503ServiceUnavailable);
+            .Produces(StatusCodes.Status429TooManyRequests);
         api.MapDelete("/samples/{uuid:guid}", DeleteAsync)
             .Produces<ApiWrite>(StatusCodes.Status202Accepted)
             .Produces<ApiWrite>()
@@ -45,8 +44,7 @@ public static class ApiWriteEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound)
-            .Produces(StatusCodes.Status429TooManyRequests)
-            .Produces(StatusCodes.Status503ServiceUnavailable);
+            .Produces(StatusCodes.Status429TooManyRequests);
         api.MapGet("/writes/{id:guid}", GetAsync)
             .Produces<ApiWrite>()
             .Produces(StatusCodes.Status403Forbidden)

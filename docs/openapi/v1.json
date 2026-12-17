@@ -305,9 +305,6 @@
           },
           "429": {
             "description": "Too Many Requests"
-          },
-          "503": {
-            "description": "Service Unavailable"
           }
         }
       }
@@ -438,9 +435,6 @@
           },
           "429": {
             "description": "Too Many Requests"
-          },
-          "503": {
-            "description": "Service Unavailable"
           }
         }
       }
