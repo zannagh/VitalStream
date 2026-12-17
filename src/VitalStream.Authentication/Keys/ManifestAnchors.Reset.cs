@@ -112,8 +112,9 @@ public sealed partial class ManifestAnchors
 
     /// <summary>
     /// After the reset's transaction committed: the request is done, and the anchor records that the keys are gone at the
-    /// committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone chain goes with them (<see cref="KeysGone"/>). With <paramref name="keepPhoneOptIn"/> (the account went back to
-    /// awaiting its phone) the opt-in stays, or is recorded at <paramref name="now"/>, in the same write.
+    /// committed manifest's counter (see <see cref="AnchorEntry.KeysGoneAtCounter"/>). A phone chain goes with them
+    /// (<see cref="KeysGone"/>). With <paramref name="keepPhoneOptIn"/> (the account went back to awaiting its phone) the
+    /// opt-in stays, or is recorded at <paramref name="now"/>, in the same write.
     /// </summary>
     public void FinishReset(Guid userId, DateTimeOffset now, bool keepPhoneOptIn = false) =>
         Change(userId, entry => entry.ResetCarryingOut is not null, entry =>
