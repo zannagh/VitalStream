@@ -112,7 +112,7 @@ struct NewKitView: View {
         else { return }
         do {
             prepared = try await renewal.prepare(
-                slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
+                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
                 owner: owner)
         } catch {
             failure = "The keys could not be opened. Try again; nothing was changed."
@@ -138,7 +138,7 @@ struct NewKitView: View {
         defer { isWorking = false }
         do {
             _ = try await renewal.cancelPending(
-                slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             dismiss()
         } catch {
             failure = "The new kit could not be cancelled. Try again."
@@ -168,7 +168,7 @@ struct NewKitView: View {
         }
         do {
             let outcome = try await renewal.finish(
-                prepared, typed: typed, currentCode: code, slotFolder: try PhoneMoveView.folder(),
+                prepared, typed: typed, currentCode: code, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             currentCode = ""
             if outcome == .done {

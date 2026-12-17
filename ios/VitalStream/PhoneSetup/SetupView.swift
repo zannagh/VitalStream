@@ -62,7 +62,7 @@ struct SetupView: View {
         isChecking = true
         defer { isChecking = false }
         let done = try? await flow.settleUnfinished(
-            slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+            slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
         if done == true {
             pairing.setupFinished()
         }
@@ -73,7 +73,7 @@ struct SetupView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            let folder = try PhoneMoveView.folder()
+            let folder = try PhoneKeysFolder.url()
             let available = UIApplication.shared.isProtectedDataAvailable
             var reset: OwnerResetConfirmation?
             if try flow.holdsSlotFromBefore(slotFolder: folder, protectedDataAvailable: available) {

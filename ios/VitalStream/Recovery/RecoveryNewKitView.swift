@@ -64,7 +64,7 @@ struct RecoveryNewKitView: View {
         defer { isWorking = false }
         do {
             _ = try await flow.request(
-                prepared, typed: typed, slotFolder: try PhoneMoveView.folder(),
+                prepared, typed: typed, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             onSent()
         } catch PhoneManifestSigningError.askOwner(let asked) {

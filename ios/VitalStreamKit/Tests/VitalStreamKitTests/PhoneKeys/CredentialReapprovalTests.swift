@@ -30,7 +30,7 @@ final class CredentialReapprovalTests {
         let change0 = try kit.manifest(0)
         #expect(change0.change == .none && change0.counter == moved.pin.counter + 1)
         #expect(change0.grants == [ManifestGrant(grantId: grant.grantId, hash: Data(SHA256.hash(data: signed)))])
-        let expected = try #require(moved.prepared.plan.keys.groups.first { $0.group == "vitals" })
+        let expected = try #require(moved.plan.keys.groups.first { $0.group == "vitals" })
         #expect(try kit.open(wraps[0], grant: grant) == expected.privateKey.rawRepresentation)
         let record = try kit.records(moved).load(entry.id)
         #expect(record.granted == signed && record.pending == nil)
@@ -49,8 +49,8 @@ final class CredentialReapprovalTests {
         #expect(throws: CredentialReapprovalError.unreadableExpiry) { try self.kit.proposal(undated, moved) }
         let past = try await kit.listed(groups: ["vitals"], expiresAt: "2026-01-01T00:00:00+00:00")
         #expect(throws: CredentialReapprovalError.lifetime) { try self.kit.proposal(past, moved) }
-        let sleep = try await kit.listed(groups: ["sleep"])
-        #expect(throws: CredentialReapprovalError.groupNotListed) { try self.kit.proposal(sleep, moved) }
+        let unlisted = try await kit.listed(groups: ["location"])
+        #expect(throws: CredentialReapprovalError.groupNotListed) { try self.kit.proposal(unlisted, moved) }
         #expect(kit.server.grantUploads.withLock { $0.isEmpty } && kit.server.manifestUploads.withLock { $0.isEmpty })
     }
 

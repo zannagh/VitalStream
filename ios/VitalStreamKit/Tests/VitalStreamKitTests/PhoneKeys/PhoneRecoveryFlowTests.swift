@@ -138,18 +138,10 @@ final class PhoneRecoveryFlowTests {
     }
 
     private func move() async throws -> (signed: Data, plan: PhoneMovePlan) {
-        let server = FakeMoveServer(fixture.server)
-        let gate = ManifestGate(store: fixture.store, device: server, now: { FakeSyncServer.now })
-        let flow = PhoneMoveFlow(device: server, gate: gate, record: fixture.record)
-        let prepared = try await flow.prepare(try PhoneMoveTestKit.offer(fixture, account: FakeSyncServer.userId))
-        let slots = FakeManifestSlots([
-            FakeSyncServer.userId: PhoneManifestSlot(base: .serverKeys(signed: prepared.oldSigned, pin: prepared.oldPin)),
-        ])
-        try FilePhoneManifestSlots.prepare(folder.url)
-        let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
-        try await PhoneMoveTestKit.finishSayingYes(flow, prepared, slots: slots, keyStore: store)
-        let sent = try #require(server.completions.withLock { $0.first })
-        return (try Self.bytes(try Self.object(sent)["manifest"]), prepared.plan)
+        let genesis = try await GenesisKit.make(
+            server: FakeMoveServer(fixture.server), phoneId: fixture.record.deviceId, folder: folder,
+            deviceKey: P256.KeyAgreement.PrivateKey())
+        return (genesis.signed, genesis.plan)
     }
 
     private func answer(_ moved: (signed: Data, plan: PhoneMovePlan), seals: [PhoneMoveSeal]? = nil) throws -> Data {

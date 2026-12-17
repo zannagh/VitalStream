@@ -19,7 +19,8 @@ final class PhoneKitRenewalTests {
     }
 
     @Test func theNewKitReplacesTheKeys_OnlyOnceTheServerTookIt() async throws {
-        let (slots, store, pin, oldRoot) = try await moved()
+        // After one earlier kit, so that the phone's keys hold history keys beside the listed ones.
+        let (slots, store, pin, oldRoot) = try await renewedOnce()
         let server = FakeKitServer()
         let renewal = PhoneKitRenewal(device: server, userId: FakeSyncServer.userId)
         let keys = try store.allKeys(pin: pin, opener: .software(deviceKey))
@@ -196,21 +197,26 @@ final class PhoneKitRenewalTests {
     }
 
     private func moved() async throws -> (FakeManifestSlots, PhoneRootKeyStore, PhoneManifestPin, SymmetricKey) {
-        let server = FakeMoveServer(fixture.server)
-        let gate = ManifestGate(store: fixture.store, device: server, now: { FakeSyncServer.now })
-        let flow = PhoneMoveFlow(device: server, gate: gate, record: fixture.record)
-        let prepared = try await flow.prepare(try PhoneMoveTestKit.offer(fixture, account: FakeSyncServer.userId))
-        let slots = FakeManifestSlots([
-            FakeSyncServer.userId: PhoneManifestSlot(base: .serverKeys(signed: prepared.oldSigned, pin: prepared.oldPin)),
-        ])
-        try FilePhoneManifestSlots.prepare(folder.url)
-        let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(deviceKey))
-        try await PhoneMoveTestKit.finishSayingYes(flow, prepared, slots: slots, keyStore: store)
-        let pin = try slots.update(FakeSyncServer.userId) { slot -> PhoneManifestPin in
+        let genesis = try await GenesisKit.make(
+            server: FakeMoveServer(fixture.server), phoneId: fixture.record.deviceId, folder: folder, deviceKey: deviceKey)
+        let pin = try genesis.slots.update(FakeSyncServer.userId) { slot -> PhoneManifestPin in
             guard case .confirmed(let pin) = slot.base else { throw PhoneManifestSigningError.noSlot }
             return pin
         }
-        return (slots, store, pin, prepared.plan.keys.rootKey)
+        return (genesis.slots, genesis.store, pin, genesis.plan.keys.rootKey)
+    }
+
+    private func renewedOnce() async throws -> (FakeManifestSlots, PhoneRootKeyStore, PhoneManifestPin, SymmetricKey) {
+        let (slots, store, pin, _) = try await moved()
+        let server = FakeKitServer()
+        server.reply.withLock { $0 = .taken }
+        let prepared = try PhoneKitRenewal.prepared(pin, try store.allKeys(pin: pin, opener: .software(deviceKey)))
+        try await finishSayingYes(PhoneKitRenewal(device: server, userId: FakeSyncServer.userId), prepared, slots, store)
+        let renewed = try slots.update(FakeSyncServer.userId) { slot -> PhoneManifestPin in
+            guard case .confirmed(let pin) = slot.base else { throw PhoneManifestSigningError.noSlot }
+            return pin
+        }
+        return (slots, store, renewed, prepared.plan.keys.rootKey)
     }
 
     private func finishSayingYes(

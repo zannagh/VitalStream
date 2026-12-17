@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// One group key of one epoch from the server's key handoff.
+/// One group key of one epoch that a plan carries into the next epoch.
 struct HandoffGroupKey: Sendable {
     let group: String
     let groupEpoch: Int64

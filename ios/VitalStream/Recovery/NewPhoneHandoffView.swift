@@ -139,7 +139,7 @@ struct NewPhoneHandoffView: View {
         defer { isWorking = false }
         do {
             try await takeover.finish(
-                prepared, typed: typed, slotFolder: try PhoneMoveView.folder(),
+                prepared, typed: typed, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             isDone = true
         } catch PhoneManifestSigningError.askOwner(let asked) {

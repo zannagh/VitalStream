@@ -105,7 +105,7 @@ struct RecoveryView: View {
         defer { isWorking = false }
         do {
             stage = try await pairing.phoneRecoveryFlow().stage(
-                phoneId: record.deviceId, slotFolder: try PhoneMoveView.folder(),
+                phoneId: record.deviceId, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             failure = nil
         } catch DeviceSessionError.unpaired {
@@ -121,7 +121,7 @@ struct RecoveryView: View {
         defer { isWorking = false }
         do {
             _ = try await pairing.phoneRecoveryFlow().cancel(
-                slotFolder: try PhoneMoveView.folder(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             stage = .enterKit
         } catch {
             failure = "The recovery could not be cancelled. Try again."

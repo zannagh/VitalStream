@@ -13,7 +13,7 @@ struct SyncDiagnosticsView: View {
         List {
             UploadStatusSection()
             if case .paired(let record) = AppServices.shared.pairing.state {
-                PhoneMoveSection(record: record)
+                PhoneKeysSection(record: record)
                 CredentialApprovalSection(record: record)
                 PasskeysSection(record: record)
                 HistoryResyncSection()

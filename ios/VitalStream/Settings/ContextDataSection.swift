@@ -70,7 +70,7 @@ struct ContextDataSection: View {
         .onAppear {
             accountAllows = ContextSettings.accountAllows
             let found = try? AppServices.shared.pairing.contextGroupsActivation(record: record)
-            activation = (try? PhoneMoveView.folder()).flatMap { folder in found?.holdsKeys(slotFolder: folder) == true ? found : nil }
+            activation = (try? PhoneKeysFolder.url()).flatMap { folder in found?.holdsKeys(slotFolder: folder) == true ? found : nil }
         }
     }
 

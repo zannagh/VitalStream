@@ -57,7 +57,7 @@ struct SetupKitView: View {
         defer { isWorking = false }
         do {
             try await flow.finish(
-                prepared, typed: typed, slotFolder: try PhoneMoveView.folder(),
+                prepared, typed: typed, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             onDone()
         } catch PhoneManifestSigningError.askOwner(let asked) {

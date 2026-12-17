@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 @testable import VitalStreamKit
 
-/// A phone after a real move against `FakeMoveServer`, with a client key the server lists for re-approval, and what the
+/// A phone after its setup against `FakeMoveServer` (a genesis, `GenesisKit`), with a client key the server lists for re-approval, and what the
 /// re-approval tests read back from what the phone sent.
 final class ReapprovalKit {
     struct Moved {
-        let prepared: PhoneMovePrepared
+        let plan: PhoneMovePlan
         let slots: FakeManifestSlots
         let store: PhoneRootKeyStore
         let pin: PhoneManifestPin
@@ -38,21 +38,13 @@ final class ReapprovalKit {
     private var reapproval: CredentialReapproval { CredentialReapproval(device: server, userId: FakeSyncServer.userId) }
 
     func moved() async throws -> Moved {
-        let gate = ManifestGate(store: fixture.store, device: server, now: { FakeSyncServer.now })
-        let flow = PhoneMoveFlow(device: server, gate: gate, record: fixture.record)
-        let prepared = try await flow.prepare(try PhoneMoveTestKit.offer(fixture, account: FakeSyncServer.userId))
-        let slots = FakeManifestSlots([
-            FakeSyncServer.userId: PhoneManifestSlot(base: .serverKeys(signed: prepared.oldSigned, pin: prepared.oldPin)),
-        ])
-        try FilePhoneManifestSlots.prepare(folder.url)
-        let store = PhoneRootKeyStore(folder: folder.url, sealer: .software(deviceKey))
-        try await PhoneMoveTestKit.finishSayingYes(flow, prepared, slots: slots, keyStore: store)
-        return Moved(prepared: prepared, slots: slots, store: store, pin: try confirmedPin(slots))
+        let genesis = try await GenesisKit.make(server: server, phoneId: fixture.record.deviceId, folder: folder, deviceKey: deviceKey)
+        return Moved(plan: genesis.plan, slots: genesis.slots, store: genesis.store, pin: try confirmedPin(genesis.slots))
     }
 
     /// The same phone with the pin of its newest confirmed manifest.
     func refreshed(_ moved: Moved) throws -> Moved {
-        Moved(prepared: moved.prepared, slots: moved.slots, store: moved.store, pin: try confirmedPin(moved.slots))
+        Moved(plan: moved.plan, slots: moved.slots, store: moved.store, pin: try confirmedPin(moved.slots))
     }
 
     private func confirmedPin(_ slots: FakeManifestSlots) throws -> PhoneManifestPin {

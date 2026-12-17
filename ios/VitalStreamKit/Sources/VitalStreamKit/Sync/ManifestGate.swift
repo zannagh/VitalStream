@@ -45,19 +45,6 @@ public struct ManifestGate: Sendable {
         try save(pending.confirmedByOwner(), for: record)
     }
 
-    /// The server's current manifest as signed, checked as `verified` checks it, with its pin: what a move to phone keys
-    /// starts from. A manifest that needs the owner's confirmation first is refused (`manifestNotCurrent`).
-    public func current(for record: PairingRecord) async throws -> ServerKeysNow {
-        let (check, _, envelope) = try await fetch(for: record)
-        guard let pin = check.pin else {
-            throw SyncStop.manifestNotCurrent
-        }
-        try save(pin, for: record)
-        return ServerKeysNow(
-            signed: envelope.manifest, pin: pin, serverTime: Date(timeIntervalSince1970: Double(envelope.issuedAtMs) / 1000),
-            moveAllowed: envelope.phoneMoveAllowed ?? false)
-    }
-
     /// The account the stored pin names, without asking the server: after a move the server serves no manifest. A phone
     /// set up with phone keys pins no server manifest: its account is the one its setup named.
     func pinnedUserId(for record: PairingRecord) throws -> UUID? {

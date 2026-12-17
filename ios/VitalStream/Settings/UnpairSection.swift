@@ -21,7 +21,7 @@ struct UnpairSection: View {
                 Button("Unpair and change server", role: .destructive) {
                     Task {
                         await pairing.changeServer(
-                            slotFolder: try? PhoneMoveView.folder(),
+                            slotFolder: try? PhoneKeysFolder.url(),
                             protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
                     }
                 }
