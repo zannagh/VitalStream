@@ -31,7 +31,6 @@ namespace VitalStream.Authentication.Accounts;
 /// </summary>
 public sealed partial class ResetWorker(
     IServiceScopeFactory scopes,
-    KeyVault vault,
     ManifestAnchors anchors,
     DeviceGrants deviceGrants,
     HeldUnpairings unpairings,
@@ -62,12 +61,9 @@ public sealed partial class ResetWorker(
                 .ToListAsync(cancellationToken);
         }
 
-        // Locked whatever the wipe reports: also after an attempt whose commit reply was lost, the keys are gone.
         foreach (var userId in due)
         {
-            vault.LockUser(userId);
             await WipeAsync(contexts, userId, now, cancellationToken);
-            vault.LockUser(userId);
         }
 
         // Whatever any path left behind: held-back unpairings whose account has no reset in the anchor are completed.

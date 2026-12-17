@@ -19,7 +19,7 @@ namespace VitalStream.Authentication.Passkeys;
 /// fresh passkey sign-in (the endpoints check it). On an account whose keys are on its phone, only the pinned phone removes
 /// passkeys, so a stolen passkey cannot remove the owner's. The last working passkey is never removed. A removal is
 /// recorded in the anchor before the row goes, so the passkey signs nobody in even if its row comes back, and every
-/// session it signed in is ended with its unlocked keys. Every change writes a notice, which the web and the phone show.
+/// session it signed in is ended. Every change writes a notice, which the web and the phone show.
 /// </summary>
 public sealed partial class PasskeyManagement(
     BoundContextFactory contexts,
@@ -27,7 +27,6 @@ public sealed partial class PasskeyManagement(
     CeremonySealer ceremonies,
     PasskeyIntegrity integrity,
     ManifestAnchors anchors,
-    KeyVault vault,
     TimeProvider time,
     ILogger<PasskeyManagement> logger)
 {
@@ -96,14 +95,8 @@ public sealed partial class PasskeyManagement(
     public async Task<PasskeyRemoval> RemoveAsync(Guid userId, Guid passkeyId, PhoneRemoval? phone, CancellationToken cancellationToken)
     {
         await using var outer = contexts.For(userId);
-        var (outcome, ended) = await outer.Database.CreateExecutionStrategy()
+        return await outer.Database.CreateExecutionStrategy()
             .ExecuteAsync(() => RemoveOnceAsync(userId, passkeyId, phone, cancellationToken));
-        foreach (var session in ended)
-        {
-            vault.Lock(session);
-        }
-
-        return outcome;
     }
 
     public override string ToString() => nameof(PasskeyManagement);
@@ -120,7 +113,7 @@ public sealed partial class PasskeyManagement(
     [LoggerMessage(Level = LogLevel.Error, Message = "A passkey removal failed after the anchor recorded it; the notice was written on its own.")]
     private static partial void LogFailedAfterAnchor(ILogger logger, Exception exception);
 
-    private async Task<(PasskeyRemoval Outcome, List<Guid> Ended)> RemoveOnceAsync(
+    private async Task<PasskeyRemoval> RemoveOnceAsync(
         Guid userId, Guid passkeyId, PhoneRemoval? asked, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
@@ -144,20 +137,19 @@ public sealed partial class PasskeyManagement(
             : null;
         if (refusal is { } refused)
         {
-            return (refused, []);
+            return refused;
         }
 
         var rows = await context.Passkeys.Select(p => p.Id).ToListAsync(cancellationToken);
         anchors.RemovePasskey(userId, passkeyId, now, rows);
         try
         {
-            var ended = await context.Sessions.Where(s => s.PasskeyId == passkeyId).Select(s => s.Id).ToListAsync(cancellationToken);
             await context.Sessions.Where(s => s.PasskeyId == passkeyId).ExecuteDeleteAsync(cancellationToken);
             await context.Passkeys.Where(p => p.Id == passkeyId).ExecuteDeleteAsync(cancellationToken);
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.PasskeyRemoved, now, deviceId: phoneDeviceId));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return (PasskeyRemoval.Removed, ended);
+            return PasskeyRemoval.Removed;
         }
         catch (Exception exception) when (exception is DbUpdateException or InvalidOperationException or TimeoutException)
         {

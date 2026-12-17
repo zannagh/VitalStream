@@ -3,9 +3,7 @@
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Sessions;
-using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
@@ -35,8 +33,7 @@ public sealed class StepUpOutcomeTests
         var user = new RequestUser();
         user.SignIn(userId, Guid.NewGuid(), host.Clock.GetUtcNow(), method);
         var services = host.Factory.Services;
-        var phoneKeyed = new PhoneKeyedAccount(services.GetRequiredService<BoundContextFactory>(), user);
-        var actions = new PageActions(user, services.GetRequiredService<IdentityLimiters>(), phoneKeyed, host.Clock);
+        var actions = new PageActions(user, services.GetRequiredService<IdentityLimiters>(), host.Clock);
         return actions.StepUpAsync(new DefaultHttpContext(), () => Task.FromResult(Results.StatusCode(StatusCodes.Status403Forbidden)));
     }
 }

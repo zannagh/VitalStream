@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Core.Data;
 
@@ -24,20 +23,11 @@ public static class AccountEndpoints
 
     internal static async Task<IResult> LogoutAsync(
         HttpContext http,
-        RequestUser user,
         SessionStore sessions,
-        KeyVault vault,
         CancellationToken cancellationToken)
     {
-        // The session row goes first, then its keys: a key change of this session that stores keys meanwhile either
-        // stored them before the lock (which removes them) or finds its session gone afterwards and locks it itself.
         http.Request.Cookies.TryGetValue(SessionPolicy.CookieName, out var current);
         await sessions.EndAsync(current, cancellationToken);
-        if (user.SessionId is { } sessionId)
-        {
-            vault.Lock(sessionId);
-        }
-
         SessionCookie.Clear(http.Response);
         return Results.NoContent();
     }
@@ -61,7 +51,6 @@ public static class AccountEndpoints
         HttpContext http,
         RequestUser user,
         SessionStore sessions,
-        KeyVault vault,
         CancellationToken cancellationToken)
     {
         if (user.UserId is not { } userId)
@@ -73,8 +62,6 @@ public static class AccountEndpoints
         {
             return Results.NotFound();
         }
-
-        vault.Lock(id);
 
         if (id == user.SessionId)
         {

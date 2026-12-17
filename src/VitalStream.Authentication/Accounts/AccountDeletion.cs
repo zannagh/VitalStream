@@ -12,8 +12,8 @@ namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
 /// Deleting the whole account, after a grace of <see cref="Delay"/>. The manifest anchor alone says whether and when a
-/// deletion is due; the database column is for display. Until then the account works as before and any
-/// unlocked session or enrolled phone can cancel the request; every step leaves a notice, which the web pages and the
+/// deletion is due; the database column is for display. Until then the account works as before and a
+/// session with a passkey sign-in at most 10 minutes old, or an enrolled phone, can cancel the request; every step leaves a notice, which the web pages and the
 /// phones' notice feed show. The request is recorded in the manifest anchor (outside Postgres) as an intent before its
 /// transaction commits and confirmed after; only a confirmed request that is <see cref="Delay"/> old is ever carried
 /// out, so a due time set in the database alone deletes nothing. Cancelling clears the anchor first, whatever the

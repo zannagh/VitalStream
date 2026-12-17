@@ -110,14 +110,8 @@ tick box (with a confirmation, like workout routes) to read each of them.
   sign-in; no key is needed for it). The phone never drops the groups
   again: a reader or webhook grant ends once the manifest no longer lists a group it names, so turning context data off
   on the phone stops recording there only, and stored data, webhooks and readers of it stay.
-- Accounts whose keys the server holds (made before phone setup): the account switch is the **signed key manifest**: the `location` and `device` group keys are listed in it only while
-  the owner has context data on. Turning it on or off publishes a new manifest (counter up, signed with the identity key
-  in the unlocked session), so a database writer cannot turn it on: the upload check also needs the group in the
-  anchored manifest. `users.context_data_enabled` mirrors it for the pages. A full key rotation and an account reset start with it off.
-  A manifest is published only if the stored one is the anchored one and signed by the
-  unlocked identity key. Every other manifest (a group rotation, a new queue-signing key) carries the context state of the signed manifest it
-  replaces, never the database flag. Turning it on for an account older than this feature first creates the two group
-  keys.
+- Accounts whose keys the server held (made before phone setup) used the server's signed key manifest as their switch.
+  No such account is left; the server signs no manifest any more and reads the switch only from the phone's manifest.
   While off, a batch of either group is refused with **423**; the phone pauses only those groups for six hours and
   everything else syncs. "Sync now" ends that pause too, also while a sync is running. If the switch goes off during a
   sync and a batch is refused with 409 instead, the phone fetches the manifest again, sees the groups gone and pauses
@@ -215,8 +209,8 @@ the content security policy beyond the tile images, and decides itself what is r
 `…Track`, `…Wifi`, `…Charging`), the time rounded down to the minute (the exact time is inside the sealed record), upload time, and one
 fixed size: every context event is padded to the same length before sealing. It does not see coordinates, accuracy, networks,
 names or whether a Wi-Fi event is a connect or disconnect; those are inside the sealed payload. The type tells it that
-a Wi-Fi or charging event happened, and which minutes hold a visit, a track point or another location, and timing leaks routine (when a phone leaves Wi-Fi). While the web session is
-unlocked the server holds the plaintext for the pages and API reads that decrypt, as with health data (design D2).
+a Wi-Fi or charging event happened, and which minutes hold a visit, a track point or another location, and timing leaks routine (when a phone leaves Wi-Fi). The server holds no key
+to decrypt them: the browser reader and API clients do, as with health data.
 
 **What the tile server sees** (only when the operator sets a tile source, off by default, and the viewer taps "Load map
 images"): for each such viewing of the

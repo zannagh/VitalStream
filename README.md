@@ -394,12 +394,12 @@ logs a warning when the file can be read by its group or others, or lies on the 
 directory). The `pepper-id` is stored with each passphrase wrap; it is not secret. In the process, the pepper and the
 queue-signing key are held in libsodium memory.
 
-Unlocked keys live in libsodium memory, which is locked against swapping. The host checks at start that it may lock
-memory (4 MiB) and refuses to start otherwise (raise the container's memlock limit, for example `--ulimit memlock=-1`,
-or set `VitalStream:Keys:AllowUnlockedMemory`). Each unlocked session locks about 44 KiB (176 KiB with 16 KiB pages), and
-locks beyond the limit fail silently, so prefer an unlimited memlock limit. It also switches core dumps off for itself
-and, on Linux, marks itself not dumpable, so other processes of the same user cannot attach to it or read its memory.
-Passphrases and request bodies pass through the managed heap, which is not locked; run without swap.
+That memory is locked against swapping. The host checks at start that it may lock memory (4 MiB) and refuses to start
+otherwise (raise the container's memlock limit, for example `--ulimit memlock=-1`, or set
+`VitalStream:Keys:AllowUnlockedMemory`). Locks beyond the limit fail silently, so prefer an unlimited memlock limit. It
+also switches core dumps off for itself and, on Linux, marks itself not dumpable, so other processes of the same user
+cannot attach to it or read its memory. Request bodies pass through the managed heap, which is not locked; run without
+swap.
 
 ## Account setup
 
@@ -417,12 +417,6 @@ operator's details from `VitalStream:Consent`. The account records the version i
 version: an account in setup is asked again before its QR, and a ready account under phone keys sees a note on the overview that links
 to `/consent`, where it agrees. Nothing else waits for it; sync goes on.
 
-## Unlock
-
-There is no unlock any more: `POST /account/unlock`, `POST /account/lock` and the `/unlock` page are gone, and no
-session holds an account's keys. What still reads the session's keys (the server-keyed data pages, rotation) finds
-none.
-
 ## Key changes
 
 Keys change on the phone. The web has no passphrase change, full rotation, group rotation or recovery with the
@@ -435,7 +429,7 @@ the account with a passkey sign-in at most 10 minutes old (and any paired phone)
 `DELETE /account/reset`; an older session or an Apple sign-in cannot. `GET /account/reset` and the notice
 feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
 (tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, unused setup and recovery codes, key
-wraps, group keys, identity key and manifest, and its sessions are locked. The account, its passkeys, sessions, devices
+wraps, group keys, identity key and manifest. The account, its passkeys, sessions, devices
 and notices stay; its devices no longer upload. Setup then makes new keys in
 the next key epoch; **whoever signs in first after the wipe sets it up**, so a passkey held by someone else would let them
 claim the empty account (residual: check the notices and your devices during the 72 hours); their manifest carries no cross-signature, so phones
@@ -464,8 +458,7 @@ enrolled phone cannot be unpaired (see Devices); cancelling completes such a hel
 days ago; that alone makes one due (`users.delete_due_at` is display only; while the anchor is lost nothing is
 deleted). For each, in one transaction with the account row locked: the anchor marks the
 deletion as being carried out; the phones' grants (held-back ones included, through the same unpairing completion every
-reset path uses) and the API credentials' write grants are withdrawn from their files outside Postgres; the account's
-keys are dropped from this process; on an instance with Sign in with Apple, the kept refresh token is revoked at Apple
+reset path uses) and the API credentials' write grants are withdrawn from their files outside Postgres; on an instance with Sign in with Apple, the kept refresh token is revoked at Apple
 before the transaction opens, never while the account row is locked, and only while the deletion is still due, checked
 right before the call; if a cancel lands after the revocation, the owner gets a notice to link Apple again (a refused revocation does not hold the deletion
 up: the token stays as a pending revocation, tried again from 5 minutes on with doubling pauses of at most 12 hours,
@@ -490,18 +483,14 @@ whether the anchor is marked lost. A due deletion is retried every minute; one a
 exception type and does not hold up the others. Tombstones are never removed; they hold no personal data beyond the
 time.
 
-**Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Each account's key manifest is
-signed again with the new key at its next unlock; phones accept a new queue-signing key within one key epoch. Write-queue
+**Queue-signing key rotation.** Replace the `qsk` line of the key file and restart. Phones accept a new queue-signing
+key within one key epoch. Write-queue
 items signed with the old key are refused once phones have the new manifest.
 
 **Notices.** Key changes, recovery and resets add a notice to the account's feed, `GET /account/notices` (newest first,
 100 at most, with the due time of a pending reset, which a page shows as a banner whatever was read).
 `POST /account/notices/{id}/read` marks one as read; it needs a passkey sign-in at most 10 minutes old, so an older
 session cannot hide notices from the owner. There is no email in v1.
-
-Every key change, and a reset, locks the account's other sessions and refuses unlocks of the account that were still
-running when it happened, and the keys a session holds are checked against the account's current key epoch and identity
-key before they change anything, so keys read before a change can never be stored or used after it.
 
 ## Devices
 
@@ -552,7 +541,7 @@ exists next to the anchor file. It finds out without holding up its start: whene
 pairing are refused until the database has answered; with no manifests there (a fresh instance) that ends, otherwise it
 logs an error, writes `<anchor file>.lost` and stops. With the setting `false` it keeps running instead; while the
 marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database
-says which keys are the accounts' (unlocks still work). Delete the marker only after restoring the file, or after checking
+says which keys are the accounts'. Delete the marker only after restoring the file, or after checking
 each account's keys, while the host is stopped. **After restoring the database from a backup older than the
 anchor file**, the affected accounts stay at 503 until the operator, having checked that the restore was intended,
 removes their entries from the file (or the whole file) while the host is stopped; each account then adopts the
@@ -673,8 +662,8 @@ otherwise, at most after 365.
 
 **Management** (web session only; the API cannot reach it). The web page **API access** (`/api-access`, see [docs/api.md](docs/api.md)) makes, lists, replaces (a new secret and fresh keys for the same groups, taken from the verified row and its key wraps, never its scopes text alone; the old one is revoked right after, as a second call) and revokes read credentials with the same checks as these routes. `GET /account/credentials` lists them without secrets, with
 last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
-`readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes`, `expiresInDays` and `publicKey` (needed exactly when it reads) needs the passphrase within 10
-minutes, because the server seals the group keys from the unlocked session. `POST /account/credentials/{id}/revoke` with
+`readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes`, `expiresInDays` and `publicKey` (needed exactly when it reads) needs a passkey sign-in at most 10
+minutes old; the phone grants the group keys. `POST /account/credentials/{id}/revoke` with
 `reason` `routine` needs only a sign-in, so a credential can be stopped at once; `leaked` needs a passkey sign-in at most 10
 minutes old. Revoking deletes the credential's grants and any wrap left from before the move to phone keys, so the private
 key opens nothing in a later backup either. `leaked` ends it at once the same way (a management key with every webhook it

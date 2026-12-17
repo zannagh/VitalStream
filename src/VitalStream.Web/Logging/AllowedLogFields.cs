@@ -6,7 +6,6 @@ using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Apple;
 using VitalStream.Authentication.Credentials;
 using VitalStream.Authentication.Devices;
-using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Push;
 using VitalStream.Authentication.Sessions;
 using VitalStream.Authentication.Uploads;
@@ -33,7 +32,6 @@ public static class AllowedLogFields
         [(CrashReport.Category, "ThrownType")] = value => value is string,
         [(SetupTokenIssuer.Category, "ThrownType")] = value => value is string,
         [(ExpiredRowPurge.Category, "ThrownType")] = value => value is string,
-        [(KeyVaultSweeper.Category, "ThrownType")] = value => value is string,
         [(ResetWorker.Category, "ThrownType")] = value => value is string,
         [(DeletionWorker.Category, "ThrownType")] = value => value is string,
         [(UnfinishedAccountSweeper.Category, "ThrownType")] = value => value is string,

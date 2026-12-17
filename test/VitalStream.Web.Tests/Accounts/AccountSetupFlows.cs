@@ -18,8 +18,7 @@ namespace VitalStream.Web.Tests.Accounts;
 /// Server-made keys for a seeded account, as the passphrase setup made them before setup moved to the phone, for the
 /// tests of the server-keyed core still in the code: a root key wrapped under a passphrase (at the KDF target) and a
 /// recovery code, an identity key, one key per group sealed under the root key, all in the next key epoch, and the next
-/// manifest, anchored. There is no unlock endpoint any more: <see cref="UnlockAsync"/> puts such keys into the vault for
-/// a session directly.
+/// manifest, anchored. Nothing opens these keys any more.
 /// </summary>
 internal static class AccountSetupFlows
 {
@@ -63,73 +62,6 @@ internal static class AccountSetupFlows
         var browser = await IdentityFlows.SignedInAsync(host, userId);
         var (passphrase, code) = await SetUpAsync(host, userId);
         return (userId, browser, passphrase, code);
-    }
-
-    /// <summary>An account set up with keys and a session unlocked with its passphrase.</summary>
-    public static async Task<(Guid UserId, Browser Browser, string Passphrase)> UnlockedAccountAsync(IdentityHost host)
-    {
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        await UnlockAsync(host, userId, browser, passphrase);
-        return (userId, browser, passphrase);
-    }
-
-    /// <summary>Opens the account's keys with <paramref name="passphrase"/> into the vault, for the session of <paramref name="browser"/>.</summary>
-    public static async Task UnlockAsync(IdentityHost host, Guid userId, Browser browser, string passphrase = Passphrase)
-    {
-        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
-        var instance = host.Factory.Services.GetRequiredService<InstanceKeys>();
-        var sessionId = await SessionIdAsync(host, userId, browser);
-        await using var context = host.Contexts.For(userId);
-        var user = await context.Users.AsNoTracking().SingleAsync();
-        var wrap = await context.KeyWraps.AsNoTracking().SingleAsync(w => w.Kind == KeyWrapKind.Passphrase && w.KeyEpoch == user.KeyEpoch);
-        var groups = await context.GroupKeys.AsNoTracking().ToListAsync();
-        Assert.True(RootKeyWraps.TryUnwrapWithPassphrase(
-            new WrapHeader(userId, wrap.Id, wrap.KeyEpoch),
-            passphrase,
-            KdfPolicy.FromJson(wrap.Kdf)!,
-            instance.Pepper,
-            new WrappedKey(wrap.Salt, wrap.Nonce, wrap.Ciphertext),
-            out var rootKey));
-        var keys = UnlockedKeys.Open(rootKey, user, groups, host.Factory.Services.GetRequiredService<ManifestAnchors>());
-        var ticket = vault.BeginUnlock();
-        try
-        {
-            Assert.True(vault.Store(sessionId, userId, keys, ticket));
-        }
-        finally
-        {
-            vault.EndUnlock(ticket);
-        }
-    }
-
-    /// <summary>What an unlock that started now would have read and opened, with its ticket.</summary>
-    public static async Task<(UnlockedKeys Keys, long Ticket)> ReadOldKeysAsync(IdentityHost host, Guid userId, string passphrase)
-    {
-        var vault = host.Factory.Services.GetRequiredService<KeyVault>();
-        var instance = host.Factory.Services.GetRequiredService<InstanceKeys>();
-        var ticket = vault.BeginUnlock();
-        await using var context = host.Contexts.For(userId);
-        var user = await context.Users.AsNoTracking().SingleAsync();
-        var groups = await context.GroupKeys.AsNoTracking().ToListAsync();
-        var wrap = await context.KeyWraps.AsNoTracking().SingleAsync(w => w.Kind == KeyWrapKind.Passphrase);
-        Assert.True(RootKeyWraps.TryUnwrapWithPassphrase(
-            new WrapHeader(userId, wrap.Id, wrap.KeyEpoch),
-            passphrase,
-            KdfPolicy.FromJson(wrap.Kdf)!,
-            instance.Pepper,
-            new WrappedKey(wrap.Salt, wrap.Nonce, wrap.Ciphertext),
-            out var rootKey));
-        return (UnlockedKeys.Open(rootKey, user, groups, SyntheticKeys.Anchors()), ticket);
-    }
-
-    /// <summary>Takes the keys out of the vault for every session of the account, as locking did.</summary>
-    public static void Lock(IdentityHost host, Guid userId) => host.Factory.Services.GetRequiredService<KeyVault>().LockUser(userId);
-
-    private static async Task<Guid> SessionIdAsync(IdentityHost host, Guid userId, Browser browser)
-    {
-        var hash = host.TokenHashes.Session(browser.Session!);
-        await using var context = host.Contexts.For(userId);
-        return await context.Sessions.Where(s => s.IdHash == hash).Select(s => s.Id).SingleAsync();
     }
 
     private static GroupKey SealedGroup(RootKey rootKey, Guid userId, int epoch, TypeGroup group)

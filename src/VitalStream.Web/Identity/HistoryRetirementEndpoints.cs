@@ -11,7 +11,7 @@ namespace VitalStream.Web.Identity;
 /// The owner's undo of a history retirement (docs/phone-keys.md, S3): <c>GET /account/history/retirements</c> lists those
 /// still within the undo window, and <c>POST /account/history/retirements/{id}/restore</c> brings back exactly one's
 /// samples, all or none (409 <c>expired</c>, <c>purged</c> or <c>restored</c> otherwise). The restore asks what status
-/// actions ask (an unlocked session, or on a phone-keyed account a passkey sign-in at most ten minutes old).
+/// actions ask (a passkey sign-in at most ten minutes old).
 /// </summary>
 public static class HistoryRetirementEndpoints
 {

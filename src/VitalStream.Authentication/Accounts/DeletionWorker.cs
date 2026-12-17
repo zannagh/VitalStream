@@ -19,14 +19,13 @@ namespace VitalStream.Authentication.Accounts;
 /// bound to that account. Which deletions are due is the manifest anchor's to say alone: a request confirmed through
 /// this server at least <see cref="AccountDeletion.Delay"/> ago (the database column is for display only). Everything of the account
 /// goes: its rows in every table, the account row last; its phones' and credentials' grants outside Postgres (withdrawn
-/// before the commit, so a failure leaves rights taken away, never given); its unlocked keys in this process; and
+/// before the commit, so a failure leaves rights taken away, never given); and
 /// whatever the <see cref="IAccountDeletionHook"/>s hold outside (the Apple grant is revoked at Apple). The anchor
 /// keeps only a tombstone (<see cref="ManifestAnchors.FinishDelete"/>): no manifest, key or request time, and no
 /// account id in the clear; it lets nothing restored from an older database backup be vouched for again.
 /// </summary>
 public sealed partial class DeletionWorker(
     IServiceScopeFactory scopes,
-    KeyVault vault,
     ManifestAnchors anchors,
     DeviceGrants deviceGrants,
     HeldUnpairings unpairings,
@@ -126,7 +125,7 @@ public sealed partial class DeletionWorker(
         }
 
         await using var outer = contexts.For(userId);
-        var deleted = await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -153,7 +152,6 @@ public sealed partial class DeletionWorker(
             var held = await unpairings.MarkAsync(context, userId, now, cancellationToken);
             deviceGrants.WithdrawAccount(userId);
             writeGrants.WithdrawAccount(userId);
-            vault.LockUser(userId);
             await AccountRows.DeleteAllAsync(context, userId, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             anchors.FinishDelete(userId, now);
@@ -162,10 +160,6 @@ public sealed partial class DeletionWorker(
 
             return true;
         });
-
-        // Also after an attempt whose commit reply was lost: nothing of the account may stay unlocked here.
-        vault.LockUser(userId);
-        return deleted;
     }
 
     // Settles anchor intents whose transaction failed or whose finalization was lost, against what the database shows.

@@ -1,7 +1,6 @@
 @using VitalStream.Authentication.BrowserReaders
 @inherits LayoutComponentBase
 @inject RequestUser Viewer
-@inject KeyVault Vault
 @inject AccountReset Reset
 @inject AccountDeletion Deletion
 @inject PhoneKeyedAccount PhoneKeys
@@ -56,26 +55,23 @@ else
 }
 
 @code {
-    private bool unlocked;
-
-    // The phone holds the keys: there is no passphrase lock, and the browser reader must not take this page for a
-    // closed one (lock.js forgets the reader's keys on "closed"). Signed-out pages stay "closed".
+    // The phone holds the keys: the browser reader must not take this page for a closed one (lock.js forgets the
+    // reader's keys on "closed"). Signed-out pages, and an account that does not read as phone-keyed, stay "closed".
     private bool phoneKeyed;
     private DateTimeOffset? resetDueAt;
 
-    private string LockState => phoneKeyed ? "reader" : unlocked ? "open" : "closed";
+    private string LockState => phoneKeyed ? "reader" : "closed";
     private DateTimeOffset? deletionDueAt;
 
     // Read when the layout renders, which in static rendering is before a form handler of the page runs. Pages that
     // change either one redirect afterwards, so the next render shows the new state.
     protected override async Task OnInitializedAsync()
     {
-        if (Viewer is not { UserId: { } userId, SessionId: { } sessionId })
+        if (Viewer is not { UserId: { } userId, SessionId: not null })
         {
             return;
         }
 
-        unlocked = Vault.IsUnlocked(sessionId, userId);
         phoneKeyed = await PhoneKeys.IsAsync();
 
         resetDueAt = await Reset.DueAsync(userId, CancellationToken.None);

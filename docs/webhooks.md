@@ -15,10 +15,10 @@ Two separate things, for two jobs:
 1. **Make a key pair** on your server, with one of the files under [Code you can copy](#code-you-can-copy):
    `python3 receiver.py keygen receiver.key` or `node receiver.mjs keygen receiver.key`.
    It saves the private key in `receiver.key` and prints the public key.
-2. Sign in, unlock your data and open **Webhooks**.
+2. Sign in and open **Webhooks**.
 3. Enter a name, an address that starts with `https://`, and the **public** key. Choose the data groups. Nothing is chosen
    for you.
-4. Type your passphrase if asked, then **copy the signing secret**. It looks like `vsw_<32 hex>_<43 characters>` and is
+4. Sign in again if asked (a passkey sign-in at most 10 minutes old), then **copy the signing secret**. It looks like `vsw_<32 hex>_<43 characters>` and is
    shown once.
 5. Choose **Send a test ping** to check the connection.
 
@@ -322,7 +322,7 @@ Do not delete, pause or rotate webhooks you did not make. Delete agent.key when 
   keep their keys: data it could open stays open to whoever has the key until your iPhone gives the groups new keys. In
   the app, under Keys on this iPhone, make a new recovery kit.
 - **Deleted means deleted.** It is recorded outside the database, so a webhook or key put back from a backup stays dead.
-- **Deleting answers "could not be finished"?** If the webhook is still listed, unlock and try again. If that does not
+- **Deleting answers "could not be finished"?** If the webhook is still listed, try again. If that does not
   help, or it left the list anyway (a notice then says so), someone changed the database: replace all your keys (a full
   key replacement), which stops every webhook.
 - **Someone pointed a webhook at another key in the database?** Deleting it leaves that API key, or the webhook the key

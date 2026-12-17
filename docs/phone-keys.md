@@ -783,7 +783,7 @@ removed (409).
   is the protection.
 
 A removal is recorded in the anchor file before the row is deleted, so the removed passkey signs nobody in even if its
-row comes back from a backup or a database writer; every session it signed in ends at once, with its unlocked keys,
+row comes back from a backup or a database writer; every session it signed in ends at once,
 and a session row of it put back later resumes nothing. At the move to phone keys every session that records no passkey
 (Apple sign-ins, and sessions from before sessions recorded it) ends, so that on a phone-keyed account every session can
 be ended by removing its passkey. The
@@ -931,8 +931,8 @@ epochs, which no client grant covers. The phone uploads its history again under 
   restore revives them. The retirement is recorded (`history_retirements`) and the owner gets a `HistoryRetired` notice.
 - **Restore.** `GET /account/history/retirements` lists the retirements still within the undo window, and the web's
   Security page links to them ("Retired history", `/security/history`), as the `HistoryRetired` notice says.
-  `POST /account/history/retirements/{id}/restore` (the owner; an unlocked session, or a passkey sign-in at most ten
-  minutes old on a phone-keyed account) brings back exactly that retirement's samples, all or none. It refuses with 409
+  `POST /account/history/retirements/{id}/restore` (the owner, with a passkey sign-in at most ten
+  minutes old) brings back exactly that retirement's samples, all or none. It refuses with 409
   and a reason, recording nothing: `restored` (done before), `expired` (outside the undo window) or `purged` (any of its
   samples' payload already purged, so no half comes back). After the window, retired samples are purged as any others.
 - **The phone's part** (S3c). Once per key epoch, a phone-keyed sync first reads the server's count of older records
