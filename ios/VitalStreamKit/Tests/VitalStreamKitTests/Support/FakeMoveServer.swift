@@ -27,8 +27,8 @@ final class FakeMoveServer: DeviceRequesting {
     let grantUploads = Locked([Data]())
     /// Whether the next grant upload fails before the server takes it.
     let failNextGrantUpload = Locked(false)
-    /// Whether the server refuses the next grant upload (409).
-    let refuseNextGrantUpload = Locked(false)
+    /// How the server refuses the next grant upload: the intake's reason (409 with one), or a status without it.
+    let refuseNextGrantUpload = Locked<FakeRefusal?>(nil)
     let manifestUploads = Locked([Data]())
     /// What the phone posted to the phone manifest's seals, and whether the next manifest upload's reply is lost.
     let sealUploads = Locked([Data]())
@@ -60,17 +60,7 @@ final class FakeMoveServer: DeviceRequesting {
             return try complete(body ?? Data())
         }
         if path == "sync/v1/credential-grants" {
-            if method == "GET" {
-                return credentials.withLock { $0 }
-            }
-            if failNextGrantUpload.withLock({ fail in defer { fail = false }; return fail }) {
-                throw URLError(.networkConnectionLost)
-            }
-            if refuseNextGrantUpload.withLock({ refuse in defer { refuse = false }; return refuse }) {
-                throw APIError.status(409)
-            }
-            grantUploads.withLock { $0.append(body ?? Data()) }
-            return Data()
+            return try credentialGrants(method, body, readingRefusal: false)
         }
         if path == "sync/v1/phone-manifest/seals" {
             return try takeSeals(body ?? Data())
@@ -97,10 +87,27 @@ final class FakeMoveServer: DeviceRequesting {
     }
 
     func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data {
+        if path == "sync/v1/credential-grants" {
+            return try credentialGrants(method, body, readingRefusal: true)
+        }
         guard path == "sync/v1/phone-manifest" else {
             return try await send(path, method: method, body: body)
         }
         return try takeManifests(body ?? Data(), readingRefusal: true)
+    }
+
+    private func credentialGrants(_ method: String, _ body: Data?, readingRefusal: Bool) throws -> Data {
+        if method == "GET" {
+            return credentials.withLock { $0 }
+        }
+        if failNextGrantUpload.withLock({ fail in defer { fail = false }; return fail }) {
+            throw URLError(.networkConnectionLost)
+        }
+        if let refusal = refuseNextGrantUpload.withLock({ refuse in defer { refuse = nil }; return refuse }) {
+            throw refusal.surfaced(readingRefusal: readingRefusal)
+        }
+        grantUploads.withLock { $0.append(body ?? Data()) }
+        return Data()
     }
 
     private func complete(_ body: Data) throws -> Data {

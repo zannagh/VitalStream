@@ -22,6 +22,6 @@ public enum CredentialReapprovalError: Error, Equatable, Sendable {
     case notGranted
     /// The server's copy of the key's grant is not the one this phone signed and the server took.
     case serverDisagrees
-    /// The server refused the grant (an HTTP status from 400 to 499); the phone drops it and does not send it again.
+    /// The server refused the grant for good (409 with a final reason); the phone drops it and does not send it again.
     case refusedByServer(Int)
 }

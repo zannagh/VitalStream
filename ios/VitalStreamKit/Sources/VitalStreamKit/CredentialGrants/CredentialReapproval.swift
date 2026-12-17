@@ -106,19 +106,20 @@ public struct CredentialReapproval: Sendable {
         try records.save(entry.id, record)
     }
 
-    // The server took it: it is the phone's grant now. It refused it: never sent again, but its id is kept so that "Stop"
-    // can still drop it from the manifest. Anything else (no answer) leaves it waiting, to send again.
+    // The server took it: it is the phone's grant now. It refused it for good (a 409 with one of the intake's final
+    // reasons, `CredentialGrantRefusal`): never sent again, but its id is kept so that "Stop" can still drop it from the
+    // manifest. Anything else (a 409 without the intake's reason, 400, 403, 5xx, no answer) leaves it waiting, to send again.
     private func upload(
         _ waiting: PendingCredentialGrant, _ credentialId: UUID, _ record: inout PhoneCredentialGrant, _ records: PhoneCredentialGrants
     ) async throws {
         let body = CredentialGrantUploadBody(credentialId: credentialId, grant: waiting.grant, wraps: waiting.wraps)
         do {
-            _ = try await device.send("sync/v1/credential-grants", method: "POST", body: try JSONEncoder().encode(body))
-        } catch APIError.status(let status) where (400..<500).contains(status) {
+            _ = try await device.sendReadingRefusal("sync/v1/credential-grants", method: "POST", body: try JSONEncoder().encode(body))
+        } catch let refusal as DeviceEndpointRefusal where CredentialGrantRefusal.isFinal(refusal) {
             record.refused.append(try CredentialGrantBuilder.listing(waiting.grant).grantId)
             record.pending = nil
             try records.save(credentialId, record)
-            throw CredentialReapprovalError.refusedByServer(status)
+            throw CredentialReapprovalError.refusedByServer(409)
         }
         (record.granted, record.pending) = (waiting.grant, nil)
         try records.save(credentialId, record)
