@@ -1,14 +1,12 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -41,9 +39,7 @@ public sealed class AnchorFileTests
     public async Task MissingFile_WhileAccountsHaveManifests_IsLogged_OrRefusesTheStartWhenConfigured()
     {
         await using var host = IdentityHost.Start();
-        using var instance = InstanceKeys.Load(TestKeyFile.Path);
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        await SyntheticKeys.SeedAsync(host.Contexts, userId, AccountSetupFlows.Passphrase, Crypto.Wraps.KdfParameters.Floor, instance.QueueSigningPublicKey);
         var check = host.Factory.Services.GetServices<IHostedService>().OfType<AnchorFileCheck>().Single();
 
         Assert.True(await check.IsMissingAsync(CancellationToken.None));
@@ -64,11 +60,7 @@ public sealed class AnchorFileTests
         Assert.True(lifetime.Stopped);
         File.Delete(host.AnchorFile + ".lost");
 
-        await using (var context = host.Contexts.For(userId))
-        {
-            var manifest = (await context.Users.SingleAsync()).Manifest!;
-            host.Factory.Services.GetRequiredService<ManifestAnchors>().Check(userId, manifest);
-        }
+        host.Factory.Services.GetRequiredService<ManifestAnchors>().RecordPhoneOptIn(userId, host.Clock.GetUtcNow());
 
         // The running host keeps its doubt (the file was missing at its start); a host started with the file present has none.
         Assert.True(await check.IsMissingAsync(CancellationToken.None));

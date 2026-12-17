@@ -5,7 +5,6 @@
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject AccountReset Reset
 @inject AccountDeletion Deletion
-@inject BoundContextFactory BoundContexts
 @inject ManifestAnchors Anchors
 @inject TimeProvider Time
 @inject PageActions Actions
@@ -117,7 +116,7 @@ else
 
     private async Task CancelDeletionAsync()
     {
-        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.CancelAsync(Viewer, Deletion, Anchors, BoundContexts, Time, Http.RequestAborted));
+        var outcome = await Actions.PostAsync(Http, () => DeletionEndpoints.CancelAsync(Viewer, Deletion, Time, Http.RequestAborted));
         Finish(outcome, FreshPasskey);
     }
 

@@ -8,8 +8,8 @@ using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
+using VitalStream.Web.Tests.Devices;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 
 namespace VitalStream.Web.Tests.Accounts;
 
@@ -77,21 +77,21 @@ public sealed class KeyAnchorTests
     public async Task ResetDueOnlyInTheDatabase_ResetsNothing()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _) = await SetUpAccountAsync(host);
+        var (userId, _, _) = await PhoneSetupFlows.PairedAsync(host);
         await using (var context = host.Contexts.For(userId))
         {
             await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ResetDueAt, host.Clock.Now.AddDays(-4)));
         }
 
         await host.Factory.Services.GetServices<IHostedService>().OfType<ResetWorker>().Single().RunOnceAsync(CancellationToken.None);
-        Assert.NotNull((await UserAsync(host, userId)).IdentityPublicKey);
+        Assert.NotNull((await UserAsync(host, userId)).PhonePin);
     }
 
     [PostgresFact]
     public async Task DeviceRowPlantedWithASecretItKnows_CannotActAsAPhone()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, _, _) = await SetUpAccountAsync(host);
+        var (userId, _, _) = await PhoneSetupFlows.PairedAsync(host);
         var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(Authentication.Devices.DeviceCredential.SecretBytes);
         var deviceId = Guid.NewGuid();
         await using (var context = host.Contexts.For(userId))

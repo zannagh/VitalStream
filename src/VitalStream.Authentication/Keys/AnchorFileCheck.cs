@@ -16,8 +16,7 @@ namespace VitalStream.Authentication.Keys;
 /// counts as lost (<see cref="ManifestAnchors.IsLost"/>: no resets, recoveries or pairing), without holding up the start,
 /// so the host stays reachable while the database is not. A background check then asks the database: without manifests
 /// the instance is fresh and nothing is refused any more; with manifests the error is logged, the lost marker written,
-/// and, with <see cref="InstanceKeyOptions.RefuseStartWithoutAnchorFile"/> (the default), the host stops. It also fills
-/// in the identity keys of anchor entries written before they were recorded (<see cref="FillIdentityKeysAsync"/>).
+/// and, with <see cref="InstanceKeyOptions.RefuseStartWithoutAnchorFile"/> (the default), the host stops.
 /// </summary>
 public sealed partial class AnchorFileCheck(
     IServiceScopeFactory scopes,
@@ -79,30 +78,6 @@ public sealed partial class AnchorFileCheck(
         return true;
     }
 
-    /// <summary>
-    /// Fills in the identity key of anchor entries written before it was recorded, from each account's stored manifest
-    /// when its hash is the anchored one (otherwise the entry stays without, and refuses key changes until it matches).
-    /// </summary>
-    public async Task FillIdentityKeysAsync(CancellationToken cancellationToken)
-    {
-        var missing = anchors.WithoutIdentityKey();
-        if (missing.Count == 0)
-        {
-            return;
-        }
-
-        await using var scope = scopes.CreateAsyncScope();
-        await using var context = scope.ServiceProvider.GetRequiredService<BoundContextFactory>().For(null);
-        var manifests = await context.Users.IgnoreQueryFilters()
-            .Where(u => missing.Contains(u.Id) && u.Manifest != null)
-            .Select(u => new { u.Id, u.Manifest })
-            .ToListAsync(cancellationToken);
-        foreach (var row in manifests)
-        {
-            anchors.Check(row.Id, row.Manifest!);
-        }
-    }
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -115,10 +90,8 @@ public sealed partial class AnchorFileCheck(
                 {
                     LogStopping();
                     lifetime.StopApplication();
-                    return;
                 }
 
-                await FillIdentityKeysAsync(stoppingToken);
                 return;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)

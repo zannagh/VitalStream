@@ -1026,8 +1026,8 @@ epoch not listed, but it cannot know from the server manifest which older epochs
 each group's newest key. A server that leaves an epoch out of the list leaves that epoch's history seal unchecked. The
 server held those keys anyway; a wrong key there loses that epoch's data, not secrecy.
 
-`/sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404, and its
-`GET /sync/v1/manifest` is unchanged. No way to opt in exists yet. An opt-in is recorded in the anchor file too, and only
+`/sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404.
+`GET /sync/v1/manifest` answers 410 for every account. No way to opt in exists yet. An opt-in is recorded in the anchor file too, and only
 while nothing is anchored for the account.
 
 ### `GET`: the newest manifest, or a signed "no manifest"

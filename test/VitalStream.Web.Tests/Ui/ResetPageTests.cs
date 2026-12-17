@@ -3,7 +3,6 @@
 
 using System.Net;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 
 namespace VitalStream.Web.Tests.Ui;
@@ -15,9 +14,7 @@ public sealed class ResetPageTests
     public async Task AReset_NeedsTheWordAndAFreshSignIn_ButNoPassphrase()
     {
         await using var host = IdentityHost.Start();
-        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        using var browser = await IdentityFlows.SignedInAsync(host, userId);
-        await AccountSetupFlows.SetUpAsync(host, userId);
+        var (_, browser, _) = await Devices.PhoneSetupFlows.PairedAsync(host);
 
         var wrongWord = await browser.SubmitAsync("/security/reset", "reset", ("Confirm", "yes"));
         var requested = await browser.SubmitAsync("/security/reset", "reset", ("Confirm", "erase"));

@@ -3,55 +3,56 @@
 
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.CredentialRotationTests;
 using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
 namespace VitalStream.Web.Tests.Devices;
 
 /// <summary>
-/// How the phone-key surfaces answer an account whose server holds the keys (or one that still carries a server
-/// manifest): they create server-keyed accounts and go with the server-keyed core.
+/// How the phone-key surfaces answer an account that does not read as phone-keyed: server authority in its row, or a
+/// server manifest still in it. Each starts as an account made by phone setup, then has its row changed.
 /// </summary>
 [Trait("Db", "Postgres")]
-public sealed class ServerKeyedPhoneKeysTests
+public sealed class LeftoverAccountPhoneKeysTests
 {
     private const string Path = "/sync/v1/phone-manifest";
 
     [PostgresFact]
-    public async Task ServerAccount_GetsNotFound_AndItsManifestAnswerIsUnchanged()
+    public async Task ServerAuthority_GetsNotFound_AndTheServerManifestIsGoneForEveryAccount()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
+        Assert.Equal(HttpStatusCode.Gone, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+
+        await SetAuthorityAsync(host, userId, KeyAuthority.Server);
 
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(ManifestRead)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await phone.GetAsync(Path)).StatusCode);
-
-        await ClearKeysAsync(host, userId);
-        Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync(ManifestRead)).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
+        Assert.Equal(HttpStatusCode.Gone, (await phone.GetAsync("/sync/v1/manifest")).StatusCode);
     }
 
     [PostgresFact]
-    public async Task PhoneAccount_WithServerKeys_GetsConflict()
+    public async Task PhoneAccount_WithAServerManifestInItsRow_GetsConflict()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
-        await SetAuthorityAsync(host, userId, KeyAuthority.Phone);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
+        await WriteManifestAsync(host, userId);
 
         Assert.Equal(HttpStatusCode.Conflict, (await phone.GetAsync(ManifestRead)).StatusCode);
     }
 
     [PostgresFact]
-    public async Task ServerAccount_HasNoPhoneChain_NoPhoneHistory_AndNoRecoveryQr()
+    public async Task ServerAuthority_HasNoPhoneChain_NoPhoneHistory_AndNoRecoveryQr()
     {
         await using var host = IdentityHost.Start();
-        var (_, browser, _, phone) = await PairedWithPassphraseAsync(host);
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        await SetAuthorityAsync(host, userId, KeyAuthority.Server);
 
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync($"{Path}/chain?after=0")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await phone.GetAsync("/sync/v1/history")).StatusCode);
@@ -59,22 +60,21 @@ public sealed class ServerKeyedPhoneKeysTests
     }
 
     [PostgresFact]
-    public async Task IntakeOnOtherAccounts_GetsNotFound_OrHandover_OrUnavailableWhenAnchored()
+    public async Task Intake_OnServerAuthority_GetsNotFound_AndWithAServerManifest_GetsHandover()
     {
         await using var host = IdentityHost.Start();
-        var (userId, _, phone) = await PairedAsync(host);
-        using var chain = new SyntheticPhoneChain(userId);
+        var (userId, _, phone) = await PhoneSetupFlows.PairedAsync(host);
+        using var chain = new SyntheticPhoneChain(userId, phone.DeviceId);
         var genesis = chain.Genesis(host.Clock.GetUtcNow().ToUnixTimeMilliseconds() - 60_000);
 
+        await SetAuthorityAsync(host, userId, KeyAuthority.Server);
         Assert.Equal(HttpStatusCode.NotFound, (await PostAsync(phone, genesis)).StatusCode);
+
         await SetAuthorityAsync(host, userId, KeyAuthority.Phone);
+        await WriteManifestAsync(host, userId);
         using var handover = await PostAsync(phone, genesis);
         Assert.Equal(HttpStatusCode.Conflict, handover.StatusCode);
         Assert.Equal(PhoneIntakeResult.HandoverReason, (await handover.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
-
-        // No manifest, but the anchor holds one and saw no reset: no genesis is taken.
-        await ClearKeysAsync(host, userId);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await PostAsync(phone, genesis)).StatusCode);
     }
 
     private static Task<HttpResponseMessage> PostAsync(SyntheticPhone phone, byte[] manifest) =>
@@ -86,12 +86,10 @@ public sealed class ServerKeyedPhoneKeysTests
         await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyAuthority, authority));
     }
 
-    // What a carried-out reset leaves in the database: no identity key and no manifest.
-    private static async Task ClearKeysAsync(IdentityHost host, Guid userId)
+    // Any bytes: the rule reads only whether the row holds a server manifest.
+    private static async Task WriteManifestAsync(IdentityHost host, Guid userId)
     {
         await using var context = host.Contexts.For(userId);
-        await context.Users.ExecuteUpdateAsync(u => u
-            .SetProperty(x => x.IdentityPublicKey, (byte[]?)null)
-            .SetProperty(x => x.Manifest, (byte[]?)null));
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Manifest, RandomNumberGenerator.GetBytes(64)));
     }
 }

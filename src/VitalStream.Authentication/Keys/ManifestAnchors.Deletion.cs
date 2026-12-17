@@ -59,15 +59,6 @@ public sealed partial class ManifestAnchors
         }
     }
 
-    /// <summary>Whether the anchor holds a manifest (committed or proposed, the server's or the phone's) for the account, so the account has keys.</summary>
-    public bool HasAnchoredKeys(Guid userId)
-    {
-        lock (gate)
-        {
-            return Load().GetValueOrDefault(userId) is { } entry && HoldsKeys(entry);
-        }
-    }
-
     /// <summary>
     /// Whether the deletion may be carried out now: not while the anchor file is lost, and only once a request committed
     /// through this server is at least <paramref name="delay"/> old. Changes nothing.

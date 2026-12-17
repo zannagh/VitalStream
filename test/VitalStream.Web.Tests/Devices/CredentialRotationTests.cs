@@ -9,7 +9,6 @@ using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Limits;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Accounts.AccountSetupFlows;
 using static VitalStream.Web.Tests.Accounts.NoticeTests;
 
 namespace VitalStream.Web.Tests.Devices;
@@ -136,17 +135,8 @@ public sealed class CredentialRotationTests
         Assert.Single((await NoticeKindsAsync(browser)).Where(k => k == "DeviceSecretConflict"));
     }
 
-    internal static async Task<(Guid UserId, Browser Browser, SyntheticPhone Phone)> PairedAsync(IdentityHost host)
-    {
-        var (userId, browser, _, phone) = await PairedWithPassphraseAsync(host);
-        return (userId, browser, phone);
-    }
-
-    internal static async Task<(Guid UserId, Browser Browser, string Passphrase, SyntheticPhone Phone)> PairedWithPassphraseAsync(IdentityHost host)
-    {
-        var (userId, browser, passphrase, _) = await SetUpAccountAsync(host);
-        return (userId, browser, passphrase, await SyntheticPhone.SeededAsync(host, userId));
-    }
+    internal static Task<(Guid UserId, Browser Browser, SyntheticPhone Phone)> PairedAsync(IdentityHost host) =>
+        PhoneSetupFlows.PairedAsync(host);
 
     internal static async Task<Device> DeviceAsync(IdentityHost host, Guid userId, Guid deviceId)
     {
