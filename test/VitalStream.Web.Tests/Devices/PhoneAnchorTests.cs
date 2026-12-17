@@ -4,7 +4,6 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
-using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -78,9 +77,9 @@ public sealed class PhoneAnchorTests : IDisposable
     [Fact]
     public void GenesisAfterAResetOfAnAnchoredAccount_NeedsAnOptIn_AndEndsTheResetsNoManifestOnceCommitted()
     {
-        var anchors = Open();
         var userId = Guid.NewGuid();
-        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        AnchorFileEntries.ServerAnchored(Path.Combine(directory, "anchors.json"), userId);
+        var anchors = Open();
         Reset(anchors, userId);
         Assert.Throws<InvalidOperationException>(() => anchors.ProposePhone(userId, Head(1), null));
         Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));

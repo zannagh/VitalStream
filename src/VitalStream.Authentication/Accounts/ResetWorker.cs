@@ -24,10 +24,10 @@ namespace VitalStream.Authentication.Accounts;
 /// transaction committed, see <see cref="ManifestAnchors.FinishReset"/>). Its sessions are locked and its
 /// devices are marked to need their owner's confirmation before they upload again (<see cref="DeviceUploads"/>). Because
 /// nothing of the old samples or upload results is kept, the phone may upload the same sample UUIDs and batch ids again.
-/// A ready account whose phone holds the keys goes back to awaiting its phone (as one with a phone paired but not
-/// finished always does): its phones are unpaired and their grants withdrawn, the anchor keeps (or records anew) its
-/// opt-in, and the next setup QR starts a new genesis. An account with server-made keys is left without keys: there is
-/// no passphrase setup any more to make new ones.
+/// Every reset account goes back to awaiting its phone: its phones are unpaired and their grants withdrawn. One whose row
+/// says its phone holds the keys keeps (or has recorded anew) its opt-in in the anchor, and the next setup QR starts a new
+/// genesis. One left with server authority gets no opt-in: it stays without keys and refused, also if its row is flipped
+/// to phone keys in the database later.
 /// </summary>
 public sealed partial class ResetWorker(
     IServiceScopeFactory scopes,
@@ -42,8 +42,12 @@ public sealed partial class ResetWorker(
 
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
-    // Whether the account, its row as the reset left it, waits for its phone: its opt-in stays in the anchor.
-    private static readonly Expression<Func<User, bool>> AwaitsPhone =
+    // Whether the account, its row as the reset left it, waits for its phone: its phones are unpaired.
+    private static readonly Expression<Func<User, bool>> AwaitsPhone = u => u.AccountState == AccountState.AwaitingPhone;
+
+    // Whether its opt-in stays in the anchor too: only when the row says its phone holds the keys, so a row flipped to
+    // phone keys in the database later still finds no opt-in for it.
+    private static readonly Expression<Func<User, bool>> KeepsOptIn =
         u => u.KeyAuthority == KeyAuthority.Phone && u.AccountState == AccountState.AwaitingPhone;
 
     public async Task RunOnceAsync(CancellationToken cancellationToken)
@@ -121,11 +125,12 @@ public sealed partial class ResetWorker(
             await DeleteDataAsync(context, cancellationToken);
             var backToSetup = await context.Users.AnyAsync(AwaitsPhone, cancellationToken);
             var unpaired = backToSetup ? await UnpairAllAsync(context, userId, now, cancellationToken) : [];
+            var keepOptIn = await context.Users.AnyAsync(KeepsOptIn, cancellationToken);
 
             context.Notices.Add(NoticeRows.New(userId, NoticeKind.ResetDone, now));
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            anchors.FinishReset(userId, now, keepPhoneOptIn: backToSetup);
+            anchors.FinishReset(userId, now, keepPhoneOptIn: keepOptIn);
             unpairings.Finish(userId, held);
             foreach (var phone in unpaired)
             {
@@ -137,8 +142,7 @@ public sealed partial class ResetWorker(
     }
 
     // Clears the due time with the keys. Every right-hand side reads the row as it was, so the state and its time change
-    // together: an account with a phone paired but not finished, and a ready one whose phone holds the keys, goes back to
-    // awaiting its phone.
+    // together: an account with a phone paired but not finished, and a ready one, goes back to awaiting its phone.
     private static Task<int> ClaimAsync(VitalStreamDbContext context, DateTimeOffset now, CancellationToken cancellationToken) =>
         context.Users
             .Where(u => u.ResetDueAt != null && u.ResetDueAt <= now)
@@ -154,14 +158,12 @@ public sealed partial class ResetWorker(
                     .SetProperty(x => x.FirstReadyAt, x => x.AccountState == AccountState.Ready ? x.FirstReadyAt ?? now : x.FirstReadyAt)
                     .SetProperty(
                         x => x.AccountState,
-                        x => x.AccountState == AccountState.PhonePaired
-                            || (x.KeyAuthority == KeyAuthority.Phone && x.AccountState == AccountState.Ready)
+                        x => x.AccountState == AccountState.PhonePaired || x.AccountState == AccountState.Ready
                             ? AccountState.AwaitingPhone
                             : x.AccountState)
                     .SetProperty(
                         x => x.AccountStateSince,
-                        x => x.AccountState == AccountState.PhonePaired
-                            || (x.KeyAuthority == KeyAuthority.Phone && x.AccountState == AccountState.Ready)
+                        x => x.AccountState == AccountState.PhonePaired || x.AccountState == AccountState.Ready
                             ? now
                             : x.AccountStateSince),
                 cancellationToken);

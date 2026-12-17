@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
 using VitalStream.Web.Tests.Identity;
-using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
@@ -23,25 +22,24 @@ public sealed class PhoneMoveAnchorTests : IDisposable
     private string FilePath => Path.Combine(directory, "anchors.json");
 
     [Fact]
-    public void RecordedMove_IsReadAfterARestart_AndRefusesServerManifests()
+    public void RecordedMove_IsReadAfterARestart()
     {
-        var (userId, _, server) = Anchored();
-        Record(userId, entry => (entry.PhoneCommitted, entry.MovedAtCounter, entry.MovedAt) = (Head(2), 1, clock.GetUtcNow()));
+        var userId = Guid.NewGuid();
+        AnchorFileEntries.Moved(FilePath, userId, Head(2), clock.GetUtcNow());
 
         var restarted = Open();
 
         Assert.True(restarted.IsMoved(userId));
         Assert.Equal(1, restarted.MovedAtCounterOf(userId));
         Assert.True(restarted.CheckPhone(userId, Head(2)));
-        Assert.Null(restarted.Check(userId, server));
-        Assert.Throws<InvalidOperationException>(() => restarted.Propose(userId, Signed(userId, 2)));
+        Assert.False(restarted.HoldsNoManifest(userId));
     }
 
     [Fact]
     public void Change2ProposedBeforehand_CompletesTheMoveWhenItsCommitShows()
     {
-        var (userId, _, _) = Anchored();
-        Record(userId, entry =>
+        var userId = Anchored();
+        AnchorFileEntries.Record(FilePath, userId, entry =>
         {
             entry.PhonePending.Add(Head(2));
             entry.PhoneMove = new PhoneMoveAnchor
@@ -62,8 +60,8 @@ public sealed class PhoneMoveAnchorTests : IDisposable
     [Fact]
     public void Reset_ClearsTheMovedMark()
     {
-        var (userId, _, _) = Anchored();
-        Record(userId, entry => (entry.PhoneCommitted, entry.MovedAtCounter, entry.MovedAt) = (Head(2), 1, clock.GetUtcNow()));
+        var userId = Anchored();
+        AnchorFileEntries.Record(FilePath, userId, entry => (entry.PhoneCommitted, entry.MovedAtCounter, entry.MovedAt) = (Head(2), 1, clock.GetUtcNow()));
         var anchors = Open();
         var now = clock.GetUtcNow();
 
@@ -90,21 +88,12 @@ public sealed class PhoneMoveAnchorTests : IDisposable
             SHA256.HashData(BitConverter.GetBytes(counter)),
             SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(pin + counter)));
 
-    private (Guid UserId, ManifestAnchors Anchors, byte[] Server) Anchored(ManifestAnchors? anchors = null)
+    // An account whose server manifest 1 an earlier server anchored.
+    private Guid Anchored()
     {
-        anchors ??= Open();
         var userId = Guid.NewGuid();
-        var server = Signed(userId, 1);
-        Assert.NotNull(anchors.Check(userId, server));
-        return (userId, anchors, server);
-    }
-
-    // Changes the account's entry in the anchor file directly, as a server from before the removal wrote it.
-    private void Record(Guid userId, Action<AnchorEntry> change)
-    {
-        var entries = DurableJsonFile.Read<AnchorEntry>(FilePath);
-        change(entries[userId]);
-        DurableJsonFile.Write(FilePath, entries);
+        AnchorFileEntries.ServerAnchored(FilePath, userId);
+        return userId;
     }
 
     private ManifestAnchors Open()

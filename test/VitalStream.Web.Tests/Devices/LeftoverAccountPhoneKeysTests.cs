@@ -11,7 +11,6 @@ using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
-using VitalStream.Web.Tests.Accounts;
 using VitalStream.Web.Tests.Identity;
 using static VitalStream.Web.Tests.Devices.PhoneAccounts;
 
@@ -85,9 +84,8 @@ public sealed class LeftoverAccountPhoneKeysTests
     {
         await using var host = IdentityHost.Start();
         var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
-        var (rootKey, made, _) = SyntheticKeys.Create(userId);
-        rootKey.Dispose();
-        Assert.NotNull(host.Factory.Services.GetRequiredService<ManifestAnchors>().Check(userId, made.Manifest!));
+        AnchorFileEntries.RecordInHost(host, userId, entry => entry.Committed = AnchorFileEntries.ServerManifest(1));
+        Assert.False(host.Factory.Services.GetRequiredService<ManifestAnchors>().HoldsNoManifest(userId));
         await SetAuthorityAsync(host, userId, KeyAuthority.Phone);
         using var phone = await SyntheticPhone.SeededAsync(host, userId);
         using var chain = new SyntheticPhoneChain(userId, phone.DeviceId);

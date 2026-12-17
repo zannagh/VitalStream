@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.Keys;
 using VitalStream.Core.Entities;
 using VitalStream.Core.Tests;
 using VitalStream.Web.Tests.Devices;
@@ -103,6 +104,37 @@ public sealed class ResetRequestTests
         Assert.Equal(AccountState.Ready, user.AccountState);
         using var fresh = await IdentityFlows.SignedInAsync(host, userId);
         Assert.DoesNotContain("ResetDone", await NoticeKindsAsync(fresh));
+    }
+
+    [PostgresFact]
+    public async Task ResetOfAnAccountWithServerAuthority_SendsItBackToAwaitingItsPhone_ButGivesItNoSetupCode()
+    {
+        await using var host = IdentityHost.Start();
+        var (userId, browser, phone) = await PhoneSetupFlows.PairedAsync(host);
+        await RequestAsync(browser);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.KeyAuthority, KeyAuthority.Server));
+        }
+
+        host.Clock.Advance(AccountReset.Delay);
+        await RunWorkerAsync(host);
+
+        var user = await UserAsync(host, userId);
+        Assert.Equal(AccountState.AwaitingPhone, user.AccountState);
+        Assert.Null(user.PhonePin);
+        await using (var context = host.Contexts.For(userId))
+        {
+            Assert.Equal(0, await context.Devices.CountAsync(d => d.RevokedAt == null));
+        }
+
+        // Setup takes only an account whose row says its phone holds the keys, and the anchor records no opt-in for this
+        // one, so flipping its row to phone keys later finds none either: it stays without keys.
+        Assert.False(host.Factory.Services.GetRequiredService<ManifestAnchors>().HoldsPhoneOptInWithoutManifest(userId));
+        using var signedIn = await IdentityFlows.SignedInAsync(host, userId);
+        using var qr = await signedIn.PostAsync("/account/setup/qr");
+        Assert.Equal(HttpStatusCode.Conflict, qr.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await phone.GetAsync(PhoneAccounts.ManifestRead)).StatusCode);
     }
 
     private static async Task<DateTimeOffset> RequestAsync(Browser browser)

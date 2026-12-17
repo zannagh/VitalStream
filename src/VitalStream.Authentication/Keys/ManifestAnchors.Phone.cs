@@ -5,7 +5,7 @@ namespace VitalStream.Authentication.Keys;
 
 /// <summary>
 /// The anchor of accounts whose phone holds the keys: the opt-in, and the newest phone-signed manifest with the hash of its
-/// pin, proposed before its transaction commits and confirmed after, like the server's own manifests.
+/// pin, proposed before its transaction commits and confirmed after.
 /// </summary>
 public sealed partial class ManifestAnchors
 {

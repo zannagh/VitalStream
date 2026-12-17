@@ -29,10 +29,12 @@ refuse any manifest older than the one they pinned.
 2. Copy the files volume and the current database, so that every step can be undone.
 3. Restore the database, and apply the migrations of the version you will start (a sync does this).
 4. Start the app and see which accounts get 503.
-5. **Only after checking that the restore was intended** and that nobody else changed the database: stop the app,
-   remove those accounts' entries from the anchor file (`manifest-anchors.json`) and start it. Each account then adopts
-   its restored manifest as on first use. The README also allows removing the whole file; then read "Lost files volume"
-   first, because with manifests in the database the start stops.
+5. **Only after checking that the restore was intended** and that nobody else changed the database: the anchor
+   vouches only for phone manifests it recorded, so do not remove an account's entry (without one the account can be
+   reset but never set up again). The owner of each affected account asks for a reset (a fresh passkey sign-in, then 72
+   hours); its phone then makes a new genesis. An account restored to a row without keys (still in setup) cannot ask for
+   a reset and stays refused; there is no way back for it yet. Do not remove the whole anchor file: read "Lost files
+   volume" first, because with accounts in the database the start stops.
 6. Review what the restore brought back (below). A phone that pinned a newer manifest keeps refusing the restored one;
    the README gives no way to lower a phone's pin, so plan to pair such a phone again.
 
@@ -46,13 +48,13 @@ and API credentials. Delete again what was deleted after the backup.
 
 Avoid it. An older anchor knows less than the database, and older grant files may list phones and credentials removed
 since. If the volume must come from a backup: stop the app, restore it, and before starting compare the grant files
-with the database's current devices and credentials and remove stale entries. If accounts are then refused, check their
-keys before you remove their anchor entries (step 5). Apple refresh tokens issued since the backup are missing, so the
+with the database's current devices and credentials and remove stale entries. If accounts are then refused, do not remove
+their anchor entries; see step 5. Apple refresh tokens issued since the backup are missing, so the
 server can no longer revoke those grants.
 
 ## Lost files volume
 
-With manifests in the database and no anchor file, or one that exists but is empty or damaged (`null`, `{}`), the host
+With accounts in the database and no anchor file, or one that exists but is empty or damaged (`null`, `{}`), the host
 stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`) and
 writes `<anchor file>.lost`. Restore the volume if you can. Otherwise check each account's keys, with the app stopped,
 before you set that option to `false` or remove the marker (README, Devices). While the marker exists, resets are not

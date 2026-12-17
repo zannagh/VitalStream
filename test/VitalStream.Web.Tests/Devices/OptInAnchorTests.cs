@@ -4,54 +4,34 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using VitalStream.Authentication.Keys;
-using static VitalStream.Web.Tests.Devices.ManifestAnchorsTests;
 
 namespace VitalStream.Web.Tests.Devices;
 
-/// <summary>An account that opted in to phone keys never takes a server manifest, proposed or found in the database.</summary>
+/// <summary>An account's opt-in to phone keys: what it records, and what a reset keeps or clears of it.</summary>
 public sealed class OptInAnchorTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "vitalstream-optin-" + Guid.NewGuid().ToString("N"));
 
+    private string FilePath => Path.Combine(directory, "anchors.json");
+
     [Fact]
-    public void ServerManifest_IsRefusedAfterAnOptIn_EvenAfterARestart()
+    public void OptIn_HoldsNoManifest_EvenAfterARestart()
     {
         var anchors = Open();
         var userId = Guid.NewGuid();
         Assert.True(anchors.RecordPhoneOptIn(userId, DateTimeOffset.UtcNow));
 
-        Assert.Throws<InvalidOperationException>(() => anchors.Propose(userId, Signed(userId, 1)));
-        Assert.Null(anchors.Check(userId, Signed(userId, 1)));
         Assert.True(anchors.HoldsNoManifest(userId));
-
-        var restarted = Open();
-        Assert.Throws<InvalidOperationException>(() => restarted.Propose(userId, Signed(userId, 1)));
-        Assert.Null(restarted.Check(userId, Signed(userId, 1)));
-        Assert.True(restarted.HoldsNoManifest(userId));
-    }
-
-    [Fact]
-    public void AccountWithoutAnOptIn_StillTakesItsFirstServerManifest()
-    {
-        var anchors = Open();
-        var proposed = Guid.NewGuid();
-        var adopted = Guid.NewGuid();
-
-        var manifest = Signed(proposed, 1);
-
-        anchors.Propose(proposed, manifest);
-        anchors.Confirm(proposed, manifest);
-
-        Assert.NotNull(anchors.Check(proposed, manifest));
-        Assert.NotNull(anchors.Check(adopted, Signed(adopted, 1)));
+        Assert.True(Open().HoldsNoManifest(userId));
+        Assert.True(Open().HoldsPhoneOptInWithoutManifest(userId));
     }
 
     [Fact]
     public void ResetAlone_IsNoManifest_ButNoOptIn_UntilOneIsRecorded()
     {
-        var anchors = Open();
         var userId = Guid.NewGuid();
-        Assert.NotNull(anchors.Check(userId, Signed(userId, 1)));
+        AnchorFileEntries.ServerAnchored(FilePath, userId);
+        var anchors = Open();
         var now = DateTimeOffset.UtcNow;
         anchors.IntendResetRequest(userId, now - TimeSpan.FromHours(72));
         anchors.ConfirmResetRequest(userId, now - TimeSpan.FromHours(72));
@@ -67,7 +47,7 @@ public sealed class OptInAnchorTests : IDisposable
     }
 
     [Fact]
-    public void ResetCarriedOut_KeepsAnOptInNeverUsed_AndTheAccountStillTakesNoServerManifest()
+    public void ResetCarriedOut_KeepsAnOptInNeverUsed()
     {
         var anchors = Open();
         var userId = Guid.NewGuid();
@@ -80,12 +60,10 @@ public sealed class OptInAnchorTests : IDisposable
 
         var restarted = Open();
         Assert.True(restarted.HoldsPhoneOptInWithoutManifest(userId));
-        Assert.Null(restarted.Check(userId, Signed(userId, 1)));
-        Assert.Throws<InvalidOperationException>(() => restarted.Propose(userId, Signed(userId, 1)));
     }
 
     [Fact]
-    public void AfterAResetRecordedHere_AManifestFoundInTheRowIsNotAdopted()
+    public void ResetOfAPhoneChain_ClearsTheUsedOptIn()
     {
         var anchors = Open();
         var userId = Guid.NewGuid();
@@ -98,9 +76,9 @@ public sealed class OptInAnchorTests : IDisposable
         anchors.BeginReset(userId);
         anchors.FinishReset(userId, now);
 
-        // The used opt-in went with the reset (a new genesis needs a new one), but a planted server manifest is not taken.
+        // The used opt-in went with the reset: a new genesis needs a new one.
         Assert.False(anchors.HoldsPhoneOptInWithoutManifest(userId));
-        Assert.Null(anchors.Check(userId, Signed(userId, 1)));
+        Assert.True(anchors.HoldsNoManifest(userId));
     }
 
     public void Dispose()
@@ -116,7 +94,7 @@ public sealed class OptInAnchorTests : IDisposable
 
     private ManifestAnchors Open()
     {
-        var anchors = new ManifestAnchors(Options.Create(new InstanceKeyOptions { AnchorFile = Path.Combine(directory, "anchors.json") }), TimeProvider.System);
+        var anchors = new ManifestAnchors(Options.Create(new InstanceKeyOptions { AnchorFile = FilePath }), TimeProvider.System);
         anchors.CompleteStartCheck();
         return anchors;
     }
