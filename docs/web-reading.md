@@ -276,7 +276,7 @@ reuses the TypeScript client's sources.
 
 ## Pages
 
-For an account whose phone holds the keys (`key_authority = Phone`, no server manifest; one rule, `PhoneKeyedAccount`,
+For an account whose phone holds the keys (`key_authority = Phone`, which every account has; one rule, `PhoneKeyedAccount`,
 read once per request) the server renders frames only.
 On the data and location pages every other account sees that the server cannot open its data.
 

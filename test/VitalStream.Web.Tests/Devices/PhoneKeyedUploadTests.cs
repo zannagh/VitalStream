@@ -92,16 +92,12 @@ public sealed class PhoneKeyedUploadTests
     }
 
     [PostgresFact]
-    public async Task UnderPhoneKeys_TheManifestDecidesContextData_NotTheWebFlag()
+    public async Task UnderPhoneKeys_TheManifestDecidesContextData()
     {
         await using var host = IdentityHost.Start();
         var moved = await MovedWithClientsAsync(host);
         var manifest = moved.Change2.Manifest;
         Assert.DoesNotContain(manifest.Groups, g => g.Group == "location");
-        await using (var context = host.Contexts.For(moved.UserId))
-        {
-            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.ContextDataEnabled, true));
-        }
 
         var activity = manifest.Groups.Single(g => g.Group == "activity");
         var (batch, dataKey) = SyntheticBatch.SealTo(

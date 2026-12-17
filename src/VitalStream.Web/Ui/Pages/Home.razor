@@ -91,9 +91,9 @@ else
     {
         await using var context = await Contexts.CreateDbContextAsync();
         var account = await context.Users.AsNoTracking().SingleAsync();
-        (name, needsSetup) = (account.Name, account.IdentityPublicKey is null);
+        name = account.Name;
         phoneKeyed = await PhoneKeys.IsAsync();
-        needsSetup &= !phoneKeyed;
+        needsSetup = !phoneKeyed;
         consentOutdated = account.KeyAuthority == VitalStream.Core.Entities.KeyAuthority.Phone && account.ConsentVersion != ConsentText.Version;
         phones = await context.Devices.CountAsync(d => d.RevokedAt == null);
         feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);

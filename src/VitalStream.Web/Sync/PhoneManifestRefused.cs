@@ -4,7 +4,6 @@
 namespace VitalStream.Web.Sync;
 
 /// <summary>
-/// Why phone-signed manifests were refused: a <c>PhoneManifestRefusal</c> name, or <c>Handover</c> for an account whose
-/// keys the server made.
+/// Why phone-signed manifests were refused: a <c>PhoneManifestRefusal</c> name.
 /// </summary>
 public sealed record PhoneManifestRefused(string Reason);

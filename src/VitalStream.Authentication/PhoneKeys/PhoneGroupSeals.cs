@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
+using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.PhoneMoves;
 using VitalStream.Core.Data;
@@ -71,7 +72,7 @@ public sealed class PhoneGroupSeals(BoundContextFactory contexts, ManifestAnchor
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         if (await AccountLock.TakeAsync(context, userId, cancellationToken) is null
-            || !await context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone && u.Manifest == null, cancellationToken))
+            || !await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken))
         {
             return PhoneGroupSealsOutcome.NotPhoneAccount;
         }

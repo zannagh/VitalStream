@@ -661,10 +661,6 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("nonce");
 
-                    b.Property<string>("PepperId")
-                        .HasColumnType("text")
-                        .HasColumnName("pepper_id");
-
                     b.Property<byte[]>("Salt")
                         .HasColumnType("bytea")
                         .HasColumnName("salt");
@@ -1409,12 +1405,6 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("consented_at");
 
-                    b.Property<bool>("ContextDataEnabled")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("context_data_enabled");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1427,10 +1417,6 @@ namespace VitalStream.Core.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("first_ready_at");
 
-                    b.Property<byte[]>("IdentityPublicKey")
-                        .HasColumnType("bytea")
-                        .HasColumnName("identity_public_key");
-
                     b.Property<bool>("IsOwner")
                         .HasColumnType("boolean")
                         .HasColumnName("is_owner");
@@ -1439,16 +1425,12 @@ namespace VitalStream.Core.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("text")
-                        .HasDefaultValue("Server")
+                        .HasDefaultValue("Phone")
                         .HasColumnName("key_authority");
 
                     b.Property<int>("KeyEpoch")
                         .HasColumnType("integer")
                         .HasColumnName("key_epoch");
-
-                    b.Property<byte[]>("Manifest")
-                        .HasColumnType("bytea")
-                        .HasColumnName("manifest");
 
                     b.Property<long>("ManifestCounter")
                         .HasColumnType("bigint")
@@ -1482,10 +1464,6 @@ namespace VitalStream.Core.Migrations
                     b.Property<byte[]>("SupersededManifest")
                         .HasColumnType("bytea")
                         .HasColumnName("superseded_manifest");
-
-                    b.Property<byte[]>("WrappedIdentityKey")
-                        .HasColumnType("bytea")
-                        .HasColumnName("wrapped_identity_key");
 
                     b.HasKey("Id");
 

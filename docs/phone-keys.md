@@ -580,13 +580,13 @@ iPhone, which enrols by a recovery QR from the web (see "Recovery" below), then 
 working phone is a kit renewal. If both are lost, the account is reset.
 
 **Reset back to setup.** After a reset, the account returns to `awaiting_phone` and its next phone makes a new genesis;
-the data HealthKit still holds is synced again. Not complete yet: today a reset sends only an account that is still
-`phone_paired` back to setup. A `ready` account that is reset is not yet returned to `awaiting_phone`.
+the data HealthKit still holds is synced again. A `ready` account and one still `phone_paired` both go back, and their
+phones are unpaired.
 
-**Off server keys.** No account has server-made keys any more, and the server-keyed code is gone. At each start the
-server logs, once, how many accounts do not read as phone-keyed: `key_authority = Server`, or a server manifest still in
-the row (`Accounts that do not read as phone-keyed: N`; the number only, never which accounts). Such an account is
-refused wherever the phone-keys rule decides; the number should be 0.
+**Off server keys.** No account has server-made keys any more. The server-keyed code is gone, and so are its columns:
+the server manifest, the identity key and its wrap, the web's context flag, and the passphrase and recovery wraps with
+their pepper id. Every account's `key_authority` is `Phone`. The last server manifest of a moved account
+(`superseded_manifest`) is still kept 14 days, then purged.
 
 ## Recovery: the recovery device and the freeze
 
@@ -1068,7 +1068,7 @@ proposing a genesis happen under one anchor lock, so two genesis requests cannot
 |---|---|
 | 200 `{"counter", "hash"}` | Stored or already stored: the newest manifest, which confirms every one before it |
 | 400 | No manifests, or more than 17 |
-| 409 `{"reason"}` | A manifest breaks a rule (the verifier's reason: `Rollback` for a second genesis or other content at a known counter, `Gap`, …), `Handover` for an account whose keys the server made, or `seals` for a group the run lists newly without its seal stored (below); nothing of the request is stored |
+| 409 `{"reason"}` | A manifest breaks a rule (the verifier's reason: `Rollback` for a second genesis or other content at a known counter, `Gap`, …), or `seals` for a group the run lists newly without its seal stored (below); nothing of the request is stored |
 | 429 | More than 32 new manifests for the account in 24 hours |
 | 503 | The anchor does not vouch for what the database holds |
 

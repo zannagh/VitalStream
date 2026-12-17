@@ -57,11 +57,11 @@ public static class PhoneManifestEndpoints
 
         await using var context = contexts.For(caller.UserId);
         var account = await context.Users
-            .Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin })
+            .Select(u => new { u.KeyAuthority, u.PhonePin })
             .SingleAsync(cancellationToken);
-        if (account.KeyAuthority != KeyAuthority.Phone || account.Manifest is not null)
+        if (account.KeyAuthority != KeyAuthority.Phone)
         {
-            return account.KeyAuthority != KeyAuthority.Phone ? Results.NotFound() : Results.Conflict();
+            return Results.NotFound();
         }
 
         var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, caller.UserId, account.PhonePin, cancellationToken);
@@ -126,15 +126,10 @@ public static class PhoneManifestEndpoints
         }
 
         await using var context = contexts.For(caller.UserId);
-        var account = await context.Users.Select(u => new { u.KeyAuthority, u.Manifest, u.PhonePin }).SingleAsync(cancellationToken);
+        var account = await context.Users.Select(u => new { u.KeyAuthority, u.PhonePin }).SingleAsync(cancellationToken);
         if (account.KeyAuthority != KeyAuthority.Phone)
         {
             return Results.NotFound();
-        }
-
-        if (account.Manifest is not null)
-        {
-            return Results.Conflict();
         }
 
         var (vouched, head) = await PhoneManifestHeads.ReadAsync(context, anchors, caller.UserId, account.PhonePin, cancellationToken);

@@ -9,9 +9,6 @@ namespace VitalStream.Authentication.PhoneKeys;
 /// </summary>
 public sealed record PhoneIntakeResult(PhoneIntakeOutcome Outcome, long Counter = 0, byte[]? Hash = null, string? Reason = null)
 {
-    /// <summary>The reason given when an account with server-made keys sends phone-signed manifests.</summary>
-    public const string HandoverReason = "Handover";
-
     public static PhoneIntakeResult Of(PhoneIntakeOutcome outcome) => new(outcome);
 
     public static PhoneIntakeResult Refused(string reason) => new(PhoneIntakeOutcome.Refused, Reason: reason);

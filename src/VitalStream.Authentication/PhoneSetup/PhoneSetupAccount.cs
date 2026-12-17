@@ -23,7 +23,7 @@ public static class PhoneSetupAccount
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(anchors);
-        var keyless = user.Manifest is null && user.IdentityPublicKey is null && user.WrappedIdentityKey is null && user.PhonePin is null;
+        var keyless = user.PhonePin is null;
         return keyless && user.KeyAuthority == KeyAuthority.Phone && user.AccountState != AccountState.Ready
             && anchors.HoldsPhoneOptInWithoutManifest(user.Id);
     }
