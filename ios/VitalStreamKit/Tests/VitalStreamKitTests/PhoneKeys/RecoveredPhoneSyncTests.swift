@@ -63,7 +63,8 @@ struct RecoveredPhoneSyncTests {
         server.head.withLock { $0 = Data(SHA256.hash(data: held.signed)) }
         #expect(try await kit.finish(server) == .recovering(record))
 
-        _ = try await PhoneRecoveryFlow(device: server).cancel(FakeSyncServer.userId, in: try kit.folder.store())
+        _ = try await PhoneRecoveryFlow(device: server).cancel(
+            FakeSyncServer.userId, phoneId: record.deviceId, in: try kit.folder.store(), now: FakeSyncServer.now)
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         #expect(try await kit.finish(server) == .recovering(record))
         #expect(kit.restarted().state == .recovering(record))

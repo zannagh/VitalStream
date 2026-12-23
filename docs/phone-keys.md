@@ -829,12 +829,18 @@ under that account.
 handoff alike (`OnlyPhone`): the device grant file records the device as an ordinary phone, so the restricted rights and
 the week end with it. On the phone, `PairingStore.finishRecovery` does it once the slot's confirmed manifest names this
 phone: the pairing record loses its mark, the app is paired, after a restart too, and syncs under its own manifest after
-the owner allowed Health. The recovery screen asks for it whenever it looks (at launch, on "Check now", after the handoff
-screen closes); while a recovery waits, and after a cancel, nothing changes. Earlier versions left such a phone as the
+the owner allowed Health. The recovery screen asks for it whenever it looks (`PairingStore.lookAtRecovery`: at launch, on
+"Check now" and "Try again", when the app comes back to the foreground, after the handoff screen closes); while a recovery
+waits, and after a cancel, nothing changes. The slot is asked first, so a confirmed takeover needs no connection. When the
+server or the key store cannot be asked, the screen says so and offers only "Try again": "Stop recovering on this iPhone",
+which deletes the pairing, shows only after the server answered that nothing was sent. A cancel the server answers with
+"nothing waits" keeps the signed change if it was carried out meanwhile. Earlier versions left such a phone as the
 recovery device, with neither the account nor the queue-signing key in its record: it takes the account from the seal's
 manifest and pins, once, the queue-signing key the server names, only when the server serves it beside the very manifest
-this phone signed and confirmed. That is trust on first use without the owner comparing the key's words; the QR's key comes
-from the same server, and the key alone lets nobody write (a write also needs the signature of a client this phone granted).
+this phone signed and confirmed. **Accepted residual, for phones paired by those versions only:** the QR comes through the
+owner's browser and the owner sees its key's words, while this trusts the phone's own connection once. Someone in the middle
+of that connection could pin their own key; the sync with the real server then stops (`queueSigningKeyChanged`) until the
+phone is paired again. They could not write to Health: a write also needs the signature of a client this phone granted.
 
 **A new kit** (the recovery kit is lost or seen by someone). On the phone that holds the keys, "Lost the recovery kit?
 Make a new one" asks for Face ID, opens every key of the current epoch (`PhoneRootKeyStore.allKeys`) and makes a change 4

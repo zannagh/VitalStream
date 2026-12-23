@@ -7,7 +7,8 @@ struct RecoveryView: View {
     let record: PairingRecord
 
     @Environment(PairingStore.self) private var pairing
-    @State private var stage: PhoneRecoveryStage?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var stage: RecoveryLook?
     @State private var prepared: PhoneRecoveryPrepared?
     @State private var failure: String?
     @State private var isWorking = false
@@ -28,6 +29,12 @@ struct RecoveryView: View {
         }
         .privacyCover()
         .task { await look() }
+        .onChange(of: scenePhase) {
+            // Not while the owner enters the kit: a failed look would take what they typed.
+            if scenePhase == .active, let stage, stage != .enterKit {
+                Task { await look() }
+            }
+        }
         .sheet(
             isPresented: Binding(get: { handoff != nil }, set: { if !$0 { handoff = nil } }),
             onDismiss: { Task { await look() } }
@@ -41,7 +48,7 @@ struct RecoveryView: View {
     @ViewBuilder
     private var content: some View {
         switch stage {
-        case nil:
+        case nil, .left?:
             Section { ProgressView("Asking the server") }
         case .enterKit?:
             if let prepared {
@@ -62,10 +69,11 @@ struct RecoveryView: View {
             }
         case .waiting?:
             waiting
-        case .done?:
+        case .tryAgain(let reason)?:
             Section {
-                // Only until `finishRecovery` stored the pairing: then the paired screen follows.
-                Text("This iPhone holds the account's keys now. The old iPhone was unpaired. Close and open this app again to finish.")
+                Text(reason)
+                Button("Try again", systemImage: "arrow.clockwise") { Task { await look() } }
+                    .disabled(isWorking)
             }
         }
     }
@@ -102,34 +110,31 @@ struct RecoveryView: View {
     }
 
     private func look() async {
+        guard !isWorking else { return }
         isWorking = true
         defer { isWorking = false }
+        failure = nil
         do {
-            let folder = try PhoneKeysFolder.url()
-            let available = UIApplication.shared.isProtectedDataAvailable
-            stage = try await pairing.phoneRecoveryFlow().stage(
-                phoneId: record.deviceId, slotFolder: folder, protectedDataAvailable: available)
-            if stage == .done {
-                try await pairing.finishRecovery(slotFolder: folder, protectedDataAvailable: available)
-            }
-            failure = nil
-        } catch DeviceSessionError.unpaired {
-            pairing.endRecovery(notice: "The server no longer knows this iPhone as the recovery device. It was removed on the web, or its week is over.")
+            stage = await pairing.lookAtRecovery(
+                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
         } catch {
-            stage = stage ?? .enterKit
-            failure = "The server could not be asked. Try again in a moment."
+            stage = .tryAgain("This iPhone's key folder cannot be used now. Unlock this iPhone and try again.")
         }
     }
 
     private func cancel() async {
         isWorking = true
-        defer { isWorking = false }
         do {
             _ = try await pairing.phoneRecoveryFlow().cancel(
-                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
-            stage = .enterKit
+                phoneId: record.deviceId, slotFolder: try PhoneKeysFolder.url(),
+                protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
         } catch {
+            isWorking = false
             failure = "The recovery could not be cancelled. Try again."
+            return
         }
+        isWorking = false
+        // It may have been carried out just before: then this iPhone holds the keys.
+        await look()
     }
 }

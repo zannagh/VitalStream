@@ -53,6 +53,13 @@ struct RecoveredPhoneKit {
         return store.state
     }
 
+    /// What the recovery screen shows when the app is opened, and the pairing after it.
+    func open(_ server: FakeRecoveryServer) async -> (look: RecoveryLook, state: PairingState) {
+        let store = restarted()
+        let look = await store.lookAtRecovery(flow: PhoneRecoveryFlow(device: server)) { try folder.store() }
+        return (look, store.state)
+    }
+
     /// The keys a sync of the stored pairing uses.
     func syncKeys(_ server: FakeRecoveryServer) async throws -> SyncKeys {
         let record = try JSONDecoder().decode(PairingRecord.self, from: try #require(try credentials.read(.pairing)))
@@ -92,8 +99,12 @@ struct RecoveredPhoneKit {
         let slots = try folder.store()
         try PhoneHandoffTakeover.startSlot(prepared, in: slots)
         let typed = Self.typed(prepared.recoveryCode, prepared.groupsToTypeBack)
-        try await sayingYes { clock in
-            try await takeover.finish(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
+        do {
+            try await sayingYes { clock in
+                try await takeover.finish(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
+            }
+        } catch is URLError where server.loseReply.withLock({ $0 }) {
+            // The server took it; this phone does not know.
         }
         return try Self.manifest(of: try #require(server.changes.withLock { $0.last }))
     }

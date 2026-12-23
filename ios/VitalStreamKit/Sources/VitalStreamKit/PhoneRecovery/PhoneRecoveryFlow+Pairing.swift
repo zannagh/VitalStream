@@ -29,8 +29,10 @@ extension PhoneRecoveryFlow {
     }
 
     /// Earlier versions did not keep the QR's queue-signing key. Such a phone pins the one the server names now, once, and
-    /// only beside the very manifest this phone signed and confirmed; nil otherwise. It is no weaker than the QR, which
-    /// comes from the same server, and that key alone lets nobody write: a write also needs a client this phone granted.
+    /// only beside the very manifest this phone signed and confirmed; nil otherwise. This is weaker than the QR, which comes
+    /// through the owner's browser and whose words the owner sees: it trusts this phone's own connection once. Someone in
+    /// the middle of it then could pin their key, and the real server's sync would stop with `queueSigningKeyChanged`. They
+    /// could not write: a write also needs the signature of a client this phone granted. Accepted for those phones only.
     private func servedKeyFingerprint(_ userId: UUID, in slots: FilePhoneManifestSlots) async throws -> Data? {
         let path = PhoneSetupPaths.manifest(challenge: NoServerManifest.challenge())
         let served = try JSONDecoder().decode(ServedManifest.self, from: try await device.send(path, method: "GET", body: nil))
