@@ -33,13 +33,16 @@ public sealed class PhoneKeysFreeze(BoundContextFactory contexts, ManifestAnchor
 
         // First, without waiting for anything: from now on no change of the phone passes the intake.
         anchors.FreezePhoneKeys(userId, now + RecoveryDevicePolicy.Freeze);
-        await context.Database.CreateExecutionStrategy().ExecuteAsync(() => EndProposalsAsync(userId, now, cancellationToken));
+
+        // A caller that goes away now must not leave the keys frozen without the notice.
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(() => EndProposalsAsync(userId, now));
         return anchors.PhoneFrozenUntil(userId, now);
     }
 
     // Then under the account's lock, which a change on its way holds: what an earlier one left proposed ends.
-    private async Task EndProposalsAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task EndProposalsAsync(Guid userId, DateTimeOffset now)
     {
+        var cancellationToken = CancellationToken.None;
         await using var context = contexts.For(userId);
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         await AccountLock.TakeAsync(context, userId, cancellationToken);

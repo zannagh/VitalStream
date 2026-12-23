@@ -813,8 +813,14 @@ effect is never dropped, and none ends while the head is not vouched for. **Resi
 has the signed change can complete that takeover by writing its rows. Its owner had proven and waited for it (or handed the
 keys over), so this is a takeover that was due, not one of the writer's choosing. And while such a proposal is open and the
 database's head is not vouched for, nobody can tell which phone is the account's: every device but the recovery device gets
-503, not 401, since a phone that hears it was unpaired deletes its keys. The owner's web cancel and removal work regardless of
-the pin the database holds.
+503, not 401, since a phone that hears it was unpaired deletes its keys.
+
+**The owner on the web, whatever pin the database holds.** A cancel always ends the recovery. While a proposal is open and no
+head is vouched for it cannot end that proposal, though, and says so: the page asks the owner to remove the recovery device as
+well, and `DELETE /account/recovery` answers 200 `{"reason": "takeover_open"}` instead of 204. The removal goes by the device
+grant file, so a device whose row someone hid is removed too, and without its grant it can neither sign in nor be made the
+phone, even if a database writer completes the takeover later. That writer can then still leave the account without a working
+phone; the recovery kit is the way back.
 
 **On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). With the recovery QR's code the app makes itself the
 recovery device (`DeviceEnroller.enrollRecovery`: its own key and secret, stored first, as at pairing; its pairing record

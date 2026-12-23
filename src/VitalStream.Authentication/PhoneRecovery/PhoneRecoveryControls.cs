@@ -58,14 +58,14 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
     }
 
     /// <summary>When the waiting recovery is due, and whether a recovery device is paired: what the Security page shows.</summary>
-    public async Task<(DateTimeOffset? DueAt, bool RecoveryDevice)> StatusAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        await using var context = contexts.For(userId);
-        var ids = await context.Devices.Where(d => d.RevokedAt == null).Select(d => d.Id).ToListAsync(cancellationToken);
-        return (anchors.RecoveryOf(userId)?.RequestedAt + PhoneRecoveries.Wait, ids.Any(id => grants.IsRecovery(id, userId)));
-    }
+    public (DateTimeOffset? DueAt, bool RecoveryDevice) Status(Guid userId) =>
+        (anchors.RecoveryOf(userId)?.RequestedAt + PhoneRecoveries.Wait, RecoveryDevicesOf(userId, anchors.PhoneHeadOf(userId)?.PhoneId).Count > 0);
 
     public override string ToString() => nameof(PhoneRecoveryControls);
+
+    // From the grant file, not the rows: one that a database writer marked unpaired still has its rights there.
+    private List<Guid> RecoveryDevicesOf(Guid userId, Guid? phone) =>
+        [.. grants.RecoveryDevices().Where(d => d.UserId == userId && d.DeviceId != phone).Select(d => d.DeviceId)];
 
     // Under the account's lock: the account's phone, as the anchor holds it, never as an unvouched pin in the database says,
     // which could otherwise hide a recovery device from the owner. Ends what an earlier takeover left proposed.
@@ -84,17 +84,14 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
         // The grants go before the commit: a caller that goes away now must not leave a device paired without one.
         cancellationToken = CancellationToken.None;
         var pinned = await PhoneAsync(context, userId, cancellationToken);
-        foreach (var device in await context.Devices.Where(d => d.RevokedAt == null && d.Id != pinned).ToListAsync(cancellationToken))
+        foreach (var deviceId in RecoveryDevicesOf(userId, pinned))
         {
-            if (removed.Contains(device.Id) || grants.IsRecovery(device.Id, userId))
-            {
-                removed.Add(device.Id);
-                grants.Withdraw(device.Id, userId);
-                device.RevokedAt = now;
-            }
+            removed.Add(deviceId);
+            grants.Withdraw(deviceId, userId);
         }
 
-        await context.SaveChangesAsync(cancellationToken);
+        await context.Devices.Where(d => removed.Contains(d.Id) && d.RevokedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, now), cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -142,6 +139,8 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
         context.Notices.Add(NoticeRows.New(userId, notice, now, deviceId: deviceId));
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return RecoveryCancelOutcome.Cancelled;
+        return anchors.HoldsOpenTakeover(userId) && RecoveryDevicesOf(userId, pinned).Count > 0
+            ? RecoveryCancelOutcome.CancelledTakeoverOpen
+            : RecoveryCancelOutcome.Cancelled;
     }
 }

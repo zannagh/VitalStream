@@ -25,6 +25,9 @@ internal sealed class TakeoverFaults : DbTransactionInterceptor, IDbCommandInter
     /// <summary>Gets or sets what happens once right after it, before the call hears of it.</summary>
     public Func<Task>? Committed { get; set; }
 
+    /// <summary>Gets or sets what happens once right before the next call's second command.</summary>
+    public Func<Task>? BeforeSecondCommand { get; set; }
+
     public IdentityHost StartHost() => IdentityHost.Start(services =>
         services.Replace(ServiceDescriptor.Scoped(provider => new BoundContextFactory(
             new DbContextOptionsBuilder<VitalStreamDbContext>(provider.GetRequiredService<DbContextOptions<VitalStreamDbContext>>())
@@ -50,11 +53,17 @@ internal sealed class TakeoverFaults : DbTransactionInterceptor, IDbCommandInter
         }
     }
 
-    public ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+    public async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
         Count();
-        return new(result);
+        if (current.Value is { Commands: 2 } && BeforeSecondCommand is { } act)
+        {
+            BeforeSecondCommand = null;
+            await act();
+        }
+
+        return result;
     }
 
     public ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(

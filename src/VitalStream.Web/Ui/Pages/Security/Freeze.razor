@@ -61,29 +61,40 @@
     private bool recoveryDevice;
     private string? error;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override void OnInitialized() => Load();
 
-    private async Task LoadAsync()
+    private void Load()
     {
         if (Viewer.UserId is { } userId)
         {
             frozenUntil = Anchors.PhoneFrozenUntil(userId, Time.GetUtcNow());
-            (recoveryDue, recoveryDevice) = await Recovery.StatusAsync(userId, CancellationToken.None);
+            (recoveryDue, recoveryDevice) = Recovery.Status(userId);
         }
     }
 
     private const string PhoneOnly =
         "The web already cancelled a recovery. Only your phone can cancel this one: cancel it there and give your phone a new recovery code.";
 
-    private Task FreezeAsync() => FreshAsync(async userId => await Freezer.FreezeAsync(userId, CancellationToken.None) is not null);
+    private const string DeviceToo =
+        "The recovery is cancelled, but the server could not make sure that it had not already begun to move your keys. "
+        + "Remove the recovery device below as well: that takes away its access.";
+
+    private Task FreezeAsync() =>
+        FreshAsync(async userId => await Freezer.FreezeAsync(userId, CancellationToken.None) is null ? PhoneOnly : null);
 
     private Task CancelAsync() =>
-        FreshAsync(async userId => await Recovery.CancelAsync(userId, null, CancellationToken.None) != RecoveryCancelOutcome.Forbidden);
+        FreshAsync(async userId => await Recovery.CancelAsync(userId, null, CancellationToken.None) switch
+        {
+            RecoveryCancelOutcome.Forbidden => PhoneOnly,
+            RecoveryCancelOutcome.CancelledTakeoverOpen => DeviceToo,
+            _ => null,
+        });
 
-    private Task RemoveAsync() => FreshAsync(async userId => await Recovery.RemoveRecoveryDevicesAsync(userId, CancellationToken.None) is not null);
+    private Task RemoveAsync() =>
+        FreshAsync(async userId => await Recovery.RemoveRecoveryDevicesAsync(userId, CancellationToken.None) is null ? PhoneOnly : null);
 
-    // Each needs a passkey sign-in at most ten minutes old; false from the action means the web may not do it now.
-    private async Task FreshAsync(Func<Guid, Task<bool>> act)
+    // Each needs a passkey sign-in at most ten minutes old; the action answers what the owner must know, or null.
+    private async Task FreshAsync(Func<Guid, Task<string?>> act)
     {
         if (Viewer.UserId is not { } userId || !RecoveryDevicePolicy.IsFresh(Viewer.SignedInAt, Time.GetUtcNow()))
         {
@@ -91,7 +102,7 @@
             return;
         }
 
-        error = await act(userId) ? null : PhoneOnly;
-        await LoadAsync();
+        error = await act(userId);
+        Load();
     }
 }

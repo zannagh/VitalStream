@@ -7,6 +7,12 @@ public enum RecoveryCancelOutcome
 {
     Cancelled,
 
+    /// <summary>
+    /// Cancelled, but a takeover is still proposed and the database holds no head the anchor vouches for, so it could not be
+    /// ended: only removing the recovery device makes sure of it.
+    /// </summary>
+    CancelledTakeoverOpen,
+
     /// <summary>No recovery waits.</summary>
     NotFound,
 

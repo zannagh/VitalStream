@@ -46,8 +46,12 @@ public sealed class TakeoverSettlement(BoundContextFactory contexts, ManifestAnc
 
     public override string ToString() => nameof(TakeoverSettlement);
 
+    // Read once more before saying no: a takeover may commit between reading the pin and reading its manifest.
+    private async Task<bool> IsVouchedAsync(Guid userId, CancellationToken cancellationToken) =>
+        await ReadVouchedAsync(userId, cancellationToken) || await ReadVouchedAsync(userId, cancellationToken);
+
     // Reading the head also makes a proposal that took effect the committed one, with its phone.
-    private async Task<bool> IsVouchedAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<bool> ReadVouchedAsync(Guid userId, CancellationToken cancellationToken)
     {
         await using var context = contexts.For(userId);
         var storedPin = await context.Users.AsNoTracking().Select(u => u.PhonePin).SingleOrDefaultAsync(cancellationToken);
