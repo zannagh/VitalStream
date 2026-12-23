@@ -14,15 +14,18 @@ public struct PairingRecord: Equatable, Sendable, Codable {
     public let accountId: UUID?
     /// True from the setup's enrolment until the server stored the phone's first manifest (`PhoneSetupFlow`).
     public let awaitsSetup: Bool?
+    /// True from the enrolment with a recovery QR until this phone holds the account's keys (`PairingStore.finishRecovery`).
+    public let awaitsRecovery: Bool?
 
     /// Whether the setup still has to make and send the account's first manifest.
     public var isSettingUp: Bool {
         awaitsSetup == true
     }
 
-    /// A recovery device pins no server key (`DeviceEnroller.enrollRecovery`): its fingerprints stay empty.
+    /// Whether this app is the account's recovery device (`DeviceEnroller.enrollRecovery`) and does not hold its keys yet.
+    /// Earlier versions kept no mark, only empty fingerprints.
     public var isRecoveryDevice: Bool {
-        identityKeyFingerprint.isEmpty && queueSigningKeyFingerprint.isEmpty
+        awaitsRecovery == true || (identityKeyFingerprint.isEmpty && queueSigningKeyFingerprint.isEmpty)
     }
 
     public init(
@@ -32,7 +35,8 @@ public struct PairingRecord: Equatable, Sendable, Codable {
         queueSigningKeyFingerprint: Data,
         pairedAt: Date,
         accountId: UUID? = nil,
-        awaitsSetup: Bool? = nil
+        awaitsSetup: Bool? = nil,
+        awaitsRecovery: Bool? = nil
     ) {
         self.server = server
         self.deviceId = deviceId
@@ -41,6 +45,7 @@ public struct PairingRecord: Equatable, Sendable, Codable {
         self.pairedAt = pairedAt
         self.accountId = accountId
         self.awaitsSetup = awaitsSetup
+        self.awaitsRecovery = awaitsRecovery
     }
 
     /// The same pairing once the setup is done.
@@ -48,5 +53,12 @@ public struct PairingRecord: Equatable, Sendable, Codable {
         PairingRecord(
             server: server, deviceId: deviceId, identityKeyFingerprint: identityKeyFingerprint,
             queueSigningKeyFingerprint: queueSigningKeyFingerprint, pairedAt: pairedAt, accountId: accountId)
+    }
+
+    /// The same pairing once this recovery device holds the keys of `account`: an ordinary phone's.
+    func recovered(account: UUID, queueSigningKeyFingerprint: Data) -> PairingRecord {
+        PairingRecord(
+            server: server, deviceId: deviceId, identityKeyFingerprint: identityKeyFingerprint,
+            queueSigningKeyFingerprint: queueSigningKeyFingerprint, pairedAt: pairedAt, accountId: account)
     }
 }

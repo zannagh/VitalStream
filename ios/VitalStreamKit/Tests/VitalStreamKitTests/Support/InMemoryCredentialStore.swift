@@ -8,6 +8,7 @@ final class InMemoryCredentialStore: CredentialStore {
         var values: [CredentialSlot: Data] = [:]
         var saved: [CredentialSlot] = []
         var failing = false
+        var failingSaves = false
     }
 
     private let state = Locked(State())
@@ -18,6 +19,11 @@ final class InMemoryCredentialStore: CredentialStore {
 
     func fail(_ value: Bool) {
         state.withLock { $0.failing = value }
+    }
+
+    /// Only saves fail: what is stored can still be read.
+    func failSaves(_ value: Bool) {
+        state.withLock { $0.failingSaves = value }
     }
 
     func didWipe() {
@@ -34,6 +40,9 @@ final class InMemoryCredentialStore: CredentialStore {
     func save(_ value: Data, in slot: CredentialSlot) throws {
         try state.withLock { state in
             try Self.refuseIfFailing(state)
+            if state.failingSaves {
+                throw CredentialStoreError(status: -25308)
+            }
             state.values[slot] = value
             state.saved.append(slot)
         }
