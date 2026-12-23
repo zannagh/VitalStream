@@ -1,5 +1,4 @@
 @page "/security"
-@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 
 <PageTitle>Security · VitalStream</PageTitle>
 
@@ -8,27 +7,11 @@
 <ul class="links" role="list">
     <li><a href="/security/reset">Erase the account</a> if you lost both your phone and your recovery kit</li>
     <li><a href="/security/passkeys">Passkeys</a>: add one, or remove one you lost</li>
-    @if (!phoneKeyed)
-    {
-    <li><a href="/security/context">Location and device data</a>, off until you turn it on</li>
-    }
-    @if (phoneKeyed)
-    {
-        <li><a href="/security/new-iphone">Recover on a new iPhone</a> if you lost your phone, or move the keys to a new one</li>
-        <li><a href="/security/freeze">Freeze the phone keys</a> if your phone was stolen</li>
-        <li><a href="/security/history">Retired history</a>: bring back records your phone's history re-sync deleted, for seven days</li>
-    }
+    <li><a href="/security/new-iphone">Recover on a new iPhone</a> if you lost your phone, or move the keys to a new one</li>
+    <li><a href="/security/freeze">Freeze the phone keys</a> if your phone was stolen</li>
+    <li><a href="/security/history">Retired history</a>: bring back records your phone's history re-sync deleted, for seven days</li>
     <li><a href="/security/delete">Delete the account</a> and everything stored for it</li>
     <li><a href="/consent">Privacy and consent</a>: what this server stores and sees</li>
 </ul>
 
-@if (phoneKeyed)
-{
-    <p>Your keys are on your phone: there is no passphrase. New keys and a new recovery kit come from the phone.</p>
-}
-
-@code {
-    private bool phoneKeyed;
-
-    protected override async Task OnInitializedAsync() => phoneKeyed = await PhoneKeyed.IsAsync();
-}
+<p>Your keys are on your phone: there is no passphrase. New keys and a new recovery kit come from the phone.</p>

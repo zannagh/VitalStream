@@ -1,25 +1,17 @@
 @page "/context"
 @attribute [ShowsMap]
-@using VitalStream.Authentication.BrowserReaders
 @using VitalStream.Web.Maps
 @inject RequestUser Viewer
 @inject MapBackground Background
-@inject PhoneKeyedAccount PhoneKeys
 
 <PageTitle>Location and device · VitalStream</PageTitle>
 
 <h1>Location</h1>
 
-@if (phoneKeyed && Viewer.UserId is { } reader)
+@* The phone holds this account's keys: the server opens nothing, and the browser reader shows the day. *@
+@if (Viewer.UserId is { } reader)
 {
     <SealedContext UserId="reader" />
-}
-else
-{
-    <div class="empty">
-        <p><strong>Your data is encrypted.</strong></p>
-        <p>This server no longer opens it with a passphrase.</p>
-    </div>
 }
 
 <details class="fold">
@@ -28,10 +20,3 @@ else
     <p>Days and times are in your browser's time zone, which the page's script reads from the browser itself (Intl) and uses only here: it is not sent to the server. A time in the hour that comes twice when the clocks go back carries its offset, such as 02:30 +01:00. Without script nothing is shown, as the keys stay in this browser.</p>
     <p><a href="/security/context">Where to turn this on or off</a></p>
 </details>
-
-@code {
-    // The phone holds this account's keys: the server opens nothing, and the browser reader shows the day.
-    private bool phoneKeyed;
-
-    protected override async Task OnInitializedAsync() => phoneKeyed = await PhoneKeys.IsAsync();
-}

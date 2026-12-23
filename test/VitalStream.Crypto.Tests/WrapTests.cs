@@ -27,22 +27,6 @@ public sealed class WrapTests
     }
 
     [Fact]
-    public void KdfFloor_IsBelowTheDefault_AndWrapsBetweenThemOpenButAskForARewrap()
-    {
-        using var pepper = Pepper.Create("p1");
-        using var rootKey = RootKey.Create();
-
-        var wrapped = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor, new byte[16], nonce: null);
-        using var opened = RootKeyWraps.UnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, wrapped);
-
-        Assert.Equal(Export(rootKey), Export(opened));
-        Assert.True(KdfParameters.Floor.NeedsRewrap);
-        Assert.True((KdfParameters.Default with { Iterations = 2 }).NeedsRewrap);
-        Assert.False(KdfParameters.Default.NeedsRewrap);
-        Assert.False(KdfParameters.Ceiling.NeedsRewrap);
-    }
-
-    [Fact]
     public void Passphrase_EmptyOrWithUnpairedSurrogates_FailsWithTheSameExceptionAsAWrongOne()
     {
         // Built in code: attribute strings would turn lone surrogates into U+FFFD before the test sees them.
@@ -66,76 +50,8 @@ public sealed class WrapTests
 
         Assert.Throws<ObjectDisposedException>(() => pepper.Export());
         Assert.Throws<ObjectDisposedException>(() => code.Format());
-        Assert.Throws<ObjectDisposedException>(() => RootKeyWraps.WrapWithRecoveryCode(rootKey, Header, code));
+        Assert.Throws<ObjectDisposedException>(() => RootKeyWraps.WrapWithRecoveryCode(rootKey, Header, code, nonce: null));
         Assert.Throws<ObjectDisposedException>(() => RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor, new byte[16], nonce: null));
-    }
-
-    [Fact]
-    public void PassphraseWrap_RoundTrips_AndStoresTheDefaultParametersAndASalt()
-    {
-        using var pepper = Pepper.Create("p1");
-        using var rootKey = RootKey.Create();
-
-        var wrapped = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper);
-        using var opened = RootKeyWraps.UnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Default, pepper, wrapped);
-
-        Assert.Equal(16, wrapped.Salt!.Length);
-        Assert.Equal(Export(rootKey), Export(opened));
-    }
-
-    [Fact]
-    public void PassphraseWrap_WithChosenParameters_UsesAFreshSalt_AndRefusesParametersOutsideTheRange()
-    {
-        using var pepper = Pepper.Create("p1");
-        using var rootKey = RootKey.Create();
-
-        var first = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor);
-        var second = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor);
-        using var opened = RootKeyWraps.UnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, first);
-
-        Assert.NotEqual(first.Salt, second.Salt);
-        Assert.Equal(Export(rootKey), Export(opened));
-        var below = KdfParameters.Floor with { MemoryKib = KdfParameters.Floor.MemoryKib - 1 };
-        Assert.Throws<CryptographicException>(() => RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, below));
-    }
-
-    [Fact]
-    public void TryUnwrapWithRecoveryCode_ReturnsFalseOnlyForAnotherCode()
-    {
-        using var rootKey = RootKey.Create();
-        using var code = RecoveryCode.Create();
-        using var other = RecoveryCode.Create();
-        var wrapped = RootKeyWraps.WrapWithRecoveryCode(rootKey, Header, code);
-
-        Assert.True(RootKeyWraps.TryUnwrapWithRecoveryCode(Header, code, wrapped, out var opened));
-        using (opened)
-        {
-            Assert.Equal(Export(rootKey), Export(opened));
-        }
-
-        Assert.False(RootKeyWraps.TryUnwrapWithRecoveryCode(Header, other, wrapped, out _));
-        Assert.Throws<CryptographicException>(() => RootKeyWraps.TryUnwrapWithRecoveryCode(Header, code, wrapped with { Ciphertext = new byte[3] }, out _));
-    }
-
-    [Fact]
-    public void TryUnwrap_ReturnsFalseOnlyForAWrongPassphrase()
-    {
-        using var pepper = Pepper.Create("p1");
-        using var rootKey = RootKey.Create();
-        var wrapped = RootKeyWraps.WrapWithPassphrase(rootKey, Header, "synthetic passphrase", pepper, KdfParameters.Floor);
-
-        Assert.True(RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, wrapped, out var opened));
-        using (opened)
-        {
-            Assert.Equal(Export(rootKey), Export(opened));
-        }
-
-        Assert.False(RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrasf", KdfParameters.Floor, pepper, wrapped, out var none));
-        Assert.Null(none);
-        var below = KdfParameters.Floor with { Iterations = 2 };
-        Assert.Throws<CryptographicException>(() => RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrase", below, pepper, wrapped, out _));
-        var malformed = wrapped with { Nonce = new byte[23] };
-        Assert.Throws<CryptographicException>(() => RootKeyWraps.TryUnwrapWithPassphrase(Header, "synthetic passphrase", KdfParameters.Floor, pepper, malformed, out _));
     }
 
     [Fact]

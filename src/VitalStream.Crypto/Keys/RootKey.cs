@@ -8,9 +8,9 @@ using VitalStream.Crypto.Wraps;
 namespace VitalStream.Crypto.Keys;
 
 /// <summary>
-/// The user's root key RK: 256 random bits, in plaintext only in server memory. It seals the identity key and the
-/// group keys (XChaCha20-Poly1305, stored as <c>nonce || ciphertext || tag</c>) and is itself wrapped under the
-/// passphrase and the recovery code.
+/// The root key RK of <c>test/vectors/vs1/wraps.json</c>: 256 random bits that seal private keys
+/// (XChaCha20-Poly1305, <c>nonce || ciphertext || tag</c>) and are themselves wrapped under a passphrase or a recovery
+/// code. The server holds no root key: the phone makes its own and seals with it as docs/phone-keys.md says.
 /// </summary>
 public sealed class RootKey : IDisposable
 {

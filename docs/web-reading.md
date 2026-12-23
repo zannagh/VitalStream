@@ -277,7 +277,6 @@ reuses the TypeScript client's sources.
 
 For an account whose phone holds the keys (`key_authority = Phone`, which every account has; one rule, `PhoneKeyedAccount`,
 read once per request) the server renders frames only.
-On the data and location pages every other account sees that the server cannot open its data.
 
 - **Data.** The server renders a form and an empty table (`SealedData`; its parts are named `sealed-…`, apart from
   the chart's own) with the account id, the reader module (with
