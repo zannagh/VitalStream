@@ -2,7 +2,7 @@
 # Base images are pinned by digest; update tag and digest together. The SDK must stay in the band global.json allows.
 
 # The output is portable IL, so the build always runs natively and the result works on every target architecture.
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.103-noble@sha256:e362a8dbcd691522456da26a5198b8f3ca1d7641c95624fadc5e3e82678bd08a AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS build
 ARG VERSION=0.0.1
 # This SDK stops with "Illegal instruction" in arm64 Linux VMs on Apple silicon unless SVE is off. Build stage only;
 # no effect on other processors.
@@ -25,7 +25,7 @@ RUN dotnet publish src/VitalStream.Web/VitalStream.Web.csproj -c Release --no-re
     && mkdir /state
 
 # Chiseled: no shell and no package manager. "extra" adds ICU and time zone data.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:d423e62cc92855b5bfcd0ddde7d03d11731d5e689ec82f7e93a1756302a400a8
 WORKDIR /app
 # Owned by root, so the application user cannot change its own code; readable by everyone (the publish step sets the
 # modes, because a checkout with a strict umask leaves the static web files unreadable for the application user).
