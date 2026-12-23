@@ -10,7 +10,7 @@ import Foundation
 /// after 24 hours unless it is cancelled; `settle` then confirms it here.
 public struct PhoneRecoveryFlow: Sendable {
     static let path = "sync/v1/recovery"
-    private let device: any DeviceRequesting
+    let device: any DeviceRequesting
 
     public init(device: any DeviceRequesting) {
         self.device = device
@@ -50,27 +50,21 @@ public struct PhoneRecoveryFlow: Sendable {
             clock: SigningClock(now: Date(), server: nil, confirmation: timeConfirmation))
     }
 
-    /// Where this phone's recovery stands, after a restart too: `done` once the server carried it out (and the slot confirmed
-    /// it), `waiting` while a signed change 4 waits for that, `enterKit` otherwise.
-    public func stage(phoneId: UUID, slotFolder: URL, protectedDataAvailable: Bool) async throws -> PhoneRecoveryStage {
-        let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        let userId = try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
-        return try await stage(userId, phoneId: phoneId, in: store, now: Date())
-    }
-
     /// The account the recovery seal's manifest names; the code checks it later, when it opens that seal.
     public func accountId() async throws -> UUID {
         try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
     }
 
     /// Withdraws this phone's waiting request and sets its change 4 aside, so the next attempt starts again. False when no
-    /// request waited on the server.
-    public func cancel(slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
+    /// request waited on the server; when that is because it was carried out meanwhile, the change stays and is confirmed.
+    public func cancel(phoneId: UUID, slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
         let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
         let userId = try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
-        return try await cancel(userId, in: store)
+        return try await cancel(userId, phoneId: phoneId, in: store, now: Date())
     }
 
+    /// Where this phone's recovery stands, after a restart too: `done` once the server carried it out (and the slot confirmed
+    /// it), `waiting` while a signed change 4 waits for that, `enterKit` otherwise.
     func stage(_ userId: UUID, phoneId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> PhoneRecoveryStage {
         if try await settle(userId, phoneId: phoneId, in: store, now: now) {
             return .done
@@ -81,12 +75,17 @@ public struct PhoneRecoveryFlow: Sendable {
         return try store.update(userId) { $0.unconfirmed.isEmpty } ? .enterKit : .waiting
     }
 
-    func cancel(_ userId: UUID, in store: FilePhoneManifestSlots) async throws -> Bool {
+    func cancel(_ userId: UUID, phoneId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> Bool {
         let withdrawn: Bool
         do {
             _ = try await send("DELETE", nil)
             withdrawn = true
         } catch APIError.status(404) {
+            // Nothing waits: cancelled elsewhere, or carried out just now. Then the change 4 is the account's manifest and
+            // its keys are on this phone only.
+            if try await settle(userId, phoneId: phoneId, in: store, now: now) {
+                return false
+            }
             withdrawn = false
         }
         if FileManager.default.fileExists(atPath: store.file(userId).path) {

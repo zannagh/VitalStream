@@ -12,6 +12,8 @@ final class FakeHandoffServer: DeviceRequesting {
     let swappedHandoffId = Locked<UUID?>(nil)
     /// Whether the change is refused (409).
     let refuseChange = Locked(false)
+    /// Whether the change is taken but its reply lost.
+    let loseReply = Locked(false)
     /// What the head read answers the old phone while it is not moved: a head, or 404.
     let headMissing = Locked(false)
 
@@ -42,6 +44,9 @@ final class FakeHandoffServer: DeviceRequesting {
             }
             changes.withLock { $0.append(body ?? Data()) }
             moved.withLock { $0 = true }
+            if loseReply.withLock({ $0 }) {
+                throw URLError(.networkConnectionLost)
+            }
             return Data(#"{"counter":3,"hash":"AA=="}"#.utf8)
         case ("sync/v1/phone-move/head", "GET"):
             if moved.withLock({ $0 }) {

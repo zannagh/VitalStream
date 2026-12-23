@@ -14,7 +14,6 @@
 @inject IOptions<HostingOptions> Hosting
 @inject PageActions Actions
 @inject NavigationManager Navigation
-@inject VitalStream.Authentication.BrowserReaders.PhoneKeyedAccount PhoneKeyed
 @inject TimeProvider Clock
 
 <PageTitle>API access · VitalStream</PageTitle>
@@ -272,8 +271,6 @@
     private const string PhoneOnlyReaders =
         "Your keys are on your phone: only readers, with a public key, can be made here. Write clients and management keys come later.";
 
-    private bool phoneKeyedAccount;
-
     private async Task<bool> IssueAsync(CredentialRequest request, string? invalid)
     {
         if (invalid is null && !ClientPublicKey.TryParse(request.PublicKey, out _))
@@ -287,7 +284,6 @@
             return false;
         }
 
-        phoneKeyedAccount = await PhoneKeyed.IsAsync();
         var outcome = await Actions.StepUpAsync(
             Http,
             () => CredentialEndpoints.CreateAsync(Http, request, Viewer, Issuer, Http.RequestAborted));
@@ -301,7 +297,7 @@
         Refuse(outcome, outcome.Status switch
         {
             StatusCodes.Status400BadRequest => "Give it a name without control characters, and choose at least one group.",
-            StatusCodes.Status409Conflict when outcome.Value is null && phoneKeyedAccount => PhoneOnlyReaders,
+            StatusCodes.Status409Conflict when outcome.Value is null => PhoneOnlyReaders,
             StatusCodes.Status409Conflict => "Your keys changed meanwhile, or this server cannot use them. Sign in with your passkey again and retry.",
             var status => CommonMessages.For(status),
         });

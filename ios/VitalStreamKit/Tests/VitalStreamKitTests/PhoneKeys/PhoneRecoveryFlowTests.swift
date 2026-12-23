@@ -62,7 +62,7 @@ final class PhoneRecoveryFlowTests {
         #expect(try await !flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         #expect(try await flow.settle(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
-        #expect(try await flow.cancel(FakeSyncServer.userId, in: files))
+        #expect(try await flow.cancel(FakeSyncServer.userId, phoneId: phoneId, in: files, now: FakeSyncServer.now))
     }
 
     @Test func theStageGoesFromTheKitToWaiting_BackOnCancel_AndToDoneOnceTheServerCarriesItOut() async throws {
@@ -81,7 +81,7 @@ final class PhoneRecoveryFlowTests {
         _ = try await requestSayingYes(flow, prepared, slots: files, keyStore: store)
         #expect(try await flow.stage(user, phoneId: phoneId, in: files, now: FakeSyncServer.now) == .waiting)
 
-        #expect(try await flow.cancel(user, in: files))
+        #expect(try await flow.cancel(user, phoneId: phoneId, in: files, now: FakeSyncServer.now))
         #expect(server.cancels.withLock { $0 } == 1)
         #expect(try await flow.stage(user, phoneId: phoneId, in: files, now: FakeSyncServer.now) == .enterKit)
 

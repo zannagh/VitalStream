@@ -26,8 +26,8 @@ namespace VitalStream.Web.Tests.Devices;
 /// </summary>
 public sealed class PhoneHandoffTests
 {
-    private const string HandoffPath = "/sync/v1/handoff";
-    private const string ChangePath = "/sync/v1/handoff/change";
+    internal const string HandoffPath = "/sync/v1/handoff";
+    internal const string ChangePath = "/sync/v1/handoff/change";
 
     [PostgresFact]
     public async Task TheNewPhoneTakesOver_OnlyWithTheHandoff_TheCoSignature_AndTheOwnersCode()

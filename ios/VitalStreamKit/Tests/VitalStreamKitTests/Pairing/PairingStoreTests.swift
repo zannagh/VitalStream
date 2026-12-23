@@ -140,6 +140,9 @@ struct PairingStoreTests {
             return
         }
         #expect(record.deviceId == setup.server.deviceId && record.isRecoveryDevice)
+        // What the QR named is kept for the sync after the recovery.
+        #expect(record.accountId != nil)
+        #expect(record.queueSigningKeyFingerprint == Data(repeating: 0xcd, count: 32))
         let request = try #require(StubURLProtocol.recorded(for: setup.base).last)
         #expect(request.url?.path() == "/sync/v1/recovery/enrol")
         #expect(Set(request.sentJSON.keys) == ["code", "model", "osVersion", "publicKey", "secretHash"])

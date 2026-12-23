@@ -44,14 +44,16 @@ public struct DeviceEnroller: Sendable {
     }
 
     /// `POST /sync/v1/recovery/enrol`: this app becomes the recovery device of the account the recovery QR names. The
-    /// same body and retry as a setup; like every recovery device it pins no server key (`PairingRecord.isRecoveryDevice`):
-    /// the recovery seal and the kit vouch for what it reads.
+    /// same body and retry as a setup. The record keeps the account and the queue-signing key the QR named, for the sync
+    /// once this phone holds the keys (`PairingStore.finishRecovery`); until then the recovery seal and the kit vouch for
+    /// what it reads.
     public func enrollRecovery(_ offer: PhoneSetupOffer, as device: DeviceDescription) async throws(EnrollmentError) -> PairingRecord {
         let request = try prepare(offer.codeText, device: device)
         let answer = try await send(request, to: offer.server, path: "sync/v1/recovery/enrol")
         return try keep(PairingRecord(
-            server: offer.server, deviceId: answer, identityKeyFingerprint: Data(), queueSigningKeyFingerprint: Data(),
-            pairedAt: now()))
+            server: offer.server, deviceId: answer, identityKeyFingerprint: Data(),
+            queueSigningKeyFingerprint: offer.queueSigningKeyFingerprint, pairedAt: now(), accountId: offer.accountId,
+            awaitsRecovery: true))
     }
 
     private func keep(_ record: PairingRecord) throws(EnrollmentError) -> PairingRecord {
