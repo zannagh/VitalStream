@@ -797,12 +797,24 @@ epoch are paused as after any key change. Whatever no longer fits is dropped wit
 **The commit decides** (a recovery and a move to a new phone alike). Before it nothing outside the database changes but the
 anchor's proposal: whatever fails or is cancelled, the old phone works on and the new one keeps a recovery device's rights.
 Once the account's lock is held, a caller that goes away stops nothing. A commit that throws is looked up: it took effect,
-and the takeover goes on, or it did not, and the anchor forgets the proposal, so a database writer cannot complete it.
+and the takeover goes on, or it did not, and the anchor forgets the proposal.
+
 After the commit `TakeoverSettlement` writes the device grant file once: the new phone becomes an ordinary phone and every
-other phone of the account goes, both or neither. It goes by the pin the anchor vouches for, so it can be asked again at any
-time. If the server stops between the commit and that write, the old phone is already unpaired by its row and the new one
-still restricted; the next request of any of the account's phones finishes it, or the recovery worker within a minute. The
-new phone may send its handoff change again (200), and a removal on the web or a late cancel does not touch it.
+other phone of the account goes, both or neither. The anchor keeps the phone beside each manifest, so this needs nothing from
+the database and can be asked again at any time. If it is interrupted, the old phone is already unpaired by its row and the
+new one still restricted; the next request of any of the account's phones finishes it, or the recovery worker within a
+minute. The new phone may send its handoff change again (200), and a removal on the web or a late cancel does not touch it.
+
+**A proposal nobody could look up** stays in the anchor: the server stopped between the proposal and the commit, or the
+database could not be asked after a commit that failed. The database's head, once the anchor vouches for it, says whether it
+took effect. If it did not, the proposal ends with the next accepted manifest, the owner's cancel, removal of the recovery
+device or freeze on the web, or the old phone's cancel; each looks under the account's lock first, so one that did take
+effect is never dropped, and none ends while the head is not vouched for. **Residual:** until then a database writer who also
+has the signed change can complete that takeover by writing its rows. Its owner had proven and waited for it (or handed the
+keys over), so this is a takeover that was due, not one of the writer's choosing. And while such a proposal is open and the
+database's head is not vouched for, nobody can tell which phone is the account's: every device but the recovery device gets
+503, not 401, since a phone that hears it was unpaired deletes its keys. The owner's web cancel and removal work regardless of
+the pin the database holds.
 
 **On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). With the recovery QR's code the app makes itself the
 recovery device (`DeviceEnroller.enrollRecovery`: its own key and secret, stored first, as at pairing; its pairing record

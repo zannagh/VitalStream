@@ -69,7 +69,8 @@ public sealed class RecoveryCarryOut(
             return false;
         }
 
-        // Committed, so carried out, whatever becomes of the grant file now: the worker and the phones' requests ask again.
+        // Committed, so carried out. If the grant file cannot be written, the exception goes on and the recovery stays due: the
+        // next pass (or a request of one of the phones) only finishes it.
         await settlement.SettleAsync(userId, due.DeviceId, CancellationToken.None);
         return true;
     }

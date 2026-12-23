@@ -76,6 +76,11 @@ public sealed class DeviceAuthenticator(
                 await takeovers.SettleAsync(device.UserId, recoveryDevice, cancellationToken);
             }
 
+            if (!grants.IsRecovery(device.Id, device.UserId) && await takeovers.IsUnclearAsync(device.UserId, cancellationToken))
+            {
+                return DeviceAuthResult.Unavailable(deviceId);
+            }
+
             // Outside the database too: the device grant file must name this phone for this account with this key, so a
             // row moved to another account (or one the file never recorded) signs in nowhere.
             if (!grants.Names(device.Id, device.UserId, device.PublicKey))

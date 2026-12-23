@@ -6,9 +6,9 @@ using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
-using VitalStream.Crypto.PhoneKeys;
 
 namespace VitalStream.Authentication.PhoneRecovery;
 
@@ -67,8 +67,10 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
 
     public override string ToString() => nameof(PhoneRecoveryControls);
 
-    private static async Task<PhoneManifestPin?> PinAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
-        await context.Users.Select(u => u.PhonePin).SingleAsync(cancellationToken) is { } encoded ? PhoneManifestPinCodec.Decode(encoded) : null;
+    // Under the account's lock: the account's phone, as the anchor holds it, never as an unvouched pin in the database says,
+    // which could otherwise hide a recovery device from the owner. Ends what an earlier takeover left proposed.
+    private async Task<Guid?> PhoneAsync(VitalStreamDbContext context, Guid userId, CancellationToken cancellationToken) =>
+        (await PhoneProposals.EndAsync(context, anchors, userId, cancellationToken))?.Pin.Phone.PhoneId ?? anchors.PhoneHeadOf(userId)?.PhoneId;
 
     // Under the account's lock, so no takeover is under way: a device that has become the account's phone is not removed, also
     // while the grant file still calls it a recovery device. Those withdrawn stay in the set for another attempt.
@@ -81,7 +83,7 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
 
         // The grants go before the commit: a caller that goes away now must not leave a device paired without one.
         cancellationToken = CancellationToken.None;
-        var pinned = (await PinAsync(context, cancellationToken))?.Phone.PhoneId;
+        var pinned = await PhoneAsync(context, userId, cancellationToken);
         foreach (var device in await context.Devices.Where(d => d.RevokedAt == null && d.Id != pinned).ToListAsync(cancellationToken))
         {
             if (removed.Contains(device.Id) || grants.IsRecovery(device.Id, userId))
@@ -104,7 +106,7 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
         await AccountLock.TakeAsync(context, userId, cancellationToken);
         var row = await context.PhoneRecoveries.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var waiting = anchors.RecoveryOf(userId);
-        var pinned = (await PinAsync(context, cancellationToken))?.Phone.PhoneId;
+        var pinned = await PhoneAsync(context, userId, cancellationToken);
         var fromPhone = deviceId is { } id && pinned == id;
         var allowed = deviceId is null || fromPhone || (row?.DeviceId == deviceId && waiting?.DeviceId == deviceId);
 

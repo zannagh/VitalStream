@@ -18,4 +18,10 @@ public enum DeviceAuthOutcome
 
     /// <summary>The phone proposed a next secret while another proposed one is still unused.</summary>
     Conflict,
+
+    /// <summary>
+    /// Whether another phone took over cannot be told now, as the database holds nothing the anchor vouches for: no answer
+    /// about the credential, so that the phone neither gets anything nor takes itself for unpaired.
+    /// </summary>
+    Unavailable,
 }

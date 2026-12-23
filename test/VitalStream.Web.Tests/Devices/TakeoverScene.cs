@@ -26,16 +26,19 @@ internal sealed class TakeoverScene : IAsyncDisposable
     public const string WritesPath = "/sync/v1/writes";
     public const string ChangePath = "/sync/v1/handoff/change";
 
-    private readonly TakeoverFaults faults;
     private readonly bool handoff;
     private readonly byte[] signed;
+    private readonly PhoneManifestPin pinBefore;
 
-    private TakeoverScene(TakeoverFaults faults, IdentityHost host, MovedWithClients moved, SyntheticPhone phone, bool handoff, object body)
+    private TakeoverScene(TakeoverFaults faults, IdentityHost host, MovedWithClients moved, SyntheticPhone phone, bool handoff, object body, PhoneManifestPin pinBefore)
     {
-        (this.faults, this.handoff, Host, Moved, New, Body) = (faults, handoff, host, moved, phone, body);
+        (Faults, this.handoff, Host, Moved, New, Body) = (faults, handoff, host, moved, phone, body);
         signed = ManifestOf(body);
+        this.pinBefore = pinBefore;
         Next = PhoneManifestVerifier.ReadUnchecked(signed).Manifest;
     }
+
+    public TakeoverFaults Faults { get; }
 
     public IdentityHost Host { get; }
 
@@ -62,7 +65,7 @@ internal sealed class TakeoverScene : IAsyncDisposable
             var change4 = Change4(host, moved, phone.DeviceId, moved.Change2.RecoveryCode);
             Assert.Equal(HttpStatusCode.OK, (await phone.SendAsync(HttpMethod.Post, RecoveryPath, body: change4)).StatusCode);
             host.Clock.Advance(PhoneRecoveries.Wait + TimeSpan.FromMinutes(1));
-            return new TakeoverScene(faults, host, moved, phone, handoff, change4);
+            return new TakeoverScene(faults, host, moved, phone, handoff, change4, await PinAsync(host, moved));
         }
 
         var change = Rotation(host, moved, moved.Change2.Manifest.Counter + 1, moved.Change2.Signed, to: phone.DeviceId);
@@ -70,14 +73,14 @@ internal sealed class TakeoverScene : IAsyncDisposable
         var handoffId = Guid.NewGuid();
         var sent = PhoneHandoffTests.Handoff(host, moved, handoffId, phone.DeviceId, uploadKey);
         Assert.Equal(HttpStatusCode.NoContent, (await moved.Phone.SendAsync(HttpMethod.Post, "/sync/v1/handoff", body: sent)).StatusCode);
-        return new TakeoverScene(faults, host, moved, phone, handoff, PhoneHandoffTests.Body(moved, change, handoffId));
+        return new TakeoverScene(faults, host, moved, phone, handoff, PhoneHandoffTests.Body(moved, change, handoffId), await PinAsync(host, moved));
     }
 
     /// <summary>The takeover; its exception, or null when it was carried out.</summary>
     public async Task<Exception?> TakeOverAsync(CommitFault fault = CommitFault.None, int cancelAtCommand = 0)
     {
         await using var scope = Host.Factory.Services.CreateAsyncScope();
-        return await faults.RunAsync(fault, cancelAtCommand, async token =>
+        return await Faults.RunAsync(fault, cancelAtCommand, async token =>
         {
             if (handoff)
             {
@@ -113,14 +116,73 @@ internal sealed class TakeoverScene : IAsyncDisposable
         await using var context = Host.Contexts.For(Moved.UserId);
         var user = await context.Users.SingleAsync();
         var now = Host.Clock.GetUtcNow();
-        var (_, pin) = PhoneManifestChain.Apply(Moved.UserId, PhoneManifestPinCodec.Decode(user.PhonePin!), [signed], new HashSet<string>(), now);
-        user.PhonePin = PhoneManifestPinCodec.Encode(pin!);
+        user.PhonePin = NextPin();
         context.PhoneManifests.Add(new PhoneManifestRow
         {
-            UserId = Moved.UserId, Counter = pin!.Counter, Signed = signed, Hash = SHA256.HashData(signed), ReceivedAt = now,
+            UserId = Moved.UserId, Counter = Next.Counter, Signed = signed, Hash = SHA256.HashData(signed), ReceivedAt = now,
         });
         await context.SaveChangesAsync();
     }
+
+    /// <summary>The pin the takeover stores, encoded.</summary>
+    public byte[] NextPin()
+    {
+        var (_, pin) = PhoneManifestChain.Apply(Moved.UserId, pinBefore, [signed], new HashSet<string>(), Host.Clock.GetUtcNow());
+        return PhoneManifestPinCodec.Encode(pin!);
+    }
+
+    /// <summary>A database writer writes the account's pin; the one before.</summary>
+    public async Task<byte[]> WritePinAsync(byte[] pin)
+    {
+        await using var context = Host.Contexts.For(Moved.UserId);
+        var before = await context.Users.Select(u => u.PhonePin).SingleAsync();
+        await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.PhonePin, pin));
+        return before!;
+    }
+
+    /// <summary>A database writer makes the pin unreadable and pairs every device of the account again; the pin before.</summary>
+    public async Task<byte[]> CorruptPinAndReviveAsync()
+    {
+        await using var context = Host.Contexts.For(Moved.UserId);
+        await context.Devices.ExecuteUpdateAsync(u => u.SetProperty(d => d.RevokedAt, (DateTimeOffset?)null));
+        return await WritePinAsync(RandomNumberGenerator.GetBytes(40));
+    }
+
+    /// <summary>Cancels from the web (null) or a device.</summary>
+    public async Task<RecoveryCancelOutcome> CancelAsync(Guid? deviceId)
+    {
+        await using var scope = Host.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<PhoneRecoveryControls>().CancelAsync(Moved.UserId, deviceId, CancellationToken.None);
+    }
+
+    public async Task ActAsync(OwnerAct act)
+    {
+        switch (act)
+        {
+            case OwnerAct.CancelOnTheWeb:
+                await CancelAsync(null);
+                break;
+            case OwnerAct.CancelOnTheOldPhone:
+                await CancelAsync(Moved.Phone.DeviceId);
+                break;
+            case OwnerAct.RemoveOnTheWeb:
+                await RemoveOnTheWebAsync();
+                break;
+            default:
+                await using (var scope = Host.Factory.Services.CreateAsyncScope())
+                {
+                    Assert.NotNull(await scope.ServiceProvider.GetRequiredService<PhoneKeysFreeze>().FreezeAsync(Moved.UserId, CancellationToken.None));
+                }
+
+                break;
+        }
+    }
+
+    public Task<int> RunWorkerAsync() => Host.Factory.Services.GetRequiredService<RecoveryWorker>().RunOnceAsync(CancellationToken.None);
+
+    /// <summary>The account's devices in the grant file.</summary>
+    public IEnumerable<Guid> NamedPhones() =>
+        Grants.GrantedBefore(DateTimeOffset.MaxValue).Where(g => g.UserId == Moved.UserId).Select(g => g.DeviceId);
 
     public async Task AssertOldPhoneWorksOnAsync()
     {
@@ -136,8 +198,7 @@ internal sealed class TakeoverScene : IAsyncDisposable
         Assert.Equal(HttpStatusCode.OK, await UploadAsync(New, Next));
         Assert.Equal(HttpStatusCode.OK, (await New.GetAsync(WritesPath)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Moved.Phone.GetAsync(WritesPath)).StatusCode);
-        var named = Grants.GrantedBefore(DateTimeOffset.MaxValue).Where(g => g.UserId == Moved.UserId).Select(g => g.DeviceId);
-        Assert.Equal([New.DeviceId], named);
+        Assert.Equal([New.DeviceId], NamedPhones());
         Assert.False(Grants.IsRecovery(New.DeviceId, Moved.UserId));
     }
 
@@ -154,6 +215,12 @@ internal sealed class TakeoverScene : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => Host.DisposeAsync();
+
+    private static async Task<PhoneManifestPin> PinAsync(IdentityHost host, MovedWithClients moved)
+    {
+        await using var context = host.Contexts.For(moved.UserId);
+        return PhoneManifestPinCodec.Decode((await context.Users.Select(u => u.PhonePin).SingleAsync())!);
+    }
 
     private static byte[] ManifestOf(object body) =>
         JsonSerializer.SerializeToElement(body, JsonSerializerOptions.Web).GetProperty("manifest").GetBytesFromBase64();

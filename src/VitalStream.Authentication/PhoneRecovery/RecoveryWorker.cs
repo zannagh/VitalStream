@@ -26,28 +26,26 @@ public sealed partial class RecoveryWorker(
         var done = 0;
         foreach (var userId in anchors.DueRecoveries(time.GetUtcNow(), PhoneRecoveries.Wait))
         {
-            await using var scope = scopes.CreateAsyncScope();
-            done += await scope.ServiceProvider.GetRequiredService<RecoveryCarryOut>().RunAsync(userId, cancellationToken) ? 1 : 0;
+            done += await TryAsync(p => p.GetRequiredService<RecoveryCarryOut>().RunAsync(userId, cancellationToken), cancellationToken);
         }
 
         foreach (var userId in anchors.DueKitRenewals(time.GetUtcNow(), PendingKitRenewals.Wait))
         {
-            await using var scope = scopes.CreateAsyncScope();
-            done += await scope.ServiceProvider.GetRequiredService<PendingKitRenewals>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;
+            done += await TryAsync(p => p.GetRequiredService<PendingKitRenewals>().CarryOutAsync(userId, cancellationToken), cancellationToken);
         }
 
         // Without waiting for a request of the new phone: only an account with a recovery device can have one.
         foreach (var (deviceId, userId) in grants.RecoveryDevices())
         {
-            await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<TakeoverSettlement>().SettleAsync(userId, deviceId, cancellationToken);
+            await TryAsync(
+                async p => await p.GetRequiredService<TakeoverSettlement>().SettleAsync(userId, deviceId, cancellationToken) is not null,
+                cancellationToken);
         }
 
         // Every held unpairing, not only the due ones: a request that did not commit still gets its notice.
         foreach (var userId in anchors.DuePhoneUnpairs(time.GetUtcNow(), TimeSpan.Zero))
         {
-            await using var scope = scopes.CreateAsyncScope();
-            done += await scope.ServiceProvider.GetRequiredService<KeyPhoneUnpairs>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;
+            done += await TryAsync(p => p.GetRequiredService<KeyPhoneUnpairs>().CarryOutAsync(userId, cancellationToken), cancellationToken);
         }
 
         return done;
@@ -66,6 +64,21 @@ public sealed partial class RecoveryWorker(
             {
                 LogFailed(exception.GetType().FullName ?? "unknown");
             }
+        }
+    }
+
+    // One account's part of the pass, 1 when it was carried out: a failure is logged and leaves the others their turn.
+    private async Task<int> TryAsync(Func<IServiceProvider, Task<bool>> part, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await part(scope.ServiceProvider) ? 1 : 0;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogFailed(exception.GetType().FullName ?? "unknown");
+            return 0;
         }
     }
 

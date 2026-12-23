@@ -19,6 +19,12 @@ internal sealed class TakeoverFaults : DbTransactionInterceptor, IDbCommandInter
 {
     private readonly AsyncLocal<Call?> current = new();
 
+    /// <summary>Gets or sets what happens once right before the next call's first commit.</summary>
+    public Func<Task>? Committing { get; set; }
+
+    /// <summary>Gets or sets what happens once right after it, before the call hears of it.</summary>
+    public Func<Task>? Committed { get; set; }
+
     public IdentityHost StartHost() => IdentityHost.Start(services =>
         services.Replace(ServiceDescriptor.Scoped(provider => new BoundContextFactory(
             new DbContextOptionsBuilder<VitalStreamDbContext>(provider.GetRequiredService<DbContextOptions<VitalStreamDbContext>>())
@@ -34,7 +40,7 @@ internal sealed class TakeoverFaults : DbTransactionInterceptor, IDbCommandInter
             await call(source.Token);
             return null;
         }
-        catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException)
+        catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return exception;
         }
@@ -58,19 +64,26 @@ internal sealed class TakeoverFaults : DbTransactionInterceptor, IDbCommandInter
         return new(result);
     }
 
-    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+    public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
         DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
     {
-        if (current.Value is { Fault: CommitFault.Before } call)
+        if (current.Value is { Fault: CommitFault.Before or CommitFault.Unanswered } call)
         {
+            call.Down = call.Fault == CommitFault.Unanswered;
             call.Fault = CommitFault.None;
             throw new InvalidOperationException("The commit failed.");
         }
 
-        return new(result);
+        if (current.Value is not null && Committing is { } act)
+        {
+            Committing = null;
+            await act();
+        }
+
+        return result;
     }
 
-    public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
     {
         if (current.Value is { Fault: CommitFault.After or CommitFault.Crash } call)
         {
@@ -79,7 +92,11 @@ internal sealed class TakeoverFaults : DbTransactionInterceptor, IDbCommandInter
             throw new InvalidOperationException("The commit's answer was lost.");
         }
 
-        return Task.CompletedTask;
+        if (current.Value is not null && Committed is { } act)
+        {
+            Committed = null;
+            await act();
+        }
     }
 
     private void Count()

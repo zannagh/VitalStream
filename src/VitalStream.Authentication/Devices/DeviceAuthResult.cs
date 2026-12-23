@@ -27,5 +27,7 @@ public sealed record DeviceAuthResult(
 
     public static DeviceAuthResult Conflict(Guid deviceId) => new(DeviceAuthOutcome.Conflict, deviceId);
 
+    public static DeviceAuthResult Unavailable(Guid deviceId) => new(DeviceAuthOutcome.Unavailable, deviceId);
+
     public static readonly DeviceAuthResult Unknown = new(DeviceAuthOutcome.Unknown);
 }

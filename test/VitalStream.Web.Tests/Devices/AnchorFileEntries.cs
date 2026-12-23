@@ -47,7 +47,12 @@ internal static class AnchorFileEntries
     public static void RecordInHost(IdentityHost host, Guid userId, Action<AnchorEntry> change)
     {
         Record(host.AnchorFile, userId, change);
-        var anchors = host.Factory.Services.GetRequiredService<ManifestAnchors>();
+        Reload(host.Factory.Services.GetRequiredService<ManifestAnchors>());
+    }
+
+    /// <summary>Has <paramref name="anchors"/> read its file again, as a restart would.</summary>
+    public static void Reload(ManifestAnchors anchors)
+    {
         var cache = typeof(ManifestAnchors).GetField("entries", BindingFlags.NonPublic | BindingFlags.Instance);
         Assert.NotNull(cache);
         cache.SetValue(anchors, null);

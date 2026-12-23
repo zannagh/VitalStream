@@ -71,13 +71,13 @@ public sealed class PhoneSuccessors(
     {
         if (request?.Manifest is not { Length: > 0 } manifest
             || await settlement.SettleAsync(userId, deviceId, cancellationToken) is not { } head
-            || !head.Pin.ManifestHash.AsSpan().SequenceEqual(SHA256.HashData(manifest)))
+            || !head.Hash.AsSpan().SequenceEqual(SHA256.HashData(manifest)))
         {
             return null;
         }
 
         End(userId, deviceId, request.HandoffId);
-        return new PhoneIntakeResult(PhoneIntakeOutcome.Accepted, head.Pin.Counter, head.Pin.ManifestHash);
+        return new PhoneIntakeResult(PhoneIntakeOutcome.Accepted, head.Counter, head.Hash);
     }
 
     /// <summary>From the new phone: the change 3 that makes it the phone. Refused with a reason, storing nothing, unless it fits.</summary>

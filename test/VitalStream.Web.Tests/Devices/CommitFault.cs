@@ -11,6 +11,9 @@ public enum CommitFault
     /// <summary>It throws and nothing is committed.</summary>
     Before,
 
+    /// <summary>It throws, nothing is committed, and the database cannot be asked about it afterwards.</summary>
+    Unanswered,
+
     /// <summary>It is committed, but throws: the answer was lost.</summary>
     After,
 

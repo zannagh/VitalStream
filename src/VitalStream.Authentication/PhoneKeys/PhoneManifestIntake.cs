@@ -215,7 +215,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        var anchor = new PhoneAnchor(pin.Counter, pin.ManifestHash, SHA256.HashData(user.PhonePin));
+        var anchor = new PhoneAnchor(pin.Counter, pin.ManifestHash, SHA256.HashData(user.PhonePin), pin.Phone.PhoneId);
         try
         {
             anchors.ProposePhone(user.Id, anchor, head?.Anchor);

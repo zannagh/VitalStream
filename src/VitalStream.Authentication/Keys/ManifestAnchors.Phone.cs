@@ -129,6 +129,14 @@ public sealed partial class ManifestAnchors
 
             if (SamePhone(entry.PhoneCommitted, head))
             {
+                if (entry.PhoneCommitted!.PhoneId is null && head.PhoneId is not null)
+                {
+                    // Anchored by an earlier server. The caller read the phone from the pin whose hash just matched.
+                    var named = Copy(entry);
+                    named.PhoneCommitted = head;
+                    Store(userId, named);
+                }
+
                 return true;
             }
 
@@ -154,11 +162,33 @@ public sealed partial class ManifestAnchors
         }
     }
 
+    /// <summary>The account's committed head as the anchor holds it, without asking the database; null when it holds none.</summary>
+    public PhoneAnchor? PhoneHeadOf(Guid userId)
+    {
+        lock (gate)
+        {
+            return Tombstoned(userId) ? null : Load().GetValueOrDefault(userId)?.PhoneCommitted;
+        }
+    }
+
+    /// <summary>
+    /// Whether a proposed manifest names another phone than the committed one: a takeover under way, or one whose commit
+    /// never answered. Only the head in the database says which (<see cref="CheckPhone"/>).
+    /// </summary>
+    public bool HoldsOpenTakeover(Guid userId)
+    {
+        lock (gate)
+        {
+            return Load().GetValueOrDefault(userId) is { PhoneCommitted: { } committed } entry
+                && entry.PhonePending.Any(p => p.PhoneId is { } phone && phone != committed.PhoneId);
+        }
+    }
+
     private static AnchorEntry PromotedPhone(AnchorEntry entry, PhoneAnchor anchor)
     {
         if (entry.PhoneCommitted is null || anchor.Counter > entry.PhoneCommitted.Counter)
         {
-            entry.PhoneCommitted = anchor;
+            entry.PhoneCommitted = anchor with { PhoneId = anchor.PhoneId ?? entry.PhonePending.Find(p => SamePhone(p, anchor))?.PhoneId };
         }
 
         entry.PhonePending.RemoveAll(p => p.Counter <= entry.PhoneCommitted.Counter);
