@@ -34,9 +34,11 @@ permissions:
 env:
   HELM_VERSION: v4.3.0
   KUBECONFORM_VERSION: v0.8.0
-  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  KUBECONFORM_SHA256_AMD64: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+  KUBECONFORM_SHA256_ARM64: 1f53fc8e81258197a35e8603054162a5af1de8c5af13746c71ab680d9534ed87
   YQ_VERSION: v4.54.3
-  YQ_SHA256: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+  YQ_SHA256_AMD64: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+  YQ_SHA256_ARM64: 89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67
 
 jobs:
   chart:
@@ -58,8 +60,13 @@ jobs:
       - name: Install yq
         run: |
           cd "$RUNNER_TEMP"
-          curl -sSfLo yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
-          echo "$YQ_SHA256  yq" | sha256sum -c -
+          case "$(uname -m)" in
+            x86_64) arch=amd64; sha="$YQ_SHA256_AMD64" ;;
+            aarch64|arm64) arch=arm64; sha="$YQ_SHA256_ARM64" ;;
+            *) echo "::error::no yq build for $(uname -m)"; exit 1 ;;
+          esac
+          curl -sSfLo yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${arch}"
+          echo "$sha  yq" | sha256sum -c -
           mkdir -p yq-bin
           install -m 0755 yq yq-bin/yq
           echo "$RUNNER_TEMP/yq-bin" >> "$GITHUB_PATH"
@@ -67,10 +74,15 @@ jobs:
       - name: Install kubeconform
         run: |
           cd "$RUNNER_TEMP"
-          curl -sSfLO "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
-          echo "$KUBECONFORM_SHA256  kubeconform-linux-amd64.tar.gz" | sha256sum -c -
+          case "$(uname -m)" in
+            x86_64) arch=amd64; sha="$KUBECONFORM_SHA256_AMD64" ;;
+            aarch64|arm64) arch=arm64; sha="$KUBECONFORM_SHA256_ARM64" ;;
+            *) echo "::error::no kubeconform build for $(uname -m)"; exit 1 ;;
+          esac
+          curl -sSfLO "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-${arch}.tar.gz"
+          echo "$sha  kubeconform-linux-${arch}.tar.gz" | sha256sum -c -
           mkdir -p kubeconform-bin
-          tar -xzf kubeconform-linux-amd64.tar.gz -C kubeconform-bin kubeconform
+          tar -xzf "kubeconform-linux-${arch}.tar.gz" -C kubeconform-bin kubeconform
           echo "$RUNNER_TEMP/kubeconform-bin" >> "$GITHUB_PATH"
 
       - name: Chart tests (lint, template, kubeconform, render rules)
@@ -155,8 +167,13 @@ jobs:
       - name: Install yq
         run: |
           cd "$RUNNER_TEMP"
-          curl -sSfLo yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
-          echo "$YQ_SHA256  yq" | sha256sum -c -
+          case "$(uname -m)" in
+            x86_64) arch=amd64; sha="$YQ_SHA256_AMD64" ;;
+            aarch64|arm64) arch=arm64; sha="$YQ_SHA256_ARM64" ;;
+            *) echo "::error::no yq build for $(uname -m)"; exit 1 ;;
+          esac
+          curl -sSfLo yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${arch}"
+          echo "$sha  yq" | sha256sum -c -
           mkdir -p yq-bin
           install -m 0755 yq yq-bin/yq
           echo "$RUNNER_TEMP/yq-bin" >> "$GITHUB_PATH"
