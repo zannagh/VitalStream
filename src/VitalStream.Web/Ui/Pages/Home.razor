@@ -1,7 +1,5 @@
 @page "/"
-@using VitalStream.Authentication.BrowserReaders
 @inject RequestUser Viewer
-@inject PhoneKeyedAccount PhoneKeys
 @inject IDbContextFactory<VitalStreamDbContext> Contexts
 @inject AccountReset Reset
 @inject AccountDeletion Deletion
@@ -14,20 +12,11 @@
 
 <h1>Hello, <bdi>@name</bdi></h1>
 <Alert Text="@error" />
-@if (needsSetup)
-{
-    <p>This account has no keys. It was made before setup moved to the phone, and this server no longer makes keys for it.</p>
-    <p><a class="button primary" href="/security/delete">Delete the account</a>, then create a new one and set it up with the app.</p>
-}
-
-else
-{
-    <ul class="tiles" role="list">
-        <li><a href="/data"><strong>Data</strong><span class="meta">@DataTile</span></a></li>
-        <li><a href="/context"><strong>Location</strong><span class="meta">Where you were, day by day</span></a></li>
-        <li><a href="/devices"><strong>Phones</strong><span class="meta">@(phones switch { 0 => "None paired yet", 1 => "1 paired", _ => phones + " paired" })</span></a></li>
-    </ul>
-}
+<ul class="tiles" role="list">
+    <li><a href="/data"><strong>Data</strong><span class="meta">Read in a browser your phone approved</span></a></li>
+    <li><a href="/context"><strong>Location</strong><span class="meta">Where you were, day by day</span></a></li>
+    <li><a href="/devices"><strong>Phones</strong><span class="meta">@(phones switch { 0 => "None paired yet", 1 => "1 paired", _ => phones + " paired" })</span></a></li>
+</ul>
 
 @if (consentOutdated)
 {
@@ -73,11 +62,9 @@ else
 @code {
     private NoticeFeed? feed;
     private string name = string.Empty;
-    private bool needsSetup;
     private bool consentOutdated;
     private const string FreshPasskey = "This needs a passkey sign-in from the last 10 minutes. Sign out under Sessions, then sign in with a passkey again.";
 
-    private bool phoneKeyed;
     private int phones;
     private string? error;
 
@@ -92,15 +79,10 @@ else
         await using var context = await Contexts.CreateDbContextAsync();
         var account = await context.Users.AsNoTracking().SingleAsync();
         name = account.Name;
-        phoneKeyed = await PhoneKeys.IsAsync();
-        needsSetup = !phoneKeyed;
-        consentOutdated = account.KeyAuthority == VitalStream.Core.Entities.KeyAuthority.Phone && account.ConsentVersion != ConsentText.Version;
+        consentOutdated = account.ConsentVersion != ConsentText.Version;
         phones = await context.Devices.CountAsync(d => d.RevokedAt == null);
         feed = await NoticeEndpoints.FeedAsync(context, Anchors, CancellationToken.None);
     }
-
-    // An account whose phone holds the keys: a browser the phone approved reads it.
-    private string DataTile => phoneKeyed ? "Read in a browser your phone approved" : "Encrypted on this server";
 
     private async Task MarkReadAsync()
     {

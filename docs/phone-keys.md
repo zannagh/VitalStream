@@ -1,10 +1,8 @@
 # Keys held by the phone: formats
 
-Status: every new account uses these formats from setup on (see "Setup" below). Accounts made before keep server-made
-keys until they move.
+Status: every account uses these formats from setup on (see "Setup" below). No account has server-made keys any more.
 
-Today the server makes an account's keys. Later the phone will make and hold them, and the server will only store locked
-data. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
+The phone makes and holds an account's keys, and the server only stores locked data and public keys. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
 
 **Words used**
 
@@ -282,9 +280,6 @@ instead of signing a correction no device would accept.
 
 - **Remembered hashes grow without a limit.** Only manifests signed by the IK add to them: at most 16 each. The server
   takes at most 32 new manifests per account in any 24 hours.
-- **The start check does not count phone chains.** It notices a missing anchor file from accounts with server-made
-  manifests. With only phone chains, a lost anchor file shows as every phone account answering 503, never as accepted
-  manifests: no head is vouched for without its anchor.
 
 ## Locked keys
 
@@ -538,7 +533,7 @@ The server's list is only a request; the phone holds against a server that lies 
 ## Setup: a new account gets phone keys from the start
 
 Status: the only setup. A new account never has a passphrase, and the server never holds a key of its own for it. The
-passphrase setup is removed; accounts made with it keep their server-made keys until the server-keyed core goes.
+passphrase setup is removed, and so are the server-made keys of accounts made with it ("Off server keys" below).
 
 **The flow.**
 
@@ -771,16 +766,13 @@ need a **passkey** sign-in at most ten minutes old: sessions record how they sig
 Apple sign-in, or a session from before that was recorded, does not count (403). The last working passkey is never
 removed (409).
 
-- **While the keys are on the phone, the phone decides.** The web cannot remove passkeys (`403 {"reason":"phone"}`), so a
+- **The phone decides.** The web cannot remove passkeys (`403 {"reason":"phone"}`), so a
   stolen passkey cannot remove the owner's. The pinned phone lists them (`GET /sync/v1/passkeys`) and removes any but the
   last one (`POST /sync/v1/passkeys/{id}/removal` `{atMs, signature}`), after Face ID in the app (Settings, Passkeys);
   any other device gets 403. The removal carries an Ed25519 signature of the pinned phone's upload key (which Face ID
   opens) over `canon("VS1", "passkey-removal", 2, account, passkey, atMs)`, signed within five minutes of the server's
   clock (vector `vs1/passkey-removal.json`), so a copied device token alone removes nothing.
   A thief who adds a passkey is shown on the phone, which removes it.
-- **While the server holds the keys, whoever acts first wins.** A stolen passkey can add its own and remove the owner's,
-  and the owner hears of it only from the notice. This stays so for server-keyed accounts; moving the keys to the phone
-  is the protection.
 
 A removal is recorded in the anchor file before the row is deleted, so the removed passkey signs nobody in even if its
 row comes back from a backup or a database writer; every session it signed in ends at once,
@@ -1041,9 +1033,9 @@ epoch not listed, but it cannot know from the server manifest which older epochs
 each group's newest key. A server that leaves an epoch out of the list leaves that epoch's history seal unchecked. The
 server held those keys anyway; a wrong key there loses that epoch's data, not secrecy.
 
-`/sync/v1/phone-manifest` answers only accounts that opted in to phone keys; every other account gets 404.
-`GET /sync/v1/manifest` answers 410 for every account. No way to opt in exists yet. An opt-in is recorded in the anchor file too, and only
-while nothing is anchored for the account.
+`/sync/v1/phone-manifest` answers phone-keyed accounts, which every account is. `GET /sync/v1/manifest` answers 410
+for every account. A new account's opt-in to phone keys is recorded in the anchor file too, and only while nothing is
+anchored for the account.
 
 ### `GET`: the newest manifest, or a signed "no manifest"
 

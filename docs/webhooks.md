@@ -78,7 +78,7 @@ Answer with any 2xx status within 10 seconds. Answer first and work afterwards i
   `visit`, `move` and `workout`, no track points. Set it with `locationEvents` when making the webhook (also from a
   management key) and change it on the Webhooks page.
   - Webhooks made **before `workout` existed do not get it** until their owner adds it: their receivers were written
-    without the type, and a choice only ever widens with the owner's passphrase. Adding it works forward like any
+    without the type, and a choice only ever widens after a recent passkey sign-in. Adding it works forward like any
     other type.
   - A change works **from then on**. Records passed over are never sent later: not after a retry, not after a `resync`.
     A type chosen again comes only for records stored after the change. Deletions always arrive.

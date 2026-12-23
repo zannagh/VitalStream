@@ -1,12 +1,10 @@
 @page "/security/new-iphone"
 @using Microsoft.Extensions.Options
-@using VitalStream.Authentication.BrowserReaders
 @using VitalStream.Authentication.PhoneRecovery
 @using VitalStream.Web.Hosting
 @using VitalStream.Web.PhoneRecovery
 @using VitalStream.Web.PhoneSetup
 @inject RequestUser Viewer
-@inject PhoneKeyedAccount PhoneKeyed
 @inject RecoveryDeviceCodes Codes
 @inject InstanceKeys Instance
 @inject IOptions<HostingOptions> Hosting
@@ -17,12 +15,6 @@
 @* The recovery QR (a new code on every view): a new iPhone scans it and becomes the account's recovery device. In the app
    it then either recovers the keys with the recovery kit, or takes them over from the old iPhone. *@
 <h1>Recover on a new iPhone</h1>
-@if (!phoneKeyed)
-{
-    <p>Your keys are on this server, not on a phone: there is nothing to recover on an iPhone.</p>
-    return;
-}
-
 <Alert Text="@error" />
 <p>
     Install VitalStream on the new iPhone and scan this code with it. The new iPhone becomes the account's recovery device
@@ -43,7 +35,6 @@
 }
 
 @code {
-    private bool phoneKeyed;
     private PairingQrCode? qr;
     private DateTimeOffset? validUntil;
     private bool stepUpNeeded;
@@ -55,8 +46,7 @@
     // Every view mints a new code; the one shown before stops working.
     protected override async Task OnInitializedAsync()
     {
-        phoneKeyed = await PhoneKeyed.IsAsync();
-        if (!phoneKeyed || !HttpMethods.IsGet(Http.Request.Method))
+        if (!HttpMethods.IsGet(Http.Request.Method))
         {
             return;
         }

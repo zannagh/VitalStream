@@ -45,7 +45,7 @@ public sealed class WebhookLifecycle(BoundContextFactory contexts, WebhookGate g
     /// <summary>
     /// Sets which location records the hook sends, forward only (<see cref="WebhookLocationEvents"/>). Null when the choice
     /// does not fit: nothing or anything unknown chosen, a collect window it cannot have, or a hook without the location
-    /// group. Adding a type needs <paramref name="mayWiden"/> (the owner's recent passphrase); else it is refused.
+    /// group. Adding a type needs <paramref name="mayWiden"/> (the owner's recent passkey sign-in); else it is refused.
     /// </summary>
     public async Task<PauseOutcome?> SetLocationEventsAsync(
         Guid userId, Guid webhookId, IReadOnlyList<string?>? names, int collectMinutes, bool mayWiden, CancellationToken cancellationToken)

@@ -19,9 +19,9 @@ public static class ContextSwitch
 
     /// <summary>
     /// The switch as the account says now: on when the newest phone manifest the anchor vouches for lists every context
-    /// group, off when it does not, and unvouched when there is none. An account that does not read as phone-keyed (a
-    /// server manifest still stored, say) reads unvouched, so its context data neither goes out nor is passed over for
-    /// good. Uploads, API reads and webhooks all ask here.
+    /// group, off when it does not, and unvouched when there is none. An account that does not read as phone-keyed reads
+    /// unvouched, so its context data neither goes out nor is passed over for good. Uploads, API reads and webhooks all
+    /// ask here.
     /// </summary>
     public static async Task<ContextSwitchState> ReadAsync(VitalStreamDbContext context, ManifestAnchors anchors, Guid userId, CancellationToken cancellationToken)
     {
