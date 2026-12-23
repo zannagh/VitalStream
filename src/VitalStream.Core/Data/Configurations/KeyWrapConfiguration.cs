@@ -11,7 +11,7 @@ public sealed class KeyWrapConfiguration : IEntityTypeConfiguration<KeyWrap>
 {
     public void Configure(EntityTypeBuilder<KeyWrap> builder)
     {
-        // A credential opens group keys only, never the root key; passphrase and recovery code open the root key only.
+        // Only credential wraps are left, and a credential opens group keys only, never the root key.
         builder.ToTable("key_wraps", table =>
         {
             table.HasCheckConstraint("ck_key_wraps_credential", "(kind = 'Credential') = (credential_id IS NOT NULL)");

@@ -1,28 +1,6 @@
 @page "/setup"
-@inject IDbContextFactory<VitalStreamDbContext> Contexts
 
 <PageTitle>Account setup · VitalStream</PageTitle>
 
 <h1>Set up your account</h1>
-@if (phoneSetup)
-{
-    <PhoneSetupSteps />
-}
-else
-{
-    <p>This account was made before setup moved to the phone; there is nothing to set up here. <a href="/">Go to the overview.</a></p>
-}
-
-@code {
-    private bool phoneSetup;
-
-    [CascadingParameter]
-    private HttpContext Http { get; set; } = null!;
-
-    // Only an account under phone keys is set up here: its phone makes the keys, and there is no passphrase.
-    protected override async Task OnInitializedAsync()
-    {
-        await using var context = await Contexts.CreateDbContextAsync(Http.RequestAborted);
-        phoneSetup = await VitalStream.Web.PhoneSetup.PhoneSetupEndpoints.IsPhoneSetupAsync(context, Http.RequestAborted);
-    }
-}
+<PhoneSetupSteps />

@@ -14,6 +14,6 @@ public sealed class GroupKey
 
     public required byte[] PublicKey { get; set; }
 
-    /// <summary>Private half, wrapped under the root key. Opaque here.</summary>
+    /// <summary>Empty: only the phone holds the private half, so the server never stores one.</summary>
     public required byte[] WrappedPrivateKey { get; set; }
 }

@@ -13,9 +13,8 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Credentials;
 
 /// <summary>
-/// Revokes a credential: it is refused from then on, and its access key (both copies), any group wrap left from before
-/// the move to phone keys and its grants from the phone are deleted, so its secret opens nothing in a later backup
-/// either. This takes the account lock. The server holds no group key, so a revoke never gives a group new keys, as
+/// Revokes a credential: it is refused from then on, and any group wrap left from before the move to phone keys and its
+/// grants from the phone are deleted, so its keys open nothing in a later backup either. This takes the account lock. The server holds no group key, so a revoke never gives a group new keys, as
 /// leaked neither: it ends the credential at once all the same, and new keys are the phone's (docs/phone-keys.md). Its
 /// entry in <see cref="WriteGrants"/> is removed first, before the row is looked up, so it can never write again, even if
 /// its row is hidden during the revoke or put back in the database later.

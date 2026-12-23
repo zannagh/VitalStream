@@ -77,7 +77,6 @@ ingress:
 
 resources:
   requests: {cpu: 100m, memory: 512Mi}
-  # Each passphrase unlock runs Argon2id with 128 MiB, two at once.
   limits: {memory: 1Gi}
 
 podSecurityContext:

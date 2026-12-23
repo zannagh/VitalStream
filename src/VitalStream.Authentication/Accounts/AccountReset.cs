@@ -10,7 +10,7 @@ using VitalStream.Core.Entities;
 namespace VitalStream.Authentication.Accounts;
 
 /// <summary>
-/// The delayed reset for an account whose passphrase and recovery code are both lost. It needs no passphrase (that is
+/// The delayed reset for an account whose phone and recovery kit are both lost. It needs no key of the account (that is
 /// its point), only a fresh sign-in and an explicit confirmation, and is carried out <see cref="Delay"/> later by the
 /// <see cref="ResetWorker"/>. Until then a session of the account with a passkey sign-in at most 10 minutes old, or
 /// an enrolled phone, can cancel it; an older session or an Apple sign-in cannot. Every step leaves a notice. Each change is one transaction inside the

@@ -225,11 +225,10 @@ is resent after its tombstone is gone) or until the log holds 20,000 newer ones 
 server: kept until the owner deletes it; deletion drops the ciphertext within an hour and the tombstone after 30 days.
 Backups keep it for up to 30 days like all deleted data.
 
-**Opt-in.** Two switches, both off: the account switch (signed into the manifest: on the phone with Face ID when it
-holds the keys, else on the web with a passphrase step-up) and the phone's toggle. A phone that is on while the account is off records and sends nothing; if something reaches the server
+**Opt-in.** Two switches, both off: the account switch (signed into the manifest, on the phone with Face ID) and the
+phone's toggle. A phone that is on while the account is off records and sends nothing; if something reaches the server
 anyway it answers 423 and retains nothing.
-**Opt-out.** Phone toggle off: recording stops and the unsent log and the Wi-Fi secret are erased. Account switch off (server-keyed accounts only; a phone-keyed account keeps the groups listed once on):
-uploads are refused from then on. "Delete the stored data" removes what is already stored.
+**Opt-out.** Phone toggle off: recording stops and the unsent log and the Wi-Fi secret are erased. The account keeps the groups listed once on. "Delete the stored data" removes what is already stored.
 
 **Other risks.** A leaked read key that was ticked for these groups reads this data (scopes are cryptographic, per group,
 as for routes). The phone's log is plaintext in a file protected until first unlock, like HealthKit's own caches, so a
