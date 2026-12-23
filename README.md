@@ -378,9 +378,10 @@ next to the manifest anchor file, so a restart does not forget them. Events abou
 
 ## Instance keys
 
-Every instance has a **pepper** (256 bits, mixed into every passphrase's key derivation) and a **queue-signing key**
-(an Ed25519 seed; phones pin its public half). Both live in one file outside the database and its backups, so a stolen
-database or backup cannot be used to test passphrases offline. Create it once, before the first start:
+Every instance has a **pepper** (256 bits, the root of the server's keyed hashes, row tags and seals) and a
+**queue-signing key** (an Ed25519 seed; phones pin its public half). Both live in one file outside the database and its
+backups, so a stolen database or backup alone cannot be used to make rows that pass those checks. Create it once, before
+the first start:
 
 ```bash
 (umask 077; printf 'pepper-id=1\npepper=%s\nqsk=%s\n' "$(head -c 32 /dev/urandom | base64)" "$(head -c 32 /dev/urandom | base64)" > vitalstream-keys)
@@ -388,11 +389,11 @@ sudo chown 1654 vitalstream-keys   # the image's user (APP_UID); Kubernetes: def
 ```
 
 Mount it read-only at `VitalStream:Keys:File` (a Kubernetes or Docker secret, or a config volume that is not backed
-up), readable by the service user only, and keep an offline copy: without the pepper, passphrases no longer unlock
-and every account needs its recovery code. Without the file, or with a malformed one, the host does not start. It
-logs a warning when the file can be read by its group or others, or lies on the data volume (the setup token's
-directory). The `pepper-id` is stored with each passphrase wrap; it is not secret. In the process, the pepper and the
-queue-signing key are held in libsodium memory.
+up), readable by the service user only, and keep an offline copy: without the pepper, sessions, unused codes and device
+and API credentials are void. Without the file, or with a malformed one, the host does not start. It logs a warning when
+the file can be read by its group or others, or lies on the data volume (the setup token's directory). The `pepper-id`
+line names the pepper and is not secret. In the process, the pepper and the queue-signing key are held in libsodium
+memory.
 
 That memory is locked against swapping. The host checks at start that it may lock memory (4 MiB) and refuses to start
 otherwise (raise the container's memlock limit, for example `--ulimit memlock=-1`, or set
@@ -409,9 +410,6 @@ passphrase, and the server never holds a key of the account. See
 [phone keys](docs/phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start). `GET /account/setup` returns the
 setup state for the page to poll.
 
-The passphrase, unlock and key changes below are for accounts made before setup moved to the phone. They go once no such
-account is left.
-
 The consent text (`ConsentText`, [privacy](docs/privacy.md)) says what the server stores and sees, with the
 operator's details from `VitalStream:Consent`. The account records the version it agreed to. A new wording gets a new
 version: an account in setup is asked again before its QR, and a ready account under phone keys sees a note on the overview that links
@@ -422,19 +420,18 @@ to `/consent`, where it agrees. Nothing else waits for it; sync goes on.
 Keys change on the phone. The web has no passphrase change, full rotation, group rotation or recovery with the
 recovery code any more.
 
-**Reset.** With both the passphrase and the recovery code lost, the account can be reset. Asking needs **no passphrase**
+**Reset.** With both the phone and the recovery kit lost, the account can be reset. Asking needs **no key**
 (that is the point), only a session whose passkey sign-in is at most 10 minutes old and the word typed out:
 `POST /account/reset` with `{"confirm":"erase"}` answers 202 with the due time, 72 hours later. Until then any session of
 the account with a passkey sign-in at most 10 minutes old (and any paired phone) can cancel it with
 `DELETE /account/reset`; an older session or an Apple sign-in cannot. `GET /account/reset` and the notice
 feed show the due time, and each step leaves a notice. When it is due, one transaction removes the account's samples
 (tombstones included), data keys, upload results, queued writes, pending deletes, API credentials, unused setup and recovery codes, key
-wraps, group keys, identity key, manifest and phone pin. The account, its passkeys, sessions and notices stay; its
+wraps, group keys, phone manifests and phone pin. The account, its passkeys, sessions and notices stay; its
 phones are unpaired, each with a notice, and the account goes back to awaiting its phone. Setup then starts with a new
 setup QR, and the phone makes a new genesis; **whoever signs in first after the wipe sets it up**, so a passkey held by
 someone else would let them claim the empty account (residual: check the notices and your devices during the 72 hours).
-An account whose row has server authority goes back to awaiting its phone too, but setup refuses it, so it stays
-without keys; if it was the instance owner, no one can be invited any more. Nothing of the old samples or upload results is kept, so a phone may
+Nothing of the old samples or upload results is kept, so a phone may
 upload the same sample UUIDs and batch ids again; they are new data.
 
 **Account deletion.** `POST /account/deletion` with `{"confirm":"delete"}` asks for the whole account to be deleted
@@ -477,7 +474,7 @@ it then issues a setup token again (see Sign-in), and the remaining accounts kee
 manifests, identity key or request times. Whoever holds the id (an older database backup does) is still recognised:
 the anchor never vouches for that account's manifest again and takes no new one for it, and every way in refuses the
 account: sessions, passkey and Apple sign-in, API credentials and phones. An account put back from a backup therefore
-cannot sign in, unlock, pair, sync or read. The tombstones live only in the anchor file: if that file is lost or rolled back
+cannot sign in, pair, sync or read. The tombstones live only in the anchor file: if that file is lost or rolled back
 (which needs access to the data volume, not just the database), they are gone with it, and the check does not look at
 whether the anchor is marked lost. A due deletion is retried every minute; one account that fails is logged by
 exception type and does not hold up the others. Tombstones are never removed; they hold no personal data beyond the
@@ -521,7 +518,7 @@ middleware: a cookie sent there is ignored. Its own middleware checks the creden
 larger than the endpoint's limit (4 KiB unless stated) gets 413. `GET manifest` answers 410 for every account: the
 server signs no key manifest any more, the phone does. No new move from server keys to phone keys starts; `GET phone-move/head` still gives the phone
 that holds the keys the account's newest phone manifest. `GET phone-manifest`, `GET phone-manifest/chain` and `POST phone-manifest` answer only accounts whose phone holds the keys
-(none so far; every other account gets 404): the newest phone-signed manifest or a signed "no manifest" statement, the
+(every account): the newest phone-signed manifest or a signed "no manifest" statement, the
 older ones on the anchored chain, and taking new phone-signed manifests (see docs/phone-keys.md). `GET notices` is the account's notice feed, `DELETE reset` cancels a pending reset, and
 `DELETE device` unpairs the device itself, and `DELETE unpairing` lets the phone that holds the keys refuse its held
 unpairing.
@@ -651,7 +648,7 @@ cannot be granted, alone or through a group.
 What writes do with these scopes is described under Write queue. A credential expires after 90 days unless asked
 otherwise, at most after 365.
 
-**Management** (web session only; the API cannot reach it). The web page **API access** (`/api-access`, see [docs/api.md](docs/api.md)) makes, lists, replaces (a new secret and fresh keys for the same groups, taken from the verified row and its key wraps, never its scopes text alone; the old one is revoked right after, as a second call) and revokes read credentials with the same checks as these routes. `GET /account/credentials` lists them without secrets, with
+**Management** (web session only; the API cannot reach it). The web page **API access** (`/api-access`, see [docs/api.md](docs/api.md)) makes, lists, replaces (a new credential for the same groups, taken from the integrity-checked row, which waits for the phone's approval; the old one is revoked right after, as a second call) and revokes read credentials with the same checks as these routes. `GET /account/credentials` lists them without secrets, with
 last use and the networks they were used from (IPv4 /24, IPv6 /48, up to 16). `POST /account/credentials` with `name`,
 `readGroups`, `writes`, `readsOwnWrites`, `consentedRestrictedTypes`, `expiresInDays` and `publicKey` (needed exactly when it reads) needs a passkey sign-in at most 10
 minutes old; the phone grants the group keys. `POST /account/credentials/{id}/revoke` with
@@ -689,7 +686,7 @@ existing one with a wrong secret, or revoked or expired (30 per 15 minutes), per
 ones (shared with device credentials, 300 per 15 minutes); past that the answer is 429. An address that has used up the
 unknown budget gets 429 before any lookup until its window ends. An unknown id costs the same HKDF as a known one. The
 scheme name `Bearer` is matched ignoring case. Accepted requests count against the credential (120 per minute). Data
-reads go by the tagged read scopes for which a wrap of the newest epoch is stored, worked out once per request; and every `/api/v1` endpoint answers 401 if it is ever reached without an authenticated caller. `GET me`
+reads go by the tagged read scopes that the phone's grant in force covers, worked out once per request; and every `/api/v1` endpoint answers 401 if it is ever reached without an authenticated caller. `GET me`
 returns the credential's id, name, scopes, expiry and those readable groups.
 
 **Reads.** All `GET`; times are microseconds since the Unix epoch, UTC. The OpenAPI document is generated from the
@@ -891,9 +888,9 @@ pins that image by digest. Before restoring or upgrading, read the [restore and 
 * **Key ring:** the data protection keys live only in `VitalStream:Keys:DataProtectionDirectory`, encrypted under a
   key derived from the instance pepper (`DataProtectionSetup`); never in the database or the image.
 * **Context data:** every way location or device data leaves or enters asks `ContextSwitch` (on a phone-keyed account
-  the anchored phone manifest alone, which the phone turns on; otherwise flag and anchored manifest) when it happens: uploads answer 423, API pages and single samples of those groups answer 423, the change
+  the anchored phone manifest alone, which the phone turns on) when it happens: uploads answer 423, API pages and single samples of those groups answer 423, the change
   feed and webhooks keep only their deletions, and webhooks pass over stored records for good (a marker under the
-  row tag). A flag that is on without a vouched manifest is not known: webhooks that carry those groups wait. A new
+  row tag). Without a vouched manifest the switch is not known: webhooks that carry those groups wait. A new
   way out needs the same check.
 * **Canary:** `LogCanaryTests` plants a marker and fails if it shows up in a log, a trace or a response. Add every
   new way of getting data in to it.

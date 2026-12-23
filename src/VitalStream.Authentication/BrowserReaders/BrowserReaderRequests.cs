@@ -116,7 +116,7 @@ public sealed class BrowserReaderRequests(BoundContextFactory contexts, Instance
 
     public override string ToString() => nameof(BrowserReaderRequests);
 
-    /// <summary>Whether the bound account's phone holds its keys: phone authority, and no manifest the server made.</summary>
+    /// <summary>Whether the bound account's phone holds its keys (<see cref="PhoneKeyedAccount.Rule"/>).</summary>
     internal static Task<bool> IsPhoneAccountAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
         context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken);
 }

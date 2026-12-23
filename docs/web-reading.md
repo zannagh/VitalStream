@@ -2,8 +2,7 @@
 
 Status: the grant format is fixed, and the server (C#) and the TypeScript client read and check it. The server takes
 approval requests and grants, lets the owner stop a browser from the web, and serves sealed reads to a browser whose
-grant is in force. No account uses a grant yet. Every endpoint below answers 404 to accounts whose keys the server holds: they keep reading
-through the passphrase, exactly as before.
+grant is in force. No account uses a grant yet.
 
 Once the phone holds an account's keys ([phone-keys.md](phone-keys.md)), the server cannot open records for the web pages
 any more. Instead a browser makes its own X25519 key, the phone approves it, and the phone wraps the chosen group keys to
@@ -375,7 +374,7 @@ On the data and location pages every other account sees that the server cannot o
   prompt.
 - **Header.** Every page of such an account says `data-lock="reader"` and has no lock link: there is no passphrase lock,
   and `lock.js` must not take the page for a closed one, or it would forget the reader's keys on every page. Signed-out
-  and locked pages of other accounts stay `closed`.
+  pages stay `closed`.
 - **Same columns as the server's pages.** `wwwroot/js/sealed/format.js` and `typeNames.js` port the value column
   (`PayloadSummary`, `SampleValue`, `CorrelationSummary`, `SeriesSummary`), the stored-content column, the times and the
   type names. The shared fixture `test/vectors/value-column.json` (`test/vectors/tools/value_column.mjs`) holds 39

@@ -90,7 +90,7 @@ group write). Keep `fsGroup` equal to the app's group if you change `podSecurity
 protected by them has to survive a restart, so there is no key volume. ASP.NET Core's warning about unpersisted keys is
 expected; a form left open across a restart has to be loaded again.
 
-**Node.** The app locks key memory (at least 4 MiB, plus about 44 to 176 KiB per unlocked session) and refuses to start
+**Node.** The app locks key memory (at least 4 MiB) and refuses to start
 otherwise. Kubernetes cannot set `ulimit memlock` per pod, so the node's container runtime must allow it. Setting
 `env.VitalStream__Keys__AllowUnlockedMemory: "true"` starts anyway, and keys can then be swapped out. Run nodes without
 swap and without core dump collection.

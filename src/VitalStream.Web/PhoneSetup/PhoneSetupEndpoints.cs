@@ -32,10 +32,6 @@ public static class PhoneSetupEndpoints
         account.MapPost("/setup/consent", ConsentAsync);
     }
 
-    /// <summary>Whether the signed-in account is one setup under phone keys is for: every account, as its phone holds the keys.</summary>
-    public static Task<bool> IsPhoneSetupAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
-        context.Users.AnyAsync(u => u.KeyAuthority == KeyAuthority.Phone, cancellationToken);
-
     /// <summary><see cref="StateAsync"/> for a signed-in account; 401 without one.</summary>
     internal static async Task<IResult> ViewAsync(
         HttpContext http,

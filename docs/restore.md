@@ -16,7 +16,7 @@ changed. **Never restore both together blindly.** An old anchor restored along w
 protection: the pair agrees, and revoked things in it look current. An old volume can also bring back grants of phones
 and API credentials that were removed since.
 
-Without the pepper, passphrases no longer unlock (each account needs its recovery code), and sessions, codes, device
+Without the pepper, sessions, codes, device
 and API credentials are void. Phones pinned the old queue-signing key.
 
 ## Restoring the database only

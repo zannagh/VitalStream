@@ -4,10 +4,10 @@
 namespace VitalStream.Core.Entities;
 
 /// <summary>
-/// An API consumer's credential <c>vs_&lt;id&gt;_&lt;secret&gt;</c>. The secret is never stored: only a verifier derived
-/// from it and its access key, wrapped under a key derived from it. The access key wraps the granted groups' keys
-/// (rows of <see cref="KeyWrap"/> with this credential id) and is also sealed under the root key, so a group rotation
-/// in an unlocked session can wrap the new group key for it. Revoking removes both copies and every group wrap.
+/// An API consumer's credential <c>vs_&lt;id&gt;_&lt;secret&gt;</c>. The secret is never stored, only a verifier derived from
+/// it. The secret only authenticates and opens no data: the server holds no group key. The groups a reader or webhook key
+/// may read are sealed to its <see cref="PublicKey"/> by the phone, when it approves the credential with a grant
+/// (<see cref="CredentialGrantWrap"/>). Revoking deletes its grants and any <see cref="KeyWrap"/> left from before.
 /// </summary>
 public sealed class ApiCredential
 {
@@ -22,12 +22,12 @@ public sealed class ApiCredential
     /// <summary>Gets or sets the scopes: <c>read:&lt;group&gt;</c>, <c>write:&lt;group&gt;</c>, <c>write:&lt;restricted type&gt;</c>, <c>writes:read</c>.</summary>
     public required string[] Scopes { get; set; }
 
-    /// <summary>Gets or sets the key epoch of the account when the credential was made; part of its wraps' AAD.</summary>
+    /// <summary>Gets or sets the key epoch of the account when the credential was made; covered by the integrity tag.</summary>
     public int KeyEpoch { get; set; }
 
     /// <summary>
-    /// Gets or sets the receiver's X25519 public key, which group keys are sealed to; the server never has the private
-    /// key. Null on a key that only writes.
+    /// Gets or sets the receiver's X25519 public key, which the phone seals group keys to, or a write client's Ed25519
+    /// signing key; the server never has the private key. Null on an older key that only writes.
     /// </summary>
     public byte[]? PublicKey { get; set; }
 
@@ -55,9 +55,9 @@ public sealed class ApiCredential
     public DateTimeOffset? MutedAt { get; set; }
 
     /// <summary>
-    /// Gets or sets when the move to phone keys paused this reader or webhook key: its wraps held the server's group keys,
-    /// so it reads nothing until the phone re-approves it with a signed grant and new wraps, which clears this. Outside the
-    /// integrity tag: clearing it gives no key, and the grant the phone signs is checked against the anchored manifest.
+    /// Gets or sets since when the credential waits for the phone (<see cref="PauseReason"/> says why): it reads and sends
+    /// nothing until the phone approves it with a signed grant, which clears this. Outside the integrity tag: clearing it
+    /// gives no key, and the grant the phone signs is checked against the anchored manifest.
     /// </summary>
     public DateTimeOffset? PausedAt { get; set; }
 
