@@ -1,27 +1,12 @@
 @page "/data"
-@using VitalStream.Authentication.BrowserReaders
 @inject RequestUser Viewer
-@inject PhoneKeyedAccount PhoneKeys
 
 <PageTitle>Data · VitalStream</PageTitle>
 
 <h1>Your data</h1>
 <p class="lede">What your phones have uploaded.</p>
-@if (phoneKeyed && Viewer.UserId is { } reader)
+@* The phone holds this account's keys: the server opens nothing, and the browser reader shows the values. *@
+@if (Viewer.UserId is { } reader)
 {
     <SealedData UserId="reader" />
-}
-else
-{
-    <div class="empty">
-        <p><strong>Your data is encrypted.</strong></p>
-        <p>This server no longer opens it with a passphrase.</p>
-    </div>
-}
-
-@code {
-    // The phone holds this account's keys: the server opens nothing, and the browser reader shows the values.
-    private bool phoneKeyed;
-
-    protected override async Task OnInitializedAsync() => phoneKeyed = await PhoneKeys.IsAsync();
 }

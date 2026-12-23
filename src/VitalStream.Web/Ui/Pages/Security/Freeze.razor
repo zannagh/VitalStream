@@ -1,8 +1,6 @@
 @page "/security/freeze"
-@using VitalStream.Authentication.BrowserReaders
 @using VitalStream.Authentication.PhoneRecovery
 @inject RequestUser Viewer
-@inject PhoneKeyedAccount PhoneKeyed
 @inject PhoneKeysFreeze Freezer
 @inject PhoneRecoveryControls Recovery
 @inject ManifestAnchors Anchors
@@ -11,12 +9,6 @@
 <PageTitle>Freeze the phone keys · VitalStream</PageTitle>
 
 <h1>Freeze the phone keys</h1>
-@if (!phoneKeyed)
-{
-    <p>Your keys are on this server, not on a phone: there is nothing to freeze.</p>
-    return;
-}
-
 <Alert Text="@error" />
 <p>
     If your phone was stolen, or someone may know its passcode, freeze the phone keys. For 72 hours nobody can move them to
@@ -64,21 +56,16 @@
 }
 
 @code {
-    private bool phoneKeyed;
     private DateTimeOffset? frozenUntil;
     private DateTimeOffset? recoveryDue;
     private bool recoveryDevice;
     private string? error;
 
-    protected override async Task OnInitializedAsync()
-    {
-        phoneKeyed = await PhoneKeyed.IsAsync();
-        await LoadAsync();
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
-        if (Viewer.UserId is { } userId && phoneKeyed)
+        if (Viewer.UserId is { } userId)
         {
             frozenUntil = Anchors.PhoneFrozenUntil(userId, Time.GetUtcNow());
             (recoveryDue, recoveryDevice) = await Recovery.StatusAsync(userId, CancellationToken.None);

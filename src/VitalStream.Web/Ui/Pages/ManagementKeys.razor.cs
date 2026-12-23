@@ -22,7 +22,6 @@ public partial class ManagementKeys
     private string? nonce;
     private string? error;
     private bool stepUpNeeded;
-    private bool phoneKeyedAccount;
 
     [CascadingParameter]
     private HttpContext Http { get; set; } = null!;
@@ -42,15 +41,7 @@ public partial class ManagementKeys
         _ => null,
     };
 
-    private string StepUpText => phoneKeyedAccount
-        ? "Making one needs a passkey sign-in at most 10 minutes old. Webhooks it makes wait for your phone's approval."
-        : "Making one needs a passkey sign-in at most 10 minutes old.";
-
-    protected override async Task OnInitializedAsync()
-    {
-        phoneKeyedAccount = await PhoneKeyed.IsAsync(Http.RequestAborted);
-        await LoadAsync();
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
