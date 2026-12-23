@@ -28,6 +28,7 @@ public sealed class DeviceAuthenticator(
     DeviceTokenKeys tokens,
     DeviceGrants grants,
     ManifestAnchors anchors,
+    TakeoverSettlement takeovers,
     TimeProvider time)
 {
     private const int MaxRounds = 3;
@@ -67,6 +68,17 @@ public sealed class DeviceAuthenticator(
             if (device.RevokedAt is not null || anchors.IsDeleted(device.UserId))
             {
                 return DeviceAuthResult.Refused(deviceId);
+            }
+
+            // A takeover interrupted between its commit and the grant file is finished first, whichever phone asks.
+            foreach (var (recoveryDevice, _) in grants.RecoveryDevices().Where(d => d.UserId == device.UserId))
+            {
+                await takeovers.SettleAsync(device.UserId, recoveryDevice, cancellationToken);
+            }
+
+            if (!grants.IsRecovery(device.Id, device.UserId) && await takeovers.IsUnclearAsync(device.UserId, cancellationToken))
+            {
+                return DeviceAuthResult.Unavailable(deviceId);
             }
 
             // Outside the database too: the device grant file must name this phone for this account with this key, so a

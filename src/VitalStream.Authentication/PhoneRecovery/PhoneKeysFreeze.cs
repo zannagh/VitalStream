@@ -2,9 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.EntityFrameworkCore;
+using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
+using VitalStream.Authentication.PhoneKeys;
 using VitalStream.Core.Data;
 using VitalStream.Core.Entities;
 
@@ -29,10 +31,24 @@ public sealed class PhoneKeysFreeze(BoundContextFactory contexts, ManifestAnchor
             return null;
         }
 
-        var until = now + RecoveryDevicePolicy.Freeze;
-        anchors.FreezePhoneKeys(userId, until);
+        // First, without waiting for anything: from now on no change of the phone passes the intake.
+        anchors.FreezePhoneKeys(userId, now + RecoveryDevicePolicy.Freeze);
+
+        // A caller that goes away now must not leave the keys frozen without the notice.
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(() => EndProposalsAsync(userId, now));
+        return anchors.PhoneFrozenUntil(userId, now);
+    }
+
+    // Then under the account's lock, which a change on its way holds: what an earlier one left proposed ends.
+    private async Task EndProposalsAsync(Guid userId, DateTimeOffset now)
+    {
+        var cancellationToken = CancellationToken.None;
+        await using var context = contexts.For(userId);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await AccountLock.TakeAsync(context, userId, cancellationToken);
+        await PhoneProposals.EndAsync(context, anchors, userId, cancellationToken);
         context.Notices.Add(NoticeRows.New(userId, NoticeKind.PhoneKeysFrozen, now));
         await context.SaveChangesAsync(cancellationToken);
-        return anchors.PhoneFrozenUntil(userId, now);
+        await transaction.CommitAsync(cancellationToken);
     }
 }

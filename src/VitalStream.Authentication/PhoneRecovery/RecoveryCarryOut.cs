@@ -4,7 +4,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using VitalStream.Authentication.Devices;
 using VitalStream.Authentication.Keys;
 using VitalStream.Authentication.Notices;
 using VitalStream.Authentication.PhoneKeys;
@@ -21,10 +20,12 @@ namespace VitalStream.Authentication.PhoneRecovery;
 /// the anchor recorded (whole request and device), its proof must still match the current verifier (a code the phone
 /// rotated kills it), the recovery device must still be paired (one unpaired meanwhile recovers nothing, and no other
 /// phone is unpaired for it), and only then are the new seals stored, the recovery device made the phone and every other
-/// phone unpaired. A cancel committed first wins: the request is gone, so nothing is taken. What no longer fits is dropped with
-/// a notice; the anchor forgets the recovery either way.
+/// phone unpaired; the device grant file follows the commit (<see cref="TakeoverSettlement"/>). One carried out before
+/// whose end was interrupted is only finished. A cancel committed first wins: the request is gone, so nothing is taken. What
+/// no longer fits is dropped with a notice; the anchor forgets the recovery either way.
 /// </summary>
-public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAnchors anchors, DeviceGrants grants, PhoneManifestIntake intake, TimeProvider time)
+public sealed class RecoveryCarryOut(
+    BoundContextFactory contexts, ManifestAnchors anchors, TakeoverSettlement settlement, PhoneManifestIntake intake, TimeProvider time)
 {
     /// <summary>True when the recovery was carried out.</summary>
     public async Task<bool> RunAsync(Guid userId, CancellationToken cancellationToken)
@@ -35,6 +36,23 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
             return false;
         }
 
+        // A recovery device is never the pinned phone before its recovery is carried out: this one was, and then interrupted.
+        var done = await settlement.SettleAsync(userId, due.DeviceId, cancellationToken) is not null
+            || await TakeAsync(userId, due, now, cancellationToken);
+        if (done)
+        {
+            anchors.RestoreWebCancel(userId);
+            OnlyPhone.EndHeldUnpair(anchors, userId, due.DeviceId);
+        }
+
+        await EndAsync(userId, done ? null : NoticeKind.RecoveryStale, now, CancellationToken.None);
+        return done;
+    }
+
+    public override string ToString() => nameof(RecoveryCarryOut);
+
+    private async Task<bool> TakeAsync(Guid userId, PhoneRecoveryAnchor due, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         byte[]? manifest;
         await using (var context = contexts.For(userId))
         {
@@ -44,19 +62,18 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
 
         var result = manifest is null
             ? null
-            : await intake.AcceptRecoveryAsync(userId, manifest, (context, pin) => StoreAsync(context, userId, due, manifest, pin, now, cancellationToken), cancellationToken);
-        var done = result?.Outcome == PhoneIntakeOutcome.Accepted;
-        if (done)
+            : await intake.AcceptRecoveryAsync(
+                userId, manifest, (context, pin) => StoreAsync(context, userId, due, manifest, pin, now, CancellationToken.None), cancellationToken);
+        if (result?.Outcome != PhoneIntakeOutcome.Accepted)
         {
-            anchors.RestoreWebCancel(userId);
-            OnlyPhone.EndHeldUnpair(anchors, userId, due.DeviceId);
+            return false;
         }
 
-        await EndAsync(userId, done ? null : NoticeKind.RecoveryStale, now, cancellationToken);
-        return done;
+        // Committed, so carried out. If the grant file cannot be written, the exception goes on and the recovery stays due: the
+        // next pass (or a request of one of the phones) only finishes it.
+        await settlement.SettleAsync(userId, due.DeviceId, CancellationToken.None);
+        return true;
     }
-
-    public override string ToString() => nameof(RecoveryCarryOut);
 
     // The stored request, if it is the one the anchor recorded from that device; null otherwise.
     private static RecoveryRequest? Read(PhoneRecoveryRow row, PhoneRecoveryAnchor due) =>
@@ -79,7 +96,7 @@ public sealed class RecoveryCarryOut(BoundContextFactory contexts, ManifestAncho
         }
 
         // A recovery device unpaired meanwhile (its secret reused, say) recovers nothing: every other phone stays paired.
-        if (!await OnlyPhone.MakeAsync(context, grants, userId, due.DeviceId, now, cancellationToken))
+        if (!await OnlyPhone.MakeAsync(context, due.DeviceId, now, cancellationToken))
         {
             return false;
         }

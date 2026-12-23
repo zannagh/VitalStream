@@ -126,12 +126,15 @@ public static class PhoneRecoveryEndpoints
 
     /// <summary>
     /// The owner cancels the waiting recovery on the web, after a passkey sign-in at most ten minutes old: once, until the
-    /// pinned phone acts or a recovery is carried out (403 after that).
+    /// pinned phone acts or a recovery is carried out (403 after that). 204; 200 with <c>takeover_open</c> when it is cancelled
+    /// but its takeover could not be ruled out: the recovery device should be removed as well.
     /// </summary>
     private static async Task<IResult> CancelOnWebAsync(RequestUser user, PhoneRecoveryControls controls, TimeProvider time, CancellationToken cancellationToken) =>
         user.UserId is not { } userId ? Results.Unauthorized()
         : !RecoveryDevicePolicy.IsFresh(user.SignedInAt, time.GetUtcNow()) ? Results.StatusCode(StatusCodes.Status403Forbidden)
-        : Answer(await controls.CancelAsync(userId, null, cancellationToken));
+        : await controls.CancelAsync(userId, null, cancellationToken) is var outcome && outcome == RecoveryCancelOutcome.CancelledTakeoverOpen
+            ? Results.Ok(new { reason = "takeover_open" })
+            : Answer(outcome);
 
     /// <summary>The owner unpairs the recovery device (and cancels what it asked), after a fresh passkey sign-in: 204, or 404.</summary>
     private static async Task<IResult> RemoveDevicesAsync(RequestUser user, PhoneRecoveryControls controls, TimeProvider time, CancellationToken cancellationToken) =>
@@ -146,7 +149,7 @@ public static class PhoneRecoveryEndpoints
 
     private static IResult Answer(RecoveryCancelOutcome outcome) => outcome switch
     {
-        RecoveryCancelOutcome.Cancelled => Results.NoContent(),
+        RecoveryCancelOutcome.Cancelled or RecoveryCancelOutcome.CancelledTakeoverOpen => Results.NoContent(),
         RecoveryCancelOutcome.NotFound => Results.NotFound(),
         _ => Results.StatusCode(StatusCodes.Status403Forbidden),
     };

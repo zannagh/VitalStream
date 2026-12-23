@@ -42,7 +42,7 @@ public static class PhoneManifestHeads
             return (false, null);
         }
 
-        var anchor = new PhoneAnchor(row.Counter, row.Hash, SHA256.HashData(storedPin));
+        var anchor = new PhoneAnchor(row.Counter, row.Hash, SHA256.HashData(storedPin), pin.Phone.PhoneId);
         var agrees = pin.UserId == userId && pin.Counter == row.Counter && pin.ManifestHash.AsSpan().SequenceEqual(row.Hash)
             && SHA256.HashData(row.Signed).AsSpan().SequenceEqual(row.Hash);
         return agrees && anchors.CheckPhone(userId, anchor) ? (true, new PhoneManifestHead(row, pin, anchor)) : (false, null);

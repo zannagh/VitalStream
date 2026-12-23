@@ -82,6 +82,11 @@ public sealed class DeviceAuthMiddleware(RequestDelegate next, IdentityLimiters 
             case DeviceAuthOutcome.Conflict:
                 limiters.DeviceRequests.TryAcquire(IdentityLimiters.DeviceKey(result.DeviceId));
                 return StatusCodes.Status409Conflict;
+            case DeviceAuthOutcome.Unavailable:
+                // As for any head the anchor does not vouch for; charged like a failure, as the credential was not checked.
+                return limiters.DeviceFailures.TryAcquire(IdentityLimiters.DeviceAtClientKey(result.DeviceId, client))
+                    ? StatusCodes.Status503ServiceUnavailable
+                    : StatusCodes.Status429TooManyRequests;
             case DeviceAuthOutcome.Refused:
                 return Unauthorized(http, limiters.DeviceFailures.TryAcquire(IdentityLimiters.DeviceAtClientKey(result.DeviceId, client)));
             default:
