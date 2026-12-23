@@ -803,8 +803,8 @@ phone, with a new credential lifetime) and every other phone unpaired. Credentia
 epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`.
 
 **On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). With the recovery QR's code the app makes itself the
-recovery device (`DeviceEnroller.enrollRecovery`: its own key and secret, stored first, as at pairing; it pins no server
-key). `prepare` takes the code and the two numbers from the kit (both required): it reads the recovery seal, and the code opens RK
+recovery device (`DeviceEnroller.enrollRecovery`: its own key and secret, stored first, as at pairing; its pairing record
+keeps the account and the queue-signing key's fingerprint the QR named, and is marked as waiting for the recovery). `prepare` takes the code and the two numbers from the kit (both required): it reads the recovery seal, and the code opens RK
 only under a context that names the account, the recovery id, the key epoch and the identity key, so a server that swaps
 any of them is caught there; the manifest must then pass as at first use (that identity key, at least the minimums), and
 every key RK opens must be the one its seal and the manifest name. It makes new keys and a new recovery code, and the
@@ -817,13 +817,24 @@ for a new code (with the kit-lost rotation) will too.
 
 **The recovery screens** (the app). On a new iPhone the first screen offers "Scan the recovery QR code"; the scanned
 recovery QR shows the server and its key's words for confirmation (and says when the code is for another server than
-the chosen one), then `PairingStore.confirmRecovery` makes the app the recovery device, and the app stays one after a restart (`PairingState.recovering`; its pairing record
-pins no server key). The recovery screen asks the server where things stand (`PhoneRecoveryFlow.stage`): the owner
+the chosen one), then `PairingStore.confirmRecovery` makes the app the recovery device, and the app stays one after a restart (`PairingState.recovering`)
+until it holds the account's keys. The recovery screen asks the server where things stand (`PhoneRecoveryFlow.stage`): the owner
 enters the code and both numbers, writes down the new kit (code, words, numbers) and types two groups back, confirms
 the date, and the change 4 goes out; the screen then waits, with "Check now" and "Cancel the recovery" (which also sets
 the signed change 4 aside), until the server carries it out. A recovery device the server no longer knows (removed on
 the web, or its week over) is forgotten here. The account is taken from the seal's manifest, which the code opens only
 under that account.
+
+**From the recovery device to an ordinary phone.** On the server the takeover itself does it, for a recovery and a
+handoff alike (`OnlyPhone`): the device grant file records the device as an ordinary phone, so the restricted rights and
+the week end with it. On the phone, `PairingStore.finishRecovery` does it once the slot's confirmed manifest names this
+phone: the pairing record loses its mark, the app is paired, after a restart too, and syncs under its own manifest after
+the owner allowed Health. The recovery screen asks for it whenever it looks (at launch, on "Check now", after the handoff
+screen closes); while a recovery waits, and after a cancel, nothing changes. Earlier versions left such a phone as the
+recovery device, with neither the account nor the queue-signing key in its record: it takes the account from the seal's
+manifest and pins, once, the queue-signing key the server names, only when the server serves it beside the very manifest
+this phone signed and confirmed. That is trust on first use without the owner comparing the key's words; the QR's key comes
+from the same server, and the key alone lets nobody write (a write also needs the signature of a client this phone granted).
 
 **A new kit** (the recovery kit is lost or seen by someone). On the phone that holds the keys, "Lost the recovery kit?
 Make a new one" asks for Face ID, opens every key of the current epoch (`PhoneRootKeyStore.allKeys`) and makes a change 4
@@ -904,8 +915,8 @@ gives the account, key epoch and listed group keys that batches are sealed under
 are what writes are checked with (12f's `ClientWriteCheck`). The pin must name this phone (otherwise the sync stops as
 not allowed). Only the queue-signing key comes from the server (`GET /sync/v1/phone-manifest`), and only when its
 fingerprint is the one pinned at pairing. A change still waiting for the server's confirmation makes the sync wait (the
-server's head is still the base). The account comes from the server pin stored at pairing; a phone-keyed account made
-new on the phone, with no such pin, does not sync this way yet.
+server's head is still the base). The account comes from the pairing record (the setup or recovery QR named it), or, on a
+phone paired the old way and moved, from the server pin stored then.
 
 **History re-sync, server** (S3a; D43 item 2). After the move, what was stored before is still under the server's old
 epochs, which no client grant covers. The phone uploads its history again under each group's current epoch:

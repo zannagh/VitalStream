@@ -19,6 +19,8 @@ enum PairingTexts {
         + "Try unpairing again."
     static let setupDone = "Your account is ready: this iPhone holds its keys, and the server keeps only locked data. "
         + "Allow access to Health to start syncing."
+    static let recoveryDone = "This iPhone holds your account's keys now, and the old iPhone was unpaired. "
+        + "Allow access to Health to start syncing."
     static let setupAbandoned = "The setup was removed from this iPhone. The server still lists it until the setup page "
         + "shows a new code at least an hour after this iPhone connected to it."
     static let setupNotStored = "The finished setup could not be noted on this iPhone. Unlock it and try again."

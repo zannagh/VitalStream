@@ -26,6 +26,27 @@ extension PairingStore {
         PhoneRecoveryFlow(device: deviceSession)
     }
 
+    /// Once this recovery device holds the account's keys (recovered after the wait, or taken over from the old phone), it
+    /// is an ordinary phone: the pairing is stored as one and the app syncs. Changes nothing before that. Asked whenever
+    /// the recovery screen looks, so a phone an earlier version left as the recovery device is settled at its next launch.
+    public func finishRecovery(slotFolder: URL, protectedDataAvailable: Bool) async throws {
+        try await finishRecovery(
+            flow: phoneRecoveryFlow(),
+            slots: try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable))
+    }
+
+    func finishRecovery(flow: PhoneRecoveryFlow, slots: FilePhoneManifestSlots) async throws {
+        guard case .recovering(let record) = state,
+              let paired = try await flow.pairing(after: record, in: slots, now: now()),
+              // The person may have ended the recovery meanwhile: its pairing must not come back.
+              state == .recovering(record)
+        else {
+            return
+        }
+        try credentials.save(try JSONEncoder().encode(paired), in: .pairing)
+        show(.paired(paired), notice: PairingTexts.recoveryDone)
+    }
+
     /// Forgets this recovery device on the phone (after a cancel, or when the server no longer knows it). The server
     /// ends it on its own a week after it was added, or when the owner removes it on the web.
     public func endRecovery(notice text: String? = nil) {

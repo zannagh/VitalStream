@@ -10,7 +10,7 @@ import Foundation
 /// after 24 hours unless it is cancelled; `settle` then confirms it here.
 public struct PhoneRecoveryFlow: Sendable {
     static let path = "sync/v1/recovery"
-    private let device: any DeviceRequesting
+    let device: any DeviceRequesting
 
     public init(device: any DeviceRequesting) {
         self.device = device

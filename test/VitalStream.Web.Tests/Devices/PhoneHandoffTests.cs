@@ -26,8 +26,8 @@ namespace VitalStream.Web.Tests.Devices;
 /// </summary>
 public sealed class PhoneHandoffTests
 {
-    private const string HandoffPath = "/sync/v1/handoff";
-    private const string ChangePath = "/sync/v1/handoff/change";
+    internal const string HandoffPath = "/sync/v1/handoff";
+    internal const string ChangePath = "/sync/v1/handoff/change";
 
     [PostgresFact]
     public async Task TheNewPhoneTakesOver_OnlyWithTheHandoff_TheCoSignature_AndTheOwnersCode()
@@ -118,7 +118,7 @@ public sealed class PhoneHandoffTests
     }
 
     // The handoff the pinned phone sends, signed with its upload key (sign false: a signature of nobody's).
-    private static object Handoff(IdentityHost host, MovedWithClients moved, Guid handoffId, Guid to, byte[] toUploadKey, bool sign = true)
+    internal static object Handoff(IdentityHost host, MovedWithClients moved, Guid handoffId, Guid to, byte[] toUploadKey, bool sign = true)
     {
         var (enc, ciphertext) = (RandomNumberGenerator.GetBytes(32), RandomNumberGenerator.GetBytes(200));
         var atMs = host.Clock.GetUtcNow().ToUnixTimeMilliseconds();
@@ -128,7 +128,7 @@ public sealed class PhoneHandoffTests
     }
 
     // The change with its seals and the owner's proof of the recovery code (the moved account's, unless code is given).
-    private static object Body(MovedWithClients moved, byte[] change, Guid handoffId, byte[]? code = null)
+    internal static object Body(MovedWithClients moved, byte[] change, Guid handoffId, byte[]? code = null)
     {
         var verifier = RecoveryVerifier.Derive(code ?? moved.Change2.RecoveryCode, moved.UserId, moved.Change2.RecoveryId);
         var proof = RecoveryVerifier.PhoneChangeProof(verifier, moved.UserId, moved.Change2.RecoveryId, handoffId, change);

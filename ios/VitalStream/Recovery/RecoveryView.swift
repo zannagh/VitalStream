@@ -64,7 +64,8 @@ struct RecoveryView: View {
             waiting
         case .done?:
             Section {
-                Text("This iPhone holds the account's keys now. The old iPhone was unpaired. This app syncs again once sync works with keys on the phone.")
+                // Only until `finishRecovery` stored the pairing: then the paired screen follows.
+                Text("This iPhone holds the account's keys now. The old iPhone was unpaired. Close and open this app again to finish.")
             }
         }
     }
@@ -104,9 +105,13 @@ struct RecoveryView: View {
         isWorking = true
         defer { isWorking = false }
         do {
+            let folder = try PhoneKeysFolder.url()
+            let available = UIApplication.shared.isProtectedDataAvailable
             stage = try await pairing.phoneRecoveryFlow().stage(
-                phoneId: record.deviceId, slotFolder: try PhoneKeysFolder.url(),
-                protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+                phoneId: record.deviceId, slotFolder: folder, protectedDataAvailable: available)
+            if stage == .done {
+                try await pairing.finishRecovery(slotFolder: folder, protectedDataAvailable: available)
+            }
             failure = nil
         } catch DeviceSessionError.unpaired {
             pairing.endRecovery(notice: "The server no longer knows this iPhone as the recovery device. It was removed on the web, or its week is over.")
