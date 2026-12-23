@@ -10,16 +10,16 @@ namespace VitalStream.Authentication.PhoneRecovery;
 
 /// <summary>
 /// Makes one device the account's phone and unpairs every other, in the caller's transaction: after a recovery, or a move
-/// to a new phone. The device grant file, outside Postgres, is written before the commit, as at pairing. A device that is no
-/// longer paired is made nothing: false, and every other phone stays as it was.
+/// to a new phone. The device grant file, outside Postgres, follows after the commit (<see cref="TakeoverSettlement"/>), so
+/// a transaction that fails leaves every phone as it was. A device that is no longer paired is made nothing: false, and
+/// every other phone stays as it was.
 /// </summary>
 public static class OnlyPhone
 {
     public static async Task<bool> MakeAsync(
-        VitalStreamDbContext context, DeviceGrants grants, Guid userId, Guid deviceId, DateTimeOffset now, CancellationToken cancellationToken)
+        VitalStreamDbContext context, Guid deviceId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(grants);
         var live = await context.Devices.Where(d => d.RevokedAt == null).ToListAsync(cancellationToken);
         if (!live.Any(d => d.Id == deviceId))
         {
@@ -30,12 +30,10 @@ public static class OnlyPhone
         {
             if (device.Id == deviceId)
             {
-                grants.Grant(device.Id, userId, device.PublicKey);
                 device.ExpiresAt = now + DevicePolicy.CredentialLifetime;
             }
             else
             {
-                grants.Withdraw(device.Id, userId);
                 device.RevokedAt = now;
             }
         }

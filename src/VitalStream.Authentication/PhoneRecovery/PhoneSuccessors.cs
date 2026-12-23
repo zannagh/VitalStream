@@ -1,6 +1,7 @@
 // Copyright (c) 2026 zannagh.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using VitalStream.Authentication.Accounts;
 using VitalStream.Authentication.BrowserReaders;
@@ -23,10 +24,17 @@ namespace VitalStream.Authentication.PhoneRecovery;
 /// co-signed with the old upload key, and the owner's proof of the current recovery code over it, as for a recovery
 /// (<see cref="TakeOverAsync"/>): a stolen phone and a stolen passkey are not enough. The intake takes it under its rules
 /// (not while frozen); under the account's lock the handoff is checked and ended, the proof checked, and only then are the
-/// seals stored, the earlier recovery seals deleted, the new phone made the phone and every other unpaired.
+/// seals stored, the earlier recovery seals deleted, the new phone made the phone and every other unpaired; the device grant
+/// file follows the commit (<see cref="TakeoverSettlement"/>).
 /// </summary>
 public sealed class PhoneSuccessors(
-    BoundContextFactory contexts, PhoneManifestIntake intake, PhoneHandoffs handoffs, ManifestAnchors anchors, DeviceGrants grants, TimeProvider time)
+    BoundContextFactory contexts,
+    PhoneManifestIntake intake,
+    PhoneHandoffs handoffs,
+    ManifestAnchors anchors,
+    DeviceGrants grants,
+    TakeoverSettlement settlement,
+    TimeProvider time)
 {
     public const string NoHandoffReason = "no_handoff";
     public const string NotCoSignedReason = "not_cosigned";
@@ -55,6 +63,23 @@ public sealed class PhoneSuccessors(
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(() => HandOffOnceAsync(userId, deviceId, upload, cancellationToken));
     }
 
+    /// <summary>
+    /// The same change 3 sent again by the phone it made the phone (its answer was lost): accepted, and the takeover finished
+    /// if it was not. Null for any other device or manifest.
+    /// </summary>
+    public async Task<PhoneIntakeResult?> TakenOverAsync(Guid userId, Guid deviceId, HandoffChangeRequest? request, CancellationToken cancellationToken)
+    {
+        if (request?.Manifest is not { Length: > 0 } manifest
+            || await settlement.SettleAsync(userId, deviceId, cancellationToken) is not { } head
+            || !head.Pin.ManifestHash.AsSpan().SequenceEqual(SHA256.HashData(manifest)))
+        {
+            return null;
+        }
+
+        End(userId, deviceId, request.HandoffId);
+        return new PhoneIntakeResult(PhoneIntakeOutcome.Accepted, head.Pin.Counter, head.Pin.ManifestHash);
+    }
+
     /// <summary>From the new phone: the change 3 that makes it the phone. Refused with a reason, storing nothing, unless it fits.</summary>
     public async Task<PhoneIntakeResult> TakeOverAsync(Guid userId, Guid deviceId, HandoffChangeRequest? request, CancellationToken cancellationToken)
     {
@@ -75,21 +100,31 @@ public sealed class PhoneSuccessors(
             request.Manifest,
             async (context, pin) =>
             {
-                refusal = await RefusalAsync(context, userId, deviceId, pin, request, uploadKey, cancellationToken);
-                return refusal is null && await StoreAsync(context, userId, deviceId, pin, request, cancellationToken);
+                refusal = await RefusalAsync(context, userId, deviceId, pin, request, uploadKey, CancellationToken.None);
+                return refusal is null && await StoreAsync(context, userId, deviceId, pin, request, CancellationToken.None);
             },
             cancellationToken);
         if (result.Outcome == PhoneIntakeOutcome.Accepted)
         {
-            // Only after the commit: a failed one leaves the handoff for another try.
-            handoffs.End(userId, request.HandoffId);
-            OnlyPhone.EndHeldUnpair(anchors, userId, deviceId);
+            // Only after the commit: a failed one leaves the handoff for another try, and both phones as they were.
+            if (await settlement.SettleAsync(userId, deviceId, CancellationToken.None) is null)
+            {
+                return PhoneIntakeResult.Of(PhoneIntakeOutcome.Unavailable);
+            }
+
+            End(userId, deviceId, request.HandoffId);
         }
 
         return result.Reason == PhoneManifestIntake.RecoveryChangedReason ? PhoneIntakeResult.Refused(refusal ?? SealsReason) : result;
     }
 
     public override string ToString() => nameof(PhoneSuccessors);
+
+    private void End(Guid userId, Guid deviceId, Guid handoffId)
+    {
+        handoffs.End(userId, handoffId);
+        OnlyPhone.EndHeldUnpair(anchors, userId, deviceId);
+    }
 
     // A routine change 3, co-signed (the chain checks the co-signature against the pinned upload key), naming only this
     // device: its upload key, else null.
@@ -179,7 +214,7 @@ public sealed class PhoneSuccessors(
 
         // Only now, with the owner's proof checked: the earlier recovery seals go.
         var now = time.GetUtcNow();
-        if (!await OnlyPhone.MakeAsync(context, grants, userId, deviceId, now, cancellationToken))
+        if (!await OnlyPhone.MakeAsync(context, deviceId, now, cancellationToken))
         {
             return false;
         }

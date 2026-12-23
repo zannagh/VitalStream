@@ -158,6 +158,7 @@ public static class AuthenticationSetup
         services.AddScoped<PendingKitRenewals>();
         services.AddScoped<PasskeyManagement>();
         services.AddSingleton<PhoneHandoffs>();
+        services.AddScoped<TakeoverSettlement>();
         services.AddScoped<PhoneSuccessors>();
         services.AddScoped<RecoveryCarryOut>();
         services.AddSingleton<RecoveryWorker>();

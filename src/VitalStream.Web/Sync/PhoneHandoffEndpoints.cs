@@ -41,12 +41,13 @@ public static class PhoneHandoffEndpoints
         HandoffChangeRequest? body, DeviceCaller caller, PhoneSuccessors successors, DeviceGrants grants, HttpContext http, CancellationToken cancellationToken)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!grants.IsRecovery(caller.DeviceId, caller.UserId))
+        var result = await successors.TakenOverAsync(caller.UserId, caller.DeviceId, body, cancellationToken);
+        if (result is null && !grants.IsRecovery(caller.DeviceId, caller.UserId))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
-        var result = await successors.TakeOverAsync(caller.UserId, caller.DeviceId, body, cancellationToken);
+        result ??= await successors.TakeOverAsync(caller.UserId, caller.DeviceId, body, cancellationToken);
         return result.Outcome switch
         {
             PhoneIntakeOutcome.Accepted => Results.Ok(new PhoneManifestReceipt(result.Counter, result.Hash!)),

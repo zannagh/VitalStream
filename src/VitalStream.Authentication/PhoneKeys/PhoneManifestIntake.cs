@@ -119,6 +119,8 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             return PhoneIntakeResult.Of(PhoneIntakeOutcome.NotPhoneAccount);
         }
 
+        // With the lock held, a caller that goes away stops nothing any more: from here on it is all or nothing.
+        cancellationToken = CancellationToken.None;
         var user = await context.Users.SingleAsync(cancellationToken);
         if (user.KeyAuthority != KeyAuthority.Phone)
         {
@@ -223,7 +225,7 @@ public sealed class PhoneManifestIntake(BoundContextFactory contexts, ManifestAn
             return PhoneIntakeResult.Of(PhoneIntakeOutcome.Unavailable);
         }
 
-        await transaction.CommitAsync(cancellationToken);
+        await PhoneManifestCommit.RunAsync(contexts, anchors, transaction, user.Id, anchor);
         anchors.ConfirmPhone(user.Id, anchor);
         return Head(pin);
     }

@@ -11,9 +11,11 @@ namespace VitalStream.Authentication.PhoneRecovery;
 
 /// <summary>
 /// Every minute, carries out the recoveries, new kits and held unpairings of the phone that holds the keys whose 24 hours
-/// the anchor counts as over (<see cref="RecoveryCarryOut"/>, <see cref="PendingKitRenewals"/>, <see cref="KeyPhoneUnpairs"/>).
+/// the anchor counts as over (<see cref="RecoveryCarryOut"/>, <see cref="PendingKitRenewals"/>, <see cref="KeyPhoneUnpairs"/>),
+/// and finishes the takeovers interrupted after their commit (<see cref="TakeoverSettlement"/>).
 /// </summary>
-public sealed partial class RecoveryWorker(IServiceScopeFactory scopes, ManifestAnchors anchors, TimeProvider time, ILogger<RecoveryWorker> logger)
+public sealed partial class RecoveryWorker(
+    IServiceScopeFactory scopes, ManifestAnchors anchors, DeviceGrants grants, TimeProvider time, ILogger<RecoveryWorker> logger)
     : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -32,6 +34,13 @@ public sealed partial class RecoveryWorker(IServiceScopeFactory scopes, Manifest
         {
             await using var scope = scopes.CreateAsyncScope();
             done += await scope.ServiceProvider.GetRequiredService<PendingKitRenewals>().CarryOutAsync(userId, cancellationToken) ? 1 : 0;
+        }
+
+        // Without waiting for a request of the new phone: only an account with a recovery device can have one.
+        foreach (var (deviceId, userId) in grants.RecoveryDevices())
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<TakeoverSettlement>().SettleAsync(userId, deviceId, cancellationToken);
         }
 
         // Every held unpairing, not only the due ones: a request that did not commit still gets its notice.

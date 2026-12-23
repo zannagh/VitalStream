@@ -96,6 +96,23 @@ public sealed partial class ManifestAnchors
     }
 
     /// <summary>
+    /// Forgets the proposed manifests that never became the head. Call under the account's lock, so none is on its way, after
+    /// <see cref="CheckPhone"/> vouched for the head the database holds. A genesis keeps its proposal, to be sent again.
+    /// </summary>
+    public void EndPhoneProposals(Guid userId)
+    {
+        lock (gate)
+        {
+            if (Load().GetValueOrDefault(userId) is { PhoneCommitted: not null, PhonePending.Count: > 0 } current)
+            {
+                var entry = Copy(current);
+                entry.PhonePending.Clear();
+                Store(userId, entry);
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether the anchor vouches for <paramref name="head"/>, the newest phone-signed manifest and pin the database holds:
     /// the committed one, or a proposed one (which then becomes the committed one). Never for an older one or one never
     /// proposed here, so a database put back, or a chain or pin written into it, is not built on.

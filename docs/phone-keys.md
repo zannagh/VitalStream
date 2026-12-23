@@ -790,9 +790,19 @@ Any other device gets 403. Cancelling writes `RecoveryCancelled`.
 change 4 goes through the manifest intake (as a recovery: past a freeze), under the account's lock; in that transaction
 the request is read again and must still be the one the anchor recorded, from that device, and its proof must still
 match the current verifier. A cancel committed first wins (the request is gone), and a rotated code fails the proof.
-Only then are the new seals stored, the recovery device made the phone (recorded in the device grant file as an ordinary
-phone, with a new credential lifetime) and every other phone unpaired. Credentials whose grants were for the old key
+Only then are the new seals stored, the recovery device made the phone (with a new credential lifetime) and every other
+phone unpaired; the device grant file follows the commit (below). Credentials whose grants were for the old key
 epoch are paused as after any key change. Whatever no longer fits is dropped with the notice `RecoveryStale`.
+
+**The commit decides** (a recovery and a move to a new phone alike). Before it nothing outside the database changes but the
+anchor's proposal: whatever fails or is cancelled, the old phone works on and the new one keeps a recovery device's rights.
+Once the account's lock is held, a caller that goes away stops nothing. A commit that throws is looked up: it took effect,
+and the takeover goes on, or it did not, and the anchor forgets the proposal, so a database writer cannot complete it.
+After the commit `TakeoverSettlement` writes the device grant file once: the new phone becomes an ordinary phone and every
+other phone of the account goes, both or neither. It goes by the pin the anchor vouches for, so it can be asked again at any
+time. If the server stops between the commit and that write, the old phone is already unpaired by its row and the new one
+still restricted; the next request of any of the account's phones finishes it, or the recovery worker within a minute. The
+new phone may send its handoff change again (200), and a removal on the web or a late cancel does not touch it.
 
 **On the recovering phone** (`PhoneRecoveryFlow`, VitalStreamKit). With the recovery QR's code the app makes itself the
 recovery device (`DeviceEnroller.enrollRecovery`: its own key and secret, stored first, as at pairing; it pins no server

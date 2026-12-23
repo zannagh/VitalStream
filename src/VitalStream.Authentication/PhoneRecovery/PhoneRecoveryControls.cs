@@ -41,24 +41,20 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
             return null;
         }
 
-        var now = time.GetUtcNow();
-        await using var context = contexts.For(userId);
-        var devices = (await context.Devices.Where(d => d.RevokedAt == null).ToListAsync(cancellationToken))
-            .Where(d => grants.IsRecovery(d.Id, userId)).ToList();
-        foreach (var device in devices)
+        var removed = new HashSet<Guid>();
+        await using var outer = contexts.For(userId);
+        await outer.Database.CreateExecutionStrategy().ExecuteAsync(() => RemoveOnceAsync(userId, removed, cancellationToken));
+        foreach (var deviceId in removed)
         {
-            grants.Withdraw(device.Id, userId);
-            device.RevokedAt = now;
+            anchors.EndPhoneUnpairOf(userId, deviceId);
         }
 
-        await context.SaveChangesAsync(cancellationToken);
-        devices.ForEach(d => anchors.EndPhoneUnpairOf(userId, d.Id));
-        if (devices.Count > 0)
+        if (removed.Count > 0)
         {
             await CancelAsync(userId, null, cancellationToken);
         }
 
-        return devices.Count;
+        return removed.Count;
     }
 
     /// <summary>When the waiting recovery is due, and whether a recovery device is paired: what the Security page shows.</summary>
@@ -74,6 +70,32 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
     private static async Task<PhoneManifestPin?> PinAsync(VitalStreamDbContext context, CancellationToken cancellationToken) =>
         await context.Users.Select(u => u.PhonePin).SingleAsync(cancellationToken) is { } encoded ? PhoneManifestPinCodec.Decode(encoded) : null;
 
+    // Under the account's lock, so no takeover is under way: a device that has become the account's phone is not removed, also
+    // while the grant file still calls it a recovery device. Those withdrawn stay in the set for another attempt.
+    private async Task RemoveOnceAsync(Guid userId, HashSet<Guid> removed, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        await using var context = contexts.For(userId);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await AccountLock.TakeAsync(context, userId, cancellationToken);
+
+        // The grants go before the commit: a caller that goes away now must not leave a device paired without one.
+        cancellationToken = CancellationToken.None;
+        var pinned = (await PinAsync(context, cancellationToken))?.Phone.PhoneId;
+        foreach (var device in await context.Devices.Where(d => d.RevokedAt == null && d.Id != pinned).ToListAsync(cancellationToken))
+        {
+            if (removed.Contains(device.Id) || grants.IsRecovery(device.Id, userId))
+            {
+                removed.Add(device.Id);
+                grants.Withdraw(device.Id, userId);
+                device.RevokedAt = now;
+            }
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     private async Task<RecoveryCancelOutcome> CancelOnceAsync(Guid userId, Guid? deviceId, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
@@ -82,9 +104,12 @@ public sealed class PhoneRecoveryControls(BoundContextFactory contexts, Manifest
         await AccountLock.TakeAsync(context, userId, cancellationToken);
         var row = await context.PhoneRecoveries.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
         var waiting = anchors.RecoveryOf(userId);
-        var fromPhone = deviceId is { } id && (await PinAsync(context, cancellationToken))?.Phone.PhoneId == id;
+        var pinned = (await PinAsync(context, cancellationToken))?.Phone.PhoneId;
+        var fromPhone = deviceId is { } id && pinned == id;
         var allowed = deviceId is null || fromPhone || (row?.DeviceId == deviceId && waiting?.DeviceId == deviceId);
-        if (row is null && waiting is null)
+
+        // Carried out already, with only the anchor's record left (the worker ends it): nothing waits to be cancelled.
+        if (row is null && (waiting is null || waiting.DeviceId == pinned))
         {
             return RecoveryCancelOutcome.NotFound;
         }
