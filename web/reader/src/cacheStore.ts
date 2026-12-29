@@ -1,6 +1,6 @@
 // Where a browser keeps its sealed cache (docs/web-reading.md, W7): records exactly as the server sent them, still sealed,
 // with the data key each needs, and per account the cursor, the ranges held whole and the group wraps. Only when the owner
-// turned the cache on for this browser. It lives in the reader's database, so the lock and sign-out delete it with the key.
+// turned the cache on for this browser. It lives in the reader's database, so an explicit sign-out deletes it with the key.
 import type { SealedGroupKey, SealedRecord, SealedRecordKey } from "../../../clients/typescript/src/records/types.js";
 import { openReaderDatabase } from "./readerStore.js";
 

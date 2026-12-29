@@ -288,9 +288,9 @@ export class BrowserReader {
     this.#waiting.delete(message.id);
     if (message.ok) waiting?.resolve(message);
     else if (message.error === "IdentityChangedError") {
-      const error = new Error("The account identity key changed.");
-      error.name = "IdentityChangedError";
-      waiting?.reject(error);
+      waiting?.reject(Object.assign(new Error("The account identity key changed."), {
+        name: "IdentityChangedError", identityWords: message.identityWords ?? [],
+      }));
     } else waiting?.reject(new ReaderClosedError(message.error));
   }
 }

@@ -7,7 +7,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const pending = { requestId: "request", expiresAtMs: 1798000000000 };
 const code = { ...pending, code: "QR fixture", words: ["one", "two", "three", "four", "five", "six", "seven", "eight"] };
 
-async function setup({ resumed = null, responses = [], alreadyApproved = false, requestError } = {}) {
+async function setup({ resumed = null, responses = [], alreadyApproved = false, requestError, openError } = {}) {
   const panel = new FakeElement("section");
   const parts = new Map();
   panel.querySelector = (selector) => {
@@ -40,6 +40,7 @@ async function setup({ resumed = null, responses = [], alreadyApproved = false, 
     },
   };
   const view = new ApprovalPanel(root, api, async () => {
+    if (openError) return view.readFailed(openError), null;
     if (!approved) return null;
     history.push("opened");
     view.approved({ grantId: "approved-grant", identityWords: code.words });
@@ -106,4 +107,19 @@ test("a stale sign-in is surfaced and a local grant is reused until stopped", as
   assert.equal(active.part("code").hidden, true);
   assert.equal(active.part("qr").width, 0);
   assert.equal(active.timers.size, 0);
+});
+
+test("a changed identity key explains itself, shows the new key's words and offers signing out, never a new approval", async () => {
+  const openError = Object.assign(new Error(), { name: "IdentityChangedError", identityWords: code.words });
+  const h = await setup({ openError });
+  assert.match(h.part("status").textContent, /identity key is not the one it saved/);
+  assert.deepEqual(["renewed", "signin", "start", "retry", "identity"].map((name) => h.part(name).hidden), [false, false, true, true, true]);
+  assert.equal(h.part("renewed-words").textContent, code.words.join(" "));
+  assert.deepEqual(h.history, []);
+
+  h.win.fire("pagehide");
+  assert.deepEqual([h.part("renewed").hidden, h.part("renewed-words").textContent], [true, ""]);
+
+  const other = await setup({ openError: Object.assign(new Error(), { status: 401 }) });
+  assert.deepEqual([other.part("renewed").hidden, other.part("signin").hidden], [true, false]);
 });

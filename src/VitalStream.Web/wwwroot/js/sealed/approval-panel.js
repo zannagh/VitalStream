@@ -5,7 +5,7 @@ const MESSAGES = {
   offline: "Connection lost. Waiting to check approval again.",
   stale: "Sign out and sign in again to manage browser approvals.",
   signedOut: "Sign in again to manage browser approvals.",
-  changed: "The account identity key differs from the one this browser saved. Your data could not be opened.",
+  changed: "This browser did not open your data: the account's identity key is not the one it saved.",
   failed: "The approval could not be checked. Try again.",
   waiting: "Waiting for your iPhone to approve this browser.",
   resumed: "This request was started on another page. Scan the code there, or cancel and get a new code here.",
@@ -35,7 +35,7 @@ export class ApprovalPanel {
   constructor(root, api, openPage, { paint = paintApprovalCode, win = globalThis } = {}) {
     Object.assign(this, { root, api, openPage, paint, win, userId: root.dataset.userId });
     const panel = root.querySelector("[data-browser-approval]");
-    const parts = ["start", "status", "code", "qr", "words", "expiry", "cancel", "retry", "signin", "identity", "identity-words"];
+    const parts = ["start", "status", "code", "qr", "words", "expiry", "cancel", "retry", "signin", "identity", "identity-words", "renewed", "renewed-words"];
     this.ui = Object.fromEntries(parts.map((part) => [part, panel.querySelector('[data-approval="' + part + '"]')]));
     this.panel = panel;
 
@@ -61,6 +61,7 @@ export class ApprovalPanel {
     const signal = this.#begin();
     this.#hideCode();
     this.ui.start.hidden = this.ui.retry.hidden = this.ui.signin.hidden = true;
+    this.#showRenewed(null);
     try {
       this.#page = await this.openPage(signal);
       if (signal.aborted) {
@@ -85,6 +86,7 @@ export class ApprovalPanel {
     this.#grantId = reader.grantId;
     this.panel.hidden = false;
     this.ui.start.hidden = this.ui.status.hidden = this.ui.retry.hidden = this.ui.signin.hidden = true;
+    this.#showRenewed(null);
     this.ui.identity.hidden = !reader.identityWords?.length;
     this.ui["identity-words"].textContent = reader.identityWords?.join(" ") ?? "";
     if (this.#confirming) {
@@ -103,9 +105,12 @@ export class ApprovalPanel {
       this.offer("This browser's approval ended or was stopped.");
       return;
     }
-    const signIn = [401, 403].includes(error?.status);
+    // The pin is never replaced here: only the owner can tell renewed keys from wrong ones, and signing out forgets it.
+    const renewed = error?.name === "IdentityChangedError";
+    const signIn = renewed || [401, 403].includes(error?.status);
+    this.#showRenewed(renewed ? error.identityWords ?? [] : null);
     this.ui.start.hidden = true;
-    this.ui.retry.hidden = signIn || error?.name === "IdentityChangedError";
+    this.ui.retry.hidden = signIn;
     this.ui.signin.hidden = !signIn;
     this.#say(approvalError(error));
   }
@@ -115,6 +120,7 @@ export class ApprovalPanel {
     this.#hideCode();
     this.panel.hidden = false;
     this.ui.identity.hidden = this.ui.retry.hidden = this.ui.signin.hidden = true;
+    this.#showRenewed(null);
     this.ui.start.textContent = expired ? "Get a new code" : "Approve this browser";
     this.ui.start.hidden = false;
     this.#say(message);
@@ -127,6 +133,7 @@ export class ApprovalPanel {
     this.#hideCode();
     this.panel.hidden = true;
     this.ui["identity-words"].textContent = "";
+    this.#showRenewed(null);
     this.#page?.clear();
   }
 
@@ -224,6 +231,12 @@ export class ApprovalPanel {
     this.ui.qr.width = 0;
     this.ui.words.textContent = "";
     this.#request = undefined;
+  }
+
+  // What the owner compares when the account's identity key is not the pinned one; null hides it.
+  #showRenewed(words) {
+    this.ui.renewed.hidden = !words;
+    this.ui["renewed-words"].textContent = words?.join(" ") ?? "";
   }
 
   #say(message) {

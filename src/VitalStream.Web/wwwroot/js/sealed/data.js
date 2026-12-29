@@ -18,6 +18,7 @@ export const MESSAGES = {
   notApproved: "This browser is not approved to read your data. Approve it with your phone.",
   ended: "This browser's approval has ended or was stopped. Approve it again with your phone.",
   failed: "Your data could not be opened here. Reload the page to try again.",
+  changed: "Your data was not opened in this browser.",
   empty: "No samples yet. They appear here after your phone uploads them.",
   closed: "Your data was closed in this browser. Reload the page to read it again.",
   range: `Choose a type, a last day and 1 to ${MAX_DAYS} days.`,
@@ -51,6 +52,12 @@ export function rowCells(opened, decode = (bytes) => new TextDecoder("utf-8", { 
   return text === null ? [...times, "This sample could not be read."] : [...times, valueText(text), contentText(text)];
 }
 
+/** What the page says when the reader did not open. */
+export function failure(error) {
+  if (error?.name === "IdentityChangedError") return MESSAGES.changed;
+  return error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed;
+}
+
 /** Wires the page: `ui` holds the page's parts, `api` is the reader bundle's API. */
 export async function start(ui, api, doc, signal) {
   const say = (text) => { ui.status.textContent = text; ui.status.hidden = false; };
@@ -60,7 +67,7 @@ export async function start(ui, api, doc, signal) {
     reader = api ? await api.start(ui.root.dataset.userId) : null;
   } catch (error) {
     if (signal?.aborted) return null;
-    say(error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed);
+    say(failure(error));
     ui.approval?.readFailed(error);
     return null;
   }

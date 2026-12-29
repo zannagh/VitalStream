@@ -1,6 +1,17 @@
 <section class="browser-approval" data-browser-approval aria-labelledby="browser-approval-title" hidden>
     <h2 id="browser-approval-title" class="sr-only">Browser approval</h2>
     <p role="status" tabindex="-1" data-approval="status" hidden></p>
+    <div data-approval="renewed" hidden>
+        <p>
+            Either the account's keys were renewed, by a new recovery kit or a move to a new phone, or something is wrong.
+            Compare these eight words with <strong>Pinned identity key</strong> in Settings of the VitalStream app on your iPhone.
+        </p>
+        <p class="browser-approval-words" data-approval="renewed-words" translate="no"></p>
+        <p>
+            If you renewed the keys and all words match in order, sign out, sign in, and approve this browser again. If not,
+            do not approve it.
+        </p>
+    </div>
     <button class="primary" type="button" data-approval="start" hidden>Approve this browser</button>
     <button type="button" data-approval="retry" hidden>Try again</button>
     <a href="/sessions" data-approval="signin" hidden>Go to Sessions to sign out</a>

@@ -18,8 +18,13 @@ export class GrantMismatchError extends Error {
   override name = "GrantMismatchError";
 }
 
+/** The manifest is of another identity key than the pinned one: renewed keys, or something wrong. The pin stays. */
 export class IdentityChangedError extends GrantMismatchError {
   override name = "IdentityChangedError";
+
+  constructor(readonly identityPublicKey: Uint8Array) {
+    super("The account identity key changed.");
+  }
 }
 
 export class ReaderSession {
@@ -40,7 +45,7 @@ export class ReaderSession {
     const manifest = readPhoneManifest(signedManifest);
     const pin = stored.identityPin;
     if (manifest.userId !== stored.userId) throw new GrantMismatchError("The manifest is for another account.");
-    if (pin && !equalConstantTime(pin, manifest.identityPublicKey)) throw new IdentityChangedError("The account identity key changed.");
+    if (pin && !equalConstantTime(pin, manifest.identityPublicKey)) throw new IdentityChangedError(manifest.identityPublicKey);
     const grant = verifyBrowserGrant(signedGrant, stored.userId, manifest.identityPublicKey, nowMs);
     const hash = grantHash(signedGrant);
     const listed = manifest.grants.some((g) => g.grantId === grant.grantId && equalConstantTime(g.hash, hash));

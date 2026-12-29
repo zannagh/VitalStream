@@ -41,7 +41,7 @@ public sealed class SealedDataPageTests
         Assert.Equal(1, Regex.Count(page, "data-part=\"table\""));
         Assert.True(page.IndexOf("data-sealed-data", StringComparison.Ordinal) < page.IndexOf("data-explorer", StringComparison.Ordinal));
 
-        // Not "closed": lock.js would forget the browser reader's keys on every page of the account.
+        // Not "closed": lock.js would empty the account's other tabs on every page.
         Assert.Contains("data-lock=\"reader\"", page, StringComparison.Ordinal);
         Assert.DoesNotContain("data-lock=\"closed\"", page, StringComparison.Ordinal);
     }

@@ -8,7 +8,7 @@ import { RUNNING, WALKING } from "../map/routes.js";
 import { startMap } from "../map/status.js";
 import { ApprovalPanel } from "./approval-panel.js";
 import { LOCATION_TYPES, MAX_RECORDS, readDay, TYPES } from "./context.day.js";
-import { guard, MESSAGES } from "./data.js";
+import { failure, guard, MESSAGES } from "./data.js";
 import { labelOf, pathOf, ROUTE_TYPE, WORKOUT_TYPE } from "./routes.js";
 import { workoutRows } from "./workouts.js";
 import { browserZone, dayOf, dayRange, zoneText } from "./zones.js";
@@ -233,7 +233,7 @@ export async function start(ui, api, doc, zone, signal) {
     reader = api ? await api.start(ui.root.dataset.userId) : null;
   } catch (error) {
     if (signal?.aborted) return null;
-    ui.status.textContent = error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed;
+    ui.status.textContent = failure(error);
     ui.approval?.readFailed(error);
     return null;
   }

@@ -72,7 +72,8 @@ export class WorkerHost {
       this.env.post({ id: message.id, ok: true, records, ...(groups && identityWords ? { groups, identityWords } : {}) });
     } catch (error) {
       if (message.op === "open") this.#drop();
-      this.env.post({ id: message.id, ok: false, error: error instanceof Error ? error.name : "Error" });
+      const changed = error instanceof IdentityChangedError ? { identityWords: fingerprintWords("phone-ik", error.identityPublicKey) } : {};
+      this.env.post({ id: message.id, ok: false, error: error instanceof Error ? error.name : "Error", ...changed });
     }
   }
 
@@ -86,7 +87,7 @@ export class WorkerHost {
       const latest = await this.env.store.load(userId);
       if (latest?.requestId !== stored.requestId || latest?.grantId !== stored.grantId) throw new Error("The browser reader changed.");
       if (!latest.identityPin || !equalConstantTime(latest.identityPin, identityPin)) {
-        throw new IdentityChangedError("The account identity key changed.");
+        throw new IdentityChangedError(identityPin);
       }
     }
     return [];

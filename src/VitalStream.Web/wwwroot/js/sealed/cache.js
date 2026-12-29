@@ -2,7 +2,7 @@
 // of the last 12 hours, as every reader setting does. Text only.
 export const CACHE_MESSAGES = {
   on: "This browser keeps a sealed copy of what it read.",
-  off: "This browser keeps nothing between visits.",
+  off: "This browser keeps no copy of what it read.",
   saving: "Saving…",
   stale: "Sign in again to change this: settings of this browser need a sign-in of the last 12 hours.",
   failed: "The setting could not be saved. Try again.",

@@ -26,7 +26,7 @@ export interface ReaderStore {
   save(reader: StoredReader): Promise<void>;
   clear(userId: string): Promise<void>;
   replace(userId: string, expected: StoredReader | null, next: StoredReader | null): Promise<boolean>;
-  /** Forgets every account's reader: on sign-out and on the lock broadcast. */
+  /** Forgets every account's reader, pin and cache: on an explicit sign-out, or once an account is deleted. */
   clearAll(): Promise<void>;
 }
 

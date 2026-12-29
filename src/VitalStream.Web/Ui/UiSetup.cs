@@ -15,6 +15,7 @@ public static class UiSetup
     {
         builder.Services.AddRazorComponents();
         builder.Services.AddScoped<PageActions>();
+        builder.Services.AddScoped<ReaderSignOut>();
         builder.Services.AddSingleton<FormNonces>();
 
         // Persisted, pepper-encrypted keys: antiforgery tokens survive a restart. Apple's sign-in state still has a key

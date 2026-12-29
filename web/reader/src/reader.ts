@@ -1,6 +1,6 @@
 // The reader bundle a page loads (with integrity): it exposes the reader on globalThis.vitalStreamReader, closes every
-// open reader when the page goes away, and on the lock broadcast (lock.js, also at sign-out) closes them and forgets every
-// account's key in this browser. Pages build their DOM with textContent.
+// open reader when the page goes away and on the lock broadcast (lock.js), and forgets every account's key in this browser
+// when the server ended it (an explicit sign-out, a deleted account). Pages build their DOM with textContent.
 import { cancelApproval, checkApproval, pendingApproval, requestApproval } from "./approval.js";
 import { BrowserReader, type ReaderEnv, type WorkerLike } from "./browserReader.js";
 import { IndexedDbCacheStore } from "./cacheStore.js";
@@ -10,6 +10,8 @@ import { workerScriptUrl } from "./trustedTypes.js";
 declare const READER_WORKER_URL: string;
 
 const LOCK_CHANNEL = "vs-lock";
+const FORGET_CHANNEL = "vs-reader-forget";
+const FORGET_FRESH_MS = 30_000;
 const open = new Set<BrowserReader>();
 const stopChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vs-reader-stopped") : null;
 const approvalChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vs-reader-approved") : null;
@@ -24,6 +26,7 @@ function env(): ReaderEnv {
     origin: location.origin,
     now: () => Date.now(),
     store: store(),
+    cache: new IndexedDbCacheStore(indexedDB),
     makeWorker: () => new Worker(workerScriptUrl(READER_WORKER_URL), { type: "module", name: "vs-reader" }) as unknown as WorkerLike,
   };
 }
@@ -78,9 +81,13 @@ async function forgetStopped(userId: string, grantId: string): Promise<void> {
 }
 
 if (typeof BroadcastChannel === "function") {
-  new BroadcastChannel(LOCK_CHANNEL).onmessage = () => {
+  // A session ended, by itself or not: opened data goes, the reader stays for the account's next sign-in.
+  new BroadcastChannel(LOCK_CHANNEL).onmessage = closeAll;
+  // The server ended this browser's reader. The page that heard it deletes the database too; doing it here, once the
+  // readers closed, undoes a write of theirs that was under way. An old message, heard late, deletes no newer reader.
+  new BroadcastChannel(FORGET_CHANNEL).onmessage = ({ data }) => {
     closeAll();
-    void store().clearAll();
+    if (typeof data === "number" && Date.now() - data < FORGET_FRESH_MS) store().clearAll().catch(() => undefined);
   };
 }
 addEventListener("pagehide", closeAll);
@@ -94,6 +101,8 @@ Object.defineProperty(globalThis, "vitalStreamReader", {
     cancelApproval: (userId: string, requestId: string) => cancelApproval(store(), userId, requestId),
     checkApproval: check,
     forgetStopped,
+    /** The grant this browser holds for the account, for the sign-out form to name. */
+    heldGrant: async (userId: string) => (await store().load(userId))?.grantId ?? null,
   }),
   writable: false,
   configurable: false,

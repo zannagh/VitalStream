@@ -220,9 +220,9 @@ hours as for every reader route, which a live session always is; 404 for a stopp
   error leaves this page reading from the server. A stored record whose start moved out of every range held leaves the
   cache. Any error of the store itself (a full quota, a failed write) drops the whole cache, and the read goes on from
   the server; once the reader closed (the lock, leaving the page), nothing is written any more.
-- **When it goes.** Turning the setting off, forgetting the reader, a refusal marked to forget, the lock broadcast and
-  sign-out (the whole database) delete it.
-- The IndexedDB code path is checked in a browser only; the tests run the same rules on an in-memory store.
+- **When it goes.** Turning the setting off, forgetting the reader, a refusal marked to forget, an explicit sign-out and
+  the account's deletion (both the whole database, see below) delete it. A session that ends by itself leaves it.
+- The tests run the rules on an in-memory store, and the bundle's own wiring on a small stand-in for IndexedDB.
 
 **Forgetting the key.** The browser forgets its reader key only on refusals (non-2xx answers) the grant check marks
 with `X-VS-Reader: forget` (an account whose phone does not hold the keys, an unknown grant, a wrong MAC, a grant not in
@@ -246,12 +246,25 @@ reuses the TypeScript client's sources.
 
 - **Keys.** WebCrypto makes the X25519 key pair (`extractable: false`) and the HMAC signing key; both are kept as
   `CryptoKey`s in IndexedDB (`vs-reader`), one entry per account id, which cannot be exported from there either. Two
-  accounts signed in one after the other in one browser profile never share a reader. The keys are forgotten for every
-  account when a page comes up locked or signed out (`lock.js` deletes the database, and the `vs-lock` broadcast makes
-  open tabs do it too), and for one account when the server answers 403 or 404 for its grant or on "Forget this
-  browser", which also reports when the server did not confirm the stop. A browser without X25519 in
-  WebCrypto is refused rather than given a key that could be read out. `deriveBits` gives the Diffie-Hellman result, and
+  accounts signed in one after the other in one browser profile never share a reader. For one account the keys
+  are forgotten when the server marks a refusal to forget (above) or on "Forget this browser", which also reports when
+  the server did not confirm the stop; for every account on an explicit sign-out or an account deletion (below). A
+  browser without X25519 in WebCrypto is refused rather than given a key that could be read out. `deriveBits` gives the Diffie-Hellman result, and
   the client's HPKE code does the rest.
+- **When a session ends by itself**, by idling, by its 12 hours or because it was ended from another browser, only opened
+  data goes: the page that comes up signed out sends the `vs-lock` broadcast, and open tabs drop their group keys and what
+  they show. The reader's key, its identity pin and the sealed cache stay, and read nothing without a new sign-in.
+- **An explicit sign-out** (the form on `/sessions`) ends this browser's reader. The form names the grant this browser
+  holds (`js/sealed/sign-out.js` fills it in ahead of time), and the server stops it once the session has ended; a stop that
+  fails or takes over 3 seconds is logged and changes nothing about the sign-out, and the reader can still be stopped
+  under Web readers. The answer, a redirect, sets the one-time cookie `__Host-vs_reader_forget` (readable by script, Secure,
+  SameSite=Strict, 5 minutes). On the next page `lock.js` sees it, deletes the reader database, has open tabs do the
+  same (`vs-reader-forget` broadcast) and clears the cookie. Only that answer, behind the form's antiforgery token, sets
+  it: a link, an ended session, ending another session, `POST /auth/logout` or a second tab's sign-in page do not.
+- **A deleted account.** The deletion runs days after it was asked for, without a session. A browser that opens a page
+  while it is pending gets the account's id in a sealed cookie (`__Host-vs_reader_deletion`, not readable by script);
+  its first page after the deletion carries the one-time cookie above. Cancelling removes it. A browser that was not
+  used signed in while the deletion was pending keeps its reader, which opens nothing on the server any more.
 - **The Worker** loads the key from IndexedDB itself, checks the grant and the newest manifest (`/account/sealed/grant`)
   against the identity key it pinned at first use, opens each group key the phone wrapped and keeps it only if it
   belongs to the public key the manifest lists for that group and epoch, then opens records. Group keys exist only in
@@ -259,6 +272,9 @@ reuses the TypeScript client's sources.
   without a read.
   At first use the browser trusts the server-delivered identity key after checking the signed manifest and grant together;
   the owner can compare its words on the phone, but the same server also serves the comparison page.
+  A manifest of another identity key later (a new recovery kit, a move to a new phone, or something wrong) opens
+  nothing, and the pin is never replaced silently: the page shows the new key's words, to compare with Pinned identity key
+  in the iPhone app's Settings, and the way out, which is to sign out, sign in and approve the browser again.
 - **What the Worker does not stop.** It keeps opened group keys out of the page's memory. It does not keep a script on
   this origin from using the private key: a `CryptoKey` cannot be exported, but any same-origin script can still ask
   WebCrypto to use it, open wraps with it, or sign reads. Trusted Types, the CSP and integrity make such a script hard
@@ -372,8 +388,8 @@ read once per request) the server renders frames only.
 - **Home.** The data tile says the data is read in a browser the phone approved; there is no unlock tile and no setup
   prompt.
 - **Header.** Every page of such an account says `data-lock="reader"` and has no lock link: there is no passphrase lock,
-  and `lock.js` must not take the page for a closed one, or it would forget the reader's keys on every page. Signed-out
-  pages stay `closed`.
+  and `lock.js` must not take the page for a closed one, or every page would empty the other tabs. Signed-out pages stay
+  `closed`.
 - **Same columns as the server's pages.** `wwwroot/js/sealed/format.js` and `typeNames.js` port the value column
   (`PayloadSummary`, `SampleValue`, `CorrelationSummary`, `SeriesSummary`), the stored-content column, the times and the
   type names. The shared fixture `test/vectors/value-column.json` (`test/vectors/tools/value_column.mjs`) holds 39
