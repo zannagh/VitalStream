@@ -12,7 +12,8 @@ struct DeleteAccountSection: View {
                 openURL(SignUpAdvice.deleteAccountPage(on: server))
             }
         } footer: {
-            Text("Confirm deletion on your server’s web page. Your account and its records are deleted 7 days later. "
+            Text("Sign in on your server’s web page. If you land on Overview, open Security, then Delete the account. "
+                + "Your account and its records are deleted after a 7-day wait. "
                 + "You can cancel until then. Apple Health on this iPhone keeps its data.")
         }
     }
