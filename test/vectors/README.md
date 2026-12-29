@@ -141,6 +141,13 @@ The QR a browser shows so the phone can approve it, and its key's eight words, w
 refuse every refused one; the Swift and C# tests give the published fingerprint and words. The browser's approval page
 will build it.
 
+## Browser approval, end to end (`vs1/browser-approval-roundtrip.json`)
+
+One approval as the phone sends it, for the browser's side: the signed grant, the change 0 manifest that lists it and two
+group keys sealed to the browser, with the browser's private key and the expected group private keys. **All keys are
+made-up test keys.** Written once with the phone's Swift code; HPKE is randomised, so the Swift test checks the file by
+verifying and opening it with that code, not by writing it again.
+
 ## Manifest segments (`vs1/manifest-segments.json`)
 
 How a list of phone-signed manifests splits into the steps every verifier checks, written by

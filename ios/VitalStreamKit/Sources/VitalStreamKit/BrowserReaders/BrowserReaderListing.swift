@@ -54,6 +54,10 @@ public struct BrowserReaderClient: Sendable {
 
     /// Sends the approval; the change 0 manifest that lists it must have been accepted first.
     public func send(_ approval: BrowserApproval) async throws {
-        _ = try await device.send("sync/v1/browser-grants", method: "POST", body: approval.uploadBody())
+        try await send(approval.uploadBody())
+    }
+
+    func send(_ body: Data, atItsTurn: @escaping @Sendable () async throws -> Void = {}) async throws {
+        _ = try await device.sendReadingRefusal("sync/v1/browser-grants", method: "POST", body: body, atItsTurn: atItsTurn)
     }
 }

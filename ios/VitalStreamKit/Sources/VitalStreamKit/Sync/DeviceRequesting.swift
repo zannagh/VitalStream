@@ -13,6 +13,11 @@ public protocol DeviceRequesting: Sendable {
     /// As `send`, but an endpoint's own refusal (a 409 with a reason) is thrown as `DeviceEndpointRefusal`, for a caller
     /// that acts only on a refusal the endpoint itself made.
     func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data
+
+    /// Both of the above: an endpoint's refusal is read, and `atItsTurn` runs before every time it is sent.
+    func sendReadingRefusal(
+        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
+    ) async throws -> Data
 }
 
 extension DeviceRequesting {
@@ -27,6 +32,14 @@ extension DeviceRequesting {
     /// For a requester that cannot tell an endpoint's refusal from any other: it never throws `DeviceEndpointRefusal`.
     public func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data {
         try await send(path, method: method, body: body)
+    }
+
+    /// For a requester that queues nothing.
+    public func sendReadingRefusal(
+        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
+    ) async throws -> Data {
+        try await atItsTurn()
+        return try await sendReadingRefusal(path, method: method, body: body)
     }
 }
 

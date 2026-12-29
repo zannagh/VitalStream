@@ -3,6 +3,9 @@ import SwiftUI
 
 /// The camera, asked for only when the person chooses to scan.
 struct ScannerSheet: View {
+    enum Purpose { case pairing, browserApproval }
+
+    var purpose: Purpose = .pairing
     let onCode: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -11,7 +14,7 @@ struct ScannerSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Scan setup or recovery code")
+                .navigationTitle(purpose == .browserApproval ? "Scan browser approval code" : "Scan setup or recovery code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     Button("Cancel") { dismiss() }
@@ -31,7 +34,9 @@ struct ScannerSheet: View {
             QRScannerView(onCode: onCode)
                 .ignoresSafeArea(edges: .bottom)
         case .some(false):
-            Text("Allow the camera in Settings to scan, or type the server's address instead.")
+            Text(purpose == .browserApproval
+                 ? "Allow camera access in Settings to scan the browser’s code."
+                 : "Allow the camera in Settings to scan, or type the server's address instead.")
                 .multilineTextAlignment(.center)
                 .padding()
         }
