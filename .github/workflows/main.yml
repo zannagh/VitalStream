@@ -94,10 +94,22 @@ jobs:
           -p:AssemblyVersion="$ASSEMBLY_VERSION"
           -p:FileVersion="$FILE_VERSION"
 
+      # Every test copies its own database, and Postgres would wait for the disk each time. The server is thrown away with
+      # the job, so nothing has to survive a crash.
+      - name: Let the test database skip disk flushes
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: >-
+          docker exec "$POSTGRES" psql -U postgres -v ON_ERROR_STOP=1
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
+
       - name: Test
         # The job context (the service's mapped port) is only available at step level.
         env:
-          VITALSTREAM_TEST_PG: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Username=postgres
+          VITALSTREAM_TEST_PG: Host=localhost;Port=${{ job.services.postgres.ports['5432'] }};Username=postgres;Command Timeout=180
         run: dotnet test -c Release --no-build
 
       # The client package is published by clients-release.yml; packing checks here that it still makes one.

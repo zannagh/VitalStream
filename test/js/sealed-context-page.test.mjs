@@ -102,7 +102,7 @@ test("a day's workout route: on the map with its label, its rows in the timeline
 
   assert.deepEqual(r.asked.map(([type]) => type), ["VitalStreamContextLocation", "HKWorkoutRouteTypeIdentifier", "HKWorkoutTypeIdentifier"]);
   const map = parts.made[0].parts;
-  assert.deepEqual([...map.routes.children[0].attributes.entries()], [["data-label", "Running, 10:05 to 10:35"], ["data-path", "48.2,16.3 48.3,16.4"]]);
+  assert.deepEqual({ ...map.routes.children[0].dataset }, { label: "Running, 10:05 to 10:35", path: "48.2,16.3 48.3,16.4" });
   assert.equal(map.points.children.length, 1);
   assert.deepEqual(map.notes.map((n) => n.textContent), [CONTEXT_MESSAGES.route, "1 phone point hidden during the workout: its route takes precedence there."]);
   const titles = parts.rows.children.map((li) => li.children[1].children.find((c) => c.name === "strong").textContent);

@@ -43,17 +43,7 @@ internal static class CredentialGrantChecks
             return (null, BrowserGrantChecks.Name(e.Refusal));
         }
 
-        var hash = SHA256.HashData(signed);
-
-        // A write client is approved with a write grant, and nothing else with one.
-        var reason = grant.IsWrite != CredentialScopes.IsPhoneWriter(credential.Scopes, credential.PublicKey) ? "access"
-            : grant.CredentialId != credential.Id || !grant.ReceiverPublicKey.AsSpan().SequenceEqual(credential.PublicKey) ? "other_credential"
-            : grant.KeyEpoch != pin.KeyEpoch || grant.KeyEpoch > int.MaxValue ? "key_epoch"
-            : !grant.Groups.All(g => pin.Listed.Any(l => l.Group == g.Group && l.GroupEpoch == g.GroupEpoch)) ? "group_epoch"
-            : !CoversGroups(credential, grant) ? "groups"
-            : grant.ExpiresAtMs > credential.ExpiresAt.ToUnixTimeMilliseconds() ? "lifetime"
-            : !pin.Grants.Any(g => g.GrantId == grant.GrantId && g.Hash.AsSpan().SequenceEqual(hash)) ? "not_listed"
-            : null;
+        var reason = Mismatch(credential, grant, SHA256.HashData(signed), pin);
         return reason is null ? (grant, null) : (null, reason);
     }
 
@@ -62,6 +52,44 @@ internal static class CredentialGrantChecks
     {
         var allowed = CredentialScopes.AllGroups(credential.Scopes);
         return [.. grant.Groups.Select(g => TypeGroupNames.Parse(g.Group)).Where(allowed.Contains)];
+    }
+
+    // Why a verified grant does not fit the credential and the pinned manifest, the first reason that applies; null when
+    // it fits.
+    private static string? Mismatch(ApiCredential credential, CredentialGrant grant, byte[] hash, PhoneManifestPin pin)
+    {
+        // A write client is approved with a write grant, and nothing else with one.
+        if (grant.IsWrite != CredentialScopes.IsPhoneWriter(credential.Scopes, credential.PublicKey))
+        {
+            return "access";
+        }
+
+        if (grant.CredentialId != credential.Id || !grant.ReceiverPublicKey.AsSpan().SequenceEqual(credential.PublicKey))
+        {
+            return "other_credential";
+        }
+
+        if (grant.KeyEpoch != pin.KeyEpoch || grant.KeyEpoch > int.MaxValue)
+        {
+            return "key_epoch";
+        }
+
+        if (!grant.Groups.All(g => pin.Listed.Any(l => l.Group == g.Group && l.GroupEpoch == g.GroupEpoch)))
+        {
+            return "group_epoch";
+        }
+
+        if (!CoversGroups(credential, grant))
+        {
+            return "groups";
+        }
+
+        if (grant.ExpiresAtMs > credential.ExpiresAt.ToUnixTimeMilliseconds())
+        {
+            return "lifetime";
+        }
+
+        return pin.Grants.Any(g => g.GrantId == grant.GrantId && g.Hash.AsSpan().SequenceEqual(hash)) ? null : "not_listed";
     }
 
     // A webhook sends every group of its scopes, and a write client writes every group of its scopes, so their grants cover

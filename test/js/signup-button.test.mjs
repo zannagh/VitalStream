@@ -13,7 +13,7 @@ const element = (attributes = {}, value = "") => {
   return {
     value,
     disabled: "disabled" in attributes,
-    getAttribute: (name) => attributes[name] ?? null,
+    dataset: "data-needs" in attributes ? { needs: attributes["data-needs"] } : {},
     addEventListener: (type, listener) => { listeners[type] = listener; },
     type(text) {
       this.value = text;

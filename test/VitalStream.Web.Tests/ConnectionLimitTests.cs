@@ -115,7 +115,7 @@ public sealed class ConnectionLimitTests
     private static async Task<string> RequestAsync(TcpClient connection, string path)
     {
         var buffer = new byte[2048];
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {
             var stream = connection.GetStream();

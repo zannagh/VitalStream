@@ -119,18 +119,14 @@ public sealed class WriteLeases(BoundContextFactory contexts, DeviceGrants devic
     // Applies the report to the tracked row; Recorded also when the same report was there already.
     private static AckOutcome Record(QueuedWrite write, WriteAck ack, DateTimeOffset now)
     {
-        var isCreate = write.Operation == WriteOperation.Create;
-        if (ack.Applied ? isCreate != ack.SampleUuid.HasValue || ack.Rejection is not null : ack.Rejection is null || ack.SampleUuid is not null)
+        if (IsMalformed(write, ack))
         {
             return AckOutcome.Invalid;
         }
 
         if (write.Status is WriteStatus.Applied or WriteStatus.Rejected)
         {
-            var same = ack.Applied
-                ? write.Status == WriteStatus.Applied && write.AppliedSampleUuid == ack.SampleUuid
-                : write.Status == WriteStatus.Rejected && write.Rejection == ack.Rejection;
-            return same ? AckOutcome.Recorded : AckOutcome.Conflict;
+            return IsSameReport(write, ack) ? AckOutcome.Recorded : AckOutcome.Conflict;
         }
 
         if (write.Status != WriteStatus.Leased || write.ExpiresAt <= now)
@@ -145,6 +141,18 @@ public sealed class WriteLeases(BoundContextFactory contexts, DeviceGrants devic
         write.LeaseExpiresAt = null;
         return AckOutcome.Recorded;
     }
+
+    // Applied takes a sample id for a create and none for a delete; rejected takes a reason and no sample id.
+    private static bool IsMalformed(QueuedWrite write, WriteAck ack)
+    {
+        var isCreate = write.Operation == WriteOperation.Create;
+        return ack.Applied ? isCreate != ack.SampleUuid.HasValue || ack.Rejection is not null : ack.Rejection is null || ack.SampleUuid is not null;
+    }
+
+    private static bool IsSameReport(QueuedWrite write, WriteAck ack) =>
+        ack.Applied
+            ? write.Status == WriteStatus.Applied && write.AppliedSampleUuid == ack.SampleUuid
+            : write.Status == WriteStatus.Rejected && write.Rejection == ack.Rejection;
 
     // The sample may already have come back (the phone uploaded before it reported).
     private Task VerifyAsync(VitalStreamDbContext context, QueuedWrite write, CancellationToken cancellationToken) =>
