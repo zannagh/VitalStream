@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApprovalPanel } from "../../src/VitalStream.Web/wwwroot/js/sealed/approval-panel.js";
-import { guard } from "../../src/VitalStream.Web/wwwroot/js/sealed/data.js";
+import { guard, MESSAGES, start } from "../../src/VitalStream.Web/wwwroot/js/sealed/data.js";
 import { FakeElement } from "./fake-dom.mjs";
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const pending = { requestId: "request", expiresAtMs: 1798000000000 };
 const code = { ...pending, code: "QR fixture", words: ["one", "two", "three", "four", "five", "six", "seven", "eight"] };
 
-async function setup({ resumed = null, responses = [], alreadyApproved = false, requestError, openError } = {}) {
+async function setup({ resumed = null, responses = [], alreadyApproved = false, requestError, openError, openPage } = {}) {
   const panel = new FakeElement("section");
   const parts = new Map();
   panel.querySelector = (selector) => {
@@ -40,14 +40,17 @@ async function setup({ resumed = null, responses = [], alreadyApproved = false, 
       return result;
     },
   };
-  const view = new ApprovalPanel(root, api, async () => {
+  const view = new ApprovalPanel(root, api, async (signal) => {
+    if (openPage) return openPage(view, signal);
     if (openError) return view.readFailed(openError), null;
     if (!approved) return null;
     history.push("opened");
     view.approved({ grantId: "approved-grant", identityWords: code.words });
     return { clear: () => history.push("cleared") };
   }, { win, paint: (_canvas, payload) => history.push(payload) });
-  await view.open();
+  const opening = view.open();
+  if (openPage) await settle();
+  else await opening;
   const part = (name) => parts.get(name);
   const click = async (name) => { part(name).fire("click"); await settle(); };
   const tick = async () => {
@@ -155,4 +158,22 @@ test("a page restored after it was left says that a reload continues, and blames
   h.win.fire("pageshow", { persisted: true });
   assert.equal(h.view.panel.hidden, false);
   assert.match(h.part("status").textContent, /when you left the page\. Reload/);
+});
+
+test("a lock while an approved data page still loads leaves the closing message to that page alone", async () => {
+  const ui = { root: { dataset: { userId: "account" } } };
+  for (const name of ["status", "form", "type", "title", "more", "table", "rows"]) ui[name] = new FakeElement(name);
+  let finishTypes;
+  let closed = 0;
+  const reader = {
+    grantId: "approved-grant", identityWords: code.words, close: () => closed++,
+    json: () => new Promise((resolve) => { finishTypes = resolve; }),
+  };
+  const h = await setup({ openPage: (view, signal) => start(Object.assign(ui, { approval: view }), { start: async () => reader }, null, signal) });
+  assert.equal(typeof finishTypes, "function");
+  h.view.clear();
+  finishTypes({ types: [] });
+  await settle();
+  assert.deepEqual([h.view.panel.hidden, h.part("status").hidden], [true, true]);
+  assert.deepEqual([ui.status.textContent, ui.status.hidden, closed], [MESSAGES.closed, false, 1]);
 });

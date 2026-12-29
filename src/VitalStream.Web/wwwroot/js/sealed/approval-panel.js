@@ -128,9 +128,12 @@ export class ApprovalPanel {
     this.#say(message);
   }
 
-  /** Closes the panel until a reload. An open data page says so itself; without one the panel does. */
+  /**
+   * Closes the panel until a reload. A data page says so itself, also one still loading (approved, then cleared by open()
+   * once it arrives); without one the panel does.
+   */
   clear(message = MESSAGES.locked) {
-    const reason = this.#closed ? this.ui.status.textContent : message;
+    if (this.#closed) return;
     this.#closed = true;
     this.#operation?.abort();
     this.win.clearTimeout(this.#timer);
@@ -139,8 +142,8 @@ export class ApprovalPanel {
     this.ui.start.hidden = this.ui.retry.hidden = this.ui.signin.hidden = this.ui.identity.hidden = true;
     this.ui["identity-words"].textContent = "";
     this.#showRenewed(null);
-    if (this.#page) this.#page.clear();
-    else this.#say(reason);
+    this.#page?.clear();
+    if (!this.#page && !this.#grantId) this.#say(message);
   }
 
   #begin() {
