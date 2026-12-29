@@ -131,6 +131,18 @@ struct DeviceSessionTests {
         await #expect(throws: refusal) { try await setup.session.sendReadingRefusal("sync/v1/phone-manifest", method: "POST", body: nil) }
     }
 
+    @Test func aRefusalIsReadWhenTheSendAlsoChecksAtItsTurn() async throws {
+        let setup = try setup()
+        setup.server.state.withLock { $0.endpointRefusal = Data(#"{"reason":"too_many"}"#.utf8) }
+        let asked = Locked(0)
+        await #expect(throws: DeviceEndpointRefusal(reason: "too_many")) {
+            try await setup.session.sendReadingRefusal("sync/v1/browser-grants", method: "POST", body: nil) {
+                asked.withLock { $0 += 1 }
+            }
+        }
+        #expect(asked.withLock { $0 } == 1)
+    }
+
     @Test func aConflictWithoutAReason_IsTheSessionsConflict_EvenForACallerThatReadsRefusals() async throws {
         let setup = try setup()
         setup.server.state.withLock { $0.pending = Data(count: 32) }
@@ -155,5 +167,16 @@ struct DeviceSessionTests {
         for slot in [CredentialSlot.deviceSecret, .pendingSecret, .pendingAcknowledged, .pairing, .deviceKey] {
             #expect(try store.read(slot) == nil)
         }
+    }
+
+    @Test func aRequestBoundToAnOldPairingNeverGoesToTheNewOne() async throws {
+        let setup = try setup()
+        let bytes = try #require(try setup.store.read(.pairing))
+        let record = try JSONDecoder().decode(PairingRecord.self, from: bytes)
+        let replacement = try PairingFixtures.paired(setup.base, secret: .random())
+        try setup.store.save(try #require(try replacement.read(.pairing)), in: .pairing)
+        let request = DeviceRequest(path: "sync/v1/browser-grants", method: "POST", body: Data([1]), pairing: record)
+        await #expect(throws: DeviceSessionError.notPaired) { try await setup.session.send(request, atItsTurn: {}) }
+        #expect(StubURLProtocol.recorded(for: setup.base).isEmpty)
     }
 }

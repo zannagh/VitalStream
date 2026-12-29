@@ -47,29 +47,32 @@ give the same words.
 - **Web readers** in Settings lists the account's browsers with what to do: reading, ending within a week, ended, or
   stopped from the web (confirm its removal). The section appears only when the server lists readers, which it does
   only for accounts whose phone holds the keys; for every other account it shows nothing.
-- **Not yet.** The phone holds no account's keys until the move to phone keys, so "Approve a browser" is off and says
-  why. Renewing a reader without a new QR needs a server endpoint for a grant that answers no request; until then
-  an ended reader is approved again from a new QR.
+- An ended reader is approved again from a new browser QR. The phone keeps a signed upload until the grant is accepted,
+  the server refuses it with a reason (which the phone shows) or the reader list settles an uncertain reply. A kept
+  upload signed before the account was reset and set up again is discarded, and the phone asks for a new code.
+- If the app stops after the manifest listed a grant and before the grant went, opening Settings again finishes it:
+  after Face ID the same grant is sent, with no second manifest or grant.
+- Settings shows the eight words of the account's identity key from the phone's manifest pin (role `phone-ik`), the
+  words the recovery kit and the browser show.
 
 ### Required before the phone signs any grant
 
-These three are in place (`BrowserApprovalGate`, `BrowserApprovalView`); signing itself stays off until the move to
-phone keys gives the phone the account's keys, and none of them may be dropped when it is turned on:
+These checks are enforced by `BrowserApprovalGate`, `BrowserApprovalView` and the phone-key approval flow:
 
 1. **The screen names the browser and the request.** Besides the eight words: which browser asked, labelled
    "Browser (as it says)", in the server's fixed words made from the user agent the browser sent (`BrowserNames`:
    "Firefox on macOS", else "Unknown browser"; nothing of the header itself reaches the phone). A browser can claim
    any name, so the screen says the eight words are what counts. Then when the request was made, the server, the
-   account, and the end date as a date, not only a number of days; once signing exists, the screen shows the end of
-   the grant it signs rather than the date the chosen days reach.
+   account, and the end date as a date, not only a number of days; the date shown is the end of the grant the phone
+   signs.
 2. **The phone fetches the request first.** `GET /sync/v1/browser-grants/requests/{id}` (the phone's device auth; 404
    for an unknown request or an account whose phone does not hold its keys) gives its state, public key, secret hash,
    times and browser. It must still be pending, its public key must be the QR's, and its secret hash the SHA-256 of the
    QR's secret; a request that does not match is refused, with the reason, before anything is shown as approvable.
    Approving checks it once more.
 3. **Owner authentication first.** Face ID, Touch ID or the passcode, as for unpairing: nothing is signed, wrapped or
-   sent unless it succeeded for this approval, right after the last check and right before signing. While there is no
-   signer, approving is refused before that, so no Face ID is asked for nothing.
+   sent unless it succeeded for this approval, right after the last check and right before signing. A phone without the
+   account's keys cannot approve, so no Face ID is asked for nothing.
 
 ## The grant, version 2
 
@@ -138,6 +141,10 @@ manifest lists its id and hash (`not_listed`); there is one wrap per group at it
 expired (`too_many`). The same grant sent again for an answered request is accepted while the reader is live, refused
 as `stopped` once it was stopped or removed, and another one is `answered`. A missing field or a wrong size is 400, and
 a phone that must first be confirmed after a reset gets 403, as for uploads. The owner gets a notice.
+
+After a lost reply, the phone resends the same upload while its grant is unexpired, even if the request has since been
+cleaned up. If the reply does not settle it, the phone checks its reader list for the same grant, groups and expiry, reports
+a stopped or missing reader, and keeps the upload pending if the list is unavailable.
 
 **Sweep.** Before taking a grant and before the phone's list, the server removes the readers the newest vouched manifest
 no longer lists. A reader the manifest still lists stays, stopped or expired, with its last use, so the phone and the
