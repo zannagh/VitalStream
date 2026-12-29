@@ -1,0 +1,25 @@
+<section class="browser-approval" data-browser-approval aria-labelledby="browser-approval-title" hidden>
+    <h2 id="browser-approval-title" class="sr-only">Browser approval</h2>
+    <p role="status" tabindex="-1" data-approval="status" hidden></p>
+    <button class="primary" type="button" data-approval="start" hidden>Approve this browser</button>
+    <button type="button" data-approval="retry" hidden>Try again</button>
+    <a href="/sessions" data-approval="signin" hidden>Go to Sessions to sign out</a>
+    <p class="meta" data-approval="expiry" hidden></p>
+    <div class="browser-approval-code" data-approval="code" hidden>
+        <canvas data-approval="qr" role="img" aria-label="Browser approval QR code"></canvas>
+        <div>
+            <ol>
+                <li>On your iPhone, open VitalStream, go to <strong>Settings</strong> → <strong>Web readers</strong> → <strong>Approve a browser</strong>, and scan the code.</li>
+                <li>Compare these eight words with the words on your iPhone. Approve only if they all match in order.</li>
+            </ol>
+            <p class="browser-approval-words" data-approval="words" translate="no"></p>
+            <p class="meta">Closing the screen on your iPhone approves nothing. You can scan the same code again until it expires.</p>
+        </div>
+    </div>
+    <button type="button" data-approval="cancel" hidden>Cancel</button>
+    <details class="quiet" data-approval="identity" hidden>
+        <summary>Pinned account identity key</summary>
+        <p class="browser-approval-words" data-approval="identity-words" translate="no"></p>
+        <p class="meta">You can compare these words with Pinned identity key in VitalStream Settings when it appears on your iPhone.</p>
+    </details>
+</section>

@@ -257,6 +257,8 @@ reuses the TypeScript client's sources.
   belongs to the public key the manifest lists for that group and epoch, then opens records. Group keys exist only in
   the Worker, and go on the `vs-lock` broadcast, when the page goes away, on "Forget this browser", and after 15 minutes
   without a read.
+  At first use the browser trusts the server-delivered identity key after checking the signed manifest and grant together;
+  the owner can compare its words on the phone, but the same server also serves the comparison page.
 - **What the Worker does not stop.** It keeps opened group keys out of the page's memory. It does not keep a script on
   this origin from using the private key: a `CryptoKey` cannot be exported, but any same-origin script can still ask
   WebCrypto to use it, open wraps with it, or sign reads. Trusted Types, the CSP and integrity make such a script hard
@@ -270,8 +272,6 @@ reuses the TypeScript client's sources.
 - **CSP.** `worker-src 'self'`, `require-trusted-types-for 'script'` and `trusted-types vs-reader`: the one Trusted Types
   policy turns exactly the Worker's URL into a script URL. `script-src` and `connect-src` stay `'self'`. Integrity on a
   same-origin script does not protect from the server itself; it pins what this server build serves.
-- **Not yet:** the approval page (QR and eight words) comes with the next web step; until it does, no browser holds a
-  grant and the pages below say so.
 
 ## Pages
 

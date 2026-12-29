@@ -32,3 +32,21 @@ test("session: another identity key, a grant for another key, or a grant the man
   assert.throws(() => ReaderSession.open(subtle, a.stored, a.grant, signManifest(a.identity, a.groups, []), NOW), GrantMismatchError);
   assert.throws(() => ReaderSession.open(subtle, a.stored, a.grant, b.manifest, NOW));
 });
+
+test("session: a group with no data needs no wrap; missing and invalid wraps cannot open records", async () => {
+  const a = await account();
+  const b = await account();
+  const session = ReaderSession.open(subtle, a.stored, a.grant, a.manifest, NOW);
+  const empty = page(a, "activity", []);
+  empty.keys.groups = [];
+  assert.deepEqual(await session.openPage(empty), []);
+
+  const rows = page(a, "activity", ["{}"]);
+  const otherReceiver = page({ ...a, stored: { ...a.stored, publicKey: b.stored.publicKey } }, "activity", []);
+  const wrongGroupKey = page(a, "activity", [], b.groups.get("activity")?.key);
+  for (const groups of [[], otherReceiver.keys.groups, wrongGroupKey.keys.groups]) {
+    const records = await session.openPage({ ...rows, keys: { ...rows.keys, groups } });
+    assert.equal(records[0]?.status, "refused");
+  }
+  assert.equal((await session.openPage(rows))[0]?.status, "opened");
+});

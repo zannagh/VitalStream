@@ -65,7 +65,7 @@ class Explorer {
     // The session ended or the keys are locked: nothing that was decrypted may stay.
     if (error.status === 401 || error.status === 403 || error.status === 410) {
       this.forget();
-      this.refused?.();
+      this.refused?.(error.status);
     }
 
     const kept = this.series === null ? "" : " The chart still shows what was loaded before; shaded areas were not loaded.";

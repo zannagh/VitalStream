@@ -41,6 +41,22 @@ test("worker: lock drops the keys and ends the Worker; a grant that does not fit
   await h.worker.handle({ id: 1, op: "open", userId: h.a.stored.userId, grant: h.a.grant, manifest: (await account()).manifest });
   // Another account's manifest: its identity key did not sign this grant.
   assert.deepEqual(h.posted.at(-1), { id: 1, ok: false, error: "GrantRefusedError" });
+  assert.equal((await h.store.load(h.a.stored.userId))?.identityPin, undefined);
+});
+
+test("worker: a new approval after a grant ends keeps the old identity pin", async () => {
+  const h = await host();
+  const userId = h.a.stored.userId;
+  await h.worker.handle({ id: 1, op: "open", userId, grant: h.a.grant, manifest: h.a.manifest });
+  const old = await h.store.load(userId);
+  assert.ok(old?.identityPin);
+  assert.equal(await h.store.replace(userId, old, null), true);
+
+  const next = await account();
+  assert.equal(await h.store.replace(userId, null, next.stored), true);
+  await h.worker.handle({ id: 2, op: "open", userId, grant: next.grant, manifest: next.manifest });
+  assert.deepEqual(h.posted.at(-1), { id: 2, ok: false, error: "IdentityChangedError" });
+  assert.deepEqual((await h.store.load(userId))?.identityPin, old.identityPin);
 });
 
 test("worker: interleaved chart reads keep apart by id, and a dropped read leaves nothing behind", async () => {

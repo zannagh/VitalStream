@@ -11,8 +11,8 @@ export function receiverWords(publicKey: Uint8Array): string[] {
   return fingerprintWords("api-receiver", publicKey);
 }
 
-/** The eight words of a key under a fingerprint role: `api-receiver` for a receiver key, `api-signer` for a signing key. */
-export function fingerprintWords(role: "api-receiver" | "api-signer", publicKey: Uint8Array): string[] {
+/** The eight comparison words for a key under its VS1 fingerprint role. */
+export function fingerprintWords(role: "api-receiver" | "api-signer" | "browser-reader" | "phone-ik", publicKey: Uint8Array): string[] {
   if (publicKey.length !== 32) throw new RangeError("A key has 32 bytes.");
   const fingerprint = sha256(canon("VS1", "fingerprint", role, publicKey));
   const view = new DataView(fingerprint.buffer, fingerprint.byteOffset, fingerprint.byteLength);

@@ -124,3 +124,45 @@
 @media (max-width: 48rem) {
     .fold, .links { padding-left: var(--s4); padding-right: var(--s4); }
 }
+
+.browser-approval {
+    margin-block: var(--s4);
+}
+
+.browser-approval-code {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    align-items: start;
+    gap: var(--s5);
+    max-width: 46rem;
+    padding: var(--s4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    margin-block-end: var(--s3);
+}
+
+.browser-approval-code canvas {
+    display: block;
+    width: min(100%, 18rem);
+    height: auto;
+    image-rendering: pixelated;
+    justify-self: center;
+}
+
+.browser-approval-code ol {
+    margin-block-start: 0;
+    padding-inline-start: var(--s5);
+}
+
+.browser-approval-code li + li {
+    margin-block-start: var(--s2);
+}
+
+.browser-approval-words {
+    padding: var(--s2) var(--s3);
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    font: 600 var(--fs-base)/1.6 ui-monospace, monospace;
+    word-spacing: var(--s1);
+}

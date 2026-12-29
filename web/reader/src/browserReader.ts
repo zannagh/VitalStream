@@ -7,7 +7,7 @@ import type { CacheStore } from "./cacheStore.js";
 import type { FromWorker, ToWorker } from "./protocol.js";
 import { rangePages, syncCache } from "./rangePages.js";
 import { ReadFailedError } from "./readFailedError.js";
-import type { ReaderStore } from "./readerStore.js";
+import { forgetGrant, type ReaderStore } from "./readerStore.js";
 import { SealedCache } from "./sealedCache.js";
 import type { SeriesAnswer, SeriesQuery } from "./series.js";
 import { DAY_US, HOUR_US, summaryType } from "./summary.js";
@@ -50,17 +50,20 @@ export class ReaderClosedError extends Error {
   override name = "ReaderClosedError";
 }
 
+type WorkerAnswer = Extract<FromWorker, { ok: true }>;
+
 export class BrowserReader {
   #nextId = 1;
   #nextRead = 1;
   /** The groups the signed grant opens, as the Worker checked it (not as the server says). */
   groups: readonly string[] = [];
+  identityWords: readonly string[] = [];
   /** Whether the owner lets this browser keep a sealed cache, as the server says. */
   cacheOn = false;
   #cache: SealedCache | null = null;
   #synced: Promise<void> | null = null;
   #worker: WorkerLike | null;
-  readonly #waiting = new Map<number, { resolve: (message: { records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[] }) => void; reject: (error: Error) => void }>();
+  readonly #waiting = new Map<number, { resolve: (message: WorkerAnswer) => void; reject: (error: Error) => void }>();
 
   private constructor(
     private readonly env: ReaderEnv, private readonly fetcher: SignedFetcher, readonly userId: string, readonly grantId: string, worker: WorkerLike,
@@ -80,13 +83,25 @@ export class BrowserReader {
     const reader = new BrowserReader(env, new SignedFetcher(env, stored.authKey, stored.grantId), userId, stored.grantId, env.makeWorker());
     try {
       const view = (await reader.json("/account/sealed/grant")) as { grant: string; manifest: string; cache?: unknown };
-      const opened = await reader.#call({ op: "open", userId, grant: fromBase64(view.grant), manifest: fromBase64(view.manifest) });
+      const opened = await reader.#checkGrant(userId, fromBase64(view.grant), fromBase64(view.manifest));
       reader.groups = opened.groups ?? [];
+      reader.identityWords = opened.identityWords ?? [];
       await reader.#useCache(view.cache === true);
       return reader;
     } catch (error) {
       reader.close();
       throw error;
+    }
+  }
+
+  async #checkGrant(userId: string, grant: Uint8Array, manifest: Uint8Array): Promise<WorkerAnswer> {
+    try {
+      return await this.#call({ op: "open", userId, grant, manifest });
+    } catch (error) {
+      if (!(error instanceof ReaderClosedError)) throw error;
+      const refused = new Error("The browser approval could not be verified.");
+      refused.name = "GrantRejectedError";
+      throw refused;
     }
   }
 
@@ -206,13 +221,14 @@ export class BrowserReader {
    * for this account; any other error status, such as a 403 for a group the grant does not open, is a ReadFailedError.
    */
   async json(path: string): Promise<unknown> {
+    if (!this.#worker) throw new ReaderClosedError("The reader was closed.");
     const response = await this.fetcher.get(path);
     if (!response.ok && response.headers.get("X-VS-Reader") === "forget") {
       this.close();
-      await this.env.store.clear(this.userId);
-      await this.env.cache?.drop(this.userId).catch(() => undefined);
+      await this.#forgetLocal();
       throw new ReaderClosedError(`The grant is not in force (${response.status}).`);
     }
+    if (!this.#worker) throw new ReaderClosedError("The reader was closed.");
     if (!response.ok) throw new ReadFailedError(response.status);
     return response.json();
   }
@@ -238,17 +254,22 @@ export class BrowserReader {
     try {
       status = (await this.env.fetch(`/account/browser-readers/${encodeURIComponent(this.grantId)}`, { method: "DELETE", credentials: "same-origin" })).status;
     } finally {
-      await this.env.store.clear(this.userId);
-      await this.env.cache?.drop(this.userId).catch(() => undefined);
+      await this.#forgetLocal();
     }
     if (status !== 204 && status !== 404) throw new ForgetFailedError(`The server did not stop the reader (${status}).`);
+  }
+
+  async #forgetLocal(): Promise<void> {
+    if (await forgetGrant(this.env.store, this.userId, this.grantId)) {
+      await this.env.cache?.drop(this.userId).catch(() => undefined);
+    }
   }
 
   #call(
     message: { op: "open"; userId: string; grant: Uint8Array; manifest: Uint8Array } | { op: "page"; page: unknown }
       | { op: "seriesPage"; read: number; page: unknown; summaryOf?: string }
       | { op: "seriesEnd"; read: number; query: SeriesQuery; summaryBeforeUs?: number },
-  ): Promise<{ records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[] }> {
+  ): Promise<WorkerAnswer> {
     const worker = this.#worker;
     if (!worker) return Promise.reject(new ReaderClosedError("The reader was closed."));
     const id = this.#nextId++;
@@ -266,6 +287,10 @@ export class BrowserReader {
     const waiting = this.#waiting.get(message.id);
     this.#waiting.delete(message.id);
     if (message.ok) waiting?.resolve(message);
-    else waiting?.reject(new ReaderClosedError(message.error));
+    else if (message.error === "IdentityChangedError") {
+      const error = new Error("The account identity key changed.");
+      error.name = "IdentityChangedError";
+      waiting?.reject(error);
+    } else waiting?.reject(new ReaderClosedError(message.error));
   }
 }
