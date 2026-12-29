@@ -6,6 +6,7 @@ import VitalStreamKit
 /// server lists something to approve.
 struct CredentialApprovalSection: View {
     let record: PairingRecord
+    var showsEmptyState = false
 
     @State private var entries: [CredentialForPhone] = []
     @State private var open: CredentialForPhone?
@@ -22,6 +23,8 @@ struct CredentialApprovalSection: View {
                 } footer: {
                     Text("Approve only a key whose words match the ones its client tool prints. A webhook that waits more than 7 days stops for good.")
                 }
+            } else if showsEmptyState {
+                Text("No API keys or webhooks are listed for this phone.")
             }
         }
         .task { await load() }

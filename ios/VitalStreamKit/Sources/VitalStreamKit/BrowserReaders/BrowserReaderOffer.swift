@@ -20,6 +20,7 @@ public struct BrowserReaderOffer: Equatable, Sendable {
         guard text.utf8.count <= Self.maxTextBytes,
               let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               Set(json.keys) == Self.fields,
+              Self.hasExactFieldCount(text),
               let version = json["v"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(), version.stringValue == "1",
               json["type"] as? String == Self.type,
               let server = json["server"] as? String, Self.isOrigin(server),
@@ -53,6 +54,12 @@ public struct BrowserReaderOffer: Equatable, Sendable {
 
     static func uuid(_ text: String) -> UUID? {
         UUID(uuidString: text).flatMap { $0.uuidString.lowercased() == text ? $0 : nil }
+    }
+
+    // JSONSerialization collapses repeated keys. Count member names in this flat object before accepting it.
+    private static func hasExactFieldCount(_ text: String) -> Bool {
+        let strings = text.matches(of: /"(?:[^"\\]|\\.)*"/)
+        return strings.filter { text[$0.range.upperBound...].drop(while: { $0.isWhitespace }).first == ":" }.count == fields.count
     }
 
     // Base64url without padding, in its one encoding.

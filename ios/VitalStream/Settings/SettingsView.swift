@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var groups: [HealthGroupSummary] = []
     @State private var background: BackgroundStatus?
     @State private var healthOpenFailed = false
+    @State private var browserReaders: [BrowserReaderListing]?
 
     var body: some View {
         Form {
@@ -17,7 +18,7 @@ struct SettingsView: View {
                 host: record.server.host, fullURL: record.server.url.absoluteString,
                 identityKeyFingerprint: (try? FingerprintWords.words(for: record.identityKeyFingerprint))?
                     .joined(separator: " "))
-            BrowserReadersSection(serverOrigin: record.server.origin, keys: nil)
+            BrowserReadersSection(record: record, readers: $browserReaders)
             AppLockSection(lock: AppServices.shared.lock)
             HealthPermissionSection(groups: groups, openSettings: openHealth, openFailed: healthOpenFailed)
             MobileDataSection()
@@ -37,6 +38,10 @@ struct SettingsView: View {
         }
         .privacyCover()
         .navigationTitle("Settings")
+        .task {
+            let client = BrowserReaderClient(device: AppServices.shared.pairing.deviceSession)
+            browserReaders = try? await client.list()
+        }
         .task {
             background = await BackgroundStatus.current()
             let breadcrumb = AppServices.shared.breadcrumb

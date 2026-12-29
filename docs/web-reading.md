@@ -139,6 +139,10 @@ expired (`too_many`). The same grant sent again for an answered request is accep
 as `stopped` once it was stopped or removed, and another one is `answered`. A missing field or a wrong size is 400, and
 a phone that must first be confirmed after a reset gets 403, as for uploads. The owner gets a notice.
 
+After a lost reply, the phone resends the same upload while its grant is unexpired, even if the request has since been
+cleaned up. If the reply does not settle it, the phone checks its reader list for the same grant, groups and expiry, reports
+a stopped or missing reader, and keeps the upload pending if the list is unavailable.
+
 **Sweep.** Before taking a grant and before the phone's list, the server removes the readers the newest vouched manifest
 no longer lists. A reader the manifest still lists stays, stopped or expired, with its last use, so the phone and the
 devices page show it until the phone signs its removal.

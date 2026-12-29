@@ -25,23 +25,31 @@ public struct BrowserApprovalGate: Sendable {
     /// Checks the request again, asks the owner, and only then runs `sign`, which signs, wraps and sends.
     public func approve(_ offer: BrowserReaderOffer, sign: @Sendable () async throws -> Void) async throws {
         _ = try await check(offer)
-        guard await owner.authenticate(reason: "Approve this browser to read the data you ticked") else {
-            throw BrowserApprovalNotAuthenticated()
-        }
+        try await authenticate()
         try await sign()
     }
 
+    func authenticate() async throws {
+        guard await owner.authenticate(reason: "Approve this browser to read the data you ticked") else {
+            throw BrowserApprovalNotAuthenticated()
+        }
+    }
+
     static func verify(_ request: BrowserRequestView, against offer: BrowserReaderOffer) throws {
-        guard request.requestId == offer.requestId else {
+        try verify(request, requestId: offer.requestId, publicKey: offer.publicKey, secret: offer.secret)
+    }
+
+    static func verify(_ request: BrowserRequestView, requestId: UUID, publicKey: Data, secret: Data) throws {
+        guard request.requestId == requestId else {
             throw BrowserRequestMismatch.otherRequest
         }
         guard request.state == "pending" else {
             throw BrowserRequestMismatch.notPending
         }
-        guard request.publicKey == offer.publicKey else {
+        guard request.publicKey == publicKey else {
             throw BrowserRequestMismatch.otherKey
         }
-        guard ConstantTime.equals(request.secretHash, Data(SHA256.hash(data: offer.secret))) else {
+        guard ConstantTime.equals(request.secretHash, Data(SHA256.hash(data: secret))) else {
             throw BrowserRequestMismatch.otherSecret
         }
     }
