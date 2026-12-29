@@ -39,6 +39,12 @@ public actor DeviceSession {
         try await enqueue(DeviceRequest(path: path, method: method, body: body, readsRefusal: true), atItsTurn: {})
     }
 
+    public func sendReadingRefusal(
+        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
+    ) async throws -> Data {
+        try await enqueue(DeviceRequest(path: path, method: method, body: body, readsRefusal: true), atItsTurn: atItsTurn)
+    }
+
     func send(_ request: DeviceRequest, atItsTurn: @escaping @Sendable () async throws -> Void) async throws -> Data {
         try await enqueue(request, atItsTurn: atItsTurn)
     }

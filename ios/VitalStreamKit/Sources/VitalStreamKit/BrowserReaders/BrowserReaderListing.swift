@@ -58,6 +58,6 @@ public struct BrowserReaderClient: Sendable {
     }
 
     func send(_ body: Data, atItsTurn: @escaping @Sendable () async throws -> Void = {}) async throws {
-        _ = try await device.send("sync/v1/browser-grants", method: "POST", body: body, atItsTurn: atItsTurn)
+        _ = try await device.sendReadingRefusal("sync/v1/browser-grants", method: "POST", body: body, atItsTurn: atItsTurn)
     }
 }

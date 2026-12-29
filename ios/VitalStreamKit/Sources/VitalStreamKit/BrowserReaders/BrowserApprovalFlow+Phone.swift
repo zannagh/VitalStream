@@ -8,6 +8,15 @@ public extension PairingStore {
                 device: BrowserApprovalDevice(session: deviceSession, record: record), userId: $0, serverOrigin: record.server.origin)
         }
     }
+
+    /// The eight words of the account's identity key as this phone's own manifest pin names it (role `phone-ik`, as the
+    /// recovery kit and the browser show them); nil without a pin.
+    func phoneIdentityWords(record: PairingRecord, slotFolder: URL, protectedDataAvailable: Bool) throws -> [String]? {
+        guard let userId = try ManifestGate(store: credentials).pinnedUserId(for: record),
+              PhoneRootKeyStore.holdsKeys(folder: slotFolder, userId: userId) else { return nil }
+        let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
+        return try PinnedIdentityWords.words(userId: userId, slots: slots)
+    }
 }
 
 public extension BrowserApprovalFlow {
@@ -67,8 +76,14 @@ private struct BrowserApprovalDevice: DeviceRequesting {
     }
 
     func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data {
+        try await sendReadingRefusal(path, method: method, body: body, atItsTurn: {})
+    }
+
+    func sendReadingRefusal(
+        _ path: String, method: String, body: Data?, atItsTurn: @escaping @Sendable () async throws -> Void
+    ) async throws -> Data {
         let request = DeviceRequest(path: path, method: method, body: body, readsRefusal: true, pairing: record)
-        return try await session.send(request, atItsTurn: {})
+        return try await session.send(request, atItsTurn: atItsTurn)
     }
 }
 

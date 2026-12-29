@@ -133,15 +133,18 @@ struct BrowserApprovalFlowTests {
         kit.transport.listUnavailable.withLock { $0 = true }
         await #expect(throws: BrowserApprovalFlowError.unconfirmed) { try await kit.approve() }
         #expect(try kit.hasPending())
-        kit.transport.reply.withLock { $0 = .unknownRequest }
+        kit.transport.reply.withLock { $0 = .refused("unknown_request") }
         kit.transport.listUnavailable.withLock { $0 = outcome == "unreadable" }
         kit.transport.stopped.withLock { $0 = outcome == "stopped" }
         if outcome == "missing" { kit.transport.reader.withLock { $0 = nil } }
         if outcome == "expired" { kit.now.withLock { $0 = kit.end } }
         let expected: [String: BrowserApprovalFlowError] = [
-            "stopped": .stopped, "missing": .newCode, "unreadable": .unconfirmed, "expired": .ended,
+            "stopped": .stopped, "unreadable": .unconfirmed, "expired": .ended,
         ]
-        if let failure = expected[outcome] {
+        if outcome == "missing" {
+            // The server refused and lists no such reader: its reason reaches the person.
+            await #expect(throws: BrowserGrantUploadRefused(reason: "unknown_request")) { try await kit.flow.retry(phone: kit.phone) }
+        } else if let failure = expected[outcome] {
             await #expect(throws: failure) { try await kit.flow.retry(phone: kit.phone) }
         } else {
             try await kit.flow.retry(phone: kit.phone)

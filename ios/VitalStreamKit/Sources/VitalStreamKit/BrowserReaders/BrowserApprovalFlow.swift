@@ -123,13 +123,13 @@ public struct BrowserApprovalFlow: Sendable {
             try outbox.replace(pending, with: nil, discarding: grant.grantId)
             throw BrowserApprovalFlowError.ended
         }
+        try requireOwnSignature(pending, grant: grant, signed: upload.grant, pin: pin, nowMs: clock.nowMs, outbox: outbox)
         guard grant.keyEpoch == pin.keyEpoch, grant.groups.allSatisfy({ group in
             pin.listed.contains { $0.group == group.group && $0.groupEpoch == group.groupEpoch }
         }) else {
             try outbox.replace(pending, with: nil, discarding: grant.grantId)
             throw BrowserApprovalFlowError.changedGroups
         }
-        _ = try BrowserGrantVerifier.verify(upload.grant, userId: pin.userId, identityKey: pin.identityKey, nowMs: clock.nowMs)
         var listed = pending
         if !pending.listed {
             let dropped = try await list(pending, listing: listing, pin: pin, phone: phone, clock: clock, request: request, identity: identity)
@@ -140,6 +140,19 @@ public struct BrowserApprovalFlow: Sendable {
             throw BrowserApprovalFlowError.newCode
         }
         try await BrowserApprovalDelivery(client: client, outbox: outbox, now: phone.now).send(listed, grant: grant)
+    }
+
+    /// A grant signed before the account was reset and set up again carries another identity key: it can never be listed.
+    private func requireOwnSignature(
+        _ pending: BrowserApprovalOutbox.Pending, grant: BrowserGrant, signed: Data, pin: PhoneManifestPin, nowMs: Int64,
+        outbox: BrowserApprovalOutbox
+    ) throws {
+        do {
+            _ = try BrowserGrantVerifier.verify(signed, userId: pin.userId, identityKey: pin.identityKey, nowMs: nowMs)
+        } catch BrowserGrantRefusal.badSignature, BrowserGrantRefusal.otherAccount {
+            try outbox.replace(pending, with: nil, discarding: grant.grantId)
+            throw BrowserApprovalFlowError.newCode
+        }
     }
 
     private func list(
@@ -189,7 +202,7 @@ public struct BrowserApprovalFlow: Sendable {
         }, owner: phone.owner)
     }
 
-    private func outbox(_ folder: URL) -> BrowserApprovalOutbox {
+    func outbox(_ folder: URL) -> BrowserApprovalOutbox {
         BrowserApprovalOutbox(folder: folder, userId: userId)
     }
 }

@@ -4,7 +4,7 @@ import Testing
 @testable import VitalStreamKit
 
 final class BrowserFlowTransport: DeviceRequesting {
-    enum Reply: Sendable { case accept, loseReply, unknownRequest }
+    enum Reply: Sendable, Equatable { case accept, loseReply, unreachable, refused(String) }
     let server: FakeMoveServer
     let offer: BrowserReaderOffer
     let nowMs: Int64
@@ -30,7 +30,7 @@ final class BrowserFlowTransport: DeviceRequesting {
         case ("GET", "sync/v1/browser-grants"):
             return try readerList()
         case ("POST", "sync/v1/browser-grants"):
-            return try takeGrant(try #require(body))
+            return try takeGrant(try #require(body), readingRefusal: false)
         case ("POST", "sync/v1/phone-manifest"):
             return try takeManifests(try #require(body), readingRefusal: false)
         default:
@@ -48,6 +48,10 @@ final class BrowserFlowTransport: DeviceRequesting {
     func sendReadingRefusal(_ path: String, method: String, body: Data?) async throws -> Data {
         if path == "sync/v1/phone-manifest", method == "POST" {
             return try takeManifests(try #require(body), readingRefusal: true)
+        }
+        if path == "sync/v1/browser-grants", method == "POST" {
+            calls.withLock { $0.append("\(method) \(path)") }
+            return try takeGrant(try #require(body), readingRefusal: true)
         }
         return try await send(path, method: method, body: body)
     }
@@ -88,10 +92,11 @@ final class BrowserFlowTransport: DeviceRequesting {
         return try server.takeManifests(body, readingRefusal: readingRefusal)
     }
 
-    private func takeGrant(_ body: Data) throws -> Data {
+    private func takeGrant(_ body: Data, readingRefusal: Bool) throws -> Data {
+        if reply.withLock({ $0 }) == .unreachable { throw URLError(.cannotConnectToHost) }
         uploads.withLock { $0.append(body) }
         let result = reply.withLock { $0 }
-        if result == .unknownRequest { throw DeviceSessionError.conflict }
+        if case .refused(let reason) = result { throw FakeRefusal.intake(reason).surfaced(readingRefusal: readingRefusal) }
         let upload = try JSONDecoder().decode(BrowserApproval.Upload.self, from: body)
         let manifest = try latestManifest()
         let grant = try BrowserGrantVerifier.verify(

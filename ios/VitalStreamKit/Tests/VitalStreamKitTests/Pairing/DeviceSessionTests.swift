@@ -131,6 +131,18 @@ struct DeviceSessionTests {
         await #expect(throws: refusal) { try await setup.session.sendReadingRefusal("sync/v1/phone-manifest", method: "POST", body: nil) }
     }
 
+    @Test func aRefusalIsReadWhenTheSendAlsoChecksAtItsTurn() async throws {
+        let setup = try setup()
+        setup.server.state.withLock { $0.endpointRefusal = Data(#"{"reason":"too_many"}"#.utf8) }
+        let asked = Locked(0)
+        await #expect(throws: DeviceEndpointRefusal(reason: "too_many")) {
+            try await setup.session.sendReadingRefusal("sync/v1/browser-grants", method: "POST", body: nil) {
+                asked.withLock { $0 += 1 }
+            }
+        }
+        #expect(asked.withLock { $0 } == 1)
+    }
+
     @Test func aConflictWithoutAReason_IsTheSessionsConflict_EvenForACallerThatReadsRefusals() async throws {
         let setup = try setup()
         setup.server.state.withLock { $0.pending = Data(count: 32) }

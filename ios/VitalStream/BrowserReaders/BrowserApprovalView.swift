@@ -112,10 +112,11 @@ struct BrowserApprovalView: View {
         } catch PhoneManifestSigningError.askOwner(let asked) {
             question = asked
         } catch {
-            failure = BrowserReadersSection.failureText(error)
+            failure = BrowserApprovalFailureText.text(for: error)
             switch error {
             case BrowserApprovalFlowError.newCode, BrowserApprovalFlowError.ended, BrowserApprovalFlowError.stopped,
-                 BrowserApprovalFlowError.changedGroups, is BrowserRequestMismatch:
+                 BrowserApprovalFlowError.changedGroups, is BrowserRequestMismatch,
+                 is BrowserGrantUploadRefused:
                 finished = true
             default:
                 break

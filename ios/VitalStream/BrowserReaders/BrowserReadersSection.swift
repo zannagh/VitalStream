@@ -18,7 +18,10 @@ struct BrowserReadersSection: View {
 
     var body: some View {
         section
-        .task { refreshAvailability() }
+        .task {
+            refreshAvailability()
+            await finishInterrupted()
+        }
         .sheet(isPresented: $scanning, onDismiss: openApproval) {
             ScannerSheet(purpose: .browserApproval, onCode: scanned)
         }
@@ -65,7 +68,7 @@ struct BrowserReadersSection: View {
                 Button("Approve a browser…") { scanning = true }
                     .disabled(!canApprove || pending || working)
                 if !canApprove {
-                    Text(Self.failureText(BrowserApprovalFlowError.noKeys)).font(.caption)
+                    Text(BrowserApprovalFailureText.text(for: BrowserApprovalFlowError.noKeys)).font(.caption)
                 }
                 if let failure { Text(failure).foregroundStyle(.red) }
                 NavigationLink("API keys and webhooks") {
@@ -103,7 +106,7 @@ struct BrowserReadersSection: View {
             proposal = try await flow.proposal(
                 text, slotFolder: PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
         } catch {
-            failure = Self.failureText(error)
+            failure = BrowserApprovalFailureText.text(for: error)
         }
     }
 
@@ -139,7 +142,7 @@ struct BrowserReadersSection: View {
         } catch PhoneManifestSigningError.askOwner(let asked) {
             (question, questionReader) = (asked, stop)
         } catch {
-            failure = Self.failureText(error)
+            failure = BrowserApprovalFailureText.text(for: error)
         }
         await load()
     }
@@ -151,6 +154,14 @@ struct BrowserReadersSection: View {
         } catch {
             if failure == nil { failure = "Could not load web readers. Try again when the server is reachable." }
         }
+    }
+
+    /// An approval the app was closed in the middle of, already in the manifest: sent now, after Face ID.
+    private func finishInterrupted() async {
+        guard let flow, canApprove, let folder = try? PhoneKeysFolder.url() else { return }
+        let interrupted = try? flow.hasInterrupted(
+            slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+        if interrupted == true { await run() }
     }
 
     private func refreshAvailability() {
@@ -193,23 +204,5 @@ struct BrowserReadersSection: View {
 
     static func confirm(_ question: TimeQuestion) -> OwnerTimeConfirmation {
         question.answered(atMs: Int64(Date.now.timeIntervalSince1970 * 1000))
-    }
-
-    static func failureText(_ error: Error) -> String {
-        switch error {
-        case BrowserReaderOfferError.otherServer: "This browser is signed in to another server."
-        case BrowserReaderOfferError.otherAccount: "This browser is signed in to another account."
-        case is BrowserReaderOfferError: "This is not a browser’s approval code."
-        case BrowserApprovalFlowError.noKeys: "This phone does not hold this account’s keys, so it cannot approve a browser."
-        case BrowserRequestMismatch.notFound, BrowserApprovalFlowError.newCode: "Start a new approval in the browser and scan its new code."
-        case BrowserRequestMismatch.notPending: "This request was approved or has ended. Start again in the browser."
-        case is BrowserRequestMismatch: "The server’s request does not match this code. Start again in the browser."
-        case is BrowserApprovalNotAuthenticated: "This action needs Face ID, Touch ID or your passcode."
-        case BrowserApprovalFlowError.ended: "This approval has ended. Start again in the browser."
-        case BrowserApprovalFlowError.stopped: "This browser was already stopped."
-        case BrowserApprovalFlowError.changedGroups: "The phone’s keys changed. Scan the code again to review the available groups."
-        case BrowserApprovalFlowError.unconfirmed, BrowserApprovalFlowError.pending: "The approval is waiting for confirmation. Try again."
-        default: "The request did not go through. Try again."
-        }
     }
 }

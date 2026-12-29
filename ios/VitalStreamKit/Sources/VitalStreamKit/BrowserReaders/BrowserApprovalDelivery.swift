@@ -11,6 +11,15 @@ struct BrowserApprovalDelivery {
             try await client.send(pending.body) { [now] in
                 guard grant.expiresAtMs > CredentialGrantBuilder.ms(now()) else { throw BrowserApprovalFlowError.ended }
             }
+        } catch let refusal as DeviceEndpointRefusal {
+            // A request the server cleaned up may belong to a grant it took before the reply was lost.
+            if refusal.reason == "unknown_request" {
+                try requireUnexpired(pending, grant)
+                try await settle(pending, grant, refused: BrowserGrantUploadRefused(reason: refusal.reason))
+                return
+            }
+            try outbox.replace(pending, with: nil, discarding: grant.grantId)
+            throw BrowserGrantUploadRefused(reason: refusal.reason)
         } catch {
             try requireUnexpired(pending, grant)
             try await settle(pending, grant)
@@ -27,10 +36,13 @@ struct BrowserApprovalDelivery {
         }
     }
 
-    private func settle(_ pending: BrowserApprovalOutbox.Pending, _ grant: BrowserGrant) async throws {
+    private func settle(
+        _ pending: BrowserApprovalOutbox.Pending, _ grant: BrowserGrant, refused: BrowserGrantUploadRefused? = nil
+    ) async throws {
         guard let readers = try? await client.list() else { throw BrowserApprovalFlowError.unconfirmed }
         guard let reader = readers.first(where: { $0.id == grant.grantId }) else {
             try outbox.replace(pending, with: nil, discarding: grant.grantId)
+            if let refused { throw refused }
             throw BrowserApprovalFlowError.newCode
         }
         if reader.stoppedAt != nil {

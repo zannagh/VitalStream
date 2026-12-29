@@ -10,14 +10,14 @@ struct SettingsView: View {
     @State private var background: BackgroundStatus?
     @State private var healthOpenFailed = false
     @State private var browserReaders: [BrowserReaderListing]?
+    @State private var identityWords: String?
 
     var body: some View {
         Form {
             NoticeSection()
             ServerSettingsSection(
                 host: record.server.host, fullURL: record.server.url.absoluteString,
-                identityKeyFingerprint: (try? FingerprintWords.words(for: record.identityKeyFingerprint))?
-                    .joined(separator: " "))
+                identityKeyFingerprint: identityWords)
             BrowserReadersSection(record: record, readers: $browserReaders)
             AppLockSection(lock: AppServices.shared.lock)
             HealthPermissionSection(groups: groups, openSettings: openHealth, openFailed: healthOpenFailed)
@@ -38,6 +38,7 @@ struct SettingsView: View {
         }
         .privacyCover()
         .navigationTitle("Settings")
+        .task { identityWords = pinnedIdentityWords() }
         .task {
             let client = BrowserReaderClient(device: AppServices.shared.pairing.deviceSession)
             browserReaders = try? await client.list()
@@ -50,6 +51,13 @@ struct SettingsView: View {
             groups = await HealthGroupSummary.make(
                 types: HealthTypeCatalog.names(optedIn: OptInStore.groups), inventory: AppServices.shared.healthInventory())
         }
+    }
+
+    private func pinnedIdentityWords() -> String? {
+        guard let folder = try? PhoneKeysFolder.url() else { return nil }
+        let words = try? AppServices.shared.pairing.phoneIdentityWords(
+            record: record, slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+        return words?.joined(separator: " ")
     }
 
     /// Opens the Health app. iOS has no public link to its sharing page, so the person goes on from there.
