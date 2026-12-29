@@ -27,6 +27,7 @@
 
 <form method="post" @formname="delete" @onsubmit="RequestAsync">
     <AntiforgeryToken />
+    <p>This request will delete the signed-in account <strong>@accountName</strong>.</p>
     <label for="confirm-delete">Type <strong>@DeletionEndpoints.ConfirmWord</strong> to confirm</label>
     <input id="confirm-delete" name="Confirm" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="16" required />
     <button type="submit" class="danger">Schedule the deletion</button>
@@ -34,6 +35,7 @@
 
 @code {
     private string? error;
+    private string accountName = "";
     private bool isOwner;
 
     [CascadingParameter]
@@ -48,7 +50,9 @@
     protected override async Task OnInitializedAsync()
     {
         await using var context = await Contexts.CreateDbContextAsync();
-        isOwner = await context.Users.Select(u => u.IsOwner).SingleAsync();
+        var account = await context.Users.Select(u => new { u.Name, u.IsOwner }).SingleAsync();
+        accountName = account.Name;
+        isOwner = account.IsOwner;
     }
 
     private async Task RequestAsync()

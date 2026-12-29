@@ -60,11 +60,15 @@ public sealed class ConsentTextTests
 
     [Theory]
     [InlineData("GDPR Art. 9(2)(a)")]
-    [InlineData("keys that only your iPhone holds")]
-    [InlineData("cannot open them, so it never sees your values")]
+    [InlineData("your iPhone seals every record before uploading it, using keys your iPhone controls.")]
+    [InlineData("The server stores public keys and locked copies of private keys it cannot open.")]
+    [InlineData("The server stores these records from your iPhone sealed and cannot read their values.")]
+    [InlineData("When a program you gave write access sends a value through the API, the server receives it in readable form, checks it, and encrypts it for your iPhone before storing it.")]
+    [InlineData("the operation, data type, start and end times for a write, record ID for a delete, which program asked, and the request status.")]
     [InlineData("its start and end time, its size")]
     [InlineData("phones (model and iOS version)")]
-    [InlineData("Location is off unless you turn it on.")]
+    [InlineData("Location and device events are off unless you turn them on. They are sealed and padded to one size. The server sees their kind and time to the minute.")]
+    [InlineData("Workout routes uploaded from Health are sealed like other health records, and the server sees their start and end times.")]
     [InlineData("logs hold no IP addresses")]
     [InlineData("it is deleted 7 days later")]
     [InlineData("setup is not finished within 7 days is deleted")]
@@ -77,9 +81,9 @@ public sealed class ConsentTextTests
     }
 
     [Fact]
-    public void TheVersion_IsNoLongerThePlaceholder()
+    public void TheVersion_IdentifiesTheCurrentText()
     {
-        Assert.NotEqual("placeholder-2026-11", ConsentText.Version);
+        Assert.Equal("2026-12-29", ConsentText.Version);
         Assert.DoesNotContain("PLACEHOLDER", ConsentText.Text(new ConsentOptions()), StringComparison.OrdinalIgnoreCase);
     }
 }

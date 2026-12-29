@@ -33,7 +33,7 @@ struct PhoneKeysSection: View {
         } header: {
             Text("Keys on this iPhone")
         } footer: {
-            Text("The server cannot open your data. If this iPhone is lost, another iPhone recovers the keys with the recovery kit you write down, after a 24-hour wait in which this iPhone or the web can cancel. The data is lost only if both this iPhone and the kit are gone.")
+            Text("The server cannot read the values in records your iPhone uploads. If this iPhone is lost, another iPhone recovers the keys with the recovery kit you write down, after a 24-hour wait in which this iPhone or the web can cancel. The data is lost only if both this iPhone and the kit are gone.")
         }
         .sheet(isPresented: $scanningHandoff) { ScannerSheet(onCode: scannedHandoff) }
         .sheet(item: Binding(get: { handoffOffer.map(HandoffSheet.init) }, set: { handoffOffer = $0?.offer })) { sheet in
