@@ -4,7 +4,6 @@
 import { createExplorer } from "../chart/explorer.js";
 import { sealedSource } from "../chart/source.js";
 import { ApprovalPanel } from "./approval-panel.js";
-import { cacheSetting } from "./cache.js";
 import { contentText, timeText, valueText } from "./format.js";
 import { typeName } from "./typeNames.js";
 
@@ -18,6 +17,7 @@ export const MESSAGES = {
   notApproved: "This browser is not approved to read your data. Approve it with your phone.",
   ended: "This browser's approval has ended or was stopped. Approve it again with your phone.",
   failed: "Your data could not be opened here. Reload the page to try again.",
+  changed: "Your data was not opened in this browser.",
   empty: "No samples yet. They appear here after your phone uploads them.",
   closed: "Your data was closed in this browser. Reload the page to read it again.",
   range: `Choose a type, a last day and 1 to ${MAX_DAYS} days.`,
@@ -51,6 +51,12 @@ export function rowCells(opened, decode = (bytes) => new TextDecoder("utf-8", { 
   return text === null ? [...times, "This sample could not be read."] : [...times, valueText(text), contentText(text)];
 }
 
+/** What the page says when the reader did not open. */
+export function failure(error) {
+  if (error?.name === "IdentityChangedError") return MESSAGES.changed;
+  return error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed;
+}
+
 /** Wires the page: `ui` holds the page's parts, `api` is the reader bundle's API. */
 export async function start(ui, api, doc, signal) {
   const say = (text) => { ui.status.textContent = text; ui.status.hidden = false; };
@@ -60,7 +66,7 @@ export async function start(ui, api, doc, signal) {
     reader = api ? await api.start(ui.root.dataset.userId) : null;
   } catch (error) {
     if (signal?.aborted) return null;
-    say(error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed);
+    say(failure(error));
     ui.approval?.readFailed(error);
     return null;
   }
@@ -75,7 +81,6 @@ export async function start(ui, api, doc, signal) {
   const page = new SealedDataPage(ui, reader, doc, say, signal);
   ui.activePage = page;
   ui.approval?.approved(reader);
-  cacheSetting(ui, reader, signal);
   await page.loadTypes();
   return page;
 }
@@ -162,7 +167,6 @@ export class SealedDataPage {
     this.ui.rows.replaceChildren();
     this.ui.type.replaceChildren();
     for (const part of [this.ui.title, this.ui.table, this.ui.more, this.ui.form]) part.hidden = true;
-    if (this.ui.cache) this.ui.cache.hidden = true;
     this.ui.title.textContent = "";
     this.reader.close();
     this.say(message);
@@ -214,8 +218,7 @@ if (root) {
   // The page's own parts are "sealed-…": the chart inside it has parts of its own (status, table, …).
   const part = (name) => root.querySelector(`[data-part="sealed-${name}"]`);
   const ui = { root, status: part("status"), form: part("form"), type: part("type"), day: part("day"), days: part("days"),
-    title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]"),
-    cache: part("cache"), cacheOn: part("cache-on"), cacheStatus: part("cache-status") };
+    title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]") };
   // The clears listen before anything is read, so a lock while the reader opens still empties the page.
   const api = globalThis.vitalStreamReader;
   const approval = new ApprovalPanel(root, api, (signal) => start(ui, api, document, signal));

@@ -12,7 +12,7 @@ export type ToWorker =
 
 export type FromWorker =
   | { id: number; ok: true; records: OpenedRecord[]; series?: SeriesAnswer; groups?: string[]; identityWords?: string[] }
-  | { id: number; ok: false; error: string }
+  | { id: number; ok: false; error: string; identityWords?: string[] }
   | { op: "locked" };
 
 /** How long the Worker keeps group keys without a read: 15 minutes. */

@@ -8,9 +8,18 @@ namespace VitalStream.Authentication.Sessions;
 /// <summary>Writes and removes the session cookie.</summary>
 public static class SessionCookie
 {
+    /// <summary>
+    /// Set with every new session and readable by script: <c>js/lock.js</c> makes the other tabs drop what they opened, which
+    /// may be another account's, and clears it. It says only that a sign-in happened and carries no authority.
+    /// </summary>
+    public const string SignedInName = "__Host-vs_signed_in";
+
     public static void Write(HttpResponse response, IssuedSession issued)
     {
         response.Cookies.Append(SessionPolicy.CookieName, issued.Token, Options(issued.Session.ExpiresAt));
+        var signal = Options(issued.Session.ExpiresAt);
+        signal.HttpOnly = false;
+        response.Cookies.Append(SignedInName, "1", signal);
     }
 
     public static void Clear(HttpResponse response)

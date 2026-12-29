@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApprovalPanel } from "../../src/VitalStream.Web/wwwroot/js/sealed/approval-panel.js";
+import { guard, MESSAGES, start } from "../../src/VitalStream.Web/wwwroot/js/sealed/data.js";
 import { FakeElement } from "./fake-dom.mjs";
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const pending = { requestId: "request", expiresAtMs: 1798000000000 };
 const code = { ...pending, code: "QR fixture", words: ["one", "two", "three", "four", "five", "six", "seven", "eight"] };
 
-async function setup({ resumed = null, responses = [], alreadyApproved = false, requestError } = {}) {
+async function setup({ resumed = null, responses = [], alreadyApproved = false, requestError, openError, openPage } = {}) {
   const panel = new FakeElement("section");
   const parts = new Map();
   panel.querySelector = (selector) => {
@@ -39,13 +40,17 @@ async function setup({ resumed = null, responses = [], alreadyApproved = false, 
       return result;
     },
   };
-  const view = new ApprovalPanel(root, api, async () => {
+  const view = new ApprovalPanel(root, api, async (signal) => {
+    if (openPage) return openPage(view, signal);
+    if (openError) return view.readFailed(openError), null;
     if (!approved) return null;
     history.push("opened");
     view.approved({ grantId: "approved-grant", identityWords: code.words });
     return { clear: () => history.push("cleared") };
   }, { win, paint: (_canvas, payload) => history.push(payload) });
-  await view.open();
+  const opening = view.open();
+  if (openPage) await settle();
+  else await opening;
   const part = (name) => parts.get(name);
   const click = async (name) => { part(name).fire("click"); await settle(); };
   const tick = async () => {
@@ -106,4 +111,69 @@ test("a stale sign-in is surfaced and a local grant is reused until stopped", as
   assert.equal(active.part("code").hidden, true);
   assert.equal(active.part("qr").width, 0);
   assert.equal(active.timers.size, 0);
+});
+
+test("a changed identity key explains itself, shows the new key's words and offers signing out, never a new approval", async () => {
+  const openError = Object.assign(new Error(), { name: "IdentityChangedError", identityWords: code.words });
+  const h = await setup({ openError });
+  assert.match(h.part("status").textContent, /identity key is not the one it saved/);
+  assert.deepEqual(["renewed", "signin", "start", "retry", "identity"].map((name) => h.part(name).hidden), [false, false, true, true, true]);
+  assert.equal(h.part("renewed-words").textContent, code.words.join(" "));
+  assert.deepEqual(h.history, []);
+
+  h.win.fire("pagehide");
+  assert.deepEqual([h.part("renewed").hidden, h.part("renewed-words").textContent], [true, ""]);
+
+  const other = await setup({ openError: Object.assign(new Error(), { status: 401 }) });
+  assert.deepEqual([other.part("renewed").hidden, other.part("signin").hidden], [true, false]);
+});
+
+test("a lock during an approval ends it and says why, and that a reload continues; an open data page says it itself", async () => {
+  const channel = {};
+  const locked = (h) => {
+    guard(h.view, h.win, class { constructor() { return channel; } });
+    channel.onmessage();
+  };
+  const h = await setup();
+  await h.click("start");
+  assert.equal(h.part("code").hidden, false);
+  locked(h);
+  assert.deepEqual([h.view.panel.hidden, h.part("status").hidden], [false, false]);
+  assert.match(h.part("status").textContent, /sign-in.* in another tab\. Reload the page to continue/);
+  const others = ["code", "expiry", "cancel", "start", "retry", "signin", "identity"];
+  assert.deepEqual(others.filter((name) => !h.part(name).hidden), []);
+  assert.deepEqual([h.part("words").textContent, h.part("qr").width, h.timers.size], ["", 0, 0]);
+  await h.view.open();
+  assert.match(h.part("status").textContent, /Reload the page/);
+
+  const active = await setup({ alreadyApproved: true });
+  locked(active);
+  assert.deepEqual([active.history, active.view.panel.hidden], [["opened", "cleared"], true]);
+});
+
+test("a page restored after it was left says that a reload continues, and blames no other tab", async () => {
+  const h = await setup();
+  guard(h.view, h.win);
+  h.win.fire("pagehide");
+  h.win.fire("pageshow", { persisted: true });
+  assert.equal(h.view.panel.hidden, false);
+  assert.match(h.part("status").textContent, /when you left the page\. Reload/);
+});
+
+test("a lock while an approved data page still loads leaves the closing message to that page alone", async () => {
+  const ui = { root: { dataset: { userId: "account" } } };
+  for (const name of ["status", "form", "type", "title", "more", "table", "rows"]) ui[name] = new FakeElement(name);
+  let finishTypes;
+  let closed = 0;
+  const reader = {
+    grantId: "approved-grant", identityWords: code.words, close: () => closed++,
+    json: () => new Promise((resolve) => { finishTypes = resolve; }),
+  };
+  const h = await setup({ openPage: (view, signal) => start(Object.assign(ui, { approval: view }), { start: async () => reader }, null, signal) });
+  assert.equal(typeof finishTypes, "function");
+  h.view.clear();
+  finishTypes({ types: [] });
+  await settle();
+  assert.deepEqual([h.view.panel.hidden, h.part("status").hidden], [true, true]);
+  assert.deepEqual([ui.status.textContent, ui.status.hidden, closed], [MESSAGES.closed, false, 1]);
 });

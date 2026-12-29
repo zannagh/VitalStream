@@ -9,7 +9,7 @@ namespace VitalStream.Web.Tests.Ui;
 
 /// <summary>
 /// What <c>js/lock.js</c> reads to tell other tabs: a phone-keyed account's pages keep the browser reader, every other
-/// page says closed, so the browser forgets its reader keys.
+/// page says closed, so open tabs drop what they opened.
 /// </summary>
 [Trait("Db", "Postgres")]
 public sealed class LockSignalTests

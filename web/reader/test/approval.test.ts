@@ -10,6 +10,7 @@ const REQUEST = "00000000-0000-4000-8000-0000000000c1";
 const GRANT = "00000000-0000-4000-8000-0000000000c2";
 const ORIGIN = "https://vitalstream.example";
 const EXPIRES = 1_798_000_000_000;
+const CREATED = EXPIRES - 900_000;
 const horizon = { requestId: REQUEST, userId: USER, expiresAtMs: EXPIRES };
 const vectors = JSON.parse(readFileSync(new URL("../../../test/vectors/vs1/browser-qr.json", import.meta.url), "utf8"));
 
@@ -31,7 +32,7 @@ function setup() {
   let reply = Response.json({ ...horizon, state: "pending" });
   let offline = false;
   const env = {
-    subtle, store, random: (bytes: Uint8Array) => (bytes.fill(bytes.length), bytes),
+    subtle, store, now: () => CREATED, random: (bytes: Uint8Array) => (bytes.fill(bytes.length), bytes),
     fetch: (async (_path, init) => {
       if (offline) throw new TypeError("fetch failed");
       if (init?.method !== "POST") return reply.clone();
@@ -56,7 +57,8 @@ test("only the QR hash and read auth secret go to the server, and a second page 
   assert.deepEqual(Buffer.from(post.publicKey!, "base64"), Buffer.from(qr.key, "base64url"));
   assert.deepEqual(Buffer.from(post.secretHash!, "base64"), Buffer.from(await subtle.digest("SHA-256", Buffer.from(qr.secret, "base64url"))));
   assert.equal(JSON.stringify(post).includes(qr.secret), false);
-  assert.equal((await h.env.store.load(USER))?.authKey.extractable, false);
+  const stored = await h.env.store.load(USER);
+  assert.deepEqual([stored?.authKey.extractable, stored?.createdAtMs], [false, CREATED]);
   const pending = { requestId: REQUEST, expiresAtMs: EXPIRES };
   assert.deepEqual(await pendingApproval(h.env.store, USER), pending);
   assert.deepEqual(await h.request(), pending);

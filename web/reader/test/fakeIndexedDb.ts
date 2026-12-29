@@ -1,6 +1,8 @@
-// The part of IndexedDB the reader store uses, keeping values by structured clone as a browser does, so a CryptoKey
-// comes back as a CryptoKey with the same rights.
+// The part of IndexedDB the reader store and the sealed cache use, keeping values by structured clone as a browser does,
+// so a CryptoKey comes back as a CryptoKey with the same rights. Keys are strings or arrays, in IndexedDB's order.
 type Done = (() => void) | null;
+type Key = string | number | Key[];
+type Row = { key: Key; value: unknown };
 
 class FakeRequest {
   result: unknown;
@@ -8,57 +10,157 @@ class FakeRequest {
   onsuccess: Done = null;
   onerror: Done = null;
   onupgradeneeded: Done = null;
+  onblocked: Done = null;
+}
+
+// Numbers sort before strings, strings before arrays; arrays by their parts.
+function compare(a: Key, b: Key): number {
+  const rank = (key: Key) => (Array.isArray(key) ? 2 : typeof key === "string" ? 1 : 0);
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  if (!Array.isArray(a) || !Array.isArray(b)) return a < b ? -1 : a > b ? 1 : 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const order = compare(a[i]!, b[i]!);
+    if (order !== 0) return order;
+  }
+  return a.length - b.length;
+}
+
+/** What the sources ask IDBKeyRange for; put it on globalThis for them. */
+export class FakeKeyRange {
+  private constructor(
+    private readonly lower: Key, private readonly upper: Key, private readonly lowerOpen: boolean, private readonly upperOpen: boolean,
+  ) {}
+
+  static bound(lower: Key, upper: Key, lowerOpen = false, upperOpen = false): FakeKeyRange {
+    return new FakeKeyRange(lower, upper, lowerOpen, upperOpen);
+  }
+
+  includes(key: Key): boolean {
+    const [low, high] = [compare(key, this.lower), compare(key, this.upper)];
+    return (this.lowerOpen ? low > 0 : low >= 0) && (this.upperOpen ? high < 0 : high <= 0);
+  }
+}
+
+class FakeStore {
+  readonly rows = new Map<string, Row>();
+  indexPath: string[] = [];
+
+  createIndex(_name: string, path: string[]): void {
+    this.indexPath = path;
+  }
+
+  get(key: Key): unknown {
+    return structuredClone(this.rows.get(JSON.stringify(key))?.value);
+  }
+
+  put(value: unknown, key: Key): Key {
+    this.rows.set(JSON.stringify(key), { key, value: structuredClone(value) });
+    return key;
+  }
+
+  delete(which: Key | FakeKeyRange): void {
+    for (const [name, row] of this.rows) {
+      if (which instanceof FakeKeyRange ? which.includes(row.key) : compare(row.key, which) === 0) this.rows.delete(name);
+    }
+  }
+
+  getAll(range?: FakeKeyRange): unknown[] {
+    if (!range) return [...this.rows.values()].map((row) => structuredClone(row.value));
+    const indexed = (row: Row) => this.indexPath.map((part) => (row.value as Record<string, Key>)[part]!);
+    return [...this.rows.values()].filter((row) => range.includes(indexed(row))).map((row) => structuredClone(row.value));
+  }
 }
 
 export class FakeIndexedDb {
-  readonly #rows = new Map<string, unknown>();
-  readonly #stores = new Set<string>();
-  #created = false;
+  readonly #stores = new Map<string, FakeStore>();
+
+  /** Set to make every deletion fail. */
+  refuseDeletion = false;
+
+  /** Set while another connection is open: a deletion is told it is blocked, and waits for unblock(). */
+  blockDeletion = false;
+  #blocked: (() => void)[] = [];
+
+  /** Set to make every opening fail. */
+  refuseOpening = false;
+
+  unblock(): void {
+    this.blockDeletion = false;
+    for (const finish of this.#blocked.splice(0)) finish();
+  }
+
+  /** How many rows a store holds; 0 when the database or the store is gone. */
+  count(name: string): number {
+    return this.#stores.get(name)?.rows.size ?? 0;
+  }
 
   deleteDatabase(): FakeRequest {
     const request = new FakeRequest();
-    this.#rows.clear();
-    this.#stores.clear();
-    this.#created = false;
-    queueMicrotask(() => request.onsuccess?.());
+    if (this.refuseDeletion) {
+      queueMicrotask(() => request.onerror?.());
+      return request;
+    }
+    const finish = () => {
+      this.#stores.clear();
+      queueMicrotask(() => request.onsuccess?.());
+    };
+    if (this.blockDeletion) {
+      this.#blocked.push(finish);
+      queueMicrotask(() => request.onblocked?.());
+    } else finish();
     return request;
   }
 
   open(): FakeRequest {
     const request = new FakeRequest();
-    const rows = this.#rows;
+    if (this.refuseOpening) {
+      queueMicrotask(() => request.onerror?.());
+      return request;
+    }
     const stores = this.#stores;
     request.result = {
       objectStoreNames: { contains: (name: string) => stores.has(name) },
-      createObjectStore: (name: string) => (stores.add(name), { createIndex: () => undefined }),
-      close: () => undefined,
-      transaction: () => {
-        const transaction = { oncomplete: null as Done, onerror: null as Done, onabort: null as Done, error: null, objectStore: () => store };
-        let pending = 0;
-        const finish = (request: FakeRequest, value: unknown) => {
-          request.result = value;
-          pending++;
-          queueMicrotask(() => {
-            request.onsuccess?.();
-            if (--pending === 0) transaction.oncomplete?.();
-          });
-          return request;
-        };
-        const store = {
-          get: (key: string) => finish(new FakeRequest(), rows.has(key) ? structuredClone(rows.get(key)) : undefined),
-          put: (value: unknown, key: string) => finish(new FakeRequest(), rows.set(key, structuredClone(value)) && key),
-          delete: (key: string) => finish(new FakeRequest(), rows.delete(key) && undefined),
-        };
-        return transaction;
+      createObjectStore: (name: string) => {
+        const store = new FakeStore();
+        stores.set(name, store);
+        return store;
       },
+      close: () => undefined,
+      transaction: () => this.#transaction(),
     };
     queueMicrotask(() => {
-      if (!this.#created) {
-        this.#created = true;
-        request.onupgradeneeded?.();
-      }
+      if (stores.size === 0) request.onupgradeneeded?.();
       request.onsuccess?.();
     });
     return request;
+  }
+
+  #transaction() {
+    let pending = 0;
+    const run = (action: () => unknown) => {
+      const request = new FakeRequest();
+      request.result = action();
+      pending++;
+      queueMicrotask(() => {
+        request.onsuccess?.();
+        if (--pending === 0) transaction.oncomplete?.();
+      });
+      return request;
+    };
+    const objectStore = (name: string) => {
+      const store = this.#stores.get(name);
+      if (!store) throw new Error(`No store ${name}.`);
+      return {
+        get: (key: Key) => run(() => store.get(key)),
+        put: (value: unknown, key: Key) => run(() => store.put(value, key)),
+        delete: (which: Key | FakeKeyRange) => run(() => store.delete(which)),
+        clear: () => run(() => store.rows.clear()),
+        getAll: () => run(() => store.getAll()),
+        count: () => run(() => store.rows.size),
+        index: () => ({ getAll: (range: FakeKeyRange) => run(() => store.getAll(range)) }),
+      };
+    };
+    const transaction = { oncomplete: null as Done, onerror: null as Done, onabort: null as Done, error: null, objectStore };
+    return transaction;
   }
 }

@@ -43,6 +43,7 @@ app.UseMiddleware<InternalPortMiddleware>();
 app.UseMiddleware<RequireHttpsMiddleware>();
 app.UseMiddleware<OriginCheckMiddleware>();
 app.UseVitalStreamIdentity();
+app.UseMiddleware<ReaderDeletionMiddleware>();
 app.UseMiddleware<PageAccessMiddleware>();
 app.UseMiddleware<PendingSetupMiddleware>();
 app.MapVitalStreamHealthEndpoints();

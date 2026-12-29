@@ -11,10 +11,12 @@
     <link rel="stylesheet" href="/css/explorer.css" />
     <link rel="stylesheet" href="/css/layout.css" />
     <link rel="stylesheet" href="/css/pages.css" />
+    @* Before every other script: it deletes a signed-out reader before a page can open or store one, and its messages
+       reach the other tabs only, as nothing in this page listens yet. *@
+    <script type="module" src="/js/lock.js"></script>
     <HeadOutlet />
 </head>
 <body>
     <Routes />
-    <script type="module" src="/js/lock.js"></script>
 </body>
 </html>

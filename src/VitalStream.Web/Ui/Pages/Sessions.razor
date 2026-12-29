@@ -4,6 +4,7 @@
 @inject SessionStore Store
 @inject Invites InviteCodes
 @inject PageActions Actions
+@inject ReaderSignOut Reader
 @inject NavigationManager Navigation
 
 <PageTitle>Sessions · VitalStream</PageTitle>
@@ -34,10 +35,17 @@
     </ul>
 </form>
 
-<form method="post" @formname="sign-out" @onsubmit="SignOutAsync">
+<form method="post" @formname="sign-out" @onsubmit="SignOutAsync" data-sign-out data-user-id="@Viewer.UserId">
     <AntiforgeryToken />
+    <input type="hidden" name="ReaderGrant" value="" />
+    <p class="meta">
+        Signing out also ends this browser's approval to read your data and deletes the reading key kept here. A
+        session that ends by itself keeps both for your next sign-in.
+    </p>
     <button type="submit">Sign out</button>
 </form>
+<ReaderScript />
+<script type="module" src="/js/sealed/sign-out.js"></script>
 
 <form method="post" @formname="invite" @onsubmit="InviteAsync">
     <AntiforgeryToken />
@@ -65,6 +73,10 @@
     [SupplyParameterFromForm(Name = "Session", FormName = "end-session")]
     private Guid Session { get; set; }
 
+    // Text, not a Guid: whatever the script left here must never keep the owner from signing out.
+    [SupplyParameterFromForm(Name = "ReaderGrant", FormName = "sign-out")]
+    private string? ReaderGrant { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         var listed = await AccountEndpoints.ListSessionsAsync(Viewer, Store, Http.RequestAborted);
@@ -85,7 +97,12 @@
     {
         var outcome = await Actions.PostAsync(
             Http,
-            () => AccountEndpoints.LogoutAsync(Http, Store, Http.RequestAborted));
+            async () =>
+            {
+                var signedOut = await AccountEndpoints.LogoutAsync(Http, Store, Http.RequestAborted);
+                await Reader.FinishAsync(Http.Response, Viewer.UserId, ReaderGrant);
+                return signedOut;
+            });
         Finish(outcome, PageAccessMiddleware.SignInPath);
     }
 

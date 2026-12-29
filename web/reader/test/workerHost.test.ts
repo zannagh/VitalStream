@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { fingerprintWords } from "../../../clients/typescript/src/crypto/receiverWords.js";
 import type { FromWorker } from "../src/protocol.js";
 import { IDLE_MS } from "../src/protocol.js";
 import { MemoryReaderStore } from "../src/readerStore.js";
@@ -55,7 +57,9 @@ test("worker: a new approval after a grant ends keeps the old identity pin", asy
   const next = await account();
   assert.equal(await h.store.replace(userId, null, next.stored), true);
   await h.worker.handle({ id: 2, op: "open", userId, grant: next.grant, manifest: next.manifest });
-  assert.deepEqual(h.posted.at(-1), { id: 2, ok: false, error: "IdentityChangedError" });
+  // The page gets the key it met as words, for the owner to compare with the phone.
+  const identityWords = fingerprintWords("phone-ik", ed25519.getPublicKey(next.identity));
+  assert.deepEqual(h.posted.at(-1), { id: 2, ok: false, error: "IdentityChangedError", identityWords });
   assert.deepEqual((await h.store.load(userId))?.identityPin, old.identityPin);
 });
 

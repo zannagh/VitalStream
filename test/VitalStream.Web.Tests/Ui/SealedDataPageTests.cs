@@ -30,18 +30,22 @@ public sealed class SealedDataPageTests
         Assert.DoesNotContain("/unlock", page, StringComparison.Ordinal);
 
         // Every part data.js looks up is there exactly once, apart from the chart's own parts.
-        foreach (var name in new[] { "status", "form", "type", "day", "days", "title", "more", "table", "rows", "cache", "cache-on", "cache-status" })
+        foreach (var name in new[] { "status", "form", "type", "day", "days", "title", "more", "table", "rows" })
         {
             Assert.Equal(1, Regex.Count(page, $"data-part=\"sealed-{name}\""));
         }
 
-        // The cache setting says plainly what a copied browser profile can open offline.
-        Assert.Contains("someone with a copy of this browser's profile", page, StringComparison.Ordinal);
+        // No page offers or promises a sealed copy (docs/web-reading.md, "Sealed cache").
+        Assert.DoesNotContain("sealed copy", page, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("sealed-cache", page, StringComparison.Ordinal);
+
+        // lock.js deletes a signed-out reader before the bundle can open or store one.
+        Assert.True(page.IndexOf("src=\"/js/lock.js\"", StringComparison.Ordinal) < page.IndexOf(assets.Reader.Path, StringComparison.Ordinal));
 
         Assert.Equal(1, Regex.Count(page, "data-part=\"table\""));
         Assert.True(page.IndexOf("data-sealed-data", StringComparison.Ordinal) < page.IndexOf("data-explorer", StringComparison.Ordinal));
 
-        // Not "closed": lock.js would forget the browser reader's keys on every page of the account.
+        // Not "closed": lock.js would empty the account's other tabs on every page.
         Assert.Contains("data-lock=\"reader\"", page, StringComparison.Ordinal);
         Assert.DoesNotContain("data-lock=\"closed\"", page, StringComparison.Ordinal);
     }

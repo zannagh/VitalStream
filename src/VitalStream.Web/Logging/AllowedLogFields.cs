@@ -12,6 +12,7 @@ using VitalStream.Authentication.Uploads;
 using VitalStream.Authentication.Webhooks;
 using VitalStream.Authentication.Writes;
 using VitalStream.Web.Hosting;
+using VitalStream.Web.Ui;
 
 namespace VitalStream.Web.Logging;
 
@@ -43,6 +44,7 @@ public static class AllowedLogFields
         [(WebhookWorker.Category, "ThrownType")] = value => value is string,
         [(PushHintWorker.Category, "ThrownType")] = value => value is string,
         [(UnreadableKeyLog.Category, "ThrownType")] = value => value is string,
+        [(ReaderSignOut.Category, "ThrownType")] = value => value is string,
 
         // The id of a stored key whose row cannot be read; the public half of its token, never the secret.
         [(UnreadableKeyLog.Category, "KeyId")] = value => value is Guid,

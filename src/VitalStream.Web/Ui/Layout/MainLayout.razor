@@ -55,8 +55,8 @@ else
 }
 
 @code {
-    // The phone holds the keys: the browser reader must not take this page for a closed one (lock.js forgets the
-    // reader's keys on "closed"). Signed-out pages, and an account that does not read as phone-keyed, stay "closed".
+    // The phone holds the keys: the browser reader must not take this page for a closed one (on "closed", lock.js
+    // makes open tabs drop what they opened). Signed-out pages, and an account that does not read as phone-keyed, stay "closed".
     private bool phoneKeyed;
     private DateTimeOffset? resetDueAt;
 

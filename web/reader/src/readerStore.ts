@@ -1,6 +1,6 @@
 // What the browser keeps between visits, in IndexedDB: its key pair and signing key as CryptoKeys it cannot export, the
-// request and grant it belongs to, and the identity key it pinned. No group key or plaintext is ever stored; sealed records
-// only in the cache (cacheStore.ts), when the owner turned it on for this browser.
+// request and grant it belongs to, and the identity key it pinned. No group key or plaintext is ever stored. The database
+// also has room for a sealed copy of records (cacheStore.ts), but nothing writes one yet (docs/web-reading.md).
 
 import { equalConstantTime } from "../../../clients/typescript/src/crypto/bytes.js";
 
@@ -18,6 +18,8 @@ export interface StoredReader extends ReaderPin {
   grantId?: string;
   /** Server expiry of the pending request. The QR secret is never stored. */
   expiresAtMs?: number;
+  /** When this browser made the request, by its own clock: an older sign-out leaves the reader alone (clearOlder). */
+  createdAtMs?: number;
 }
 
 /** One reader per account: two accounts signed in, one after the other, in one browser profile never share a key. */
@@ -26,7 +28,7 @@ export interface ReaderStore {
   save(reader: StoredReader): Promise<void>;
   clear(userId: string): Promise<void>;
   replace(userId: string, expected: StoredReader | null, next: StoredReader | null): Promise<boolean>;
-  /** Forgets every account's reader: on sign-out and on the lock broadcast. */
+  /** Forgets every account's reader, pin and cache: on an explicit sign-out, or once an account is deleted. */
   clearAll(): Promise<void>;
 }
 
@@ -48,6 +50,12 @@ function replacement(userId: string, entry: Entry, next: StoredReader | null): E
   return identityPin ? { userId, identityPin } : undefined;
 }
 
+// Only a creation time after the sign-out, and not in the future, proves a reader newer; anything else counts as older.
+function newerThan(entry: Entry, signedOutMs: number, nowMs: number): boolean {
+  const created = active(entry)?.createdAtMs;
+  return typeof created === "number" && created > signedOutMs && created <= nowMs;
+}
+
 /** Erases only the revoked reader, even if a different approval is started in another tab. */
 export async function forgetGrant(store: ReaderStore, userId: string, grantId: string): Promise<boolean> {
   for (let reader = await store.load(userId); reader?.grantId === grantId; reader = await store.load(userId)) {
@@ -60,6 +68,8 @@ export const DATABASE = "vs-reader";
 const STORE = "reader";
 /** Version 2 adds the sealed cache's stores; every opener asks for this version, so none meets a newer one. */
 const VERSION = 2;
+/** How long clearAll waits for other connections to the database to close. */
+export const DELETE_TIMEOUT_MS = 5_000;
 
 /** Opens the reader's database, creating whatever stores it lacks. */
 export function openReaderDatabase(factory: IDBFactory): Promise<IDBDatabase> {
@@ -123,13 +133,49 @@ export class IndexedDbReaderStore implements ReaderStore {
     }
   }
 
-  /** Deletes the whole database; it does not create one where none exists. */
+  /**
+   * Deletes every reader (with its pin) not proven newer than a sign-out, and any sealed copy. One transaction, so a reader
+   * stored meanwhile by another tab is either judged here or stored afterwards.
+   */
+  async clearOlder(signedOutMs: number, nowMs: number): Promise<void> {
+    const database = await openReaderDatabase(this.factory);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction([STORE, "cache-records", "cache-state"], "readwrite");
+        const store = transaction.objectStore(STORE);
+        const request = store.getAll();
+        request.onsuccess = () => {
+          const newer = (request.result as StoredReader[]).filter((entry) => newerThan(entry, signedOutMs, nowMs));
+          store.clear();
+          for (const reader of newer) store.put(reader, reader.userId);
+        };
+        transaction.objectStore("cache-records").clear();
+        transaction.objectStore("cache-state").clear();
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error ?? new Error("The reader store failed."));
+        transaction.onabort = () => reject(transaction.error ?? new Error("The reader store failed."));
+      });
+    } finally {
+      database.close();
+    }
+  }
+
+  /**
+   * Deletes the whole database; it does not create one where none exists. Resolves only once it is gone: a connection still
+   * open elsewhere blocks that, and after DELETE_TIMEOUT_MS this rejects, while the browser still deletes when it can.
+   */
   clearAll(): Promise<void> {
     return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("The reader store was not deleted in time.")), DELETE_TIMEOUT_MS);
       const request = this.factory.deleteDatabase(DATABASE);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error ?? new Error("The reader store was not deleted."));
-      request.onblocked = () => resolve();
+      request.onsuccess = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      request.onerror = () => {
+        clearTimeout(timer);
+        reject(request.error ?? new Error("The reader store was not deleted."));
+      };
     });
   }
 

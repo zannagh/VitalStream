@@ -24,6 +24,11 @@ public sealed class LoginTests
 
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+
+        // lock.js reads this one and tells the other tabs; the session cookie itself stays out of reach of scripts.
+        Assert.Equal("1", browser.Cookie(SessionCookie.SignedInName));
+        Assert.DoesNotContain("httponly", browser.LastSetCookieFor(SessionCookie.SignedInName)!, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", browser.LastSetCookie!, StringComparison.OrdinalIgnoreCase);
     }
 
     [PostgresFact]

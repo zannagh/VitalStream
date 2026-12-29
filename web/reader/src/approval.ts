@@ -11,6 +11,7 @@ export interface ApprovalEnv {
   random: (bytes: Uint8Array) => Uint8Array;
   fetch: typeof fetch;
   store: ReaderStore;
+  now: () => number;
 }
 
 interface RequestView {
@@ -48,6 +49,7 @@ export async function requestApproval(
   if (current?.grantId) return null;
   if (current) return { requestId: current.requestId, expiresAtMs: current.expiresAtMs ?? 0 };
 
+  const createdAtMs = env.now();
   const pair = await generateReaderKey(env.subtle);
   const qrSecret = env.random(new Uint8Array(16));
   const authSecret = env.random(new Uint8Array(SECRET_SIZE));
@@ -65,7 +67,7 @@ export async function requestApproval(
     const code = approvalCode(origin, userId, view.requestId, pair.publicKey, qrSecret);
     const authKey = await deriveReaderAuthKey(env.subtle, authSecret, userId, view.requestId);
     signal?.throwIfAborted();
-    const saved = await env.store.replace(userId, null, { userId, requestId: view.requestId, expiresAtMs: view.expiresAtMs,
+    const saved = await env.store.replace(userId, null, { userId, requestId: view.requestId, expiresAtMs: view.expiresAtMs, createdAtMs,
       privateKey: pair.privateKey, publicKey: pair.publicKey, authKey });
     if (!saved) throw new Error("The approval request changed.");
     return { requestId: view.requestId, expiresAtMs: view.expiresAtMs, code, words: fingerprintWords("browser-reader", pair.publicKey) };

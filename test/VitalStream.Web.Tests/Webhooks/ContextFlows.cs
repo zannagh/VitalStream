@@ -80,7 +80,7 @@ internal static class ContextFlows
     {
         await using var connection = new NpgsqlConnection(host.Database.ConnectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 180 }; // Seeds 50,000 rows on busy machines.
         await command.ExecuteNonQueryAsync();
     }
 
