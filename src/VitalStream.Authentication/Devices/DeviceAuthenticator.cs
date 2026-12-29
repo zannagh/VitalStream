@@ -45,65 +45,80 @@ public sealed class DeviceAuthenticator(
             return DeviceAuthResult.Unknown;
         }
 
-        var proposed = nextHash;
         for (var round = 0; round < MaxRounds; round++)
         {
-            Device? device;
-            var ready = false;
-            await using (var lookup = contexts.For(null))
+            if (await RoundAsync(deviceId, presented, nextHash, cancellationToken) is { } result)
             {
-                device = await lookup.Devices.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
-
-                // An account whose setup has not finished (or whose row says so) lets its devices do nothing but the setup,
-                // whatever the grant file says: it fails closed if the file lost the setup mark or a row was inserted.
-                ready = device is not null && await lookup.Users.IgnoreQueryFilters()
-                    .AnyAsync(u => u.Id == device.UserId && u.AccountState == AccountState.Ready, cancellationToken);
-            }
-
-            if (device is null)
-            {
-                return DeviceAuthResult.Unknown;
-            }
-
-            if (device.RevokedAt is not null || anchors.IsDeleted(device.UserId))
-            {
-                return DeviceAuthResult.Refused(deviceId);
-            }
-
-            // A takeover interrupted between its commit and the grant file is finished first, whichever phone asks.
-            foreach (var (recoveryDevice, _) in grants.RecoveryDevices().Where(d => d.UserId == device.UserId))
-            {
-                await takeovers.SettleAsync(device.UserId, recoveryDevice, cancellationToken);
-            }
-
-            if (!grants.IsRecovery(device.Id, device.UserId) && await takeovers.IsUnclearAsync(device.UserId, cancellationToken))
-            {
-                return DeviceAuthResult.Unavailable(deviceId);
-            }
-
-            // Outside the database too: the device grant file must name this phone for this account with this key, so a
-            // row moved to another account (or one the file never recorded) signs in nowhere.
-            if (!grants.Names(device.Id, device.UserId, device.PublicKey))
-            {
-                return DeviceAuthResult.Refused(deviceId);
-            }
-
-            // A held-back unpairing lives only as long as the reset or deletion it was held back for, as the anchor records it.
-            if (grants.IsUnpairPending(device.Id, device.UserId) && !anchors.HoldsCanceller(device.UserId))
-            {
-                return DeviceAuthResult.Refused(deviceId);
-            }
-
-            // From here on every hash is in its stored form, keyed and bound to this device and its account.
-            var hash = tokens.Stored(device.Id, device.UserId, presented);
-            var next = proposed is null ? null : tokens.Stored(device.Id, device.UserId, proposed);
-            if (await StepAsync(device, hash, next, cancellationToken) is { } result)
-            {
-                return result.Outcome == DeviceAuthOutcome.Accepted && !ready ? result with { SetupPhone = true } : result;
+                return result;
             }
         }
 
         return DeviceAuthResult.Refused(deviceId);
+    }
+
+    // One read of the row and one step on it; null when the row changed meanwhile and is to be read again.
+    private async Task<DeviceAuthResult?> RoundAsync(Guid deviceId, byte[] presented, byte[]? proposed, CancellationToken cancellationToken)
+    {
+        Device? device;
+        var ready = false;
+        await using (var lookup = contexts.For(null))
+        {
+            device = await lookup.Devices.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(d => d.Id == deviceId, cancellationToken);
+
+            // An account whose setup has not finished (or whose row says so) lets its devices do nothing but the setup,
+            // whatever the grant file says: it fails closed if the file lost the setup mark or a row was inserted.
+            ready = device is not null && await lookup.Users.IgnoreQueryFilters()
+                .AnyAsync(u => u.Id == device.UserId && u.AccountState == AccountState.Ready, cancellationToken);
+        }
+
+        if (device is null)
+        {
+            return DeviceAuthResult.Unknown;
+        }
+
+        if (await SettleAndCheckAsync(device, cancellationToken) is { } refusal)
+        {
+            return refusal;
+        }
+
+        // From here on every hash is in its stored form, keyed and bound to this device and its account.
+        var hash = tokens.Stored(device.Id, device.UserId, presented);
+        var next = proposed is null ? null : tokens.Stored(device.Id, device.UserId, proposed);
+        var result = await StepAsync(device, hash, next, cancellationToken);
+        return result is { Outcome: DeviceAuthOutcome.Accepted } && !ready ? result with { SetupPhone = true } : result;
+    }
+
+    // Finishes an interrupted takeover, then says what turns this device away before its secret is compared; null when
+    // nothing does. A revoked device or a deleted account is turned away first, with nothing settled.
+    private async Task<DeviceAuthResult?> SettleAndCheckAsync(Device device, CancellationToken cancellationToken)
+    {
+        if (device.RevokedAt is not null || anchors.IsDeleted(device.UserId))
+        {
+            return DeviceAuthResult.Refused(device.Id);
+        }
+
+        // A takeover interrupted between its commit and the grant file is finished first, whichever phone asks.
+        foreach (var (recoveryDevice, _) in grants.RecoveryDevices().Where(d => d.UserId == device.UserId))
+        {
+            await takeovers.SettleAsync(device.UserId, recoveryDevice, cancellationToken);
+        }
+
+        if (!grants.IsRecovery(device.Id, device.UserId) && await takeovers.IsUnclearAsync(device.UserId, cancellationToken))
+        {
+            return DeviceAuthResult.Unavailable(device.Id);
+        }
+
+        // Outside the database too: the device grant file must name this phone for this account with this key, so a
+        // row moved to another account (or one the file never recorded) signs in nowhere.
+        if (!grants.Names(device.Id, device.UserId, device.PublicKey))
+        {
+            return DeviceAuthResult.Refused(device.Id);
+        }
+
+        // A held-back unpairing lives only as long as the reset or deletion it was held back for, as the anchor records it.
+        return grants.IsUnpairPending(device.Id, device.UserId) && !anchors.HoldsCanceller(device.UserId)
+            ? DeviceAuthResult.Refused(device.Id)
+            : null;
     }
 
     // A recovery device is good for a week from its creation, whatever its credential's expiry says.
@@ -139,16 +154,19 @@ public sealed class DeviceAuthenticator(
                 : await ProposeAsync(device, hash, nextHash, cancellationToken);
         }
 
-        if (DeviceCredential.Matches(hash, device.RetiredTokenHash))
-        {
-            if (device.PromotedAt is { } promotedAt && now - promotedAt < DevicePolicy.RetiredGrace)
-            {
-                return Accepted(device);
-            }
+        return DeviceCredential.Matches(hash, device.RetiredTokenHash)
+            ? await RetiredAsync(device, now, cancellationToken)
+            : DeviceAuthResult.Refused(device.Id);
+    }
 
-            await ReusedAsync(device, cancellationToken);
+    private async Task<DeviceAuthResult> RetiredAsync(Device device, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (device.PromotedAt is { } promotedAt && now - promotedAt < DevicePolicy.RetiredGrace)
+        {
+            return Accepted(device);
         }
 
+        await ReusedAsync(device, cancellationToken);
         return DeviceAuthResult.Refused(device.Id);
     }
 

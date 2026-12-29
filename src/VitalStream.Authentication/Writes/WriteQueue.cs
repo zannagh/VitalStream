@@ -101,40 +101,17 @@ public sealed class WriteQueue(
     // A delete's tier is known only once its target is found; the plan checks the restricted cap for it.
     private async Task<WriteResult> RunAsync(Run run, Plan plan, CancellationToken cancellationToken)
     {
-        var (credential, key, mac, tier) = (run.Credential, run.Key, run.Mac, run.Tier);
-        await using var outer = contexts.For(credential.UserId);
+        var userId = run.Credential.UserId;
+        await using var outer = contexts.For(userId);
         return await outer.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            await using var context = contexts.For(credential.UserId);
+            await using var context = contexts.For(userId);
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
-            // The write grant, checked against the manifest the anchor vouches for, decides; and only a write the client
-            // signed may reach the phone. An account that does not read as phone-keyed (a server manifest still stored,
-            // say) takes no write.
-            await AccountLock.TakeAsync(context, credential.UserId, cancellationToken);
-            var refused = await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken)
-                ? await clients.RefusalAsync(context, credential, run.Signed, run.Type, cancellationToken)
-                : WriteOutcome.Forbidden;
-            if (refused is { } refusedFirst)
+            await AccountLock.TakeAsync(context, userId, cancellationToken);
+            if (await EarlyResultAsync(context, run, cancellationToken) is { } early)
             {
-                return WriteResult.Of(refusedFirst);
-            }
-
-            if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id && c.MutedAt != null, cancellationToken))
-            {
-                return WriteResult.Of(WriteOutcome.Muted);
-            }
-
-            var existing = await context.WriteQueue.AsNoTracking()
-                .SingleOrDefaultAsync(w => w.CredentialId == credential.Id && w.IdempotencyKey == key, cancellationToken);
-            if (existing is not null)
-            {
-                return CryptographicOperations.FixedTimeEquals(existing.RequestMac, mac) ? new WriteResult(WriteOutcome.Repeated, existing) : WriteResult.Of(WriteOutcome.KeyReused);
-            }
-
-            if (await budget.RefusalAsync(context, credential, tier, cancellationToken) is { } refusal)
-            {
-                return WriteResult.Of(refusal);
+                return early;
             }
 
             var (planned, write) = await plan(context, time.GetUtcNow());
@@ -150,6 +127,39 @@ public sealed class WriteQueue(
             hints.Notify(write.UserId, write.DeviceId);
             return new WriteResult(WriteOutcome.Queued, write);
         });
+    }
+
+    // What answers a write before anything is planned (a refusal, or the earlier write it repeats); null when nothing does.
+    private async Task<WriteResult?> EarlyResultAsync(VitalStreamDbContext context, Run run, CancellationToken cancellationToken)
+    {
+        var (credential, key, mac, tier) = (run.Credential, run.Key, run.Mac, run.Tier);
+
+        // The write grant, checked against the manifest the anchor vouches for, decides; and only a write the client
+        // signed may reach the phone. An account that does not read as phone-keyed (a server manifest still stored,
+        // say) takes no write.
+        var refused = await context.Users.AnyAsync(PhoneKeyedAccount.Rule, cancellationToken)
+            ? await clients.RefusalAsync(context, credential, run.Signed, run.Type, cancellationToken)
+            : WriteOutcome.Forbidden;
+        if (refused is { } refusedFirst)
+        {
+            return WriteResult.Of(refusedFirst);
+        }
+
+        if (await context.ApiCredentials.AnyAsync(c => c.Id == credential.Id && c.MutedAt != null, cancellationToken))
+        {
+            return WriteResult.Of(WriteOutcome.Muted);
+        }
+
+        var existing = await context.WriteQueue.AsNoTracking()
+            .SingleOrDefaultAsync(w => w.CredentialId == credential.Id && w.IdempotencyKey == key, cancellationToken);
+        if (existing is not null)
+        {
+            return CryptographicOperations.FixedTimeEquals(existing.RequestMac, mac)
+                ? new WriteResult(WriteOutcome.Repeated, existing)
+                : WriteResult.Of(WriteOutcome.KeyReused);
+        }
+
+        return await budget.RefusalAsync(context, credential, tier, cancellationToken) is { } refusal ? WriteResult.Of(refusal) : null;
     }
 
     private async Task<(WriteOutcome? Refusal, QueuedWrite? Write)> PlanCreateAsync(
