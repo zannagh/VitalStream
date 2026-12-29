@@ -42,8 +42,7 @@ public sealed class WebhookManualDeliveries(BoundContextFactory contexts, Webhoo
                 return ManualOutcome.NotActive;
             }
 
-            // A ping carries no records, so a paused hook may be tested.
-            if (state == WebhookState.Stopped || ((state != WebhookState.Active || anchors.IsWebhookPaused(userId, webhookId)) && again is not null && earlier!.Event != WebhookEvent.Ping))
+            if (IsHeldBack(userId, webhookId, state.Value, earlier))
             {
                 return ManualOutcome.NotActive;
             }
@@ -63,4 +62,11 @@ public sealed class WebhookManualDeliveries(BoundContextFactory contexts, Webhoo
             return ManualOutcome.Queued;
         });
     }
+
+    // A stopped hook takes nothing. A ping carries no records, so a paused hook may be tested; an earlier delivery of
+    // records is not sent again while the hook is paused.
+    private bool IsHeldBack(Guid userId, Guid webhookId, WebhookState state, WebhookDelivery? earlier) =>
+        state == WebhookState.Stopped
+        || ((state != WebhookState.Active || anchors.IsWebhookPaused(userId, webhookId))
+            && earlier is { Event: not WebhookEvent.Ping });
 }

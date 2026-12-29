@@ -143,23 +143,34 @@ public sealed partial class ManifestAnchors
     {
         Change(userId, entry => entry.ResetRequestIntent + IntentSettle <= now || entry.ResetCarryingOut is not null, entry =>
         {
-            if (entry.ResetRequestIntent is { } intent && intent + IntentSettle <= now)
-            {
-                var matches = dueAt is { } due && Micros(due) == Micros(intent + delay);
-                (entry.ResetRequestedAt, entry.ResetRequestIntent) = (matches ? intent : entry.ResetRequestedAt, null);
-            }
-
-            if (entry.ResetCarryingOut is { } carried)
-            {
-                if (keysGone)
-                {
-                    KeysGone(entry, keepPhoneOptIn ? now : null);
-                    entry.ResetRequestedAt = null;
-                }
-
-                entry.ResetCarryingOut = null;
-            }
+            SettleRequestIntent(entry, dueAt, delay, now);
+            SettleCarriedOutReset(entry, keysGone, keepPhoneOptIn ? now : null);
         });
+    }
+
+    private static void SettleRequestIntent(AnchorEntry entry, DateTimeOffset? dueAt, TimeSpan delay, DateTimeOffset now)
+    {
+        if (entry.ResetRequestIntent is { } intent && intent + IntentSettle <= now)
+        {
+            var matches = dueAt is { } due && Micros(due) == Micros(intent + delay);
+            (entry.ResetRequestedAt, entry.ResetRequestIntent) = (matches ? intent : entry.ResetRequestedAt, null);
+        }
+    }
+
+    private static void SettleCarriedOutReset(AnchorEntry entry, bool keysGone, DateTimeOffset? optInAt)
+    {
+        if (entry.ResetCarryingOut is null)
+        {
+            return;
+        }
+
+        if (keysGone)
+        {
+            KeysGone(entry, optInAt);
+            entry.ResetRequestedAt = null;
+        }
+
+        entry.ResetCarryingOut = null;
     }
 
     // Whether anything of the account's keys is anchored, in either format; without, a reset needs no anchored request.
