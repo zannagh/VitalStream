@@ -199,9 +199,16 @@ stolen stale cookie sees no reader and no request.
 **The 12-hour rule is session freshness.** A session's age is the time since its sign-in, which is a passkey today;
 should another sign-in method open a session, the same 12 hours apply to it.
 
-### Sealed cache (owner setting, off by default)
+### Sealed cache (not offered yet)
 
-The owner can let one approved browser keep a sealed copy of what it read, so a later visit loads only what changed. It
+**No page offers this, and no browser keeps a copy.** The server side, the rules (`sealedCache.ts`) and their tests exist, but
+`reader.ts` connects no store, so a reader whose setting is on works as if it were off. To fix before it is connected:
+
+1. A read that is interrupted drops the range's records but leaves the range marked as held.
+2. Two tabs each keep their own state of the cache, and overwrite each other's.
+3. A range held is served without asking the server, also after the reader was stopped.
+
+What follows is the design. The owner can let one approved browser keep a sealed copy of what it read, so a later visit loads only what changed. It
 is a setting of that browser reader on the server (`browser_grants.cache_on`), off unless turned on, set from the data
 page of that browser (`PUT /account/browser-readers/{id}/cache` with `{"on": true|false}`, a sign-in of the last 12
 hours as for every reader route, which a live session always is; 404 for a stopped or unknown reader).
@@ -215,11 +222,11 @@ hours as for every reader route, which a live session always is; 404 for a stopp
   wraps, in the reader's IndexedDB database (`cache-records`, `cache-state`, version 2), per account and bound to the
   grant id and key epoch: another grant or a new epoch starts the cache over. No plaintext, no group key. Location and
   device records are never kept, nor their groups' wraps, so the context switch stays in force. Types and times are
-  visible to whoever uses the computer's account; the setting's text says so.
+  visible to whoever uses the computer's account; the setting's text must say so.
 - **What a copied profile can do.** The browser's key cannot be exported, but a copy of the whole browser profile
   carries it along. Without the cache such a copy still needs the server, which refuses a stopped reader. With the cache
   on, it can open the cached ranges offline, until this browser reaches the server again, learns that its approval was
-  stopped and forgets everything. The setting's text says this plainly; it is why the cache is off by default.
+  stopped and forgets everything. The setting's text must say this plainly; it is why the cache is off by default.
 - **When it is used.** A range is served from the cache only once it was read whole from the server (`rangePages.ts`);
   what the cache held of it before is dropped first, and a read cut short or aborted leaves it not held. Once per page
   the reader applies what changed since its cursor: deletions leave, stored records in ranges held replace their copies.
@@ -229,7 +236,7 @@ hours as for every reader route, which a live session always is; 404 for a stopp
   the server; once the reader closed (the lock, leaving the page), nothing is written any more.
 - **When it goes.** Turning the setting off, forgetting the reader, a refusal marked to forget, an explicit sign-out and
   the account's deletion (both the whole database, see below) delete it. A session that ends by itself leaves it.
-- The tests run the rules on an in-memory store, and the bundle's own wiring on a small stand-in for IndexedDB.
+- The tests run the rules on an in-memory store only.
 
 **Forgetting the key.** The browser forgets its reader key only on refusals (non-2xx answers) the grant check marks
 with `X-VS-Reader: forget` (an account whose phone does not hold the keys, an unknown grant, a wrong MAC, a grant not in
@@ -260,17 +267,22 @@ reuses the TypeScript client's sources.
   the client's HPKE code does the rest.
 - **When a session ends by itself**, by idling, by its 12 hours or because it was ended from another browser, only opened
   data goes: the page that comes up signed out sends the `vs-lock` broadcast, and open tabs drop their group keys and what
-  they show. The reader's key, its identity pin and the sealed cache stay, and read nothing without a new sign-in.
+  they show. The reader's key and its identity pin stay, and read nothing without a new sign-in.
+- **After every sign-in** the first page sends the same broadcast, told by a cookie set with the session
+  (`__Host-vs_signed_in`, cleared at once): another tab may still show the account signed in before. The same account's
+  tabs close too and open again on reload.
 - **An explicit sign-out** (the form on `/sessions`) ends this browser's reader. The form names the grant this browser
   holds (`js/sealed/sign-out.js` fills it in ahead of time), and the server stops it once the session has ended; a stop that
   fails or takes over 3 seconds is logged and changes nothing about the sign-out, and the reader can still be stopped
   under Web readers. The answer, a redirect, sets the one-time cookie `__Host-vs_reader_forget` (readable by script, Secure,
-  SameSite=Strict, 5 minutes). On the next page `lock.js` sees it, deletes the reader database, has open tabs do the
-  same (`vs-reader-forget` broadcast) and clears the cookie. Only that answer, behind the form's antiforgery token, sets
+  SameSite=Strict, 400 days, as the next page may load much later). On that page `lock.js`, which runs before every other
+  script, deletes the reader database, has open tabs do the same (`vs-reader-forget` broadcast) and clears the cookie. A
+  request for a new approval finishes a deletion still open first, so an old signal never deletes a newer reader. Only that answer, behind the form's antiforgery token, sets
   it: a link, an ended session, ending another session, `POST /auth/logout` or a second tab's sign-in page do not.
 - **A deleted account.** The deletion runs days after it was asked for, without a session. A browser that opens a page
   while it is pending gets the account's id in a sealed cookie (`__Host-vs_reader_deletion`, not readable by script);
-  its first page after the deletion carries the one-time cookie above. Cancelling removes it. A browser that was not
+  its first page after the deletion carries the one-time cookie above, which forgets every account's reader in that
+  browser. Cancelling removes it. A browser that was not
   used signed in while the deletion was pending keeps its reader, which opens nothing on the server any more.
 - **The Worker** loads the key from IndexedDB itself, checks the grant and the newest manifest (`/account/sealed/grant`)
   against the identity key it pinned at first use, opens each group key the phone wrapped and keeps it only if it

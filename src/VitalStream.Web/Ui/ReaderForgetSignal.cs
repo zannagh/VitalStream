@@ -12,8 +12,8 @@ public static class ReaderForgetSignal
 {
     public const string CookieName = "__Host-vs_reader_forget";
 
-    /// <summary>Long enough for the page after the redirect to load, also on a slow connection.</summary>
-    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+    /// <summary>As long as browsers keep a cookie: the next page may load much later (offline, browser closed).</summary>
+    public static readonly TimeSpan Lifetime = TimeSpan.FromDays(400);
 
     public static void Write(HttpResponse response)
     {

@@ -4,7 +4,6 @@
 import { createExplorer } from "../chart/explorer.js";
 import { sealedSource } from "../chart/source.js";
 import { ApprovalPanel } from "./approval-panel.js";
-import { cacheSetting } from "./cache.js";
 import { contentText, timeText, valueText } from "./format.js";
 import { typeName } from "./typeNames.js";
 
@@ -82,7 +81,6 @@ export async function start(ui, api, doc, signal) {
   const page = new SealedDataPage(ui, reader, doc, say, signal);
   ui.activePage = page;
   ui.approval?.approved(reader);
-  cacheSetting(ui, reader, signal);
   await page.loadTypes();
   return page;
 }
@@ -169,7 +167,6 @@ export class SealedDataPage {
     this.ui.rows.replaceChildren();
     this.ui.type.replaceChildren();
     for (const part of [this.ui.title, this.ui.table, this.ui.more, this.ui.form]) part.hidden = true;
-    if (this.ui.cache) this.ui.cache.hidden = true;
     this.ui.title.textContent = "";
     this.reader.close();
     this.say(message);
@@ -221,8 +218,7 @@ if (root) {
   // The page's own parts are "sealed-…": the chart inside it has parts of its own (status, table, …).
   const part = (name) => root.querySelector(`[data-part="sealed-${name}"]`);
   const ui = { root, status: part("status"), form: part("form"), type: part("type"), day: part("day"), days: part("days"),
-    title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]"),
-    cache: part("cache"), cacheOn: part("cache-on"), cacheStatus: part("cache-status") };
+    title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]") };
   // The clears listen before anything is read, so a lock while the reader opens still empties the page.
   const api = globalThis.vitalStreamReader;
   const approval = new ApprovalPanel(root, api, (signal) => start(ui, api, document, signal));

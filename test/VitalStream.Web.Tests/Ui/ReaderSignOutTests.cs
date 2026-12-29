@@ -32,12 +32,13 @@ public sealed class ReaderSignOutTests
 
         Assert.Contains($"data-sign-out data-user-id=\"{reader.UserId}\"", page.Html, StringComparison.Ordinal);
         Assert.Contains("src=\"/js/sealed/sign-out.js\"", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("sealed copy", page.Html, StringComparison.OrdinalIgnoreCase);
         MarkupAssert.NothingInline(page.Html);
         Assert.Equal("/signin", signedOut.Location);
         Assert.Null(reader.Browser.Session);
         Assert.True(await StoppedAsync(host, reader));
         var line = reader.Browser.LastSetCookieFor(ReaderForgetSignal.CookieName)!;
-        Assert.Contains("max-age=300", line, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("max-age=34560000", line, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("secure", line, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=strict", line, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("httponly", line, StringComparison.OrdinalIgnoreCase);

@@ -1,7 +1,7 @@
 // A lock or sign-out in one tab reaching the others. All numbers are made up.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { announce, FORGET_CHANNEL, FORGET_COOKIE, listen } from "../../src/VitalStream.Web/wwwroot/js/lock.js";
+import { announce, FORGET_CHANNEL, FORGET_COOKIE, listen, SIGNED_IN_COOKIE } from "../../src/VitalStream.Web/wwwroot/js/lock.js";
 
 // Channels of one browser: a message reaches every other open channel of the same name.
 function browser() {
@@ -74,4 +74,14 @@ test("the server's one-time cookie deletes the reader and tells the other tabs, 
     announce(signedOut, Channel, gone, 1235);
     assert.equal(gone.requests.length, 1);
   }
+});
+
+test("a completed sign-in closes what other tabs opened, once, and keeps the reader", () => {
+  const Channel = browser();
+  const messages = heard(Channel);
+  const kept = databases();
+  const signedIn = page("reader", { [SIGNED_IN_COOKIE]: "1" });
+  announce(signedIn, Channel, kept);
+  announce(signedIn, Channel, kept);
+  assert.deepEqual([messages, kept.requests, signedIn.cookie], [["closed"], [], ""]);
 });

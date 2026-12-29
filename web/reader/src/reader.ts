@@ -12,6 +12,7 @@ declare const READER_WORKER_URL: string;
 const LOCK_CHANNEL = "vs-lock";
 const FORGET_CHANNEL = "vs-reader-forget";
 const FORGET_FRESH_MS = 30_000;
+const FORGET_COOKIE = "__Host-vs_reader_forget";
 const open = new Set<BrowserReader>();
 const stopChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vs-reader-stopped") : null;
 const approvalChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vs-reader-approved") : null;
@@ -19,6 +20,8 @@ const stopped = new Set<string>();
 let generation = 0;
 const store = () => new IndexedDbReaderStore(indexedDB);
 
+// No `cache`: a sealed copy is not offered yet, and a reader whose setting is on works as if it were off. What to fix
+// first is in docs/web-reading.md, "Sealed cache".
 function env(): ReaderEnv {
   return {
     subtle: crypto.subtle,
@@ -26,7 +29,6 @@ function env(): ReaderEnv {
     origin: location.origin,
     now: () => Date.now(),
     store: store(),
-    cache: new IndexedDbCacheStore(indexedDB),
     makeWorker: () => new Worker(workerScriptUrl(READER_WORKER_URL), { type: "module", name: "vs-reader" }) as unknown as WorkerLike,
   };
 }
@@ -47,6 +49,19 @@ async function start(userId: string): Promise<BrowserReader | null> {
   }
   open.add(reader);
   return reader;
+}
+
+// A sign-out whose deletion has not happened yet (lock.js does it on the first page) is finished before a new reader is
+// stored, so its signal can never delete the newer one. Throws, and nothing is stored, when the deletion fails.
+async function finishForget(): Promise<void> {
+  if (!document.cookie.split("; ").includes(FORGET_COOKIE + "=1")) return;
+  await store().clearAll();
+  document.cookie = FORGET_COOKIE + "=; Max-Age=0; Path=/; Secure; SameSite=Strict";
+}
+
+async function request(userId: string, signal?: AbortSignal) {
+  await finishForget();
+  return requestApproval(approvalEnv(), userId, location.origin, signal);
 }
 
 const approvalEnv = () => ({ ...env(), random: (bytes: Uint8Array) => crypto.getRandomValues(bytes) });
@@ -96,7 +111,7 @@ Object.defineProperty(globalThis, "vitalStreamReader", {
   value: Object.freeze({
     start,
     requestApproval: (userId: string, signal?: AbortSignal) =>
-      navigator.locks.request("vs-reader-approval/" + userId, signal ? { signal } : {}, () => requestApproval(approvalEnv(), userId, location.origin, signal)),
+      navigator.locks.request("vs-reader-approval/" + userId, signal ? { signal } : {}, () => request(userId, signal)),
     pendingApproval: (userId: string) => pendingApproval(store(), userId),
     cancelApproval: (userId: string, requestId: string) => cancelApproval(store(), userId, requestId),
     checkApproval: check,

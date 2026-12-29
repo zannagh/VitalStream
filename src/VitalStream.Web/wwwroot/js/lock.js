@@ -1,5 +1,6 @@
-// Tells the browser's other tabs that a page came up locked, or without a session, so that what they hold of decrypted
-// data goes at once and not only at their next load. The message says nothing else, and stays inside this browser and
+// Tells the browser's other tabs that a page came up locked, without a session, or after a sign-in (perhaps of another
+// account), so that what they hold of decrypted data goes at once and not only at their next load. Runs before the page's
+// other scripts (App.razor). The message says nothing else, and stays inside this browser and
 // origin. A session that ends without a page, such as by idling, is still noticed at the next load.
 
 // A page without a session deletes nothing: the browser reader (web/reader, database "vs-reader") outlives a session that
@@ -11,6 +12,10 @@ export const CHANNEL = "vs-lock";
 export const FORGET_CHANNEL = "vs-reader-forget";
 export const READER_DATABASE = "vs-reader";
 export const FORGET_COOKIE = "__Host-vs_reader_forget";
+export const SIGNED_IN_COOKIE = "__Host-vs_signed_in";
+
+const has = (page, cookie) => (page.cookie ?? "").split("; ").includes(cookie + "=1");
+const clear = (page, cookie) => { page.cookie = cookie + "=; Max-Age=0; Path=/; Secure; SameSite=Strict"; };
 
 function send(Channel, name, message) {
   const channel = new Channel(name);
@@ -18,10 +23,11 @@ function send(Channel, name, message) {
   channel.close();
 }
 
-/** Tells the other tabs when the page's header says the data is closed, or when the server ended this browser's reader. */
+/** Tells the other tabs when the page is closed, a sign-in was completed, or the server ended this browser's reader. */
 export function announce(page, Channel, databases, now = Date.now()) {
-  const forget = (page.cookie ?? "").split("; ").includes(FORGET_COOKIE + "=1");
-  if (forget || page.querySelector('header[data-lock="closed"]')) send(Channel, CHANNEL, "closed");
+  const [forget, signedIn] = [has(page, FORGET_COOKIE), has(page, SIGNED_IN_COOKIE)];
+  if (forget || signedIn || page.querySelector('header[data-lock="closed"]')) send(Channel, CHANNEL, "closed");
+  if (signedIn) clear(page, SIGNED_IN_COOKIE);
   if (!forget) return;
   // The other tabs delete too (web/reader/src/reader.ts), after closing their readers: a write of theirs still under way
   // could bring the database back. The time lets a tab that slept through this leave a newer reader alone.
@@ -32,7 +38,7 @@ export function announce(page, Channel, databases, now = Date.now()) {
 // The cookie stays until the database is gone, so the next page tries again if this one is left or fails. Deleting a
 // database that does not exist creates nothing.
 function forgetReader(page, databases) {
-  const done = () => { page.cookie = FORGET_COOKIE + "=; Max-Age=0; Path=/; Secure; SameSite=Strict"; };
+  const done = () => clear(page, FORGET_COOKIE);
   if (databases) databases.deleteDatabase(READER_DATABASE).onsuccess = done;
   else done();
 }

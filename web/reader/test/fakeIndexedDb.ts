@@ -72,6 +72,9 @@ class FakeStore {
 export class FakeIndexedDb {
   readonly #stores = new Map<string, FakeStore>();
 
+  /** Set to make every deletion fail. */
+  refuseDeletion = false;
+
   /** How many rows a store holds; 0 when the database or the store is gone. */
   count(name: string): number {
     return this.#stores.get(name)?.rows.size ?? 0;
@@ -79,6 +82,10 @@ export class FakeIndexedDb {
 
   deleteDatabase(): FakeRequest {
     const request = new FakeRequest();
+    if (this.refuseDeletion) {
+      queueMicrotask(() => request.onerror?.());
+      return request;
+    }
     this.#stores.clear();
     queueMicrotask(() => request.onsuccess?.());
     return request;
