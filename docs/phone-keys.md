@@ -2,7 +2,8 @@
 
 Status: every account uses these formats from setup on (see "Setup" below). No account has server-made keys any more.
 
-The phone makes and holds an account's keys, and the server only stores locked data and public keys. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
+The phone makes and holds an account's private keys. The server stores the public keys. It stores health records from
+the phone in encrypted form. This page fixes the bytes, so the server (C#) and the phone (Swift) agree.
 
 **Words used**
 
