@@ -12,7 +12,7 @@ namespace VitalStream.Web.Identity;
 /// </summary>
 public static class ConsentText
 {
-    public const string Version = "2026-12-11";
+    public const string Version = "2026-12-29";
 
     /// <summary>Who the text names when the operator has not configured a name.</summary>
     public const string NeutralOperator = "the operator of this server";
@@ -29,13 +29,14 @@ public static class ConsentText
             $"Who is responsible: {(name is null ? NeutralOperator : $"{name}, the operator of this server")}. " +
             "They run this server and decide how it is hosted and backed up. They may be someone other than the authors of VitalStream.",
             "What the server cannot see: your iPhone seals every record before it uploads it, with keys that only your iPhone holds. " +
-            "The server stores the records but cannot open them, so it never sees your values. Only your iPhone, and what you " +
+            "The server stores these records from your iPhone sealed and cannot read their values. Only your iPhone, and what you " +
             "approve from it, can open them. When you read your data in a browser, the page that opens it comes from this server.",
             "What the server can see: for each record its type (such as heart rate), its start and end time, its size, when it " +
             "was uploaded and from which of your phones; how many records you store and how much space they take; your account " +
             "name, passkeys, phones (model and iOS version), API keys by name, webhooks by address, the rough network each API " +
             "key is used from, and the security notices about your account. With Sign in with Apple, also your Apple ID's identifier " +
-            "and the e-mail address Apple shares.",
+            "and the e-mail address Apple shares. When a program you gave write access sends a value through the API, " +
+            "the server receives it in readable form, checks it, and encrypts it for your iPhone before storing it.",
             "Location is off unless you turn it on. Location records are sealed like health records and padded to one size; the " +
             "server sees their kind and their time to the minute. If the operator set up a map, your browser loads its images " +
             "from the map service they chose when you ask for them, and that service learns roughly which areas you look at.",

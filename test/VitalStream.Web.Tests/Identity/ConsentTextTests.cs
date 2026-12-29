@@ -61,7 +61,8 @@ public sealed class ConsentTextTests
     [Theory]
     [InlineData("GDPR Art. 9(2)(a)")]
     [InlineData("keys that only your iPhone holds")]
-    [InlineData("cannot open them, so it never sees your values")]
+    [InlineData("The server stores these records from your iPhone sealed and cannot read their values.")]
+    [InlineData("When a program you gave write access sends a value through the API, the server receives it in readable form, checks it, and encrypts it for your iPhone before storing it.")]
     [InlineData("its start and end time, its size")]
     [InlineData("phones (model and iOS version)")]
     [InlineData("Location is off unless you turn it on.")]
@@ -77,9 +78,9 @@ public sealed class ConsentTextTests
     }
 
     [Fact]
-    public void TheVersion_IsNoLongerThePlaceholder()
+    public void TheVersion_IdentifiesTheCurrentText()
     {
-        Assert.NotEqual("placeholder-2026-11", ConsentText.Version);
+        Assert.Equal("2026-12-29", ConsentText.Version);
         Assert.DoesNotContain("PLACEHOLDER", ConsentText.Text(new ConsentOptions()), StringComparison.OrdinalIgnoreCase);
     }
 }

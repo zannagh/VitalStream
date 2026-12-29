@@ -22,7 +22,7 @@ These fill in the text and need no new consent. A change to the wording itself d
 
 The iPhone seals every record before uploading it, with keys only the iPhone holds; the server never holds a key of
 such an account ([phone keys](phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start)). It stores the records
-and cannot open them, so it never sees values. Only the iPhone, and what the owner approves from it (a browser reader,
+from the iPhone sealed and cannot read their values. Only the iPhone, and what the owner approves from it (a browser reader,
 an API key, a webhook), can open them; the server passes sealed records on ([web reading](web-reading.md)).
 
 A browser reader decrypts in the browser, but the page that does it is served by this server. An operator who changes
@@ -30,8 +30,11 @@ that page can read what an open reader reads.
 
 ## What the server can see
 
-- For each record: its type (such as heart rate), its start and end time, its size, when it was uploaded and which of
-  the account's phones uploaded it. These are stored in plaintext ([Database](../README.md#database)).
+- For each record: its ID, data group, type (such as heart rate), start and end time, size, salted identifier for its
+  source, when it was uploaded and which of the account's phones uploaded it. These are stored in plaintext
+  ([Database](../README.md#database)).
+- When a program you gave write access sends a value through the API, the server can read it as it arrives.
+  The server checks it and encrypts it for the paired iPhone before storing it in the write queue.
 - How many records the account stores and how many bytes they take.
 - The account's name, passkeys (public keys), phones (model and iOS version), API keys (by name and scope), webhooks
   (by address), and the security notices about the account.
