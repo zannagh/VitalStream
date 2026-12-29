@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ApprovalPanel } from "../../src/VitalStream.Web/wwwroot/js/sealed/approval-panel.js";
+import { FakeElement } from "./fake-dom.mjs";
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const pending = { requestId: "request", expiresAtMs: 1798000000000 };
+const code = { ...pending, code: "QR fixture", words: ["one", "two", "three", "four", "five", "six", "seven", "eight"] };
+
+async function setup({ resumed = null, responses = [], alreadyApproved = false, requestError } = {}) {
+  const panel = new FakeElement("section");
+  const parts = new Map();
+  panel.querySelector = (selector) => {
+    const name = selector.split('"')[1];
+    if (!parts.has(name)) parts.set(name, Object.assign(new FakeElement(name), { hidden: true, focus() { this.focused = true; } }));
+    return parts.get(name);
+  };
+  const root = Object.assign(new FakeElement("section"), { dataset: { userId: "account" }, querySelector: () => panel });
+  const timers = new Map();
+  let nextTimer = 0;
+  const win = Object.assign(new FakeElement("window"), {
+    setTimeout: (callback) => (timers.set(++nextTimer, callback), nextTimer),
+    clearTimeout: (id) => timers.delete(id),
+  });
+  const history = [];
+  let approved = alreadyApproved;
+  const api = {
+    pendingApproval: async () => resumed,
+    requestApproval: async () => {
+      history.push("request");
+      if (requestError) throw requestError;
+      return code;
+    },
+    cancelApproval: async () => (history.push("cancel"), true),
+    checkApproval: async () => {
+      const result = responses.shift() ?? "pending";
+      if (result instanceof Error) throw result;
+      if (result === "granted") approved = true;
+      return result;
+    },
+  };
+  const view = new ApprovalPanel(root, api, async () => {
+    if (!approved) return null;
+    history.push("opened");
+    view.approved({ grantId: "approved-grant", identityWords: code.words });
+    return { clear: () => history.push("cleared") };
+  }, { win, paint: (_canvas, payload) => history.push(payload) });
+  await view.open();
+  const part = (name) => parts.get(name);
+  const click = async (name) => { part(name).fire("click"); await settle(); };
+  const tick = async () => {
+    const [timer] = timers;
+    timers.delete(timer[0]);
+    timer[1]();
+    await settle();
+  };
+  return { part, click, tick, win, history, timers, view };
+}
+
+test("approval starts on demand, compares eight words, retries offline, and opens data in place", async () => {
+  const h = await setup({ responses: ["pending", new TypeError(), "granted"] });
+  assert.equal(h.part("start").textContent, "Approve this browser");
+  assert.deepEqual(h.history, []);
+  await h.click("start");
+  assert.deepEqual(h.history, ["request", "QR fixture"]);
+  assert.equal(h.part("words").textContent, code.words.join(" "));
+  assert.match(h.part("expiry").textContent, /Code valid until/);
+  await h.tick();
+  assert.match(h.part("status").textContent, /Connection lost/);
+  await h.tick();
+  assert.deepEqual(h.history, ["request", "QR fixture", "opened"]);
+  assert.equal(h.part("code").hidden, true);
+  assert.equal(h.part("identity").hidden, false);
+  assert.equal(h.part("identity-words").textContent, code.words.join(" "));
+});
+
+test("reopening resumes without a QR; expiry offers a new code, and Cancel stops polling", async () => {
+  const h = await setup({ resumed: pending, responses: ["pending", "expired"] });
+  await settle();
+  assert.match(h.part("status").textContent, /another page/);
+  assert.equal(h.part("code").hidden, true);
+  await h.tick();
+  assert.equal(h.part("start").textContent, "Get a new code");
+  await h.click("start");
+  await h.click("cancel");
+  assert.equal(h.timers.size, 0);
+  assert.match(h.part("status").textContent, /cancelled/);
+  assert.equal(h.part("start").focused, true);
+});
+
+test("a stale sign-in is surfaced and a local grant is reused until stopped", async () => {
+  const stale = await setup({ requestError: Object.assign(new Error(), { status: 403 }) });
+  await stale.click("start");
+  assert.match(stale.part("status").textContent, /Sign out and sign in again/);
+  assert.equal(stale.part("signin").hidden, false);
+
+  const active = await setup({ alreadyApproved: true });
+  assert.equal(active.part("start").hidden, true);
+  active.win.fire("vs-reader-stopped", { detail: "some-other-grant" });
+  assert.deepEqual(active.history, ["opened"]);
+  active.win.fire("vs-reader-stopped", { detail: "approved-grant" });
+  assert.deepEqual(active.history, ["opened", "cleared"]);
+  assert.equal(active.part("start").textContent, "Approve this browser");
+  await active.click("start");
+  active.win.fire("pagehide");
+  assert.equal(active.part("code").hidden, true);
+  assert.equal(active.part("qr").width, 0);
+  assert.equal(active.timers.size, 0);
+});

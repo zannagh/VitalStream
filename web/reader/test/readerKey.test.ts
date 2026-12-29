@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hpkeSeal } from "../../../clients/typescript/src/crypto/hpke.js";
 import { generateReaderKey, openSealed } from "../src/readerKey.js";
-import { IndexedDbReaderStore } from "../src/readerStore.js";
+import { forgetGrant, IndexedDbReaderStore } from "../src/readerStore.js";
 import { FakeIndexedDb } from "./fakeIndexedDb.js";
-import { subtle, USER } from "./fixtures.js";
+import { account, subtle, USER } from "./fixtures.js";
 
 test("reader key: WebCrypto keeps the private key, and HPKE opens with deriveBits", async () => {
   const pair = await generateReaderKey(subtle);
@@ -56,4 +56,20 @@ test("reader store: two accounts in one browser profile keep apart, and clearAll
   assert.deepEqual((await store.load(other))?.publicKey, b.publicKey);
   await store.clearAll();
   assert.equal(await store.load(other), null);
+});
+
+test("reader store: replacement retains the pin and refuses writes based on the old reader", async () => {
+  const store = new IndexedDbReaderStore(new FakeIndexedDb() as unknown as IDBFactory);
+  const first = (await account()).stored;
+  const next = (await account()).stored;
+  const identityPin = crypto.getRandomValues(new Uint8Array(32));
+  assert.equal(await store.replace(USER, null, first), true);
+  assert.equal(await store.replace(USER, first, { ...first, identityPin }), true);
+  assert.equal(await store.replace(USER, first, null), false);
+  assert.equal(await forgetGrant(store, USER, first.grantId!), true);
+  assert.equal(await store.load(USER), null);
+  assert.equal(await store.replace(USER, null, next), true);
+  assert.deepEqual((await store.load(USER))?.identityPin, identityPin);
+  assert.equal(await forgetGrant(store, USER, first.grantId!), false);
+  assert.equal((await store.load(USER))?.requestId, next.requestId);
 });

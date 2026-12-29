@@ -6,6 +6,7 @@
 import { createMap } from "../map/map.js";
 import { RUNNING, WALKING } from "../map/routes.js";
 import { startMap } from "../map/status.js";
+import { ApprovalPanel } from "./approval-panel.js";
 import { LOCATION_TYPES, MAX_RECORDS, readDay, TYPES } from "./context.day.js";
 import { guard, MESSAGES } from "./data.js";
 import { labelOf, pathOf, ROUTE_TYPE, WORKOUT_TYPE } from "./routes.js";
@@ -45,14 +46,16 @@ export function firstDay(types, zone) {
 }
 
 export class SealedContextPage {
-  constructor(ui, reader, doc, zone = browserZone()) {
-    Object.assign(this, { ui, reader, doc, zone, readable: [], shown: 0 });
+  constructor(ui, reader, doc, zone = browserZone(), signal) {
+    Object.assign(this, { ui, reader, doc, zone, signal, readable: [], shown: 0 });
     ui.zone.textContent = zone;
     ui.form.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.show(ui.day.value);
-    });
-    for (const button of ui.steps) button.addEventListener("click", () => void this.show(stepDay(ui.day.value, Number(button.dataset.step))));
+    }, { signal });
+    for (const button of ui.steps) {
+      button.addEventListener("click", () => void this.show(stepDay(ui.day.value, Number(button.dataset.step))), { signal });
+    }
   }
 
   say(text) {
@@ -207,34 +210,43 @@ export class SealedContextPage {
 
   async #guard(read, current = () => true) {
     try {
-      return await read();
+      const result = await read();
+      return this.signal?.aborted ? null : result;
     } catch (error) {
-      if (!current()) return null;
+      if (this.signal?.aborted || !current()) return null;
       if (error?.status === 423) {
         this.say(CONTEXT_MESSAGES.off);
         return null;
       }
       this.clear(error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed);
+      this.ui.approval?.readFailed(error);
       return null;
     }
   }
 }
 
 /** Opens the reader and the page; the clears listen before (see data.js). */
-export async function start(ui, api, doc, zone) {
+export async function start(ui, api, doc, zone, signal) {
   ui.status.textContent = MESSAGES.opening;
   let reader;
   try {
     reader = api ? await api.start(ui.root.dataset.userId) : null;
   } catch (error) {
+    if (signal?.aborted) return null;
     ui.status.textContent = error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed;
+    ui.approval?.readFailed(error);
+    return null;
+  }
+  if (signal?.aborted) {
+    reader?.close();
     return null;
   }
   if (!reader) {
     ui.status.textContent = MESSAGES.notApproved;
     return null;
   }
-  const page = new SealedContextPage(ui, reader, doc, zone);
+  const page = new SealedContextPage(ui, reader, doc, zone, signal);
+  ui.approval?.approved(reader);
   await page.open();
   return page;
 }
@@ -244,8 +256,9 @@ if (root) {
   const part = (name) => root.querySelector(`[data-part="sealed-${name}"]`);
   const ui = { root, status: part("status"), form: part("form"), day: part("day"), zone: part("zone"), steps: [...root.querySelectorAll("[data-step]")],
     note: part("note"), template: part("map"), slot: part("slot"), events: part("events"), summary: part("summary"), rows: part("rows") };
-  const closer = { page: null, closed: false, clear() { this.closed = true; this.page?.clear(); } };
-  guard(closer, globalThis, globalThis.BroadcastChannel);
-  closer.page = await start(ui, globalThis.vitalStreamReader, document);
-  if (closer.closed) closer.page?.clear();
+  const api = globalThis.vitalStreamReader;
+  const approval = new ApprovalPanel(root, api, (signal) => start(ui, api, document, undefined, signal));
+  ui.approval = approval;
+  guard(approval, globalThis, globalThis.BroadcastChannel);
+  await approval.open();
 }

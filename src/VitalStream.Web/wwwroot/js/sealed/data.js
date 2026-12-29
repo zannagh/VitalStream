@@ -3,6 +3,7 @@
 // shown goes when the data closes (the lock broadcast) and when the page comes back from the back-forward cache.
 import { createExplorer } from "../chart/explorer.js";
 import { sealedSource } from "../chart/source.js";
+import { ApprovalPanel } from "./approval-panel.js";
 import { cacheSetting } from "./cache.js";
 import { contentText, timeText, valueText } from "./format.js";
 import { typeName } from "./typeNames.js";
@@ -51,33 +52,43 @@ export function rowCells(opened, decode = (bytes) => new TextDecoder("utf-8", { 
 }
 
 /** Wires the page: `ui` holds the page's parts, `api` is the reader bundle's API. */
-export async function start(ui, api, doc) {
+export async function start(ui, api, doc, signal) {
   const say = (text) => { ui.status.textContent = text; ui.status.hidden = false; };
   say(MESSAGES.opening);
   let reader;
   try {
     reader = api ? await api.start(ui.root.dataset.userId) : null;
   } catch (error) {
+    if (signal?.aborted) return null;
     say(error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed);
+    ui.approval?.readFailed(error);
+    return null;
+  }
+  if (signal?.aborted) {
+    reader?.close();
     return null;
   }
   if (!reader) {
     say(MESSAGES.notApproved);
     return null;
   }
-  const page = new SealedDataPage(ui, reader, doc, say);
-  cacheSetting(ui, reader);
+  const page = new SealedDataPage(ui, reader, doc, say, signal);
+  ui.activePage = page;
+  ui.approval?.approved(reader);
+  cacheSetting(ui, reader, signal);
   await page.loadTypes();
   return page;
 }
 
 export class SealedDataPage {
-  constructor(ui, reader, doc, say) {
-    Object.assign(this, { ui, reader, doc, say });
+  #revision = 0;
+
+  constructor(ui, reader, doc, say, signal) {
+    Object.assign(this, { ui, reader, doc, say, signal });
     ui.form.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.show();
-    });
+    }, { signal });
   }
 
   async loadTypes() {
@@ -119,34 +130,53 @@ export class SealedDataPage {
     const query = new URL(path, "https://x.invalid").searchParams;
     const range = { fromUs: Number(query.get("fromUs")), beforeUs: Number(query.get("toUs")) };
     this.chartType = this.ui.type.value;
-    if (!this.explorer) {
+    if (!this.ui.chart) {
       this.ui.explorer.querySelector?.('[data-part="table"]')?.setAttribute("hidden", "");
-      const source = sealedSource({ reader: this.reader, type: () => this.chartType });
-      this.explorer = createExplorer(this.ui.explorer, source, { type: this.chartType, range, refused: () => this.clear(MESSAGES.closed) });
+      const source = sealedSource({
+        reader: { series: (...args) => this.ui.activePage.reader.series(...args) },
+        type: () => this.ui.activePage.chartType,
+      });
+      this.ui.chart = createExplorer(this.ui.explorer, source, {
+        type: this.chartType, range, refused: (status) => this.ui.activePage.#chartRefused(status),
+      });
       return;
     }
-    Object.assign(this.explorer, { initial: range });
-    this.explorer.view.type = this.chartType;
-    this.explorer.reset();
+    this.ui.explorer.hidden = false;
+    this.ui.chart.initial = range;
+    this.ui.chart.view.type = this.chartType;
+    this.ui.chart.reset();
+  }
+
+  #chartRefused(status) {
+    this.clear(status === 410 ? MESSAGES.ended : MESSAGES.closed);
+    if (status === 410 || status === 401) {
+      this.ui.approval?.readFailed(status === 410 ? { name: "ReaderClosedError" } : { status });
+    }
   }
 
   /** Drops everything shown and the reader's keys. */
   clear(message = MESSAGES.closed) {
-    this.explorer?.forget();
+    this.#revision++;
+    this.ui.chart?.forget();
     if (this.ui.explorer) this.ui.explorer.hidden = true;
     this.ui.rows.replaceChildren();
     this.ui.type.replaceChildren();
     for (const part of [this.ui.title, this.ui.table, this.ui.more, this.ui.form]) part.hidden = true;
+    if (this.ui.cache) this.ui.cache.hidden = true;
     this.ui.title.textContent = "";
     this.reader.close();
     this.say(message);
   }
 
   async #guard(read) {
+    const revision = this.#revision;
     try {
-      return await read();
+      const result = await read();
+      return this.signal?.aborted || revision !== this.#revision ? null : result;
     } catch (error) {
+      if (this.signal?.aborted || revision !== this.#revision) return null;
       this.clear(error?.name === "ReaderClosedError" ? MESSAGES.ended : MESSAGES.failed);
+      this.ui.approval?.readFailed(error);
       return null;
     }
   }
@@ -187,8 +217,9 @@ if (root) {
     title: part("title"), more: part("more"), table: part("table"), rows: part("rows"), explorer: root.querySelector("[data-explorer]"),
     cache: part("cache"), cacheOn: part("cache-on"), cacheStatus: part("cache-status") };
   // The clears listen before anything is read, so a lock while the reader opens still empties the page.
-  const closer = { page: null, closed: false, clear() { this.closed = true; this.page?.clear(); } };
-  guard(closer, globalThis, globalThis.BroadcastChannel);
-  closer.page = await start(ui, globalThis.vitalStreamReader, document);
-  if (closer.closed) closer.page?.clear();
+  const api = globalThis.vitalStreamReader;
+  const approval = new ApprovalPanel(root, api, (signal) => start(ui, api, document, signal));
+  ui.approval = approval;
+  guard(approval, globalThis, globalThis.BroadcastChannel);
+  await approval.open();
 }

@@ -1,15 +1,21 @@
 // The reader bundle a page loads (with integrity): it exposes the reader on globalThis.vitalStreamReader, closes every
 // open reader when the page goes away, and on the lock broadcast (lock.js, also at sign-out) closes them and forgets every
 // account's key in this browser. Pages build their DOM with textContent.
-import { checkApproval, requestApproval } from "./approval.js";
+import { cancelApproval, checkApproval, pendingApproval, requestApproval } from "./approval.js";
 import { BrowserReader, type ReaderEnv, type WorkerLike } from "./browserReader.js";
-import { IndexedDbReaderStore } from "./readerStore.js";
+import { IndexedDbCacheStore } from "./cacheStore.js";
+import { forgetGrant, IndexedDbReaderStore } from "./readerStore.js";
 import { workerScriptUrl } from "./trustedTypes.js";
 
 declare const READER_WORKER_URL: string;
 
 const LOCK_CHANNEL = "vs-lock";
 const open = new Set<BrowserReader>();
+const stopChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vs-reader-stopped") : null;
+const approvalChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vs-reader-approved") : null;
+const stopped = new Set<string>();
+let generation = 0;
+const store = () => new IndexedDbReaderStore(indexedDB);
 
 function env(): ReaderEnv {
   return {
@@ -17,28 +23,64 @@ function env(): ReaderEnv {
     fetch: (input, init) => fetch(input, init),
     origin: location.origin,
     now: () => Date.now(),
-    store: new IndexedDbReaderStore(indexedDB),
+    store: store(),
     makeWorker: () => new Worker(workerScriptUrl(READER_WORKER_URL), { type: "module", name: "vs-reader" }) as unknown as WorkerLike,
   };
 }
 
 function closeAll(): void {
+  generation++;
   for (const reader of open) reader.close();
   open.clear();
 }
 
 async function start(userId: string): Promise<BrowserReader | null> {
+  const started = generation;
   const reader = await BrowserReader.start(env(), userId);
-  if (reader) open.add(reader);
+  if (!reader) return null;
+  if (started !== generation || stopped.has(reader.grantId)) {
+    reader.close();
+    return null;
+  }
+  open.add(reader);
   return reader;
 }
 
 const approvalEnv = () => ({ ...env(), random: (bytes: Uint8Array) => crypto.getRandomValues(bytes) });
 
+function stopHere(grantId: string): void {
+  stopped.add(grantId);
+  for (const reader of open) {
+    if (reader.grantId !== grantId) continue;
+    reader.close();
+    open.delete(reader);
+  }
+  dispatchEvent(new CustomEvent("vs-reader-stopped", { detail: grantId }));
+}
+
+if (stopChannel) stopChannel.onmessage = ({ data }) => {
+  if (typeof data === "string") stopHere(data);
+};
+if (approvalChannel) approvalChannel.onmessage = ({ data }) => {
+  if (typeof data === "string") dispatchEvent(new CustomEvent("vs-reader-approved", { detail: data }));
+};
+
+async function check(userId: string, requestId: string, signal?: AbortSignal) {
+  const state = await checkApproval(approvalEnv(), userId, requestId, signal);
+  if (state === "granted" && !signal?.aborted) approvalChannel?.postMessage(userId);
+  return state;
+}
+
+async function forgetStopped(userId: string, grantId: string): Promise<void> {
+  stopHere(grantId);
+  stopChannel?.postMessage(grantId);
+  if (await forgetGrant(store(), userId, grantId)) await new IndexedDbCacheStore(indexedDB).drop(userId);
+}
+
 if (typeof BroadcastChannel === "function") {
   new BroadcastChannel(LOCK_CHANNEL).onmessage = () => {
     closeAll();
-    void new IndexedDbReaderStore(indexedDB).clearAll();
+    void store().clearAll();
   };
 }
 addEventListener("pagehide", closeAll);
@@ -46,8 +88,12 @@ addEventListener("pagehide", closeAll);
 Object.defineProperty(globalThis, "vitalStreamReader", {
   value: Object.freeze({
     start,
-    requestApproval: () => requestApproval(approvalEnv()),
-    checkApproval: (userId: string, requestId: string) => checkApproval(approvalEnv(), userId, requestId),
+    requestApproval: (userId: string, signal?: AbortSignal) =>
+      navigator.locks.request("vs-reader-approval/" + userId, signal ? { signal } : {}, () => requestApproval(approvalEnv(), userId, location.origin, signal)),
+    pendingApproval: (userId: string) => pendingApproval(store(), userId),
+    cancelApproval: (userId: string, requestId: string) => cancelApproval(store(), userId, requestId),
+    checkApproval: check,
+    forgetStopped,
   }),
   writable: false,
   configurable: false,

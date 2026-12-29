@@ -34,9 +34,14 @@ export class FakeIndexedDb {
       close: () => undefined,
       transaction: () => {
         const transaction = { oncomplete: null as Done, onerror: null as Done, onabort: null as Done, error: null, objectStore: () => store };
+        let pending = 0;
         const finish = (request: FakeRequest, value: unknown) => {
           request.result = value;
-          queueMicrotask(() => transaction.oncomplete?.());
+          pending++;
+          queueMicrotask(() => {
+            request.onsuccess?.();
+            if (--pending === 0) transaction.oncomplete?.();
+          });
           return request;
         };
         const store = {

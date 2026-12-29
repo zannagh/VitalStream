@@ -18,6 +18,10 @@ export class GrantMismatchError extends Error {
   override name = "GrantMismatchError";
 }
 
+export class IdentityChangedError extends GrantMismatchError {
+  override name = "IdentityChangedError";
+}
+
 export class ReaderSession {
   readonly #groups = new Map<string, Uint8Array>();
 
@@ -35,14 +39,14 @@ export class ReaderSession {
   static open(subtle: SubtleCrypto, stored: StoredReader, signedGrant: Uint8Array, signedManifest: Uint8Array, nowMs: number): ReaderSession {
     const manifest = readPhoneManifest(signedManifest);
     const pin = stored.identityPin;
-    if (manifest.userId !== stored.userId || (pin !== undefined && !equalConstantTime(pin, manifest.identityPublicKey))) {
-      throw new GrantMismatchError("The manifest is not the pinned account's.");
-    }
+    if (manifest.userId !== stored.userId) throw new GrantMismatchError("The manifest is for another account.");
+    if (pin && !equalConstantTime(pin, manifest.identityPublicKey)) throw new IdentityChangedError("The account identity key changed.");
     const grant = verifyBrowserGrant(signedGrant, stored.userId, manifest.identityPublicKey, nowMs);
     const hash = grantHash(signedGrant);
     const listed = manifest.grants.some((g) => g.grantId === grant.grantId && equalConstantTime(g.hash, hash));
+    const groupsFit = grant.groups.every((group) => manifest.groups.some((g) => g.group === group.group && g.groupEpoch === group.groupEpoch));
     if (grant.grantId !== stored.grantId || grant.requestId !== stored.requestId || !listed
-      || !equalConstantTime(grant.receiverPublicKey, stored.publicKey)) {
+      || grant.keyEpoch !== manifest.keyEpoch || !groupsFit || !equalConstantTime(grant.receiverPublicKey, stored.publicKey)) {
       throw new GrantMismatchError("The grant is not this browser's, or the manifest does not list it.");
     }
     return new ReaderSession(subtle, stored, grant, manifest);

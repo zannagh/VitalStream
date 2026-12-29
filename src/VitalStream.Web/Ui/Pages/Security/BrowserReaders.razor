@@ -1,0 +1,19 @@
+@page "/security/web-readers"
+@inject RequestUser Viewer
+
+<PageTitle>Web readers · VitalStream</PageTitle>
+
+<h1>Web readers</h1>
+<p>Browsers your iPhone approved to read selected groups. Stopping a browser ends its approval on this server immediately.</p>
+@if (Viewer.UserId is { } userId)
+{
+    <section data-browser-readers data-user-id="@userId" aria-label="Approved browsers">
+        <p data-part="status" role="status" tabindex="-1">Loading web readers…</p>
+        <a href="/sessions" data-part="signin" hidden>Go to Sessions to sign out</a>
+        <button type="button" data-part="retry" hidden>Try again</button>
+        <ul class="rows" data-part="list" role="list"></ul>
+        <noscript><p>Turn on JavaScript to see and stop web readers.</p></noscript>
+    </section>
+    <ReaderScript />
+    <script type="module" src="/js/sealed/browser-readers.js"></script>
+}

@@ -1,9 +1,11 @@
 // The reader Worker's logic, apart from the Worker global so tests can drive it: it loads this browser's key from the
 // store, opens the grant, opens pages, and drops every group key on "lock", after IDLE_MS without a read, or on any error
 // opening the grant.
+import { equalConstantTime } from "../../../clients/typescript/src/crypto/bytes.js";
+import { fingerprintWords } from "../../../clients/typescript/src/crypto/receiverWords.js";
 import type { FromWorker, ToWorker } from "./protocol.js";
 import { IDLE_MS } from "./protocol.js";
-import { ReaderSession } from "./readerSession.js";
+import { IdentityChangedError, ReaderSession } from "./readerSession.js";
 import type { ReaderStore } from "./readerStore.js";
 import { buildSeries, entryOf, type SeriesEntry } from "./series.js";
 import { buildSummarySeries, type SummaryEntry, summaryEntryOf } from "./summary.js";
@@ -65,7 +67,9 @@ export class WorkerHost {
       this.#touch();
       // The groups of the grant as checked here, so the page can say what this browser is approved for.
       const groups = message.op === "open" ? this.#session?.grant.groups.map((g) => g.group) : undefined;
-      this.env.post({ id: message.id, ok: true, records, ...(groups ? { groups } : {}) });
+      const identityWords = message.op === "open" && this.#session
+        ? fingerprintWords("phone-ik", this.#session.manifest.identityPublicKey) : undefined;
+      this.env.post({ id: message.id, ok: true, records, ...(groups && identityWords ? { groups, identityWords } : {}) });
     } catch (error) {
       if (message.op === "open") this.#drop();
       this.env.post({ id: message.id, ok: false, error: error instanceof Error ? error.name : "Error" });
@@ -77,7 +81,14 @@ export class WorkerHost {
     const stored = await this.env.store.load(userId);
     if (!stored?.grantId) throw new Error("This browser holds no grant.");
     this.#session = ReaderSession.open(this.env.subtle, stored, grant, manifest, this.env.now());
-    if (!stored.identityPin) await this.env.store.save({ ...stored, identityPin: this.#session.manifest.identityPublicKey });
+    const identityPin = this.#session.manifest.identityPublicKey;
+    if (!stored.identityPin && !await this.env.store.replace(userId, stored, { ...stored, identityPin })) {
+      const latest = await this.env.store.load(userId);
+      if (latest?.requestId !== stored.requestId || latest?.grantId !== stored.grantId) throw new Error("The browser reader changed.");
+      if (!latest.identityPin || !equalConstantTime(latest.identityPin, identityPin)) {
+        throw new IdentityChangedError("The account identity key changed.");
+      }
+    }
     return [];
   }
 

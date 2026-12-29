@@ -34,6 +34,7 @@ export class SignedFetcher {
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
+      redirect: "error",
       headers: { "X-VS-Grant": this.grantId, "X-VS-Time": String(at), "X-VS-Auth": base64Url(mac) },
     });
   }
