@@ -50,6 +50,15 @@ struct InstanceInfoTests {
         }
     }
 
+    @Test(arguments: [
+        ("https://health.example.org", "https://health.example.org/security/delete"),
+        ("https://health.example.org:8443", "https://health.example.org:8443/security/delete"),
+    ])
+    func deletionPageUsesThePairedOrigin(address: String, expected: String) throws {
+        let server = try #require(ServerAddress(address))
+        #expect(SignUpAdvice.deleteAccountPage(on: server).absoluteString == expected)
+    }
+
     @Test func adviceForEachAnswer() throws {
         let server = try #require(ServerAddress("https://health.example:8443"))
         let page = try #require(URL(string: "https://health.example:8443/signin#signup"))

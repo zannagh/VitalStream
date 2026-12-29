@@ -5,6 +5,7 @@
 #
 #   ios/scripts/demo-snapshots.sh build            builds the snapshot app (run it under `ct lock build`)
 #   ios/scripts/demo-snapshots.sh shoot <repo root>  makes the devices, takes the shots, deletes the devices again
+#   ios/scripts/demo-snapshots.sh shoot-store <repo root>  renders the dark iPhone 17 Pro store set only
 #
 # Devices it makes are named demo-snap-* and deleted at the end, also when a step fails.
 set -euo pipefail
@@ -94,14 +95,17 @@ device() {
     --cellularMode active --cellularBars 4 --wifiBars 3
   xcrun simctl install "$udid" "$app"
   mkdir -p "$out"
-  local appearance screen
+  local appearance screen delay=4
+  if [[ "$label" == store ]]; then
+    delay=8
+  fi
   for appearance in $appearances; do
     xcrun simctl ui "$udid" appearance "$appearance"
     for screen in "$@"; do
       xcrun simctl terminate "$udid" "$bundle_id" 2> /dev/null || true
       xcrun simctl launch "$udid" "$bundle_id" -screen "$screen" > /dev/null
-      sleep 4
-      xcrun simctl io "$udid" screenshot --type=png "$out/$screen-$appearance.png" 2> /dev/null
+      sleep "$delay"
+      xcrun simctl io "$udid" screenshot --type=png "$out/${screen#store-}-$appearance.png" 2> /dev/null
     done
   done
   cleanup
@@ -121,8 +125,16 @@ shoot() {
   swift "$here/demo-snapshots-flatten.swift" "$root"/docs/screenshots/demo/*.png "$root"/docs/screenshots/app-store/*/*.png
 }
 
+shoot_store() {
+  local out="$1/docs/screenshots/app-store/dark-1206x2622"
+  trap cleanup EXIT
+  device store "iPhone 17 Pro" "$out" "dark" store-settings store-overview store-diagnostics store-kit
+  swift "$here/demo-snapshots-flatten.swift" "$out"/*.png
+}
+
 case "${1:-}" in
   build) build ;;
   shoot) shoot "${2:?usage: demo-snapshots.sh shoot <repo root>}" ;;
-  *) echo "usage: $0 build | shoot <repo root>" >&2; exit 64 ;;
+  shoot-store) shoot_store "${2:?usage: demo-snapshots.sh shoot-store <repo root>}" ;;
+  *) echo "usage: $0 build | shoot <repo root> | shoot-store <repo root>" >&2; exit 64 ;;
 esac

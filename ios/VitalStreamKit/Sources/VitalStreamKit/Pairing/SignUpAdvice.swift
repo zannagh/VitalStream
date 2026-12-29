@@ -34,4 +34,9 @@ public enum SignUpAdvice: Equatable, Sendable {
     public static func signUpPage(on server: ServerAddress) -> URL {
         URL(string: server.origin + "/signin#signup")!
     }
+
+    /// The paired server's page for confirming and scheduling account deletion.
+    public static func deleteAccountPage(on server: ServerAddress) -> URL {
+        URL(string: server.origin + "/security/delete")!
+    }
 }

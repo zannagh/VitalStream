@@ -29,6 +29,7 @@ struct SnapshotChoiceSection: View {
 /// A screen pushed on the demo's navigation stack, as the overview's links push it.
 struct Pushed<Content: View>: View {
     let content: Content
+    var showsDemoBanner = true
     @State private var shown = true
 
     var body: some View {
@@ -38,14 +39,16 @@ struct Pushed<Content: View>: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(isPresented: $shown) { content }
         }
-        .demoBanner()
+        .demoBanner(isShown: showsDemoBanner)
     }
 }
 
 @MainActor
 struct SnapshotRoot: View {
     static let screens = [
-        "entry-default", "entry-bottom", "entry-typing", "entry-own", "demo-overview", "demo-diagnostics", "demo-settings", "demo-kit",
+        "entry-default", "entry-bottom", "entry-typing", "entry-own",
+        "demo-overview", "demo-diagnostics", "demo-settings", "demo-kit",
+        "store-overview", "store-diagnostics", "store-settings", "store-kit",
     ]
     let name: String
     let session = SnapshotState.demoSession()
@@ -76,6 +79,14 @@ struct SnapshotRoot: View {
             Pushed(content: DemoSettingsView(health: SnapshotState.health))
         case "demo-kit":
             Pushed(content: DemoKitView())
+        case "store-overview":
+            DemoRootView(session: session, health: SnapshotState.health, snapshotServer: StoreFixtures.server) {}
+        case "store-diagnostics":
+            Pushed(content: DemoDiagnosticsView(session: session, showsDemoNote: false), showsDemoBanner: false)
+        case "store-settings":
+            NavigationStack { StoreSettingsView() }
+        case "store-kit":
+            Pushed(content: StoreKitView(), showsDemoBanner: false)
         default:
             Text("Unknown screen \(name)")
         }
@@ -89,6 +100,7 @@ struct DemoSnapshotApp: App {
             let args = CommandLine.arguments
             let name = args.firstIndex(of: "-screen").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
             SnapshotRoot(name: name ?? "demo-overview")
+                .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         }
     }
 }
