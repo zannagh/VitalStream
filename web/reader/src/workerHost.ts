@@ -40,41 +40,52 @@ export class WorkerHost {
       return;
     }
     try {
-      if (message.op === "seriesPage") {
-        const entries = this.#series.get(message.read) ?? [];
-        this.#series.set(message.read, entries);
-        // A page of the phone's summaries keeps only the charted type's hours; any other page its numbers.
-        const of = message.summaryOf;
-        for (const record of await this.#page(message.page)) {
-          const entry = of === undefined ? entryOf(record) : summaryEntryOf(record, of);
-          if (entry) entries.push(entry);
-        }
-        this.#touch();
-        this.env.post({ id: message.id, ok: true, records: [] });
-        return;
-      }
-      if (message.op === "seriesEnd") {
-        const entries = this.#series.get(message.read) ?? [];
-        const series = message.summaryBeforeUs === undefined
-          ? buildSeries(entries.filter((e): e is SeriesEntry => e.kind !== "summary"), message.query)
-          : buildSummarySeries(entries, message.query, message.summaryBeforeUs);
-        this.#series.delete(message.read);
-        this.#touch();
-        this.env.post({ id: message.id, ok: true, records: [], series });
-        return;
-      }
-      const records = message.op === "open" ? await this.#open(message.userId, message.grant, message.manifest) : await this.#page(message.page);
-      this.#touch();
-      // The groups of the grant as checked here, so the page can say what this browser is approved for.
-      const groups = message.op === "open" ? this.#session?.grant.groups.map((g) => g.group) : undefined;
-      const identityWords = message.op === "open" && this.#session
-        ? fingerprintWords("phone-ik", this.#session.manifest.identityPublicKey) : undefined;
-      this.env.post({ id: message.id, ok: true, records, ...(groups && identityWords ? { groups, identityWords } : {}) });
+      if (message.op === "seriesPage") await this.#seriesPage(message);
+      else if (message.op === "seriesEnd") this.#seriesEnd(message);
+      else await this.#answer(message);
     } catch (error) {
-      if (message.op === "open") this.#drop();
-      const changed = error instanceof IdentityChangedError ? { identityWords: fingerprintWords("phone-ik", error.identityPublicKey) } : {};
-      this.env.post({ id: message.id, ok: false, error: error instanceof Error ? error.name : "Error", ...changed });
+      this.#fail(message, error);
     }
+  }
+
+  async #seriesPage(message: Extract<ToWorker, { op: "seriesPage" }>): Promise<void> {
+    const entries = this.#series.get(message.read) ?? [];
+    this.#series.set(message.read, entries);
+    // A page of the phone's summaries keeps only the charted type's hours; any other page its numbers.
+    const of = message.summaryOf;
+    for (const record of await this.#page(message.page)) {
+      const entry = of === undefined ? entryOf(record) : summaryEntryOf(record, of);
+      if (entry) entries.push(entry);
+    }
+    this.#touch();
+    this.env.post({ id: message.id, ok: true, records: [] });
+  }
+
+  #seriesEnd(message: Extract<ToWorker, { op: "seriesEnd" }>): void {
+    const entries = this.#series.get(message.read) ?? [];
+    const series = message.summaryBeforeUs === undefined
+      ? buildSeries(entries.filter((e): e is SeriesEntry => e.kind !== "summary"), message.query)
+      : buildSummarySeries(entries, message.query, message.summaryBeforeUs);
+    this.#series.delete(message.read);
+    this.#touch();
+    this.env.post({ id: message.id, ok: true, records: [], series });
+  }
+
+  // Opens the grant or one page, and posts the records.
+  async #answer(message: Extract<ToWorker, { op: "open" | "page" }>): Promise<void> {
+    const records = message.op === "open" ? await this.#open(message.userId, message.grant, message.manifest) : await this.#page(message.page);
+    this.#touch();
+    // The groups of the grant as checked here, so the page can say what this browser is approved for.
+    const groups = message.op === "open" ? this.#session?.grant.groups.map((g) => g.group) : undefined;
+    const identityWords = message.op === "open" && this.#session
+      ? fingerprintWords("phone-ik", this.#session.manifest.identityPublicKey) : undefined;
+    this.env.post({ id: message.id, ok: true, records, ...(groups && identityWords ? { groups, identityWords } : {}) });
+  }
+
+  #fail(message: Extract<ToWorker, { id: number }>, error: unknown): void {
+    if (message.op === "open") this.#drop();
+    const changed = error instanceof IdentityChangedError ? { identityWords: fingerprintWords("phone-ik", error.identityPublicKey) } : {};
+    this.env.post({ id: message.id, ok: false, error: error instanceof Error ? error.name : "Error", ...changed });
   }
 
   async #open(userId: string, grant: Uint8Array, manifest: Uint8Array) {
