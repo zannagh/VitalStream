@@ -121,8 +121,8 @@ export class SealedContextPage {
     this.#notes(frame, points.length - shown.length, routes);
     frame.querySelector('[data-part="routes"]').replaceChildren(...routes.routes.map((route) => {
       const item = this.doc.createElement("li");
-      item.setAttribute("data-label", labelOf(route, this.zone));
-      item.setAttribute("data-path", pathOf(route));
+      item.dataset.label = labelOf(route, this.zone);
+      item.dataset.path = pathOf(route);
       return item;
     }));
     const list = frame.querySelector('[data-part="points"]');

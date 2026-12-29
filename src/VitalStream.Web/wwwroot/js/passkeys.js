@@ -85,7 +85,7 @@
 
   // A button with data-needs stays disabled while the field it names is blank.
   const waitFor = (button) => {
-    const field = button && $(button.getAttribute("data-needs"));
+    const field = button && $(button.dataset.needs);
     if (!field) {
       return;
     }
