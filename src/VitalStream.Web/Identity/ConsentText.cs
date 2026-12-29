@@ -28,7 +28,8 @@ public static class ConsentText
             "This text says what that means.",
             $"Who is responsible: {(name is null ? NeutralOperator : $"{name}, the operator of this server")}. " +
             "They run this server and decide how it is hosted and backed up. They may be someone other than the authors of VitalStream.",
-            "What the server cannot see: your iPhone seals every record before it uploads it, with keys that only your iPhone holds. " +
+            "What the server cannot see: your iPhone seals every record before uploading it, using keys your iPhone controls. " +
+            "The server stores public keys and locked copies of private keys it cannot open. " +
             "The server stores these records from your iPhone sealed and cannot read their values. Only your iPhone, and what you " +
             "approve from it, can open them. When you read your data in a browser, the page that opens it comes from this server.",
             "What the server can see: for each record its type (such as heart rate), its start and end time, its size, when it " +
@@ -36,9 +37,12 @@ public static class ConsentText
             "name, passkeys, phones (model and iOS version), API keys by name, webhooks by address, the rough network each API " +
             "key is used from, and the security notices about your account. With Sign in with Apple, also your Apple ID's identifier " +
             "and the e-mail address Apple shares. When a program you gave write access sends a value through the API, " +
-            "the server receives it in readable form, checks it, and encrypts it for your iPhone before storing it.",
-            "Location is off unless you turn it on. Location records are sealed like health records and padded to one size; the " +
-            "server sees their kind and their time to the minute. If the operator set up a map, your browser loads its images " +
+            "the server receives it in readable form, checks it, and encrypts it for your iPhone before storing it. " +
+            "For API writes and deletes, it stores readable details: the operation, data type, start and end times for a write, " +
+            "record ID for a delete, which program asked, and the request status.",
+            "Location and device events are off unless you turn them on. They are sealed and padded to one size. The server sees " +
+            "their kind and time to the minute. Workout routes uploaded from Health are sealed like other health records, and " +
+            "the server sees their start and end times. If the operator set up a map, your browser loads its images " +
             "from the map service they chose when you ask for them, and that service learns roughly which areas you look at.",
             "The server's own logs hold no IP addresses and no health data. The network in front of the server may log IP " +
             "addresses; that is up to the operator.",

@@ -20,10 +20,10 @@ These fill in the text and need no new consent. A change to the wording itself d
 
 ## What the server cannot see
 
-The iPhone seals every record before uploading it, with keys only the iPhone holds; the server never holds a key of
-such an account ([phone keys](phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start)). It stores the records
-from the iPhone sealed and cannot read their values. Only the iPhone, and what the owner approves from it (a browser reader,
-an API key, a webhook), can open them; the server passes sealed records on ([web reading](web-reading.md)).
+The iPhone seals every record before uploading it, using keys it controls. The server stores public keys
+and locked copies of private keys it cannot open ([phone keys](phone-keys.md#setup-a-new-account-gets-phone-keys-from-the-start)).
+It cannot read the values in records from the iPhone. Only the iPhone and readers the owner approves from it
+(a browser reader, an API key, a webhook) can open the records ([web reading](web-reading.md)).
 
 A browser reader decrypts in the browser, but the page that does it is served by this server. An operator who changes
 that page can read what an open reader reads.
@@ -35,6 +35,8 @@ that page can read what an open reader reads.
   ([Database](../README.md#database)).
 - When a program you gave write access sends a value through the API, the server can read it as it arrives.
   The server checks it and encrypts it for the paired iPhone before storing it in the write queue.
+- For API writes and deletes, the server stores the operation, data type, sample start and end times for a write,
+  record ID for a delete, which API credential the program used, and the request status in plaintext.
 - How many records the account stores and how many bytes they take.
 - The account's name, passkeys (public keys), phones (model and iOS version), API keys (by name and scope), webhooks
   (by address), and the security notices about the account.
@@ -44,9 +46,10 @@ that page can read what an open reader reads.
 
 ## Location
 
-Off unless the owner turns it on. Location and device events are sealed like health records and padded to one size; the
-server sees their kind and their time rounded down to the minute ([context data](context-data.md#security)). If the
-operator sets a map tile source, the viewer's browser loads tiles from that host when asked to, and that host learns
+Location and device events are off unless the owner turns them on. They are sealed and padded to one size. The
+server sees their kind and their time rounded down to the minute ([context data](context-data.md#security)).
+Workout routes uploaded from Health are sealed like other health records. The server sees their start and end times.
+If the operator sets a map tile source, the viewer's browser loads tiles from that host when asked to, and that host learns
 roughly which areas are viewed ([the map](context-data.md#the-map)).
 
 ## Logs

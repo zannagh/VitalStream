@@ -79,6 +79,27 @@ public sealed class DeletionAnchorTests
         Assert.DoesNotContain("opens its setup again", (await member.OpenAsync("/security/delete")).Text, StringComparison.Ordinal);
     }
 
+    [PostgresFact]
+    public async Task DeletePage_IdentifiesTheSignedInAccount_WithItsNameEncoded()
+    {
+        await using var host = IdentityHost.Start();
+        await IdentityFlows.SeedAccountAsync(host.Contexts, isOwner: true);
+        var userId = await IdentityFlows.SeedAccountAsync(host.Contexts);
+        await using (var context = host.Contexts.For(userId))
+        {
+            await context.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Name, "Pat <member> & Co."));
+        }
+
+        using var member = await IdentityFlows.SignedInAsync(host, userId);
+
+        var page = await member.OpenAsync("/security/delete");
+
+        Assert.Equal(HttpStatusCode.OK, page.Status);
+        Assert.Contains("This request will delete the signed-in account <strong>Pat &lt;member&gt; &amp; Co.</strong>.", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pat <member>", page.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Synthetic Owner", page.Html, StringComparison.Ordinal);
+    }
+
     private static async Task SetColumnAsync(IdentityHost host, Guid userId, DateTimeOffset? value)
     {
         await using var context = host.Contexts.For(userId);
