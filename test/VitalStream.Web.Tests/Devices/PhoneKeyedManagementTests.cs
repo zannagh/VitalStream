@@ -113,7 +113,8 @@ public sealed class PhoneKeyedManagementTests
     [PostgresFact]
     public async Task AKeyThatRanOut_TakesItsUnapprovedWebhooksOffTheList_RefusesTheirGrant_AndTheSweepEndsThem()
     {
-        await using var host = IdentityHost.Start();
+        // Run the expiry sweep explicitly, after checking the grant refusal while the webhook credential is still live.
+        await using var host = IdentityHost.Start(("VitalStream:Webhooks:Deliver", "false"));
         var moved = await MovedWithClientsAsync(host);
         using var browser = await IdentityFlows.SignedInAsync(host, moved.UserId);
         var (_, key) = await KeyAsync(browser, ["vitals"], hours: 1);

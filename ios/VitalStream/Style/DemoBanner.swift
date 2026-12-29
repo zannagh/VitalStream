@@ -18,7 +18,12 @@ private struct DemoBanner: ViewModifier {
 
 extension View {
     /// Marks a demo screen as made-up data.
-    func demoBanner() -> some View {
-        modifier(DemoBanner())
+    @ViewBuilder
+    func demoBanner(isShown: Bool = true) -> some View {
+        if isShown {
+            modifier(DemoBanner())
+        } else {
+            self
+        }
     }
 }

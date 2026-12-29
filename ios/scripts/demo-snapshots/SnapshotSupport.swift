@@ -54,17 +54,15 @@ enum SnapshotState {
     }
 
     /// Health as the demo's settings show it, with made-up answers and no Health store.
-    static let health = DemoHealth(
-        groups: {
-            [
-                HealthGroupSummary(group: "activity", types: 24, asked: 24),
-                HealthGroupSummary(group: "body", types: 12, asked: 12),
-                HealthGroupSummary(group: "heart", types: 9, asked: 9),
-                HealthGroupSummary(group: "sleep", types: 3, asked: 3),
-                HealthGroupSummary(group: "vitals", types: 7, asked: 4, notAsked: 3),
-            ]
-        },
-        ask: {})
+    nonisolated static let healthGroups = [
+        HealthGroupSummary(group: "activity", types: 24, asked: 24),
+        HealthGroupSummary(group: "body", types: 12, asked: 12),
+        HealthGroupSummary(group: "heart", types: 9, asked: 9),
+        HealthGroupSummary(group: "sleep", types: 3, asked: 3),
+        HealthGroupSummary(group: "vitals", types: 7, asked: 4, notAsked: 3),
+    ]
+
+    static let health = DemoHealth(groups: { healthGroups }, ask: {})
 
     private static func makeStore() -> PairingStore {
         PairingStore(

@@ -32,6 +32,7 @@ struct SettingsView: View {
                 }
             }
             AboutSection()
+            DeleteAccountSection(server: record.server)
             UnpairSection(host: record.server.host)
         }
         .privacyCover()

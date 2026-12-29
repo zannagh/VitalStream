@@ -7,6 +7,7 @@ import VitalStreamKit
 struct DemoRootView: View {
     let session: DemoSession
     let health: DemoHealth
+    var snapshotServer: String? = nil
     let leave: () -> Void
 
     @State private var notices = NoticeCenter(source: DemoNoticeSource(), log: SeenNotices())
@@ -18,23 +19,26 @@ struct DemoRootView: View {
                 DemoUploadsSection()
                 Section {
                     ForEach(DemoData.readings) { reading in
-                        DemoReadingRow(reading: reading)
+                        DemoReadingRow(
+                            name: reading.name, hoursAgo: snapshotServer == nil ? reading.hoursAgo : min(reading.hoursAgo, 18))
                     }
                 } header: {
                     Label("Last received from Health", systemImage: "heart.text.square")
                 }
                 links
-                Section {
-                    Button("Leave demo", systemImage: "xmark.circle", action: leave)
-                } footer: {
-                    Text("The demo shows made-up data. Nothing is sent anywhere, and leaving it keeps nothing.")
+                if snapshotServer == nil {
+                    Section {
+                        Button("Leave demo", systemImage: "xmark.circle", action: leave)
+                    } footer: {
+                        Text("The demo shows made-up data. Nothing is sent anywhere, and leaving it keeps nothing.")
+                    }
                 }
             }
             .privacyCover()
             .navigationTitle("VitalStream")
             .navigationBarTitleDisplayMode(.inline)
         }
-        .demoBanner()
+        .demoBanner(isShown: snapshotServer == nil)
     }
 
     private var syncSection: some View {
@@ -44,7 +48,7 @@ struct DemoRootView: View {
         } header: {
             Label("Sync", systemImage: "arrow.triangle.2.circlepath")
         } footer: {
-            Text("Paired with \(DemoData.serverName).")
+            Text("Paired with \(snapshotServer ?? DemoData.serverName).")
         }
     }
 
@@ -71,19 +75,20 @@ struct DemoRootView: View {
 }
 
 private struct DemoReadingRow: View {
-    let reading: DemoData.Reading
+    let name: String
+    let hoursAgo: Int
 
     var body: some View {
-        let date = Date().addingTimeInterval(-Double(reading.hoursAgo) * 3_600)
+        let date = Date().addingTimeInterval(-Double(hoursAgo) * 3_600)
         ViewThatFits(in: .horizontal) {
             HStack {
-                Text(reading.name)
+                Text(name)
                 Spacer()
                 Text(date, style: .relative).foregroundStyle(.secondary)
                 FreshnessChip(date: date)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(reading.name)
+                Text(name)
                 Text(date, style: .relative).foregroundStyle(.secondary)
                 FreshnessChip(date: date)
             }
