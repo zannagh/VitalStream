@@ -8,6 +8,8 @@ const MESSAGES = {
   changed: "This browser did not open your data: the account's identity key is not the one it saved.",
   failed: "The approval could not be checked. Try again.",
   waiting: "Waiting for your iPhone to approve this browser.",
+  locked: "This was closed because of a sign-in, or the end of a session, in another tab. Reload the page to continue.",
+  left: "This was closed when you left the page. Reload the page to continue.",
   resumed: "This request was started on another page. Scan the code there, or cancel and get a new code here.",
 };
 
@@ -42,7 +44,7 @@ export class ApprovalPanel {
     this.ui.start.addEventListener("click", () => void this.#requestCode());
     this.ui.cancel.addEventListener("click", () => void this.#cancel());
     this.ui.retry.addEventListener("click", () => void this.open());
-    win.addEventListener("pagehide", () => this.clear());
+    win.addEventListener("pagehide", () => this.clear(MESSAGES.left));
     win.addEventListener("vs-reader-approved", (event) => {
       if (event.detail === this.userId && !this.#grantId && !this.#request) void this.open();
     });
@@ -126,15 +128,19 @@ export class ApprovalPanel {
     this.#say(message);
   }
 
-  clear() {
+  /** Closes the panel until a reload. An open data page says so itself; without one the panel does. */
+  clear(message = MESSAGES.locked) {
+    const reason = this.#closed ? this.ui.status.textContent : message;
     this.#closed = true;
     this.#operation?.abort();
     this.win.clearTimeout(this.#timer);
     this.#hideCode();
     this.panel.hidden = true;
+    this.ui.start.hidden = this.ui.retry.hidden = this.ui.signin.hidden = this.ui.identity.hidden = true;
     this.ui["identity-words"].textContent = "";
     this.#showRenewed(null);
-    this.#page?.clear();
+    if (this.#page) this.#page.clear();
+    else this.#say(reason);
   }
 
   #begin() {

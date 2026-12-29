@@ -1,6 +1,6 @@
 // The page's side of a browser reader: signed reads go out, sealed answers go to the Worker, opened records come back.
-// The page never holds a group key. close() ends the Worker; the lock broadcast and leaving the page call it. When the
-// owner lets this browser keep a sealed cache, ranges read whole come from it the next time (rangePages.ts).
+// The page never holds a group key. close() ends the Worker; the lock broadcast and leaving the page call it. The code for a
+// sealed cache (rangePages.ts) runs only with a store in ReaderEnv.cache; no page passes one yet (docs/web-reading.md).
 import { fromBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
 import type { OpenedRecord } from "../../../clients/typescript/src/records/types.js";
 import type { CacheStore } from "./cacheStore.js";

@@ -1,12 +1,12 @@
 // The bundle's own wiring (reader.ts), driven as a page does it through globalThis.vitalStreamReader: which stores the
 // production environment gets, and what the broadcasts, a stop and a sign-out leave in the browser's database.
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { beforeEach, mock, test } from "node:test";
 import { toBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
 import type { BrowserReader } from "../src/browserReader.js";
 import { IndexedDbCacheStore } from "../src/cacheStore.js";
 import type { FromWorker, ToWorker } from "../src/protocol.js";
-import { IndexedDbReaderStore } from "../src/readerStore.js";
+import { DELETE_TIMEOUT_MS, IndexedDbReaderStore } from "../src/readerStore.js";
 import { WorkerHost } from "../src/workerHost.js";
 import { FakeIndexedDb, FakeKeyRange } from "./fakeIndexedDb.js";
 import { type Account, account, NOW, page, subtle, USER } from "./fixtures.js";
@@ -94,7 +94,7 @@ async function readOnce(): Promise<BrowserReader> {
 
 beforeEach(async () => {
   refuse = false;
-  database.refuseDeletion = false;
+  database.refuseDeletion = database.refuseOpening = false;
   asked.length = 0;
   cookies.clear();
   await store.clearAll();
@@ -138,18 +138,43 @@ test("bundle: a session that ends by itself closes opened data only; the same ac
   await readOnce();
 });
 
-test("bundle: an explicit sign-out closes and deletes key, pin and copy; one heard late deletes no newer reader", async () => {
+test("bundle: an explicit sign-out closes and deletes key, pin and copy, also when heard late or when no age can be read", async () => {
   const reader = await readOnce();
   await plantCopy();
+  // This reader has no creation time: it counts as older, however late the message is heard.
   hear("vs-reader-forget", Date.now() - 3_600_000);
   await settle();
   await assert.rejects(reader.readAll(STEPS, 0, 10, 100), { name: "ReaderClosedError" });
-  assert.deepEqual(copies(), [1, 1, 1]);
-
-  hear("vs-reader-forget", Date.now());
-  await settle();
   assert.deepEqual(copies(), [0, 0, 0]);
   assert.equal(await api.start(USER), null);
+
+  await store.save({ ...held.stored, createdAtMs: Date.now() });
+  database.refuseOpening = true;
+  hear("vs-reader-forget", Date.now() - 3_600_000);
+  await settle();
+  assert.deepEqual(copies(), [0, 0, 0]);
+});
+
+test("bundle: a sign-out heard late deletes only readers older than it, per account, and never a newer request", async () => {
+  const signedOut = Date.now() - 10_000;
+  const saved = async (createdAtMs: number) => {
+    await store.save({ ...held.stored, createdAtMs });
+    hear("vs-reader-forget", signedOut);
+    await settle();
+    return api.heldGrant(USER);
+  };
+  assert.equal(await saved(signedOut - 1), null);
+  assert.equal(await saved(signedOut), null);
+  // A time in the future proves nothing: the clock was changed.
+  assert.equal(await saved(Date.now() + 3_600_000), null);
+
+  assert.equal((await api.requestApproval(USER))?.requestId, REQUEST);
+  await store.save({ ...(await account()).stored, userId: OTHER, createdAtMs: signedOut - 1 });
+  hear("vs-reader-forget", signedOut);
+  await settle();
+  assert.equal((await store.load(USER))?.requestId, REQUEST);
+  assert.equal((await store.load(USER))?.privateKey.extractable, false);
+  assert.equal(await store.load(OTHER), null);
 });
 
 test("bundle: another account on this browser gets nothing of the first one's reader, pin or copy, and leaves them", async () => {
@@ -177,4 +202,46 @@ test("bundle: a signal left from an old sign-out is used up before a new approva
   assert.equal((await api.requestApproval(USER))?.requestId, REQUEST);
   // The old reader and copy are gone, the new request is stored, and no signal is left to delete it on the next page.
   assert.deepEqual([(await store.load(USER))?.requestId, copies(), cookies.size], [REQUEST, [1, 0, 0], 0]);
+});
+
+test("bundle: with a sign-out still pending, start loads no key: the deletion comes first, and its failure stops it", async () => {
+  cookies.set("__Host-vs_reader_forget", "1");
+  database.refuseDeletion = true;
+  await assert.rejects(api.start(USER));
+  assert.deepEqual([asked.length, cookies.size, copies()], [0, 1, [1, 0, 0]]);
+
+  database.refuseDeletion = false;
+  assert.equal(await api.start(USER), null);
+  assert.deepEqual([asked.length, cookies.size, await store.load(USER)], [0, 0, null]);
+});
+
+test("bundle: a blocked deletion keeps the signal until the database is gone, and gives up after a while", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const act of [api.start, api.requestApproval]) {
+      await store.save(held.stored);
+      cookies.set("__Host-vs_reader_forget", "1");
+      database.blockDeletion = true;
+      const refused = assert.rejects(act(USER), /not deleted in time/);
+      await settle();
+      assert.deepEqual([asked.length, cookies.size], [0, 1]);
+      mock.timers.tick(DELETE_TIMEOUT_MS);
+      await refused;
+      assert.deepEqual([asked.length, cookies.size], [0, 1]);
+      database.unblock();
+    }
+
+    // Unblocked in time, it goes on once the deletion is done.
+    await store.save(held.stored);
+    database.blockDeletion = true;
+    const opened = api.start(USER);
+    await settle();
+    assert.equal(cookies.size, 1);
+    database.unblock();
+    assert.equal(await opened, null);
+    assert.deepEqual([asked.length, cookies.size, copies()], [0, 0, [0, 0, 0]]);
+  } finally {
+    database.unblock();
+    mock.timers.reset();
+  }
 });

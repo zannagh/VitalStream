@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ApprovalPanel } from "../../src/VitalStream.Web/wwwroot/js/sealed/approval-panel.js";
+import { guard } from "../../src/VitalStream.Web/wwwroot/js/sealed/data.js";
 import { FakeElement } from "./fake-dom.mjs";
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -122,4 +123,36 @@ test("a changed identity key explains itself, shows the new key's words and offe
 
   const other = await setup({ openError: Object.assign(new Error(), { status: 401 }) });
   assert.deepEqual([other.part("renewed").hidden, other.part("signin").hidden], [true, false]);
+});
+
+test("a lock during an approval ends it and says why, and that a reload continues; an open data page says it itself", async () => {
+  const channel = {};
+  const locked = (h) => {
+    guard(h.view, h.win, class { constructor() { return channel; } });
+    channel.onmessage();
+  };
+  const h = await setup();
+  await h.click("start");
+  assert.equal(h.part("code").hidden, false);
+  locked(h);
+  assert.deepEqual([h.view.panel.hidden, h.part("status").hidden], [false, false]);
+  assert.match(h.part("status").textContent, /sign-in.* in another tab\. Reload the page to continue/);
+  const others = ["code", "expiry", "cancel", "start", "retry", "signin", "identity"];
+  assert.deepEqual(others.filter((name) => !h.part(name).hidden), []);
+  assert.deepEqual([h.part("words").textContent, h.part("qr").width, h.timers.size], ["", 0, 0]);
+  await h.view.open();
+  assert.match(h.part("status").textContent, /Reload the page/);
+
+  const active = await setup({ alreadyApproved: true });
+  locked(active);
+  assert.deepEqual([active.history, active.view.panel.hidden], [["opened", "cleared"], true]);
+});
+
+test("a page restored after it was left says that a reload continues, and blames no other tab", async () => {
+  const h = await setup();
+  guard(h.view, h.win);
+  h.win.fire("pagehide");
+  h.win.fire("pageshow", { persisted: true });
+  assert.equal(h.view.panel.hidden, false);
+  assert.match(h.part("status").textContent, /when you left the page\. Reload/);
 });

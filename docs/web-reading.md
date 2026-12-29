@@ -276,8 +276,11 @@ reuses the TypeScript client's sources.
   fails or takes over 3 seconds is logged and changes nothing about the sign-out, and the reader can still be stopped
   under Web readers. The answer, a redirect, sets the one-time cookie `__Host-vs_reader_forget` (readable by script, Secure,
   SameSite=Strict, 400 days, as the next page may load much later). On that page `lock.js`, which runs before every other
-  script, deletes the reader database, has open tabs do the same (`vs-reader-forget` broadcast) and clears the cookie. A
-  request for a new approval finishes a deletion still open first, so an old signal never deletes a newer reader. Only that answer, behind the form's antiforgery token, sets
+  script, deletes the reader database, has open tabs do the same (`vs-reader-forget` broadcast) and clears the cookie. Opening
+  the reader or asking for a new approval finishes a deletion still open first; when that fails, or stays blocked for 5
+  seconds, no key is loaded or stored and the cookie stays for the next page. The broadcast carries its time and each reader
+  the time its request was made, so a tab that hears it late deletes only what is older than the sign-out, or has no
+  usable time, and never a newer reader; only if the database cannot be read does it delete everything. Only that answer, behind the form's antiforgery token, sets
   it: a link, an ended session, ending another session, `POST /auth/logout` or a second tab's sign-in page do not.
 - **A deleted account.** The deletion runs days after it was asked for, without a session. A browser that opens a page
   while it is pending gets the account's id in a sealed cookie (`__Host-vs_reader_deletion`, not readable by script);

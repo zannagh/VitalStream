@@ -10,6 +10,7 @@ class FakeRequest {
   onsuccess: Done = null;
   onerror: Done = null;
   onupgradeneeded: Done = null;
+  onblocked: Done = null;
 }
 
 // Numbers sort before strings, strings before arrays; arrays by their parts.
@@ -63,7 +64,8 @@ class FakeStore {
     }
   }
 
-  getAll(range: FakeKeyRange): unknown[] {
+  getAll(range?: FakeKeyRange): unknown[] {
+    if (!range) return [...this.rows.values()].map((row) => structuredClone(row.value));
     const indexed = (row: Row) => this.indexPath.map((part) => (row.value as Record<string, Key>)[part]!);
     return [...this.rows.values()].filter((row) => range.includes(indexed(row))).map((row) => structuredClone(row.value));
   }
@@ -74,6 +76,18 @@ export class FakeIndexedDb {
 
   /** Set to make every deletion fail. */
   refuseDeletion = false;
+
+  /** Set while another connection is open: a deletion is told it is blocked, and waits for unblock(). */
+  blockDeletion = false;
+  #blocked: (() => void)[] = [];
+
+  /** Set to make every opening fail. */
+  refuseOpening = false;
+
+  unblock(): void {
+    this.blockDeletion = false;
+    for (const finish of this.#blocked.splice(0)) finish();
+  }
 
   /** How many rows a store holds; 0 when the database or the store is gone. */
   count(name: string): number {
@@ -86,13 +100,23 @@ export class FakeIndexedDb {
       queueMicrotask(() => request.onerror?.());
       return request;
     }
-    this.#stores.clear();
-    queueMicrotask(() => request.onsuccess?.());
+    const finish = () => {
+      this.#stores.clear();
+      queueMicrotask(() => request.onsuccess?.());
+    };
+    if (this.blockDeletion) {
+      this.#blocked.push(finish);
+      queueMicrotask(() => request.onblocked?.());
+    } else finish();
     return request;
   }
 
   open(): FakeRequest {
     const request = new FakeRequest();
+    if (this.refuseOpening) {
+      queueMicrotask(() => request.onerror?.());
+      return request;
+    }
     const stores = this.#stores;
     request.result = {
       objectStoreNames: { contains: (name: string) => stores.has(name) },
@@ -130,6 +154,8 @@ export class FakeIndexedDb {
         get: (key: Key) => run(() => store.get(key)),
         put: (value: unknown, key: Key) => run(() => store.put(value, key)),
         delete: (which: Key | FakeKeyRange) => run(() => store.delete(which)),
+        clear: () => run(() => store.rows.clear()),
+        getAll: () => run(() => store.getAll()),
         count: () => run(() => store.rows.size),
         index: () => ({ getAll: (range: FakeKeyRange) => run(() => store.getAll(range)) }),
       };

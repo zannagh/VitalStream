@@ -11,7 +11,6 @@ declare const READER_WORKER_URL: string;
 
 const LOCK_CHANNEL = "vs-lock";
 const FORGET_CHANNEL = "vs-reader-forget";
-const FORGET_FRESH_MS = 30_000;
 const FORGET_COOKIE = "__Host-vs_reader_forget";
 const open = new Set<BrowserReader>();
 const stopChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vs-reader-stopped") : null;
@@ -41,6 +40,7 @@ function closeAll(): void {
 
 async function start(userId: string): Promise<BrowserReader | null> {
   const started = generation;
+  await finishForget();
   const reader = await BrowserReader.start(env(), userId);
   if (!reader) return null;
   if (started !== generation || stopped.has(reader.grantId)) {
@@ -51,8 +51,9 @@ async function start(userId: string): Promise<BrowserReader | null> {
   return reader;
 }
 
-// A sign-out whose deletion has not happened yet (lock.js does it on the first page) is finished before a new reader is
-// stored, so its signal can never delete the newer one. Throws, and nothing is stored, when the deletion fails.
+// A sign-out whose deletion has not happened yet (lock.js does it on the first page) is finished before a key is loaded or a
+// new reader is stored, so no old key is used and the signal can never delete a newer one. When the deletion fails or stays
+// blocked it throws, nothing is loaded or stored, and the signal stays for the next page.
 async function finishForget(): Promise<void> {
   if (!document.cookie.split("; ").includes(FORGET_COOKIE + "=1")) return;
   await store().clearAll();
@@ -99,10 +100,12 @@ if (typeof BroadcastChannel === "function") {
   // A session ended, by itself or not: opened data goes, the reader stays for the account's next sign-in.
   new BroadcastChannel(LOCK_CHANNEL).onmessage = closeAll;
   // The server ended this browser's reader. The page that heard it deletes the database too; doing it here, once the
-  // readers closed, undoes a write of theirs that was under way. An old message, heard late, deletes no newer reader.
+  // readers closed, undoes a write of theirs that was under way. A message heard late deletes only readers
+  // older than its sign-out; when the ages cannot be read, everything goes.
   new BroadcastChannel(FORGET_CHANNEL).onmessage = ({ data }) => {
     closeAll();
-    if (typeof data === "number" && Date.now() - data < FORGET_FRESH_MS) store().clearAll().catch(() => undefined);
+    if (typeof data !== "number") return;
+    store().clearOlder(data, Date.now()).catch(() => store().clearAll()).catch(() => undefined);
   };
 }
 addEventListener("pagehide", closeAll);
