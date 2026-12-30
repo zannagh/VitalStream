@@ -91,18 +91,21 @@ struct NoticeTests {
 
     private final class Slow: NoticeSource {
         let notice = NoticeItem(id: UUID(), kind: "DeviceEnrolled", createdAt: Date())
+        let held = Held()
         func feed() async throws -> NoticeFeed {
-            try await Task.sleep(for: .milliseconds(80))
+            await held.hold()
             return NoticeFeed(notices: [notice])
         }
         func cancel(_ pending: PendingRequest) async throws {}
     }
 
     @Test func anAnswerThatArrivesAfterUnpairingIsDropped() async {
-        let center = NoticeCenter(source: Slow(), log: SeenNotices())
+        let source = Slow()
+        let center = NoticeCenter(source: source, log: SeenNotices())
         let started = Task { await center.load() }
-        try? await Task.sleep(for: .milliseconds(20))
+        await source.held.waitUntilAsked()
         center.reset()
+        source.held.release()
         await started.value
         #expect(center.feed == nil && !center.isLoading && center.unreadCount == 0)
         await center.load()
@@ -197,12 +200,13 @@ struct NoticeTests {
 
     private final class SlowCancel: NoticeSource {
         let feeds = Locked(0)
+        let held = Held()
         func feed() async throws -> NoticeFeed {
             feeds.withLock { $0 += 1 }
             return NoticeFeed(notices: [])
         }
         func cancel(_ pending: PendingRequest) async throws {
-            try await Task.sleep(for: .milliseconds(80))
+            await held.hold()
         }
     }
 
@@ -210,19 +214,21 @@ struct NoticeTests {
         let source = SlowCancel()
         let center = NoticeCenter(source: source, log: SeenNotices())
         let task = Task { await center.cancel(.reset) }
-        try? await Task.sleep(for: .milliseconds(20))
+        await source.held.waitUntilAsked()
         center.reset()
+        source.held.release()
         await task.value
         #expect(source.feeds.withLock { $0 } == 0 && center.feed == nil)
     }
 
     private final class TwoSpeeds: NoticeSource {
         let calls = Locked(0)
+        let held = Held()
         let old = NoticeItem(id: UUID(), kind: "GroupRotated", createdAt: Date())
         let new = NoticeItem(id: UUID(), kind: "DeviceEnrolled", createdAt: Date())
         func feed() async throws -> NoticeFeed {
             if calls.withLock({ $0 += 1; return $0 }) == 1 {
-                try await Task.sleep(for: .milliseconds(80))
+                await held.hold()
                 return NoticeFeed(notices: [old])
             }
             return NoticeFeed(notices: [new])
@@ -234,8 +240,9 @@ struct NoticeTests {
         let source = TwoSpeeds()
         let center = NoticeCenter(source: source, log: SeenNotices())
         let slow = Task { await center.load() }
-        try? await Task.sleep(for: .milliseconds(20))
+        await source.held.waitUntilAsked()
         await center.cancel(.reset)
+        source.held.release()
         await slow.value
         #expect(center.feed?.notices.map(\.id) == [source.new.id] && !center.isLoading)
     }
