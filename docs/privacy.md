@@ -65,9 +65,9 @@ of the server may log IP addresses; that is the operator's setup.
   after 30 days.
 - The owner can delete the account on `/security/delete`. It is deleted 7 days later and can be cancelled until then
   ([Account deletion](../README.md#key-changes)). Deleting the account is how consent is withdrawn.
-- An iPhone keeps the keys and sign-in details of a recovery that was set aside until the owner deletes them in the app,
-  hands the same account over to a new iPhone, or deletes the app. They are sealed to that iPhone and left out of backups
-  ([setting a recovery aside](phone-keys.md#on-the-recovering-phone)).
+- An iPhone keeps the keys and sign-in details of a recovery that was set aside until the owner deletes them in the app or
+  deletes the app; moving the account to a new iPhone can delete them too. They are sealed to that iPhone and left out of
+  backups ([setting a recovery aside](phone-keys.md#recovery-the-recovery-device-and-the-freeze)).
 - An account whose setup is not finished within 7 days is deleted, with everything it holds.
 - Backups are the operator's. A copy of the database keeps deleted data for as long as the copy is kept; the records in
   it stay sealed ([restore](restore.md)).
