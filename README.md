@@ -72,7 +72,7 @@ host name and the newest [version](https://github.com/zannagh/VitalStream/pkgs/c
 
 ```bash
 VITALSTREAM_HOST=health.example.org
-VITALSTREAM_VERSION=0.1.26
+VITALSTREAM_VERSION=0.1.27
 
 # Passwords and the instance key file. Run this once.
 (umask 077
