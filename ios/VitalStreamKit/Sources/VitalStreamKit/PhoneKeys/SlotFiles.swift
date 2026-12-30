@@ -88,6 +88,21 @@ enum SlotFiles {
         try syncFolder(folder)
     }
 
+    /// Runs `body` for every item, also after one failed; then throws the first error.
+    static func forEach<Item>(_ items: [Item], _ body: (Item) throws -> Void) throws {
+        var first: (any Error)?
+        for item in items {
+            do {
+                try body(item)
+            } catch {
+                first = first ?? error
+            }
+        }
+        if let first {
+            throw first
+        }
+    }
+
     /// Whether the file is there. Only "no such file" counts as no; anything else that keeps it from being seen throws
     /// `slotStoreUnavailable`.
     static func exists(_ url: URL) throws -> Bool {

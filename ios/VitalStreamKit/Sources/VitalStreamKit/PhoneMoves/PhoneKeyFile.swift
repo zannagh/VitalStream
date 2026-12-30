@@ -7,4 +7,9 @@ struct PhoneKeyFile: Codable, Sendable {
     let sealedRootKey: Data
     let seals: [PhoneMoveSeal]
     let ownKeys: Data
+
+    /// The key epoch of a stored file; nil when the file is damaged. Such a file opens nothing, so it is kept, not deleted.
+    static func keyEpoch(of file: Data) -> Int64? {
+        try? JSONDecoder().decode(PhoneKeyFile.self, from: file).keyEpoch
+    }
 }

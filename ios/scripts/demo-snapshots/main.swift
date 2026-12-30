@@ -49,7 +49,7 @@ struct SnapshotRoot: View {
         "entry-default", "entry-bottom", "entry-typing", "entry-own",
         "demo-overview", "demo-diagnostics", "demo-settings", "demo-kit",
         "store-overview", "store-diagnostics", "store-settings", "store-kit",
-    ]
+    ] + SnapshotRecovery.screens
     let name: String
     let session = SnapshotState.demoSession()
     let entryStore = SnapshotState.entryStore()
@@ -87,6 +87,8 @@ struct SnapshotRoot: View {
             NavigationStack { StoreSettingsView() }
         case "store-kit":
             Pushed(content: StoreKitView(), showsDemoBanner: false)
+        case _ where SnapshotRecovery.screens.contains(name):
+            SnapshotRecovery(name: name)
         default:
             Text("Unknown screen \(name)")
         }

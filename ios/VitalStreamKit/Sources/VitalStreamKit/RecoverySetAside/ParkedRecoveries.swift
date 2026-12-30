@@ -64,22 +64,37 @@ struct ParkedRecoveries: Sendable {
         try Self.delete(id, in: folder)
     }
 
-    /// Deletes what was set aside of `account` with keys up to `keyEpoch`. Throws when a file could not be read or deleted;
-    /// one that never opens gives nobody a key and is left.
+    /// Deletes the entry `id` with every older copy of its device, the oldest first: when one cannot be deleted, the newer
+    /// ones stay, and with them the entry. A file that does not open is deleted alone.
+    func deleteEntry(_ id: UUID) throws {
+        guard let copy = try openUnlessDamaged(id), (try? copy.record()) != nil else {
+            try delete(id)
+            return
+        }
+        for older in try sameDevice(as: copy).reversed() {
+            try delete(older.id)
+        }
+    }
+
+    /// Deletes what was set aside of `account` with keys up to `keyEpoch`. A file that could not be read or deleted does not
+    /// keep the others; the first such error is thrown at the end. One that never opens gives nobody a key and is left.
     func deleteAll(of account: UUID, upTo keyEpoch: Int64) throws {
-        for id in try Self.ids(folder) {
-            let copy: ParkedRecovery
-            do {
-                copy = try open(id)
-            } catch PhoneManifestSigningError.slotUnreadable {
-                continue
-            }
-            guard copy.accountId == account, let keys = copy.keys,
-                  try JSONDecoder().decode(PhoneKeyFile.self, from: keys).keyEpoch <= keyEpoch
+        try SlotFiles.forEach(try Self.ids(folder)) { id in
+            guard let copy = try openUnlessDamaged(id), copy.accountId == account, let keys = copy.keys,
+                  let epoch = PhoneKeyFile.keyEpoch(of: keys), epoch <= keyEpoch
             else {
-                continue
+                return
             }
             try delete(id)
+        }
+    }
+
+    // Nil for a file that never opens; one that cannot be opened now throws.
+    private func openUnlessDamaged(_ id: UUID) throws -> ParkedRecovery? {
+        do {
+            return try open(id)
+        } catch PhoneManifestSigningError.slotUnreadable, is DecodingError {
+            return nil
         }
     }
 

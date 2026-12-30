@@ -50,7 +50,7 @@ extension PairingStore {
                 }
                 kept = PairingTexts.setAsideKeyLost
             } catch {
-                reload(Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : PairingTexts.notSetAside)
+                reload(error, PairingTexts.notSetAside) { $0 == .enterServer }
                 listSetAside(folder: folder, parking: parking)
                 return state == .enterServer
             }
@@ -62,41 +62,63 @@ extension PairingStore {
     }
 
     /// Continues a recovery that was set aside, from the start page only. It asks no server yet; the recovery screen does.
-    public func continueRecovery(_ id: UUID, slotFolder: URL, protectedDataAvailable: Bool) async {
-        await continueRecovery(id, folder: slotFolder) { try self.parking(slotFolder, protectedDataAvailable) }
-    }
-
-    func continueRecovery(_ id: UUID, folder: URL, parking: () throws -> RecoveryParking) async {
-        await recoveryTurns.run {
-            guard state == .enterServer, demo == nil, !isWorking else {
-                return
-            }
-            do {
-                let record = try parking().resume(id)
-                startNewStep()
-                mayBeEnrolled = false
-                show(.recovering(record))
-            } catch RecoverySetAsideError.notFree {
-                notice = PairingTexts.enrolmentOpen
-            } catch {
-                reload(Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : PairingTexts.notContinued)
-            }
-            listSetAside(folder: folder, parking: parking)
+    /// True, with nothing changed, when this iPhone holds other keys of the account in use: ask the owner, then call it with
+    /// `keepingOtherKeys`, which seals them as an entry of their own.
+    @discardableResult
+    public func continueRecovery(
+        _ id: UUID, keepingOtherKeys: Bool = false, slotFolder: URL, protectedDataAvailable: Bool
+    ) async -> Bool {
+        await continueRecovery(id, keepingOtherKeys: keepingOtherKeys, folder: slotFolder) {
+            try self.parking(slotFolder, protectedDataAvailable)
         }
     }
 
-    /// Deletes one recovery that was set aside, and its keys, after Face ID. The app never does this by itself.
-    public func deleteSetAside(_ id: UUID, slotFolder: URL) async {
+    func continueRecovery(
+        _ id: UUID, keepingOtherKeys: Bool, folder: URL, parking: () throws -> RecoveryParking
+    ) async -> Bool {
+        await recoveryTurns.run {
+            guard state == .enterServer, demo == nil, !isWorking else {
+                return false
+            }
+            do {
+                let record = try parking().resume(id, keepingOtherKeys: keepingOtherKeys, now: now())
+                startNewStep()
+                mayBeEnrolled = false
+                show(.recovering(record))
+            } catch RecoverySetAsideError.otherKeys {
+                return true
+            } catch RecoverySetAsideError.notFree {
+                notice = PairingTexts.enrolmentOpen
+            } catch {
+                reload(error, PairingTexts.notContinued) { state in
+                    if case .recovering = state { true } else { false }
+                }
+            }
+            listSetAside(folder: folder, parking: parking)
+            return false
+        }
+    }
+
+    /// Deletes one entry that was set aside, its keys and all older copies of it, after Face ID. The app never does this by
+    /// itself.
+    public func deleteSetAside(_ id: UUID, slotFolder: URL, protectedDataAvailable: Bool) async {
+        await deleteSetAside(id, folder: slotFolder) { try self.parking(slotFolder, protectedDataAvailable) }
+    }
+
+    func deleteSetAside(_ id: UUID, folder: URL, parking: () throws -> RecoveryParking) async {
         await recoveryTurns.run {
             guard await owner.authenticate(reason: PairingTexts.deleteSetAsideReason) else {
                 return
             }
             do {
-                try ParkedRecoveries.delete(id, in: slotFolder)
-                setAside.removeAll { $0.id == id }
+                try parking().parked.deleteEntry(id)
+            } catch PhoneManifestSigningError.slotKeyLost {
+                // Nothing opens any more, so nothing tells which files are copies of one device.
+                notice = (try? ParkedRecoveries.delete(id, in: folder)) == nil ? PairingTexts.setAsideNotDeleted : nil
             } catch {
-                notice = PairingTexts.setAsideNotDeleted
+                notice = Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : PairingTexts.setAsideNotDeleted
             }
+            listSetAside(folder: folder, parking: parking)
         }
     }
 
@@ -109,12 +131,12 @@ extension PairingStore {
         setAside = current.map { SetAsideRecovery(id: $0.id, $0.copy) }
     }
 
-    // After a failure what is stored counts: a store may have kept a change it reported as failed.
-    private func reload(_ problem: String) {
+    // After a failure what is stored counts: a store may have kept a change it reported as failed. Then nothing failed.
+    private func reload(_ error: any Error, _ problem: String, unless isDone: (PairingState) -> Bool) {
         state = .loading
         load()
-        if state != .unavailable {
-            notice = problem
+        if state != .unavailable, !isDone(state) {
+            notice = Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : problem
         }
     }
 

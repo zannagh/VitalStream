@@ -127,13 +127,23 @@ struct SetAsideCrashTests {
         let id = try #require(store.setAside.first?.id)
         let newer = Data("newer keys of the same account".utf8)
         try newer.write(to: kit.folder.appendingPathComponent(PhoneRootKeyStore.fileName(FakeSyncServer.userId)))
-        let states = try await kit.states { await kit.resume(id, store) }
+        let states = try await kit.states { await kit.resume(id, store, keepingOtherKeys: true) }
         #expect(states.count >= 10)
         for (index, state) in states.enumerated() {
+            let step = "crash before change \(index)"
             try kit.restore(state)
-            #expect(state.files.values.contains(newer), "crash before change \(index)")
-            try await expectWhole(before, record, "crash before change \(index)")
-            #expect(try kit.state().files.values.contains(newer), "crash before change \(index)")
+            let next = kit.launched()
+            if next.state == .enterServer {
+                let recovery = try #require(next.setAside.first { !$0.isKeysOnly }, "\(step)")
+                await kit.resume(recovery.id, next, keepingOtherKeys: true)
+            }
+            #expect(next.state == .recovering(record), "\(step)")
+            let after = try kit.state()
+            #expect(after.credentials == before.credentials && kit.activeFiles(after) == kit.activeFiles(before), "\(step)")
+            // Once, as an entry of its own.
+            #expect(next.setAside.map(\.isKeysOnly) == [true], "\(step)")
+            let entry = try #require(next.setAside.first?.id)
+            #expect(try kit.parking(next).parked.open(entry).keys == newer, "\(step)")
         }
     }
 
@@ -158,7 +168,7 @@ struct SetAsideCrashTests {
         #expect(await kit.setAside(store))
         kit.credentials.failAfterSaving(.pairing)
         await kit.resume(try #require(store.setAside.first?.id), store)
-        #expect(store.state == .recovering(record) && store.setAside.isEmpty)
+        #expect(store.state == .recovering(record) && store.setAside.isEmpty && store.notice == nil)
         #expect(try kit.state().credentials == before.credentials)
     }
 

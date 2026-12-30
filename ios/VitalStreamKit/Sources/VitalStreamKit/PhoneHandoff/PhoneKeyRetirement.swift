@@ -10,24 +10,51 @@ import Foundation
 /// version names no epoch and deletes nothing.
 enum PhoneKeyRetirement {
     private static let suffix = ".handed-over"
+    /// The marker's name once the server said this phone is unpaired: the keys are to be deleted, and until all are every
+    /// launch goes on. A new name rather than new content, as a rename needs no free storage.
+    private static let dueSuffix = ".handed-over-due"
 
     static func markHandedOver(_ userId: UUID, keyEpoch: Int64, folder: URL) throws {
         try write(HandedOverMarker(keyEpoch: keyEpoch), userId, folder)
     }
 
-    /// Throws when something could not be deleted; the marker then stays and `finishDue` goes on at the next launch.
-    static func retire(_ userId: UUID, slots: FilePhoneManifestSlots, willChange: @escaping @Sendable () throws -> Void = {}) throws {
-        try slots.archive(userId, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
-        guard try SlotFiles.exists(slots.folder.appendingPathComponent(name(userId))) else {
+    /// Throws when something could not be deleted; the marker then is due and `finishDue` goes on at the next launch. A marker
+    /// that cannot be made due keeps no key: they are deleted all the same, and if that fails it is tried again after it.
+    static func retire(
+        _ userId: UUID, slots: FilePhoneManifestSlots, willChange: @escaping @Sendable () throws -> Void = {},
+        markDue: (UUID, URL) throws -> Void = PhoneKeyRetirement.markDue
+    ) throws {
+        let archived = Result { try slots.archive(userId, nowMs: Int64(Date().timeIntervalSince1970 * 1000)) }
+        let folder = slots.folder
+        let found = try [name(userId), dueName(userId)].first { try SlotFiles.exists(folder.appendingPathComponent($0)) }
+        guard let found else {
+            return try archived.get()
+        }
+        guard let marker = try read(found, folder) else {
+            try removeMarker(userId, folder: folder)
+            return try archived.get()
+        }
+        let isDue = (try? markDue(userId, folder)) != nil
+        do {
+            try delete(userId, marker, slots.parked(willChange: willChange))
+        } catch {
+            if !isDue {
+                try? markDue(userId, folder)
+            }
+            throw error
+        }
+        // A slot that could not be archived holds no keys: what the owner was promised is done.
+    }
+
+    static func markDue(_ userId: UUID, _ folder: URL) throws {
+        let marker = folder.appendingPathComponent(name(userId))
+        guard try SlotFiles.exists(marker) else {
             return
         }
-        guard var marker = try read(name(userId), slots.folder) else {
-            try removeMarker(userId, folder: slots.folder)
-            return
+        guard rename(marker.path, folder.appendingPathComponent(dueName(userId)).path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        marker.isDue = true
-        try write(marker, userId, slots.folder)
-        try delete(userId, marker, slots.parked(willChange: willChange))
+        try SlotFiles.syncFolder(folder)
     }
 
     /// The accounts whose keys still have to be deleted here.
@@ -35,9 +62,9 @@ enum PhoneKeyRetirement {
         guard try SlotFiles.exists(folder) else {
             return []
         }
-        return try SlotFiles.names(folder).filter { $0.hasSuffix(suffix) }.compactMap { name in
-            guard let userId = UUID(uuidString: String(name.dropLast(suffix.count))),
-                  let marker = try read(name, folder), marker.isDue
+        return try SlotFiles.names(folder).filter { $0.hasSuffix(dueSuffix) }.compactMap { name in
+            guard let userId = UUID(uuidString: String(name.dropLast(dueSuffix.count))),
+                  let marker = try read(name, folder)
             else {
                 return nil
             }
@@ -47,13 +74,14 @@ enum PhoneKeyRetirement {
 
     /// At launch: goes on with deletions that failed.
     static func finishDue(slots: FilePhoneManifestSlots) throws {
-        for (userId, marker) in try due(in: slots.folder) {
+        try SlotFiles.forEach(try due(in: slots.folder)) { userId, marker in
             try delete(userId, marker, slots.parked())
         }
     }
 
     static func removeMarker(_ userId: UUID, folder: URL) throws {
         try SlotFiles.remove(folder, name(userId))
+        try SlotFiles.remove(folder, dueName(userId))
     }
 
     // What fails for the parked files does not keep the others.
@@ -78,5 +106,9 @@ enum PhoneKeyRetirement {
 
     private static func name(_ userId: UUID) -> String {
         userId.uuidString.lowercased() + suffix
+    }
+
+    private static func dueName(_ userId: UUID) -> String {
+        userId.uuidString.lowercased() + dueSuffix
     }
 }

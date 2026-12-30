@@ -22,6 +22,7 @@ public final class PairingStore {
     @ObservationIgnored let session: URLSession
     @ObservationIgnored let device: DeviceDescription
     @ObservationIgnored let now: @Sendable () -> Date
+    @ObservationIgnored let recoveryMemory: RecoveryMemory
     /// Every use of the device credential goes through it, so a rotation never runs twice at the same time.
     @ObservationIgnored public let deviceSession: DeviceSession
     /// The one lock around every step of a recovery (`RecoveryTurns`).
@@ -36,6 +37,7 @@ public final class PairingStore {
         owner: any OwnerAuthenticating,
         device: DeviceDescription,
         session: URLSession = APISession.make(),
+        recoveryMemory: RecoveryMemory? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.credentials = credentials
@@ -43,6 +45,7 @@ public final class PairingStore {
         self.device = device
         self.session = session
         self.now = now
+        self.recoveryMemory = recoveryMemory ?? RecoveryMemory()
         deviceSession = DeviceSession(store: credentials, session: session)
     }
 

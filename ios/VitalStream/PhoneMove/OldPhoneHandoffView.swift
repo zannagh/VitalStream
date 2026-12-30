@@ -3,8 +3,8 @@ import SwiftUI
 import VitalStreamKit
 
 /// The old phone's side of a move to a new iPhone: it shows the words of the new iPhone's key from its QR code, which the
-/// owner compares with what the new iPhone shows; only then, after Face ID, it hands its key over. Once the new iPhone took
-/// over with the recovery kit and the server unpaired this iPhone, its keys are deleted here.
+/// owner compares with what the new iPhone shows; only then, after Face ID, it hands its key over. Once the
+/// server signs this iPhone out after that, its keys are deleted here, whether the new iPhone took over or the web unpaired it.
 struct OldPhoneHandoffView: View {
     let offer: PhoneHandoffOffer
     let sender: PhoneHandoffSender
@@ -21,7 +21,7 @@ struct OldPhoneHandoffView: View {
             Form {
                 if moved {
                     Section {
-                        Text("The keys moved to the new iPhone and were deleted from this iPhone. It no longer reads your data.")
+                        Text("The server signed this iPhone out, and this account's keys were deleted from it. It no longer reads your data.")
                         Button("Close") { dismiss() }
                     }
                 } else if sent {
@@ -44,7 +44,9 @@ struct OldPhoneHandoffView: View {
                         Button("Not now", role: .cancel) { dismiss() }
                     } footer: {
                         if pairing.setAside.contains(where: { $0.accountId == sender.accountId }) {
-                            Text("Once the new iPhone has taken over, this iPhone deletes this account's keys, also those of a recovery you set aside here.")
+                            Text("When the server signs this iPhone out after you hand over, this iPhone deletes this account's keys, also those of a recovery you set aside here.")
+                        } else {
+                            Text("When the server signs this iPhone out after you hand over, this iPhone deletes this account's keys.")
                         }
                     }
                 }
@@ -80,10 +82,17 @@ struct OldPhoneHandoffView: View {
     private func check() async {
         isWorking = true
         defer { isWorking = false }
-        moved = (try? await sender.settle(
-            slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)) ?? false
-        if !moved {
-            failure = "The new iPhone has not taken over yet."
+        failure = nil
+        do {
+            moved = try await sender.settle(
+                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+            if !moved {
+                failure = "The server has not signed this iPhone out yet. Finish on the new iPhone, then check again."
+            }
+        } catch PhoneHandoffError.keysNotDeleted {
+            failure = "The server signed this iPhone out, but not all keys could be deleted. The app tries again when you open it next time."
+        } catch {
+            failure = "The server could not be asked. Try again in a moment."
         }
     }
 }

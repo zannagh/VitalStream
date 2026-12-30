@@ -55,8 +55,14 @@ struct SetAsideKit {
         await store.setRecoveryAside(folder: folder) { try parking(store) }
     }
 
-    func resume(_ id: UUID, _ store: PairingStore) async {
-        await store.continueRecovery(id, folder: folder) { try parking(store) }
+    /// True when the app asks about other keys instead.
+    @discardableResult
+    func resume(_ id: UUID, _ store: PairingStore, keepingOtherKeys: Bool = false) async -> Bool {
+        await store.continueRecovery(id, keepingOtherKeys: keepingOtherKeys, folder: folder) { try parking(store) }
+    }
+
+    func delete(_ id: UUID, _ store: PairingStore) async {
+        await store.deleteSetAside(id, folder: folder) { try parking(store) }
     }
 
     func list(_ store: PairingStore) {

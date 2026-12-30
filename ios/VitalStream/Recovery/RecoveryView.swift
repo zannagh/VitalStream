@@ -13,6 +13,7 @@ struct RecoveryView: View {
     @State private var failure: String?
     @State private var isWorking = false
     @State private var handoff: PhoneHandoffTakeover?
+    @State private var leaving: RecoveryLeaveCase?
 
     var body: some View {
         Form {
@@ -26,6 +27,9 @@ struct RecoveryView: View {
             if let failure {
                 Section { Text(failure).foregroundStyle(.red) }
             }
+            if let stage, stage != .left, prepared == nil {
+                leave
+            }
         }
         .privacyCover()
         .task { await look() }
@@ -33,6 +37,11 @@ struct RecoveryView: View {
             // Not while the owner enters the kit: a failed look would take what they typed.
             if scenePhase == .active, let stage, stage != .enterKit {
                 Task { await look() }
+            }
+        }
+        .sheet(isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } })) {
+            if let leaving {
+                LeaveRecoveryView(leaveCase: leaving, host: record.server.host)
             }
         }
         .sheet(
@@ -65,14 +74,17 @@ struct RecoveryView: View {
                     Text("The old iPhone scans a code here and hands over; your recovery kit confirms it.")
                 }
                 RecoveryKitEntryView(flow: pairing.phoneRecoveryFlow(), record: record) { prepared = $0 }
-                leave
             }
         case .waiting?:
             waiting
+        case .obstacle(let obstacle)?:
+            RecoveryObstacleSection(
+                obstacle: obstacle, host: record.server.host, lastAnswer: pairing.recoveryLastAnswer, isWorking: isWorking
+            ) { Task { await look(onTap: true) } }
         case .tryAgain(let reason)?:
             Section {
                 Text(reason)
-                Button("Try again", systemImage: "arrow.clockwise") { Task { await look() } }
+                Button("Try again", systemImage: "arrow.clockwise") { Task { await look(onTap: true) } }
                     .disabled(isWorking)
             }
         }
@@ -82,7 +94,7 @@ struct RecoveryView: View {
     private var waiting: some View {
         Section {
             Text("The recovery waits 24 hours from when you sent it. Your old iPhone and the server's web page can cancel it in that time; both were told.")
-            Button("Check now", systemImage: "arrow.clockwise") { Task { await look() } }
+            Button("Check now", systemImage: "arrow.clockwise") { Task { await look(onTap: true) } }
                 .disabled(isWorking)
             Button("Cancel the recovery", role: .destructive) { Task { await cancel() } }
                 .disabled(isWorking)
@@ -93,10 +105,12 @@ struct RecoveryView: View {
 
     private var leave: some View {
         Section {
-            Button("Stop recovering on this iPhone", role: .destructive) { leaveNow() }
+            Button("Leave this recovery…") { startLeaving() }
                 .disabled(isWorking || pairing.isRecoveryBusy)
         } footer: {
-            Text("This iPhone forgets that it may recover the account. The server ends it a week after it was added, or remove it on the web page sooner.")
+            if stage == .obstacle(.noAnswer) {
+                Text("For when the server is not coming back, or you want to use the app without it for now.")
+            }
         }
     }
 
@@ -108,23 +122,30 @@ struct RecoveryView: View {
         }
     }
 
-    // The store decides on this iPhone whether leaving is harmless, and says why not.
-    private func leaveNow() {
-        guard let folder = try? PhoneKeysFolder.url() else {
-            failure = "This iPhone's key folder cannot be used now. Unlock this iPhone and try again."
+    // Decided at the tap, on this iPhone alone: which page asks.
+    private func startLeaving() {
+        failure = nil
+        pairing.clearNotice()
+        let leaveCase = (try? PhoneKeysFolder.url()).map {
+            pairing.recoveryLeaveCase(slotFolder: $0, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+        }
+        guard let leaveCase, leaveCase != .unavailable else {
+            failure = "This iPhone's key store cannot be used now. Unlock this iPhone and try again."
             return
         }
-        pairing.leaveRecovery(slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+        leaving = leaveCase
     }
 
-    private func look() async {
+    // Without a tap the server is not asked again once it refused this iPhone.
+    private func look(onTap: Bool = false) async {
         guard !isWorking else { return }
         isWorking = true
         defer { isWorking = false }
         failure = nil
         do {
             stage = await pairing.lookAtRecovery(
-                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+                slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
+                onTap: onTap)
         } catch {
             stage = .tryAgain("This iPhone's key folder cannot be used now. Unlock this iPhone and try again.")
         }
@@ -146,7 +167,7 @@ struct RecoveryView: View {
         // It may have been carried out just before: then this iPhone holds the keys.
         await look()
         if cancelled == .notWaiting {
-            failure = "The server says that no recovery waits, but not whether it was carried out. The keys stay on this iPhone."
+            failure = "The server says that no recovery waits, but not whether it was carried out. The keys stay on this iPhone. You can leave the recovery below; it is then set aside with them."
         }
     }
 }
