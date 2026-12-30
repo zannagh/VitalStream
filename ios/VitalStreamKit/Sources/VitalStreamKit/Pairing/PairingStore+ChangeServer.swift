@@ -66,6 +66,10 @@ extension PairingStore {
     private func unpairFromServer(_ record: PairingRecord) async -> Unpairing {
         do {
             try await deviceSession.send("sync/v1/device", method: "DELETE")
+            // The owner left by themselves: a 401 from now on is no sign that a new phone took over.
+            if let phoneKeys, let userId = (try? ManifestGate(store: credentials).pinnedUserId(for: record)) ?? record.accountId {
+                try? PhoneKeyRetirement.forgetHandover(userId, folder: phoneKeys.folder)
+            }
             return .done
         } catch DeviceSessionError.unpaired {
             // The server had signed this phone out before. Leaving on one's own deletes no keys.

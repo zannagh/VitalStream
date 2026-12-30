@@ -75,7 +75,10 @@ struct OldPhoneHandoffView: View {
         } catch BrowserReaderOfferError.otherAccount {
             failure = "This code is for another account."
         } catch PhoneSendFailure.mayHaveArrived {
-            failure = "No answer came. The keys may have been handed over: look whether the new iPhone goes on. If not, try again. This iPhone keeps its keys."
+            failure = "No answer came. The keys may have been handed over: look whether the new iPhone goes on. If not, try again."
+            if let folder = try? PhoneKeysFolder.url(), sender.keepsKeys(slotFolder: folder) {
+                failure? += " This iPhone keeps its keys."
+            }
         } catch PhoneHandoffError.notNoted {
             sent = true
             failure = "The keys were handed over, but this iPhone could not note it. It keeps its keys, also after the server signs it out."

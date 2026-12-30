@@ -6,7 +6,7 @@ import VitalStreamKit
 /// one and types two groups back, and this iPhone takes over.
 struct NewPhoneHandoffView: View {
     let takeover: PhoneHandoffTakeover
-    /// The owner leaves the recovery from here, after a move that got no answer.
+    /// The owner leaves the recovery from here, after a move that failed or got no answer.
     let onLeave: () -> Void
 
     @Environment(PairingStore.self) private var pairing
@@ -73,7 +73,7 @@ struct NewPhoneHandoffView: View {
                 Button(pairing.mayHaveSent ? "Send it again" : "Take over the keys") { Task { await finish(nil) } }
                     .disabled(isWorking || typed.values.filter { !$0.isEmpty }.count < prepared.groupsToTypeBack.count)
             }
-            if pairing.mayHaveSent {
+            if pairing.hasFailedSend {
                 Section {
                     Button("Leave this recovery…", action: onLeave).disabled(isWorking)
                 }

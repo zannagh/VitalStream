@@ -60,6 +60,14 @@ extension PairingStore {
         return unansweredSend == record.deviceId
     }
 
+    /// The last send failed, whether or not it arrived: the page with the opened kit then offers to leave.
+    public var hasFailedSend: Bool {
+        guard case .recovering(let record) = state else {
+            return false
+        }
+        return failedSend == record.deviceId
+    }
+
     /// Runs a step that sends a change of keys. Once one send got no answer, the failure of a later one does not prove that
     /// nothing arrived: it throws `PhoneSendFailure.mayHaveArrived` too. The questions to the owner before a send pass.
     func sendingInRecovery<Result>(_ step: @MainActor () async throws -> Result) async throws -> Result {
@@ -73,6 +81,7 @@ extension PairingStore {
             }
             recoveryMemory.setAccepted(record.deviceId)
             unansweredSend = nil
+            failedSend = nil
             return result
         } catch {
             switch error {
@@ -80,8 +89,10 @@ extension PairingStore {
                 throw error
             case PhoneSendFailure.mayHaveArrived:
                 unansweredSend = record.deviceId
+                failedSend = record.deviceId
                 throw error
             default:
+                failedSend = record.deviceId
                 throw unansweredSend == record.deviceId ? PhoneSendFailure.mayHaveArrived : error
             }
         }

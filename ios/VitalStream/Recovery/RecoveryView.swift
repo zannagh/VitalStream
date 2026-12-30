@@ -29,7 +29,7 @@ struct RecoveryView: View {
             if let failure {
                 Section { Text(failure).foregroundStyle(.red) }
             }
-            if let stage, stage != .left, prepared == nil || pairing.mayHaveSent {
+            if let stage, stage != .left, prepared == nil || pairing.hasFailedSend {
                 leave
             }
         }

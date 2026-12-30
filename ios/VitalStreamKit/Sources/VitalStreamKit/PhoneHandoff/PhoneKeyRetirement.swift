@@ -97,6 +97,26 @@ enum PhoneKeyRetirement {
         }
     }
 
+    /// Drops the note of a handover that no sign-out followed. One that is due stays: the server had signed this phone out.
+    static func forgetHandover(_ userId: UUID, folder: URL) throws {
+        try SlotFiles.remove(folder, name(userId))
+    }
+
+    /// Whether a noted handover covers the account's keys here, so that a sign-out deletes them.
+    static func covers(_ userId: UUID, in folder: URL) throws -> Bool {
+        guard let keys = try SlotFiles.read(folder.appendingPathComponent(PhoneRootKeyStore.fileName(userId))),
+              let keyEpoch = PhoneKeyFile.keyEpoch(of: keys)
+        else {
+            return false
+        }
+        return try [name(userId), dueName(userId)].contains { marker in
+            guard try SlotFiles.exists(folder.appendingPathComponent(marker)) else {
+                return false
+            }
+            return try read(marker, folder).map { $0.keyEpoch >= keyEpoch } ?? false
+        }
+    }
+
     static func removeMarker(_ userId: UUID, folder: URL) throws {
         try SlotFiles.remove(folder, name(userId))
         try SlotFiles.remove(folder, dueName(userId))

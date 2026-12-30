@@ -21,9 +21,11 @@ extension PairingStore {
 
     /// The one step for the server's answer that this phone is unpaired, whichever request got it (`DeviceSession`): keys this
     /// phone handed over are deleted (`PhoneKeyRetirement`). It changes nothing else: without the handover's marker, or with
-    /// newer keys, a server that answers so by mistake costs nothing. Never during a recovery, which may hold the only keys.
+    /// newer keys, a server that answers so by mistake costs nothing. Never during a recovery, which may hold the only keys,
+    /// and never for a pairing that is no longer the stored one: that answer comes late, after the owner left.
     func serverSignedOut(_ record: PairingRecord) {
         guard let phoneKeys, !record.isRecoveryDevice, record.deviceId != leavingDevice,
+              let stored = try? credentials.read(.pairing), (try? JSONDecoder().decode(PairingRecord.self, from: stored)) == record,
               let userId = (try? ManifestGate(store: credentials).pinnedUserId(for: record)) ?? record.accountId
         else {
             return

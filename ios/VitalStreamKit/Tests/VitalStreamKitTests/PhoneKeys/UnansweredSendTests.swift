@@ -15,7 +15,7 @@ struct UnansweredSendTests {
         (APIError.retryLater(after: 1), true), (DeviceSessionError.notPaired, true), (CredentialStoreError(status: -1), true),
         (URLError(.notConnectedToInternet), false), (URLError(.cannotFindHost), false), (URLError(.cannotConnectToHost), false),
         (APIError.status(404), false), (PhoneRecoveryRefusal.refused, false), (DeviceSessionError.unpaired, false),
-        (DeviceSessionError.conflict, false), (CancellationError(), false),
+        (DeviceSessionError.conflict, false), (CancellationError(), true),
     ]
 
     @Test(arguments: errors.indices)
@@ -31,13 +31,13 @@ struct UnansweredSendTests {
         let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
         let store = kit.restarted()
         func send() async throws {
-            try await store.sendingInRecovery { _ = try await kit.requestRecovery(held, server: server, record: record) }
+            _ = try await kit.requestRecovery(held, server: server, record: record, through: store)
         }
 
         // Surely not sent: nothing is open.
         server.downForPosts.withLock { $0 = URLError(.notConnectedToInternet) }
         await #expect(throws: URLError.self) { try await send() }
-        #expect(!store.mayHaveSent)
+        #expect(!store.mayHaveSent && store.hasFailedSend)
 
         server.downForPosts.withLock { $0 = URLError(.timedOut) }
         await #expect(throws: PhoneSendFailure.mayHaveArrived) { try await send() }
@@ -57,7 +57,7 @@ struct UnansweredSendTests {
 
         server.downForPosts.withLock { $0 = nil }
         try await send()
-        #expect(!store.mayHaveSent)
+        #expect(!store.mayHaveSent && !store.hasFailedSend)
         #expect(await kit.open(server).look == .waiting)
     }
 

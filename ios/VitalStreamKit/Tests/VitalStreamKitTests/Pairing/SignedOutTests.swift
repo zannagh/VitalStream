@@ -11,11 +11,13 @@ struct SignedOutTests {
     private let server = FakeAccountServer()
     private let credentials: InMemoryCredentialStore
     private let store: PairingStore
+    private let base: URL
     private let locked = Locked(false)
 
     init() throws {
         let server = server
         let (session, base) = StubURLProtocol.session { server.answer($0) }
+        self.base = base
         credentials = try PairingFixtures.paired(base, secret: .random(), accountId: user)
         let (folder, locked) = (folder, locked)
         store = PairingStore(
@@ -99,15 +101,56 @@ struct SignedOutTests {
         #expect(try !hasSlot())
     }
 
-    @Test func whileTheOwnerLeavesAnotherRequestsA401DeletesNothing() async throws {
+    /// The owner leaves while a sync runs: its next request goes out with the old credential just before the pairing is
+    /// deleted, and its 401 comes when changing the server has ended.
+    @Test(arguments: [204, 500])
+    func aLate401AfterTheOwnerLeftDeletesNothing(_ status: Int) async throws {
         defer { folder.remove() }
-        guard case .paired(let record) = store.state else {
-            Issue.record("not paired")
-            return
-        }
         try handOver()
-        store.leavingDevice = record.deviceId
-        store.serverSignedOut(record)
+        server.answers.withLock { $0["/sync/v1/device"] = status }
+        StubURLProtocol.answerOffThread(base)
+        let (session, fake) = (store.deviceSession, server)
+        let (arrived, answer) = (DispatchSemaphore(value: 0), DispatchSemaphore(value: 0))
+        StubURLProtocol.answer(host: base.host() ?? "") { request in
+            guard request.url?.path() == "/sync/v1/batches" else {
+                return fake.answer(request)
+            }
+            arrived.signal()
+            answer.wait()
+            return (401, [:], Data())
+        }
+        let late = Locked<Task<Data, any Error>?>(nil)
+        credentials.onChange.withLock {
+            $0 = {
+                // The session stores its secrets off the main thread; only deleting the pairing runs here.
+                guard Thread.isMainThread else { return }
+                let starts = late.withLock { task in
+                    guard task == nil else { return false }
+                    task = Task.detached { try await session.send("sync/v1/batches", method: "POST", body: Data()) }
+                    return true
+                }
+                if starts {
+                    _ = arrived.wait(timeout: .now() + 20)
+                }
+            }
+        }
+        await store.changeServer()
+        #expect(store.state == .enterServer && credentials.slots.isEmpty)
+        // Once for each secret the request tries.
+        answer.signal()
+        answer.signal()
+        let request = try #require(late.withLock { $0 })
+        await #expect(throws: DeviceSessionError.unpaired) { _ = try await request.value }
+        #expect(try keys() == (true, true))
+    }
+
+    @Test func aRefusedWipeAfterTheOwnerLeft_AndThenA401DeletesNothing() async throws {
+        defer { folder.remove() }
+        try handOver()
+        credentials.refuseDelete(of: .pairing)
+        await store.changeServer()
+        #expect(isPaired() && store.notice == PairingTexts.notDeleted)
+        try await signOut()
         #expect(try keys() == (true, true))
     }
 
@@ -127,6 +170,7 @@ struct SignedOutTests {
             server: ServerAddress("https://vitalstream.test")!, deviceId: UUID(), identityKeyFingerprint: Data(),
             queueSigningKeyFingerprint: Data([7]), pairedAt: PairingFixtures.now, accountId: user, awaitsRecovery: true)
         try handOver()
+        try credentials.save(try JSONEncoder().encode(recovering), in: .pairing)
         store.serverSignedOut(recovering)
         #expect(try keys() == (true, true))
     }
@@ -204,6 +248,18 @@ struct SignedOutTests {
         await #expect(throws: (any Error).self) { try await send { throw URLError(code) } }
         try await signOut()
         #expect(try keys() == (true, true))
+    }
+
+    @Test func onlyAPhoneWithoutANotedHandoverOfItsKeysSaysThatItKeepsThem() async throws {
+        defer { folder.remove() }
+        let sender = PhoneHandoffSender(device: Asked { Data() }, userId: user)
+        #expect(sender.keepsKeys(slotFolder: folder.url))
+        try handOver(keyEpoch: 0)
+        #expect(sender.keepsKeys(slotFolder: folder.url))
+        try handOver()
+        #expect(!sender.keepsKeys(slotFolder: folder.url))
+        // The same keys handed over again: the earlier note counts, though a new one cannot be written.
+        try await send(note: { _, _, _ in throw POSIXError(.ENOSPC) }) { Data() }
     }
 
     @Test func aNoteThatCannotBeWrittenIsTriedTwice_ThenTheKeysStayAndTheOwnerHearsIt() async throws {

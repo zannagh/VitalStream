@@ -9,11 +9,11 @@ public enum PhoneSendFailure: Error, Equatable, Sendable {
         provesNotTaken(error) ? error : mayHaveArrived
     }
 
-    /// Only a refusal by the server, or a connection that was never made. A timeout, a lost connection, a 5xx, an answer that
+    /// Only a refusal by the server, or a connection that was never made. A timeout, a lost connection, a cancelled request, a 5xx, an answer that
     /// does not read, or a failure to store something after the answer prove nothing.
     static func provesNotTaken(_ error: any Error) -> Bool {
         switch error {
-        case is PhoneRecoveryRefusal, is DeviceEndpointRefusal, is CancellationError: true
+        case is PhoneRecoveryRefusal, is DeviceEndpointRefusal: true
         case DeviceSessionError.unpaired, DeviceSessionError.conflict, DeviceSessionError.withdrawn: true
         case APIError.unauthorized: true
         case APIError.status(let status): (400..<500).contains(status) && status != 408

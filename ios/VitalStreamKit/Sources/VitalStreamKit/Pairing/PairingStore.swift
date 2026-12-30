@@ -32,6 +32,8 @@ public final class PairingStore {
     @ObservationIgnored var leavingDevice: UUID?
     /// The recovery device whose change of keys may have reached the server, though no answer came (`PhoneSendFailure`).
     var unansweredSend: UUID?
+    /// The recovery device whose last send failed, for whatever reason.
+    var failedSend: UUID?
     /// The step the person is on.
     @ObservationIgnored var step = UUID()
     /// An enrollment went out, or may have, and how it ended never arrived.

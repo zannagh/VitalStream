@@ -56,7 +56,16 @@ public struct PhoneHandoffSender: Sendable {
         for _ in 0..<2 where (try? note(userId, keyEpoch, folder)) != nil {
             return handoffId
         }
-        throw PhoneHandoffError.notNoted
+        guard try PhoneKeyRetirement.covers(userId, in: folder) else {
+            throw PhoneHandoffError.notNoted
+        }
+        // An earlier handover of the same keys is noted already.
+        return handoffId
+    }
+
+    /// Whether this phone surely keeps its keys when the server signs it out: no handover of them is noted.
+    public func keepsKeys(slotFolder: URL) -> Bool {
+        (try? PhoneKeyRetirement.covers(userId, in: slotFolder)) == false
     }
 
     func send(_ offer: PhoneHandoffOffer, upload: Curve25519.Signing.PrivateKey, now: Date) async throws -> UUID {

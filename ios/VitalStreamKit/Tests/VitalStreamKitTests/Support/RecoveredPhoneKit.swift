@@ -83,8 +83,11 @@ struct RecoveredPhoneKit {
         return try await engine.syncKeys(for: record)
     }
 
-    /// Sends the recovery; the signed change 4.
-    func requestRecovery(_ held: Genesis, server: FakeRecoveryServer, record: PairingRecord) async throws -> Data {
+    /// Sends the recovery through `store` (the app after a restart by default); the signed change 4.
+    func requestRecovery(
+        _ held: Genesis, server: FakeRecoveryServer, record: PairingRecord, through store: PairingStore? = nil
+    ) async throws -> Data {
+        let store = store ?? restarted()
         let flow = PhoneRecoveryFlow(device: server)
         let prepared = try await flow.prepare(
             code: held.plan.keys.recoveryCode, phoneId: record.deviceId, minKeyEpoch: held.plan.manifest.keyEpoch,
@@ -94,9 +97,10 @@ struct RecoveredPhoneKit {
         try PhoneRecoveryFlow.startSlot(prepared, in: slots)
         let typed = Self.typed(prepared.recoveryCode, prepared.groupsToTypeBack)
         try await sayingYes { clock in
-            _ = try await flow.request(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
+            _ = try await store.sendingInRecovery {
+                try await flow.request(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
+            }
         }
-        memory.setAccepted(record.deviceId)
         return try Self.manifest(of: try #require(server.requests.withLock { $0.last }))
     }
 

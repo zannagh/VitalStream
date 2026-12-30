@@ -806,7 +806,8 @@ sealed: the raw files are archived and the pairing is deleted.
 
 **Limits.** The server lets a recovery device ask for 7 days, and a phone that took over for 30 days after its last request.
 A recovery continued later than that needs a new recovery QR code; if it was carried out, only the new kit opens the keys.
-Deleting the app deletes the parked files too. Turning the passcode off probably destroys the Secure Enclave key
+Deleting the app deletes the parked files too. After a noted handover any 401 deletes the handed-over keys here, also one from
+a proxy in front of the server; the new iPhone or the kit still opens the data. Turning the passcode off probably destroys the Secure Enclave key
 that wraps RK, and with it the keys (inferred from the key's protection, not tested).
 
 **A cancelled change that was carried out after all.** The look also checks the changes in archived slots that name this
