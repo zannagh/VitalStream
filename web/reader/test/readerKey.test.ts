@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hpkeSeal } from "../../../clients/typescript/src/crypto/hpke.js";
+import { openKey } from "../src/keptKey.js";
 import { generateReaderKey, openSealed } from "../src/readerKey.js";
 import { forgetGrant, IndexedDbReaderStore } from "../src/readerStore.js";
 import { FakeIndexedDb } from "./fakeIndexedDb.js";
@@ -26,12 +27,13 @@ test("reader store: the keys come back from IndexedDB as CryptoKeys that still c
 
   const loaded = await store.load(USER);
   assert.ok(loaded);
-  assert.equal(loaded.privateKey.extractable, false);
+  const privateKey = await openKey(subtle, loaded.privateKey, USER, loaded.requestId);
+  assert.equal(privateKey.extractable, false);
   assert.equal(loaded.authKey.extractable, false);
-  await assert.rejects(subtle.exportKey("pkcs8", loaded.privateKey));
+  await assert.rejects(subtle.exportKey("pkcs8", privateKey));
   await assert.rejects(subtle.exportKey("raw", loaded.authKey));
   const sealed = hpkeSeal(pair.publicKey, new Uint8Array(), new Uint8Array([9]));
-  assert.deepEqual(await openSealed(subtle, loaded, sealed.enc, new Uint8Array(), sealed.ciphertext), new Uint8Array([9]));
+  assert.deepEqual(await openSealed(subtle, { ...loaded, privateKey }, sealed.enc, new Uint8Array(), sealed.ciphertext), new Uint8Array([9]));
 
   await store.clear(USER);
   assert.equal(await store.load(USER), null);

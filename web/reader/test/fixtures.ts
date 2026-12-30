@@ -9,6 +9,7 @@ import { aeadSeal, hpkeSeal } from "../../../clients/typescript/src/crypto/hpke.
 import { commitTag } from "../../../clients/typescript/src/crypto/keyRing.js";
 import { BUCKET } from "../../../clients/typescript/src/crypto/padding.js";
 import { generateReaderKey } from "../src/readerKey.js";
+import type { OpenedReader } from "../src/readerSession.js";
 import type { StoredReader } from "../src/readerStore.js";
 
 export const subtle = webcrypto.subtle as unknown as SubtleCrypto;
@@ -21,7 +22,7 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 export interface Account {
   identity: Uint8Array;
   groups: Map<string, { epoch: number; key: Uint8Array }>;
-  stored: StoredReader;
+  stored: OpenedReader;
   grant: Uint8Array;
   manifest: Uint8Array;
 }
@@ -31,15 +32,15 @@ export async function account(groupNames = ["activity", "vitals"], grantedGroups
   const groups = new Map(groupNames.map((g) => [g, { epoch: 1, key: x25519.utils.randomSecretKey() }]));
   const pair = await generateReaderKey(subtle);
   const authKey = await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"]) as CryptoKey;
-  const stored: StoredReader = { userId: USER, requestId: id(), grantId: id(), privateKey: pair.privateKey, publicKey: pair.publicKey, authKey };
+  const stored: OpenedReader = { userId: USER, requestId: id(), grantId: id(), privateKey: pair.privateKey, publicKey: pair.publicKey, authKey };
   const grant = signGrant(identity, stored, grantedGroups);
   return { identity, groups, stored, grant, manifest: signManifest(identity, groups, [[stored.grantId ?? "", sha256(grant)]]) };
 }
 
-export function signGrant(identity: Uint8Array, stored: StoredReader, groups: string[], receiver = stored.publicKey): Uint8Array {
+export function signGrant(identity: Uint8Array, stored: StoredReader, groups: string[], receiver = stored.publicKey, nowMs = NOW): Uint8Array {
   const list = canon(...[...groups].sort().flatMap((g) => [g, 1]));
   const body = canon("VS1", "key-grant", 2, uuidBytes(USER), uuidBytes(stored.grantId ?? ""), "browser", "read", 1, receiver, list,
-    uuidBytes(stored.requestId), NOW, NOW + 30 * DAY);
+    uuidBytes(stored.requestId), nowMs, nowMs + 30 * DAY);
   return canon(body, ed25519.sign(body, identity));
 }
 

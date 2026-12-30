@@ -93,6 +93,20 @@ test("reopening resumes without a QR; expiry offers a new code, and Cancel stops
   assert.equal(h.part("start").focused, true);
 });
 
+test("a request this browser lost, and a browser that cannot keep one, say so and do not speak of an ended code", async () => {
+  const lost = await setup({ responses: ["gone"] });
+  await lost.click("start");
+  assert.match(lost.part("status").textContent, /no longer holds this request/);
+  assert.equal(lost.part("start").textContent, "Get a new code");
+
+  for (const [name, text] of [["ReaderNotKeptError", /cannot keep the approval/], ["ReaderUnsupportedError", /does not support secure/]]) {
+    const h = await setup({ requestError: Object.assign(new Error(), { name }) });
+    await h.click("start");
+    assert.match(h.part("status").textContent, text);
+    assert.equal(h.part("code").hidden, true);
+  }
+});
+
 test("a stale sign-in is surfaced and a local grant is reused until stopped", async () => {
   const stale = await setup({ requestError: Object.assign(new Error(), { status: 403 }) });
   await stale.click("start");

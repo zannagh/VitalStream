@@ -3,6 +3,7 @@
 // opening the grant.
 import { equalConstantTime } from "../../../clients/typescript/src/crypto/bytes.js";
 import { fingerprintWords } from "../../../clients/typescript/src/crypto/receiverWords.js";
+import { openKey } from "./keptKey.js";
 import type { FromWorker, ToWorker } from "./protocol.js";
 import { IDLE_MS } from "./protocol.js";
 import { IdentityChangedError, ReaderSession } from "./readerSession.js";
@@ -92,7 +93,8 @@ export class WorkerHost {
     this.#drop();
     const stored = await this.env.store.load(userId);
     if (!stored?.grantId) throw new Error("This browser holds no grant.");
-    this.#session = ReaderSession.open(this.env.subtle, stored, grant, manifest, this.env.now());
+    const privateKey = await openKey(this.env.subtle, stored.privateKey, userId, stored.requestId);
+    this.#session = ReaderSession.open(this.env.subtle, { ...stored, privateKey }, grant, manifest, this.env.now());
     const identityPin = this.#session.manifest.identityPublicKey;
     if (!stored.identityPin && !await this.env.store.replace(userId, stored, { ...stored, identityPin })) {
       const latest = await this.env.store.load(userId);

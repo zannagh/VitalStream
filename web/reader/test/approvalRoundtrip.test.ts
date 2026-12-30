@@ -10,7 +10,8 @@ import { verifyBrowserGrant } from "../../../clients/typescript/src/grants/brows
 import { grantHash, readPhoneManifest } from "../../../clients/typescript/src/grants/phoneManifest.js";
 import type { FromWorker } from "../src/protocol.js";
 import { openSealed } from "../src/readerKey.js";
-import { MemoryReaderStore, type StoredReader } from "../src/readerStore.js";
+import type { OpenedReader } from "../src/readerSession.js";
+import { MemoryReaderStore } from "../src/readerStore.js";
 import { WorkerHost } from "../src/workerHost.js";
 import { type Account, page, subtle } from "./fixtures.js";
 
@@ -33,7 +34,7 @@ async function importKey(secret: Uint8Array): Promise<CryptoKey> {
   return subtle.importKey("jwk", jwk, { name: "X25519" }, false, ["deriveBits"]);
 }
 
-async function storedReader(changes: Partial<StoredReader> = {}): Promise<StoredReader> {
+async function storedReader(changes: Partial<OpenedReader> = {}): Promise<OpenedReader> {
   const authKey = (await subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign"])) as CryptoKey;
   return {
     userId: file.user_id, requestId: file.request_id, grantId: checked().grantId, publicKey: hex(file.browser_public_key),
@@ -42,7 +43,7 @@ async function storedReader(changes: Partial<StoredReader> = {}): Promise<Stored
 }
 
 // Opens the phone's grant and manifest in the Worker's host; the answer is the Worker's.
-async function openHost(stored: StoredReader) {
+async function openHost(stored: OpenedReader) {
   const store = new MemoryReaderStore();
   await store.save(stored);
   const posted: FromWorker[] = [];
@@ -55,7 +56,7 @@ async function openHost(stored: StoredReader) {
 
 // One record of each group, sealed to the group key the file expects, with the given wraps: a record opens only if the
 // Worker took exactly that group's private key from its wrap.
-async function readGroups(host: WorkerHost, posted: FromWorker[], stored: StoredReader, sent: Wrap[]) {
+async function readGroups(host: WorkerHost, posted: FromWorker[], stored: OpenedReader, sent: Wrap[]) {
   const groups = new Map(groupKeys.map((k) => [k.group, { epoch: Number(k.group_epoch), key: hex(k.private_key) }]));
   const sealer: Account = { identity, groups, stored, grant: signedGrant, manifest: signedManifest };
   const statuses: string[] = [];

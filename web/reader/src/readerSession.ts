@@ -27,12 +27,15 @@ export class IdentityChangedError extends GrantMismatchError {
   }
 }
 
+/** What the browser keeps, with the private key ready to use (openKey). */
+export type OpenedReader = StoredReader & { privateKey: CryptoKey };
+
 export class ReaderSession {
   readonly #groups = new Map<string, Uint8Array>();
 
   private constructor(
     private readonly subtle: SubtleCrypto,
-    private readonly stored: StoredReader,
+    private readonly stored: OpenedReader,
     readonly grant: BrowserGrant,
     readonly manifest: PhoneManifest,
   ) {}
@@ -41,7 +44,7 @@ export class ReaderSession {
    * Checks the signed grant and the newest manifest against what this browser keeps. Without a pinned identity key it
    * takes the manifest's, which the caller stores (first use); afterwards a manifest of another identity key is refused.
    */
-  static open(subtle: SubtleCrypto, stored: StoredReader, signedGrant: Uint8Array, signedManifest: Uint8Array, nowMs: number): ReaderSession {
+  static open(subtle: SubtleCrypto, stored: OpenedReader, signedGrant: Uint8Array, signedManifest: Uint8Array, nowMs: number): ReaderSession {
     const manifest = readPhoneManifest(signedManifest);
     const pin = stored.identityPin;
     if (manifest.userId !== stored.userId) throw new GrantMismatchError("The manifest is for another account.");

@@ -41,16 +41,29 @@ export class FakeKeyRange {
   }
 }
 
+type Loses = (key: CryptoKey) => boolean;
+
+function holdsLost(value: unknown, loses: Loses): boolean {
+  if (value instanceof CryptoKey) return loses(value);
+  return typeof value === "object" && value !== null && !ArrayBuffer.isView(value) && Object.values(value).some((part) => holdsLost(part, loses));
+}
+
 class FakeStore {
   readonly rows = new Map<string, Row>();
   indexPath: string[] = [];
+
+  constructor(private readonly loses: Loses) {}
+
+  #clone(row: Row | undefined): unknown {
+    return row && holdsLost(row.value, this.loses) ? null : structuredClone(row?.value);
+  }
 
   createIndex(_name: string, path: string[]): void {
     this.indexPath = path;
   }
 
   get(key: Key): unknown {
-    return structuredClone(this.rows.get(JSON.stringify(key))?.value);
+    return this.#clone(this.rows.get(JSON.stringify(key)));
   }
 
   put(value: unknown, key: Key): Key {
@@ -65,9 +78,9 @@ class FakeStore {
   }
 
   getAll(range?: FakeKeyRange): unknown[] {
-    if (!range) return [...this.rows.values()].map((row) => structuredClone(row.value));
+    if (!range) return [...this.rows.values()].map((row) => this.#clone(row));
     const indexed = (row: Row) => this.indexPath.map((part) => (row.value as Record<string, Key>)[part]!);
-    return [...this.rows.values()].filter((row) => range.includes(indexed(row))).map((row) => structuredClone(row.value));
+    return [...this.rows.values()].filter((row) => range.includes(indexed(row))).map((row) => this.#clone(row));
   }
 }
 
@@ -80,6 +93,9 @@ export class FakeIndexedDb {
   /** Set while another connection is open: a deletion is told it is blocked, and waits for unblock(). */
   blockDeletion = false;
   #blocked: (() => void)[] = [];
+
+  /** The keys whose whole record reads back as null though it was stored without an error, as in WebKit for X25519. */
+  loses: Loses = () => false;
 
   /** Set to make every opening fail. */
   refuseOpening = false;
@@ -121,7 +137,7 @@ export class FakeIndexedDb {
     request.result = {
       objectStoreNames: { contains: (name: string) => stores.has(name) },
       createObjectStore: (name: string) => {
-        const store = new FakeStore();
+        const store = new FakeStore((key) => this.loses(key));
         stores.set(name, store);
         return store;
       },
