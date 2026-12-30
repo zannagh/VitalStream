@@ -120,7 +120,7 @@ struct RecoveredPhoneSyncTests {
         let manifest = try await kit.requestRecovery(held, server: server, record: record)
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         let store = kit.restarted()
-        let device = WhileAsked(inner: server) { await store.endRecovery() }
+        let device = WhileAsked(inner: server) { _ = await store.leaveRecovery { _ in .nothingSent } }
         try await store.finishRecovery(flow: PhoneRecoveryFlow(device: device), slots: try kit.folder.store())
         #expect(store.state == .enterServer)
         #expect(try kit.credentials.read(.pairing) == nil)
