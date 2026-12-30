@@ -113,7 +113,7 @@ Run this once: new passwords do not fit a database that exists.
 
 ```bash
 VITALSTREAM_HOST=health.example.org
-VITALSTREAM_VERSION=0.1.26
+VITALSTREAM_VERSION=0.1.27
 
 (umask 077
 printf '%s\n' "VITALSTREAM_HOST=$VITALSTREAM_HOST" "VITALSTREAM_VERSION=$VITALSTREAM_VERSION" \
