@@ -6,7 +6,7 @@ import Observation
 @Observable
 final class RecoveryTurns {
     private(set) var isTaken = false
-    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored private(set) var waiting: [CheckedContinuation<Void, Never>] = []
 
     func run<Result>(_ body: @MainActor () async throws -> Result) async rethrows -> Result {
         if isTaken {

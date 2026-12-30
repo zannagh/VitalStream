@@ -29,12 +29,12 @@ struct RecoveryLeaveTests {
         #expect(kit.credentials.slots.isEmpty)
     }
 
-    @Test func aSentRecoveryIsNotLeft_UntilTheServerWithdrewIt() async throws {
+    @Test func aSentRecoveryIsNotLeft_AlsoAfterTheServerSaysItWithdrewIt() async throws {
         defer { kit.remove() }
         let held = try await kit.lostPhone()
         let record = try kit.enrolled()
         let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
-        _ = try await kit.requestRecovery(held, server: server, record: record)
+        let manifest = try await kit.requestRecovery(held, server: server, record: record)
         #expect(leaveCase(record) == .possiblySent)
         let (left, store) = leave()
         #expect(!left && store.state == .recovering(record))
@@ -43,7 +43,11 @@ struct RecoveryLeaveTests {
 
         let cancelled = try await PhoneRecoveryFlow(device: server).cancel(record, in: try kit.folder.store(), now: FakeSyncServer.now)
         #expect(cancelled == .withdrawn)
-        #expect(leaveCase(record) == .nothingSent)
+        // The server says the same when it cannot rule out a takeover, so the change is archived, not dropped.
+        let slots = try kit.folder.store()
+        #expect(try slots.update(user) { $0.unconfirmed }.isEmpty)
+        #expect(try slots.archived(user).map { $0?.unconfirmed } == [[manifest]])
+        #expect(leaveCase(record) == .possiblySent)
     }
 
     @Test func aCancelTheServerDoesNotKnowKeepsTheSignedChange() async throws {
@@ -68,6 +72,16 @@ struct RecoveryLeaveTests {
         #expect(try kit.folder.store().update(user) { $0.unconfirmed.isEmpty })
         #expect(leaveCase(record) == .possiblySent)
         #expect(!leave().left)
+
+        // The pairing is lost and the same iPhone enrols again: the slot names its earlier device id.
+        let again = PairingRecord(
+            server: record.server, deviceId: UUID(), identityKeyFingerprint: Data(),
+            queueSigningKeyFingerprint: record.queueSigningKeyFingerprint, pairedAt: record.pairedAt, accountId: user,
+            awaitsRecovery: true)
+        #expect(leaveCase(again) == .possiblySent)
+        // Without that key file the slot is another phone's.
+        try FileManager.default.removeItem(at: kit.folder.url.appendingPathComponent(PhoneRootKeyStore.fileName(user)))
+        #expect(leaveCase(again) == .nothingSent)
     }
 
     @Test func aServerThatNamesAnotherAccountChangesNothing() async throws {
@@ -88,7 +102,7 @@ struct RecoveryLeaveTests {
         #expect(leaveCase(record) == .possiblySent)
     }
 
-    @Test func leavingIsRefusedDuringASend_AndAStepThatWaitedBehindTheEndSendsNothing() async throws {
+    @Test func leavingIsRefusedDuringASend() async throws {
         defer { kit.remove() }
         _ = try kit.enrolled()
         let store = kit.restarted()
@@ -105,9 +119,35 @@ struct RecoveryLeaveTests {
         try await send.value
         #expect(!store.isRecoveryBusy)
         #expect(store.leaveRecovery(deciding: leaveCase))
-        await #expect(throws: PhoneRecoveryRefusal.notRecoveryDevice) {
-            try await store.inRecovery { _ in Issue.record("A step ran after the recovery was left.") }
+    }
+
+    @Test func aStepThatWaitedBehindTheEnd_OrWasCancelledWhileItWaited_SendsNothing() async throws {
+        defer { kit.remove() }
+        _ = try kit.enrolled()
+        let store = kit.restarted()
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let first = Task { try await store.inRecovery { _ in for await _ in gate {} } }
+        while !store.isRecoveryBusy {
+            await Task.yield()
         }
+        let cancelled = Task { try await store.inRecovery { _ in Issue.record("A cancelled step ran.") } }
+        while store.recoveryTurns.waiting.count < 1 {
+            await Task.yield()
+        }
+        let ending = Task { try await store.inRecovery { _ in store.show(.enterServer) } }
+        while store.recoveryTurns.waiting.count < 2 {
+            await Task.yield()
+        }
+        let late = Task { try await store.inRecovery { _ in Issue.record("A step ran after the recovery ended.") } }
+        while store.recoveryTurns.waiting.count < 3 {
+            await Task.yield()
+        }
+        cancelled.cancel()
+        open.finish()
+        try await first.value
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        try await ending.value
+        await #expect(throws: PhoneRecoveryRefusal.notRecoveryDevice) { try await late.value }
         #expect(!store.isRecoveryBusy)
     }
 

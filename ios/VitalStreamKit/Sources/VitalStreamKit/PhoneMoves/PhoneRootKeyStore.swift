@@ -11,10 +11,13 @@ struct PhoneRootKeyStore: Sendable {
 
     let folder: URL
     private let sealer: PhoneSlotSealer
+    /// The key file `sealer` was made from: nothing is stored under a key that was deleted since. Nil for a key in memory.
+    private let wrappedKey: Data?
 
-    init(folder: URL, sealer: PhoneSlotSealer) {
+    init(folder: URL, sealer: PhoneSlotSealer, wrappedKey: Data? = nil) {
         self.folder = folder
         self.sealer = sealer
+        self.wrappedKey = wrappedKey
     }
 
     /// The store on this phone. The Secure Enclave key is made once, with its use bound to the owner's authentication.
@@ -32,9 +35,8 @@ struct PhoneRootKeyStore: Sendable {
         guard let key = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: wrapped) else {
             throw PhoneManifestSigningError.slotKeyUnavailable
         }
-        return PhoneRootKeyStore(folder: folder, sealer: PhoneSlotSealer(publicKey: key.publicKey) { _ in
-            throw PhoneManifestSigningError.slotKeyUnavailable
-        })
+        let sealer = PhoneSlotSealer(publicKey: key.publicKey) { _ in throw PhoneManifestSigningError.slotKeyUnavailable }
+        return PhoneRootKeyStore(folder: folder, sealer: sealer, wrappedKey: wrapped)
     }
 
     /// A sealer that opens with the Secure Enclave key, after `context` evaluated the owner's authentication.
@@ -78,13 +80,17 @@ struct PhoneRootKeyStore: Sendable {
         }
     }
 
-    /// Deletes this phone's keys of the account (RK's file, its seals, the pending ones) after they moved to another phone,
-    /// and the Secure Enclave key that wraps RK, unless another file still needs it: another account's keys, or archived
-    /// ones. (Archived slots do not: they are sealed to the slot key.)
+    /// Deletes this phone's keys of the account (RK's file, its seals, the pending and archived ones) after they moved to
+    /// another phone, and the Secure Enclave key that wraps RK, unless another file still needs it: another account's keys, also
+    /// archived ones. (Archived slots do not: they are sealed to the slot key.)
     func forget(userId: UUID) throws {
-        try SlotFiles.locked(folder, name(userId)) {
+        try lockedWithKey(userId) {
             unlink(folder.appendingPathComponent(name(userId)).path)
             unlink(folder.appendingPathComponent(pendingName(userId)).path)
+            for archived in try SlotFiles.names(folder)
+            where archived.hasPrefix("\(name(userId)).") && archived.hasSuffix(SlotFiles.archivedSuffix) {
+                unlink(folder.appendingPathComponent(archived).path)
+            }
             if try !SlotFiles.names(folder).contains(where: Self.needsKey) {
                 unlink(folder.appendingPathComponent(Self.keyFileName).path)
             }
@@ -96,6 +102,13 @@ struct PhoneRootKeyStore: Sendable {
     func discardPending(userId: UUID) throws {
         try SlotFiles.locked(folder, name(userId)) {
             unlink(folder.appendingPathComponent(pendingName(userId)).path)
+        }
+    }
+
+    // The shared key's lock, then the account's: no account's keys are stored while the key they need is being deleted.
+    private func lockedWithKey<Result>(_ userId: UUID, _ body: () throws -> Result) throws -> Result {
+        try SlotFiles.locked(folder, Self.keyFileName) {
+            try SlotFiles.locked(folder, name(userId), body)
         }
     }
 
@@ -118,7 +131,10 @@ struct PhoneRootKeyStore: Sendable {
             sealedRootKey: try sealer.seal(rootKey, context: try Self.context(plan.userId, plan.manifest.keyEpoch)),
             seals: plan.seals,
             ownKeys: try ChaChaPoly.seal(own, using: Self.ownKey(plan.keys.rootKey, plan.userId)).combined)
-        try SlotFiles.locked(folder, name(plan.userId)) {
+        try lockedWithKey(plan.userId) {
+            if let wrappedKey, try SlotFiles.read(folder.appendingPathComponent(Self.keyFileName)) != wrappedKey {
+                throw PhoneManifestSigningError.slotKeyUnavailable
+            }
             if let current = try SlotFiles.read(folder.appendingPathComponent(fileName)) {
                 try replacing(current)
             }

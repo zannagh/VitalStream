@@ -55,6 +55,29 @@ struct KeptKeyFilesTests {
         #expect(hasSharedKey)
     }
 
+    @Test func handingOverDeletesTheAccountsArchivedKeysToo() throws {
+        defer { folder.remove() }
+        let user = UUID()
+        try store.store(try PhoneMovePlan.genesis(userId: user, phoneId: UUID()))
+        try store.store(try PhoneMovePlan.genesis(userId: user, phoneId: UUID()))
+        #expect(try archivedKeys(user).count == 1)
+        try store.forget(userId: user)
+        #expect(try archivedKeys(user).isEmpty)
+        #expect(!hasSharedKey)
+    }
+
+    @Test func nothingIsStoredUnderASharedKeyThatWasDeletedMeanwhile() throws {
+        defer { folder.remove() }
+        let (a, b) = (UUID(), UUID())
+        let opened = PhoneRootKeyStore(folder: folder.url, sealer: opener, wrappedKey: Data("wrapped".utf8))
+        try opened.store(try PhoneMovePlan.genesis(userId: a, phoneId: UUID()))
+        try store.forget(userId: a)
+        #expect(throws: PhoneManifestSigningError.slotKeyUnavailable) {
+            try opened.store(try PhoneMovePlan.genesis(userId: b, phoneId: UUID()))
+        }
+        #expect(!PhoneRootKeyStore.holdsKeys(folder: folder.url, userId: b))
+    }
+
     @Test func anArchivedSlotDoesNotNeedIt() throws {
         defer { folder.remove() }
         let user = UUID()

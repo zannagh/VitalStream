@@ -70,9 +70,10 @@ extension PairingStore {
     }
 
     /// Runs a step in its turn, only while this app still is the recovery device: a step that waited behind the end of the
-    /// recovery sends nothing.
+    /// recovery, or was cancelled meanwhile, sends nothing.
     func inRecovery<Result>(_ step: @MainActor (PairingRecord) async throws -> Result) async throws -> Result {
         try await recoveryTurns.run {
+            try Task.checkCancellation()
             guard case .recovering(let record) = state else {
                 throw PhoneRecoveryRefusal.notRecoveryDevice
             }

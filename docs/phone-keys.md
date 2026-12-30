@@ -758,7 +758,9 @@ the phone.
 nothing was sent (`RecoveryLeaveCase`). It is decided when the owner taps, without a server, for the account the QR named:
 
 - **Nothing sent:** there is neither a slot nor a key file, or the slot opens, nothing waits in it and its confirmed manifest
-  names another phone. No archived slot may name this phone either.
+  names another phone. A key file of that manifest's key epoch rules it out: then this iPhone is that phone, enrolled again
+  under a new device id. So does an archived slot that names this phone or holds a change that waited. A cancelled recovery
+  therefore still counts as possibly sent: the server also confirms a cancel when it cannot rule out a takeover.
 - **Possibly sent:** everything else, also a pairing without an account and a slot that does not open. The pairing stays.
   An empty slot alone proves nothing: a handoff is confirmed in the slot before the pairing is saved, so a phone whose save
   failed may be the only holder of the keys.
@@ -770,7 +772,8 @@ account than the QR did changes nothing here.
 
 **Nothing is written over.** A slot or key file (`.keys`) of an earlier attempt that a new one replaces is first kept as
 `<file>.<ms>-<id>.archived`. The Secure Enclave key that wraps RK (`rk.key`) is shared by all accounts on the phone, so it is
-deleted only with the last key file that needs it, archived ones included.
+deleted only with the last key file that needs it, archived ones included. An account's archived keys go with its active
+ones after a handoff.
 
 **After a handoff, an unpairing deletes the old phone's keys.** Once the old phone handed its key to a new phone (the
 marker), any "unpaired" answer the app sees deletes its keys, also if the move then failed (the new phone never sent its
@@ -849,7 +852,7 @@ any of them is caught there; the manifest must then pass as at first use (that i
 every key RK opens must be the one its seal and the manifest name. It makes new keys and a new recovery code, and the
 old identity key signs its part of the change 4 at once, so it is not kept. `request` takes the owner's typed groups of
 the new code, signs the change 4 on the account's slot (based on the opened manifest), stores the new RK under the
-Secure Enclave key and sends the change 4 with the proof; `cancel` withdraws it and, once the server says so, drops the signed change 4; `settle` confirms it once the server
+Secure Enclave key and sends the change 4 with the proof; `cancel` withdraws it and, once the server says so, archives the signed change 4; `settle` confirms it once the server
 names it as the account's manifest for this phone, and answers false until the server carried it out (while it waits,
 and when it was cancelled or overtaken). The move screen shows the two numbers with the code and the words; the screen
 for a new code (with the kit-lost rotation) will too.
@@ -859,7 +862,7 @@ recovery QR shows the server and its key's words for confirmation (and says when
 the chosen one), then `PairingStore.confirmRecovery` makes the app the recovery device, and the app stays one after a restart (`PairingState.recovering`)
 until it holds the account's keys. The recovery screen asks the server where things stand (`PhoneRecoveryFlow.stage`): the owner
 enters the code and both numbers, writes down the new kit (code, words, numbers) and types two groups back, confirms
-the date, and the change 4 goes out; the screen then waits, with "Check now" and "Cancel the recovery" (which also drops
+the date, and the change 4 goes out; the screen then waits, with "Check now" and "Cancel the recovery" (which also archives
 the signed change 4), until the server carries it out. A recovery device the server no longer knows (removed on
 the web, or its week over) is forgotten here. The account is taken from the seal's manifest, which the code opens only
 under that account.

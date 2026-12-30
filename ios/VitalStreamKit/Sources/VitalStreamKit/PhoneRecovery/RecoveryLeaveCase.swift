@@ -12,7 +12,9 @@ public enum RecoveryLeaveCase: Equatable, Sendable {
     case unavailable
 
     /// "Nothing sent" needs a proof: neither a slot nor a key file, or a readable slot with nothing waiting whose confirmed
-    /// manifest names another phone. An archived slot must not name this phone either: it was replaced, not answered.
+    /// manifest names another phone. The device id alone does not say which phone that is, as the same iPhone gets a new one
+    /// with each enrolment: a key file of that manifest's epoch means this phone holds its keys. An archived slot must not
+    /// name this phone, nor hold a change that waited: it was replaced, not answered.
     static func decide(
         _ record: PairingRecord, protectedDataAvailable: Bool, slots: () throws -> FilePhoneManifestSlots
     ) -> RecoveryLeaveCase {
@@ -25,16 +27,19 @@ public enum RecoveryLeaveCase: Equatable, Sendable {
         do {
             let store = try slots()
             for archived in try store.archived(userId) {
-                guard let archived, try !names(record.deviceId, archived) else {
+                guard let archived, archived.unconfirmed.isEmpty, try !names(record.deviceId, archived) else {
                     return .possiblySent
                 }
             }
+            let keys = try SlotFiles.read(store.folder.appendingPathComponent(PhoneRootKeyStore.fileName(userId)))
             guard try SlotFiles.exists(store.file(userId)) else {
-                let keys = store.folder.appendingPathComponent(PhoneRootKeyStore.fileName(userId))
-                return try SlotFiles.exists(keys) ? .possiblySent : .nothingSent
+                return keys == nil ? .nothingSent : .possiblySent
             }
             let slot = try store.update(userId) { $0 }
-            guard case .confirmed = slot.base, slot.unconfirmed.isEmpty, try !names(record.deviceId, slot) else {
+            let keyEpoch = try keys.map { try JSONDecoder().decode(PhoneKeyFile.self, from: $0).keyEpoch }
+            guard case .confirmed(let pin) = slot.base, slot.unconfirmed.isEmpty, pin.keyEpoch != keyEpoch,
+                  try !names(record.deviceId, slot)
+            else {
                 return .possiblySent
             }
             return .nothingSent

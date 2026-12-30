@@ -63,7 +63,7 @@ public struct PhoneRecoveryFlow: Sendable {
         return try await accountId()
     }
 
-    /// Withdraws this phone's waiting request and drops its change 4, so the next attempt starts again. Only the server's
+    /// Withdraws this phone's waiting request and archives its change 4, so the next attempt starts again. Only the server's
     /// word that it withdrew it does that, given for the account this phone recovers.
     func cancel(_ record: PairingRecord, in store: FilePhoneManifestSlots, now: Date) async throws -> RecoveryCancel {
         let named = try await accountId()
@@ -93,9 +93,8 @@ public struct PhoneRecoveryFlow: Sendable {
             return try await settle(userId, phoneId: phoneId, in: store, now: now) ? .carriedOut : .notWaiting
         }
         if FileManager.default.fileExists(atPath: store.file(userId).path) {
-            try store.update(userId) { slot in
-                slot = PhoneManifestSlot(base: slot.base)
-            }
+            // Archived first: the server also answers so where it cannot rule out that it carried the change out.
+            try store.dropWaiting(userId)
         }
         return .withdrawn
     }

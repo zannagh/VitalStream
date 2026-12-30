@@ -121,6 +121,18 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
         }
     }
 
+    /// Drops the manifests that wait in the account's slot, which is archived with them first.
+    func dropWaiting(_ userId: UUID) throws {
+        try locked(userId) {
+            let stored = try load(userId)
+            guard !stored.unconfirmed.isEmpty else {
+                return
+            }
+            try SlotFiles.keepArchived(folder, name(userId))
+            try store(PhoneManifestSlot(base: stored.base), userId)
+        }
+    }
+
     /// The account's archived slots; nil for one that does not open.
     func archived(_ userId: UUID) throws -> [PhoneManifestSlot?] {
         try locked(userId) {
