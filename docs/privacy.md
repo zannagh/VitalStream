@@ -32,7 +32,7 @@ that page can read what an open reader reads.
 
 - For each record: its ID, data group, type (such as heart rate), start and end time, size, salted identifier for its
   source, when it was uploaded and which of the account's phones uploaded it. These are stored in plaintext
-  ([Database](../README.md#database)).
+  ([Database](hosting.md#database)).
 - When a program you gave write access sends a value through the API, the server can read it as it arrives.
   The server checks it and encrypts it for the paired iPhone before storing it in the write queue.
 - For API writes and deletes, the server stores the operation, data type, sample start and end times for a write,
@@ -64,7 +64,7 @@ of the server may log IP addresses; that is the operator's setup.
 - Records stay until they are deleted. A deleted record's ciphertext is dropped within about 7 days and its tombstone
   after 30 days.
 - The owner can delete the account on `/security/delete`. It is deleted 7 days later and can be cancelled until then
-  ([Account deletion](../README.md#key-changes)). Deleting the account is how consent is withdrawn.
+  ([Account deletion](accounts.md#account-deletion)). Deleting the account is how consent is withdrawn.
 - An iPhone keeps the keys and sign-in details of a recovery that was set aside until the owner deletes them in the app or
   deletes the app; moving the account to a new iPhone can delete them too. They are sealed to that iPhone and left out of
   backups ([setting a recovery aside](phone-keys.md#recovery-the-recovery-device-and-the-freeze)).

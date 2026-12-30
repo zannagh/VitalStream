@@ -3,7 +3,7 @@
 An API credential lets a script of yours read your own data from VitalStream without signing in. The data comes
 **encrypted**. Only your script's **private key** opens it, and VitalStream never has that key.
 
-This page is the guide; the [README](../README.md) is the reference, and the generated
+This page is the guide; the [API reference](api-reference.md) has the exact rules, and the generated
 [OpenAPI document](openapi/v1.json) lists every field.
 
 | | Made by | Job |
@@ -161,8 +161,10 @@ const client = new VitalStreamClient("https://your-server", ApiCredential.parse(
 for await (const record of client.samples("HKQuantityTypeIdentifierStepCount")) {
   // record.status is "opened", "deleted", "unavailable" or "refused"; parsePayload(record) is the JSON when opened
 }
-``` Keep the credential in an environment variable that a secret manager fills, and the private
-key in a file only you can read.
+```
+
+Keep the credential in an environment variable that a secret manager fills, and the private key in a file only you can
+read.
 
 Python:
 

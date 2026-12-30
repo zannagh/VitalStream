@@ -1,7 +1,8 @@
 # Restore and upgrade runbook
 
-Read the app [README](../README.md) first: Instance keys, Passkeys, and Devices (manifest anchor, device grants). It is
-the reference; this page is the order of work.
+For people who run a server and have to restore or upgrade it. Read first: [instance keys](hosting.md#instance-keys),
+[passkeys](accounts.md#passkeys), [manifest anchor](devices.md#manifest-anchor) and
+[device grants](devices.md#device-grants). They are the reference; this page is the order of work.
 
 ## What to back up
 
@@ -36,7 +37,7 @@ refuse any manifest older than the one they pinned.
    a reset and stays refused; there is no way back for it yet. Do not remove the whole anchor file: read "Lost files
    volume" first, because with accounts in the database the start stops.
 6. Review what the restore brought back (below). A phone that pinned a newer manifest keeps refusing the restored one;
-   the README gives no way to lower a phone's pin, so plan to pair such a phone again.
+   there is no way to lower a phone's pin, so plan to pair such a phone again.
 
 A restore undoes the database's side of everything since the backup: revoked API credentials and sessions, unpairings,
 removed passkeys and Apple links, key rotations, passphrase changes, deletions and deletion requests. Write grants
@@ -47,20 +48,20 @@ and API credentials. Delete again what was deleted after the backup.
 ## Restoring the files volume only
 
 Avoid it. An older anchor knows less than the database, and older grant files may list phones and credentials removed
-since. If the volume must come from a backup: stop the app, restore it, and before starting compare the grant files
-with the database's current devices and credentials and remove stale entries. If accounts are then refused, do not remove
-their anchor entries; see step 5. Apple refresh tokens issued since the backup are missing, so the
-server can no longer revoke those grants.
+since. If the volume must come from a backup: stop the app, restore it, and before starting compare the grant files with
+the database's current devices and credentials and remove stale entries. If accounts are then refused, do not remove
+their anchor entries; see step 5. Apple refresh tokens issued since the backup are missing, so the server can no longer
+revoke those grants.
 
 ## Lost files volume
 
 With accounts in the database and no anchor file, or one that exists but is empty or damaged (`null`, `{}`), the host
-stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`) and
-writes `<anchor file>.lost`. Restore the volume if you can. Otherwise check each account's keys, with the app stopped,
-before you set that option to `false` or remove the marker (README, Devices). While the marker exists, resets are not
-carried out, and recoveries and pairing are refused. Grants are not rebuilt: **pair phones again** (until then they
-sync but get no writes) and **create write credentials again**. Passkeys and Apple links without a tag are tagged only
-with `VitalStream:Keys:RetagSignInRows`: set it only after checking those rows, then unset it.
+stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`) and writes `<anchor file>.lost`. Restore the volume if you can.
+Otherwise check each account's keys, with the app stopped, before you set that option to `false` or remove the marker
+([manifest anchor](devices.md#manifest-anchor)). While the marker exists, resets are not carried out, and recoveries and
+pairing are refused. Grants are not rebuilt: **pair phones again** (until then they sync but get no writes) and **create
+write credentials again**. Passkeys and Apple links without a tag are tagged only with
+`VitalStream:Keys:RetagSignInRows`: set it only after checking those rows, then unset it.
 
 ## Restoring everything (disaster recovery)
 
@@ -70,7 +71,7 @@ Use the same instance key file and the same public origin (passkeys are bound to
 
 ## Effects of upgrading
 
-These come from the app README. Which apply depends on the version you come from. Tell users before the upgrade, and
+Which of these apply depends on the version you come from. Tell users before the upgrade, and
 back up both parts first. This runbook has no downgrade of the schema: to go back, restore the backup taken before.
 
 **Never start an older version on a newer anchor file.** An older version does not know the lists of paused and deleted
