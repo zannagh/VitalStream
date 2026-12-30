@@ -780,17 +780,20 @@ keys stay on the phone and the app is free for another server. After Face ID:
 2. The pairing is deleted, then the other credentials, but only if they still are the ones in the file.
 3. The active slot and key file are removed if the file holds the same bytes, and archived otherwise.
 
-*Continuing* works from the first screen only, with no pairing and no code's enrolment open. An active slot and key file of
-that account are archived, then the slot, the key file and the credentials come back, the pairing last, and the parked file
-goes. Several recoveries may be set aside, also of one account; of one device only the newest copy counts, as the server
-takes only its secrets. Only the owner deletes one, with Face ID.
+*Continuing* works from the first screen only, with no pairing and no code's enrolment open. If this phone holds another
+active key file of that account, the owner is asked first. After a yes it is sealed, with its slot, as a parked file of its
+own without credentials, and then removed. The app cannot use such keys: they are listed, only the recovery kit that belongs
+to them opens their data, and they can only be deleted. An active slot without a key file is archived. Then the slot, the key
+file and the credentials come back, the pairing last, and the parked file goes. Several recoveries may be set aside, also of
+one account; of one device only the newest copy counts, as the server takes only its secrets. Only the owner deletes one,
+with Face ID; older copies of the same device go first.
 
 *Repair.* Before the app reads its pairing at launch, it looks at every parked file:
 
 | The phone is | What happens |
 |---|---|
 | paired as the same device | The active state counts, its secrets above all. A missing file is restored, the parked file goes |
-| not paired | Steps 2 and 3 are finished; credentials go only if the stored device key is the parked one |
+| not paired | Credentials go if the stored device key is the parked one, and active files if a parked file holds the same bytes. Others stay |
 | paired as another device | Nothing |
 
 A parked file that does not open is shown and never deleted by the app. If the slot key is lost for good, nothing can be
@@ -814,8 +817,10 @@ ones after a handoff.
 archived on it included. The signal is the server's "unpaired" after a handoff was started, not a confirmation by the new
 phone: this phone cannot tell the two apart. The marker names the key epoch that was handed over: only keys up to it are deleted, so an abandoned
 handoff never costs keys this phone gets later. (A marker of an earlier version names none and deletes nothing: the keys
-then stay, sealed, until they are handed over again or the app is deleted.) What could not be deleted is due, and every
-launch goes on with it. Once the old phone handed its key to a new phone (the
+then stay, sealed, until they are handed over again or the app is deleted.) At the signal the marker is renamed to
+`.handed-over-due`, which needs no free storage, and the keys are deleted even if that fails. What could not be deleted
+stays due, and every launch goes on with it. A damaged key file opens nothing: it is left, and keeps no other from being
+deleted. Once the old phone handed its key to a new phone (the
 marker), any "unpaired" answer the app sees deletes its keys, also if the move then failed (the new phone never sent its
 change, or the server refused it) and the phone was unpaired for another reason, on the web say. Then no phone holds the
 keys, and the recovery kit is the backstop: a recovery to any phone, or the new phone finishing the move with the kit's

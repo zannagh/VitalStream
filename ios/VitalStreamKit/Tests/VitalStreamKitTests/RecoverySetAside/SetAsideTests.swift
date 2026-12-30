@@ -69,19 +69,6 @@ struct SetAsideTests {
         #expect(try credentials.read(.deviceSecret) == rotated)
     }
 
-    @Test func continuingArchivesNewerActiveKeys() async throws {
-        defer { kit.phone.remove() }
-        try await kit.sentRecovery()
-        let before = try kit.state()
-        let store = kit.launched()
-        #expect(await kit.setAside(store))
-        let newer = Data("newer keys of the same account".utf8)
-        try newer.write(to: keysFile)
-        await kit.resume(try #require(store.setAside.first?.id), store)
-        #expect(try kit.activeFiles(kit.state()) == kit.activeFiles(before))
-        #expect(try archived() == [newer])
-    }
-
     @Test func aRecoveryIsContinuedOnlyWhenNoPairingAndNoCodeIsOpen() async throws {
         defer { kit.phone.remove() }
         try await kit.sentRecovery()
@@ -129,7 +116,7 @@ struct SetAsideTests {
         #expect(second.setAside.count == 2)
 
         let store = kit.launched()
-        await store.deleteSetAside(firstId, slotFolder: kit.folder)
+        await kit.delete(firstId, store)
         #expect(store.setAside.count == 1 && kit.launched().setAside.map(\.id) == store.setAside.map(\.id))
         await kit.resume(try #require(store.setAside.first?.id), store)
         #expect(store.state == .recovering(record))
@@ -160,7 +147,7 @@ struct SetAsideTests {
         let store = kit.launched()
         #expect(await kit.setAside(store))
         (store.owner as? StubAuthorizers)?.ownerAllows = false
-        await store.deleteSetAside(try #require(store.setAside.first?.id), slotFolder: kit.folder)
+        await kit.delete(try #require(store.setAside.first?.id), store)
         #expect(store.setAside.count == 1 && kit.launched().setAside.count == 1)
     }
 

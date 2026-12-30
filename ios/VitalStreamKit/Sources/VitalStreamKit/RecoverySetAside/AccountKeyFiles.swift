@@ -30,6 +30,15 @@ struct AccountKeyFiles: Sendable {
         }
     }
 
+    /// The active files, when the key file is there and `copy` holds another one or none.
+    func others(than copy: ParkedRecovery) throws -> (slot: Data?, keys: Data)? {
+        let active = try read()
+        guard let keys = active.keys, keys != copy.keys else {
+            return nil
+        }
+        return (active.slot, keys)
+    }
+
     /// Archives the active files, except those `copy` holds byte for byte.
     func archive(exceptHeldBy copy: ParkedRecovery? = nil) throws {
         try each(copy) { name, active, kept in

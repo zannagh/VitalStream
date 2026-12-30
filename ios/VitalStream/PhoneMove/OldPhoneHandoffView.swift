@@ -3,8 +3,8 @@ import SwiftUI
 import VitalStreamKit
 
 /// The old phone's side of a move to a new iPhone: it shows the words of the new iPhone's key from its QR code, which the
-/// owner compares with what the new iPhone shows; only then, after Face ID, it hands its key over. Once the new iPhone took
-/// over with the recovery kit and the server unpaired this iPhone, its keys are deleted here. An unpairing on the web after the handover counts the same.
+/// owner compares with what the new iPhone shows; only then, after Face ID, it hands its key over. Once the
+/// server signs this iPhone out after that, its keys are deleted here, whether the new iPhone took over or the web unpaired it.
 struct OldPhoneHandoffView: View {
     let offer: PhoneHandoffOffer
     let sender: PhoneHandoffSender
@@ -87,7 +87,7 @@ struct OldPhoneHandoffView: View {
             moved = try await sender.settle(
                 slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
             if !moved {
-                failure = "The new iPhone has not taken over yet."
+                failure = "The server has not signed this iPhone out yet. Finish on the new iPhone, then check again."
             }
         } catch PhoneHandoffError.keysNotDeleted {
             failure = "The server signed this iPhone out, but not all keys could be deleted. The app tries again when you open it next time."

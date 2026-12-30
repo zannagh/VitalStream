@@ -87,15 +87,16 @@ struct PhoneRootKeyStore: Sendable {
     /// Deletes this phone's keys of the account up to `keyEpoch` (RK's file, its seals, the pending and archived ones) once
     /// the server unpaired it after a handoff was started, and the Secure Enclave key that wraps RK, unless another file still needs it: newer keys,
     /// another account's, also archived ones or those of a recovery that was set aside. (Archived slots do not: they are
-    /// sealed to the slot key.) Throws when anything could not be deleted.
+    /// sealed to the slot key.) A damaged file is left; one that fails does not keep the others, and its error is thrown.
     static func forget(userId: UUID, upTo keyEpoch: Int64, in folder: URL) throws {
         let active = fileName(userId)
         try lockedWithKey(userId, folder) {
-            for name in [active, pendingName(userId)] + (try SlotFiles.archivedNames(folder, active)) {
+            let names = [active, pendingName(userId)] + (try SlotFiles.archivedNames(folder, active))
+            try SlotFiles.forEach(names) { name in
                 guard let data = try SlotFiles.read(folder.appendingPathComponent(name)),
-                      try JSONDecoder().decode(PhoneKeyFile.self, from: data).keyEpoch <= keyEpoch
+                      let epoch = PhoneKeyFile.keyEpoch(of: data), epoch <= keyEpoch
                 else {
-                    continue
+                    return
                 }
                 try SlotFiles.remove(folder, name)
             }

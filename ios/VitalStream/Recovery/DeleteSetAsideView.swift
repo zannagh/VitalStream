@@ -32,7 +32,8 @@ struct DeleteSetAsideView: View {
         guard let folder = try? PhoneKeysFolder.url() else { return }
         isWorking = true
         defer { isWorking = false }
-        await pairing.deleteSetAside(entry.id, slotFolder: folder)
+        await pairing.deleteSetAside(
+            entry.id, slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
         if !pairing.setAside.contains(where: { $0.id == entry.id }) {
             dismiss()
         }

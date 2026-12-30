@@ -17,14 +17,15 @@ struct RecoveryParking: Sendable {
     func setAside(_ record: PairingRecord, now: Date) async throws {
         let account = try record.accountId ?? slots.account(naming: record.deviceId)
         let active = try account.map { try files($0).read() }
+        let held = try await session.credentialsToPark()
         let older = try parked.opened().filter { (try? $0.copy.record().deviceId) == record.deviceId }
         let copy = ParkedRecovery(
             parkedAtMs: Int64(now.timeIntervalSince1970 * 1000), generation: (older.first?.copy.generation ?? 0) + 1,
             accountId: account,
-            credentials: try await session.credentialsToPark(), slot: active?.slot, keys: active?.keys)
+            credentials: held, slot: active?.slot, keys: active?.keys)
         let id = try parked.add(copy)
         do {
-            guard try await session.wipe(ifStill: copy.credentials) else {
+            guard try await session.wipe(ifStill: held) else {
                 throw RecoverySetAsideError.credentialsChanged
             }
         } catch {
@@ -41,9 +42,10 @@ struct RecoveryParking: Sendable {
         try? account.map { try files($0).archive() }
     }
 
-    /// Puts the recovery `id` back: the slot, the key file, the credentials, and the pairing last. Active files of its
-    /// account are archived first. A failure on the way leaves the recovery set aside.
-    func resume(_ id: UUID) throws -> PairingRecord {
+    /// Puts the recovery `id` back: the slot, the key file, the credentials, and the pairing last. Other active keys of its
+    /// account are first sealed as an entry of their own, only with `keepingOtherKeys`: else it throws `otherKeys` and
+    /// changes nothing. An active slot without keys is archived. A failure on the way leaves the recovery set aside.
+    func resume(_ id: UUID, keepingOtherKeys: Bool, now: Date) throws -> PairingRecord {
         guard try credentials.read(.pairing) == nil, try credentials.read(.enrollment) == nil else {
             throw RecoverySetAsideError.notFree
         }
@@ -52,12 +54,19 @@ struct RecoveryParking: Sendable {
             throw PhoneManifestSigningError.noSlot
         }
         let record = try copy.record()
+        let others = try copy.accountId.flatMap { try files($0).others(than: copy) }
+        guard others == nil || keepingOtherKeys else {
+            throw RecoverySetAsideError.otherKeys
+        }
         do {
             if let account = copy.accountId {
+                if let others {
+                    try sealAlone(others, account, record.server, now)
+                }
                 try files(account).archive(exceptHeldBy: copy)
                 try files(account).restore(from: copy)
             }
-            try restoreCredentials(copy.credentials)
+            try copy.credentials.map(restoreCredentials)
         } catch {
             try? repair()
             throw error
@@ -73,6 +82,13 @@ struct RecoveryParking: Sendable {
         var devices = Set<UUID>()
         // One that does not open is left alone, and shown.
         for (id, copy) in try parked.opened() {
+            if copy.credentials == nil {
+                // Keys alone: while nothing is paired, active files they hold too are what a crash left.
+                if try credentials.read(.pairing) == nil {
+                    unpaired.append(copy)
+                }
+                continue
+            }
             guard let record = try? copy.record() else {
                 continue
             }
@@ -97,18 +113,28 @@ struct RecoveryParking: Sendable {
         try finishSettingAside(unpaired)
     }
 
-    // Two copies of one account: what one of them holds is removed before the rest is archived.
+    // Active files no copy holds stay where they are: continuing asks about them.
     private func finishSettingAside(_ copies: [ParkedRecovery]) throws {
-        let deviceKey = try credentials.read(.deviceKey)
-        if copies.contains(where: { $0.credentials.deviceKey == deviceKey }) {
+        if let deviceKey = try credentials.read(.deviceKey), copies.contains(where: { $0.credentials?.deviceKey == deviceKey }) {
             try credentials.wipe()
         }
         for copy in copies {
             try copy.accountId.map { try files($0).remove(heldBy: copy) }
         }
-        for copy in copies {
-            try copy.accountId.map { try files($0).archive() }
+    }
+
+    // Seals active files as an entry without credentials, then removes them. One a failed try left is used again.
+    private func sealAlone(_ active: (slot: Data?, keys: Data), _ account: UUID, _ server: ServerAddress, _ now: Date) throws {
+        let copy = ParkedRecovery(
+            parkedAtMs: Int64(now.timeIntervalSince1970 * 1000), generation: 0, accountId: account, credentials: nil,
+            slot: active.slot, keys: active.keys, server: server)
+        let isSealed = try parked.opened().contains {
+            $0.copy.credentials == nil && $0.copy.accountId == account && $0.copy.slot == copy.slot && $0.copy.keys == copy.keys
         }
+        if !isSealed {
+            _ = try parked.add(copy)
+        }
+        try files(account).remove(heldBy: copy)
     }
 
     private func restoreCredentials(_ parked: ParkedCredentials) throws {
