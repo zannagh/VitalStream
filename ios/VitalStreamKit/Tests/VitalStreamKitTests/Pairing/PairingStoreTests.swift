@@ -153,7 +153,7 @@ struct PairingStoreTests {
             device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"), now: { PairingFixtures.now })
         again.load()
         #expect(again.state == .recovering(record))
-        again.endRecovery()
+        #expect(again.leaveRecovery { _ in .nothingSent })
         #expect(again.state == .enterServer)
         #expect(try setup.credentials.read(.pairing) == nil)
     }

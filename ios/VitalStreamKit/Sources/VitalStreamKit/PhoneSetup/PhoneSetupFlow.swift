@@ -136,8 +136,8 @@ public struct PhoneSetupFlow: Sendable {
     }
 
     /// The account's slot for this setup: a new account's. A slot an earlier attempt left with another genesis starts
-    /// again: the server just said it holds no manifest, so that genesis never took effect. A confirmed slot is never
-    /// touched.
+    /// again, the old one archived: the server just said it holds no manifest, so that genesis never took effect. A
+    /// confirmed slot is never touched.
     static func startSlot(_ prepared: PhoneSetupPrepared, in store: FilePhoneManifestSlots) throws {
         do {
             try store.createNewAccount(prepared.proof)
@@ -145,15 +145,12 @@ public struct PhoneSetupFlow: Sendable {
         } catch PhoneManifestSigningError.slotExists {
             // Handled below.
         }
-        try store.update(prepared.plan.userId) { slot in
+        let identity = prepared.plan.manifest.identityKey
+        try store.startAgain(prepared.plan.userId, base: .newAccount) { slot in
             guard slot.base == .newAccount else {
                 throw PhoneManifestSigningError.slotExists
             }
-            let identity = prepared.plan.manifest.identityKey
-            let ours = try slot.unconfirmed.allSatisfy { try SignedPhoneManifest(parsing: $0).manifest.identityKey == identity }
-            if !ours {
-                slot = PhoneManifestSlot(base: .newAccount)
-            }
+            return try slot.unconfirmed.allSatisfy { try SignedPhoneManifest(parsing: $0).manifest.identityKey == identity }
         }
     }
 

@@ -96,6 +96,61 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
         try start(userId, base: base)
     }
 
+    /// The account's slot on `base`: made when there is none, else as `startAgain`.
+    func start(_ userId: UUID, base: PhoneManifestBase, keeping keeps: (PhoneManifestSlot) throws -> Bool) throws {
+        do {
+            try create(userId, base: base)
+        } catch PhoneManifestSigningError.slotExists {
+            try startAgain(userId, base: base, keeping: keeps)
+        }
+    }
+
+    /// Leaves the account's slot when `keeps` accepts it. Otherwise a new one on `base` takes its place and the old one
+    /// is archived first, so at every moment there is a slot, and nothing it held is lost.
+    func startAgain(_ userId: UUID, base: PhoneManifestBase, keeping keeps: (PhoneManifestSlot) throws -> Bool) throws {
+        try locked(userId) {
+            let stored = try load(userId)
+            guard try !keeps(stored) else {
+                return
+            }
+            guard base != .newAccount || stored.base == .newAccount else {
+                throw PhoneManifestSigningError.newAccountUnproven
+            }
+            try SlotFiles.keepArchived(folder, name(userId))
+            try store(PhoneManifestSlot(base: base), userId)
+        }
+    }
+
+    /// Drops the manifests that wait in the account's slot, which is archived with them first.
+    func dropWaiting(_ userId: UUID) throws {
+        try locked(userId) {
+            let stored = try load(userId)
+            guard !stored.unconfirmed.isEmpty else {
+                return
+            }
+            try SlotFiles.keepArchived(folder, name(userId))
+            try store(PhoneManifestSlot(base: stored.base), userId)
+        }
+    }
+
+    /// The account's archived slots; nil for one that does not open.
+    func archived(_ userId: UUID) throws -> [PhoneManifestSlot?] {
+        try locked(userId) {
+            try SlotFiles.names(folder)
+                .filter { $0.hasPrefix("\(name(userId)).") && $0.hasSuffix(SlotFiles.archivedSuffix) }
+                .map { try slot(sealed: try SlotFiles.read(folder.appendingPathComponent($0)), userId) }
+        }
+    }
+
+    // A key agreement that fails for now, and a file that cannot be read now, are thrown: try again later.
+    private func slot(sealed: Data?, _ userId: UUID) throws -> PhoneManifestSlot? {
+        do {
+            return try sealed.map { try PhoneManifestSlotCodec.decode(try sealer.open($0, context: try context(userId))) }
+        } catch PhoneManifestSigningError.slotUnreadable, is VS1Error {
+            return nil
+        }
+    }
+
     private func start(_ userId: UUID, base: PhoneManifestBase) throws {
         try locked(userId) {
             guard !FileManager.default.fileExists(atPath: file(userId).path) else {

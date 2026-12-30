@@ -5,7 +5,7 @@ import VitalStreamKit
 /// the server holds sealed.
 struct RecoveryKitEntryView: View {
     let flow: PhoneRecoveryFlow
-    let phoneId: UUID
+    let record: PairingRecord
     let onPrepared: (PhoneRecoveryPrepared) -> Void
 
     @State private var code = ""
@@ -48,7 +48,8 @@ struct RecoveryKitEntryView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            onPrepared(try await flow.prepare(code: parsed, phoneId: phoneId, minKeyEpoch: epoch, minCounter: count))
+            onPrepared(try await flow.prepare(
+                code: parsed, userId: record.accountId, phoneId: record.deviceId, minKeyEpoch: epoch, minCounter: count))
             code = ""
         } catch {
             failure = Self.text(for: error)

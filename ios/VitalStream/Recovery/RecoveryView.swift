@@ -52,7 +52,7 @@ struct RecoveryView: View {
             Section { ProgressView("Asking the server") }
         case .enterKit?:
             if let prepared {
-                RecoveryNewKitView(prepared: prepared, flow: pairing.phoneRecoveryFlow(), phoneId: record.deviceId) {
+                RecoveryNewKitView(prepared: prepared) {
                     self.prepared = nil
                     stage = .waiting
                 }
@@ -64,7 +64,7 @@ struct RecoveryView: View {
                 } footer: {
                     Text("The old iPhone scans a code here and hands over; your recovery kit confirms it.")
                 }
-                RecoveryKitEntryView(flow: pairing.phoneRecoveryFlow(), phoneId: record.deviceId) { prepared = $0 }
+                RecoveryKitEntryView(flow: pairing.phoneRecoveryFlow(), record: record) { prepared = $0 }
                 leave
             }
         case .waiting?:
@@ -93,7 +93,8 @@ struct RecoveryView: View {
 
     private var leave: some View {
         Section {
-            Button("Stop recovering on this iPhone", role: .destructive) { pairing.endRecovery() }
+            Button("Stop recovering on this iPhone", role: .destructive) { leaveNow() }
+                .disabled(isWorking || pairing.isRecoveryBusy)
         } footer: {
             Text("This iPhone forgets that it may recover the account. The server ends it a week after it was added, or remove it on the web page sooner.")
         }
@@ -101,12 +102,19 @@ struct RecoveryView: View {
 
     private func startHandoff() async {
         do {
-            let account = try await pairing.phoneRecoveryFlow().accountId()
-            let session = PhoneHandoffSession(server: record.server.origin, accountId: account, deviceId: record.deviceId)
-            handoff = pairing.phoneHandoffTakeover(session: session)
+            handoff = try await pairing.startHandoff()
         } catch {
             failure = "The server could not be asked. Try again in a moment."
         }
+    }
+
+    // The store decides on this iPhone whether leaving is harmless, and says why not.
+    private func leaveNow() {
+        guard let folder = try? PhoneKeysFolder.url() else {
+            failure = "This iPhone's key folder cannot be used now. Unlock this iPhone and try again."
+            return
+        }
+        pairing.leaveRecovery(slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
     }
 
     private func look() async {
@@ -124,9 +132,10 @@ struct RecoveryView: View {
 
     private func cancel() async {
         isWorking = true
+        let cancelled: RecoveryCancel
         do {
-            _ = try await pairing.phoneRecoveryFlow().cancel(
-                phoneId: record.deviceId, slotFolder: try PhoneKeysFolder.url(),
+            cancelled = try await pairing.cancelRecovery(
+                slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
         } catch {
             isWorking = false
@@ -136,5 +145,8 @@ struct RecoveryView: View {
         isWorking = false
         // It may have been carried out just before: then this iPhone holds the keys.
         await look()
+        if cancelled == .notWaiting {
+            failure = "The server says that no recovery waits, but not whether it was carried out. The keys stay on this iPhone."
+        }
     }
 }

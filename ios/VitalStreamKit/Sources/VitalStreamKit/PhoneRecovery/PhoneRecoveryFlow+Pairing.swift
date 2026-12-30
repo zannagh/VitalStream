@@ -11,12 +11,7 @@ extension PhoneRecoveryFlow {
     /// phone, after a recovery or a handoff; nil until then (`settle`). It names the account and pins the queue-signing key
     /// of the recovery QR.
     func pairing(after record: PairingRecord, in slots: FilePhoneManifestSlots, now: Date) async throws -> PairingRecord? {
-        let userId: UUID
-        if let account = record.accountId {
-            userId = account
-        } else {
-            userId = try await accountId()
-        }
+        let userId = try await account(of: record)
         guard try await settle(userId, phoneId: record.deviceId, in: slots, now: now) else {
             return nil
         }

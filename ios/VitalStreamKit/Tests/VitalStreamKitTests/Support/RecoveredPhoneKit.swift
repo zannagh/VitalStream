@@ -121,6 +121,20 @@ struct RecoveredPhoneKit {
         return try JSONSerialization.data(withJSONObject: fields)
     }
 
+    /// As `sealAnswer`, for an account this phone does not recover.
+    func anotherAccountsAnswer() async throws -> Data {
+        let user = UUID()
+        let plan = try PhoneMovePlan.genesis(userId: user, phoneId: UUID())
+        let slots = FakeManifestSlots([user: PhoneManifestSlot(base: .newAccount)])
+        let signed = Locked(Data())
+        try await sayingYes { clock in
+            let manifest = try PhoneManifestSigner.sign(
+                plan.manifest, identityKey: plan.keys.identity, keyChange: nil, slots: slots, clock: clock)
+            signed.withLock { $0 = manifest }
+        }
+        return try sealAnswer(Genesis(signed: signed.withLock { $0 }, plan: plan, slots: slots, store: keyStore))
+    }
+
     private var keyStore: PhoneRootKeyStore {
         PhoneRootKeyStore(folder: folder.url, sealer: .software(folder.key))
     }

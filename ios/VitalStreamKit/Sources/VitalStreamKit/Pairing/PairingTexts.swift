@@ -27,11 +27,19 @@ enum PairingTexts {
         + "finished. Unlock this iPhone and try again."
     static let recoveryNotConfirmed = "This iPhone holds the account's keys, but the server did not confirm them as the "
         + "account's newest. Try again in a moment."
+    static let recoveryOtherAccount = "The server answered for another account than the one this iPhone recovers. Nothing "
+        + "changed on this iPhone."
+    static let recoveryBusy = "The recovery is still talking to the server. Try again when it is done."
+    static let recoveryStoreLocked = "This iPhone's key store cannot be used now. Unlock this iPhone and try again."
     static let recoveryDeviceUnknown = "The server no longer knows this iPhone as the recovery device. It was removed on "
         + "the web, or its week is over."
     static let setupAbandoned = "The setup was removed from this iPhone. The server still lists it until the setup page "
         + "shows a new code at least an hour after this iPhone connected to it."
     static let setupNotStored = "The finished setup could not be noted on this iPhone. Unlock it and try again."
+
+    static func recoveryMayHoldKeys(_ host: String) -> String {
+        "This iPhone may hold the only keys to your data on \(host), so it keeps them and the recovery."
+    }
 
     /// As `enrollment`, for a setup QR: a refused code needs a new QR from the setup page.
     static func setupEnrollment(_ error: EnrollmentError) -> (startOver: Bool, mayBeEnrolled: Bool, text: String) {

@@ -54,7 +54,7 @@ public struct PhoneHandoffTakeover: Sendable {
 
     /// Signs, co-signs and sends the change 3 once the owner typed back the asked groups (numbered 1 to 8). The first
     /// manifest of the phone asks for the date: it throws `askOwner(question)`; on a yes call again with the answer.
-    public func finish(
+    func finish(
         _ prepared: PhoneHandoffPrepared, typed: [Int: String], slotFolder: URL, protectedDataAvailable: Bool,
         timeConfirmation: OwnerTimeConfirmation? = nil
     ) async throws {
@@ -90,21 +90,11 @@ public struct PhoneHandoffTakeover: Sendable {
         try PhoneManifestSigner.confirm(coSigned, userId: plan.userId, slots: slots, now: clock.now)
     }
 
-    /// The account's slot for this move, based on the opened manifest; one an earlier attempt left on another base starts again.
+    /// The account's slot for this move, based on the opened manifest; one an earlier attempt left on another base is
+    /// archived and a new one takes its place.
     static func startSlot(_ prepared: PhoneHandoffPrepared, in store: FilePhoneManifestSlots) throws {
         let base = PhoneManifestBase.confirmed(prepared.oldPin)
-        let userId = prepared.plan.userId
-        do {
-            try store.create(userId, base: base)
-            return
-        } catch PhoneManifestSigningError.slotExists {
-            // Handled below.
-        }
-        try store.update(userId) { slot in
-            if slot.base != base {
-                slot = PhoneManifestSlot(base: base)
-            }
-        }
+        try store.start(prepared.plan.userId, base: base) { $0.base == base }
     }
 
     // The change as the slot keeps it carries the old phone's co-signature: signing again then gives the same bytes.
