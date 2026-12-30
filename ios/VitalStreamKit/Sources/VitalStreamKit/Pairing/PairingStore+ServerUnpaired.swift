@@ -12,6 +12,7 @@ extension PairingStore {
         }
         if let slotFolder {
             retirePhoneKeys(of: record, in: slotFolder, protectedDataAvailable: protectedDataAvailable)
+            listSetAside(folder: slotFolder) { try parking(slotFolder, protectedDataAvailable) }
         }
         guard (try? credentials.wipe()) != nil else {
             notice = PairingTexts.serverUnpairedNotDeleted
@@ -21,14 +22,13 @@ extension PairingStore {
         show(.enterServer, notice: PairingTexts.serverUnpaired)
     }
 
-    // Best effort: a slot or key that cannot be opened is left as it is.
+    // A deletion that fails is due, and the next launch goes on with it.
     private func retirePhoneKeys(of record: PairingRecord, in folder: URL, protectedDataAvailable: Bool) {
         guard let userId = try? ManifestGate(store: credentials).pinnedUserId(for: record),
-              let slots = try? FilePhoneManifestSlots.onThisPhone(folder: folder, protectedDataAvailable: protectedDataAvailable),
-              let keyStore = try? PhoneRootKeyStore.secureEnclave(folder: folder)
+              let slots = try? FilePhoneManifestSlots.onThisPhone(folder: folder, protectedDataAvailable: protectedDataAvailable)
         else {
             return
         }
-        try? PhoneKeyRetirement.retire(userId, slots: slots, keyStore: keyStore, folder: folder)
+        try? PhoneKeyRetirement.retire(userId, slots: slots)
     }
 }

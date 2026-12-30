@@ -14,7 +14,7 @@ struct UnavailableView: View {
                     Text("VitalStream could not read its saved settings. Try again.")
                 } actions: {
                     Button("Try again", systemImage: "arrow.clockwise") {
-                        pairing.load()
+                        pairing.loadOnThisPhone()
                     }
                     .buttonStyle(.borderedProminent)
                 }

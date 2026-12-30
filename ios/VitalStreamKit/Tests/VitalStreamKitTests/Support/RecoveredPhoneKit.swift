@@ -39,11 +39,16 @@ struct RecoveredPhoneKit {
 
     /// The app after a restart.
     func restarted() -> PairingStore {
-        let store = PairingStore(
-            credentials: credentials, owner: StubAuthorizers(), device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"),
-            now: { FakeSyncServer.now })
+        let store = unloaded()
         store.load()
         return store
+    }
+
+    /// The app after a restart, before it read what is stored.
+    func unloaded() -> PairingStore {
+        PairingStore(
+            credentials: credentials, owner: StubAuthorizers(), device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"),
+            now: { FakeSyncServer.now })
     }
 
     /// The app is opened and looks where the recovery stands.

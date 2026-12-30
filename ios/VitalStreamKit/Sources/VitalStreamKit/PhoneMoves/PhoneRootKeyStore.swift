@@ -53,6 +53,10 @@ struct PhoneRootKeyStore: Sendable {
     /// Stores RK, the move's seals and the phone's own keys for the account; written whole. A file with other keys is
     /// archived first: they may be the account's only ones. The same keys, stored again for a retry, just replace it.
     func store(_ plan: PhoneMovePlan) throws {
+        if plan.manifest.change == .genesis {
+            // A new account counts its epochs from 1 again: an earlier handover says nothing about these keys.
+            try PhoneKeyRetirement.removeMarker(plan.userId, folder: folder)
+        }
         try write(plan, name(plan.userId)) { current in
             let stored = try? JSONDecoder().decode(PhoneKeyFile.self, from: current)
             if stored?.keyEpoch != plan.manifest.keyEpoch || stored?.seals != plan.seals {
@@ -64,51 +68,54 @@ struct PhoneRootKeyStore: Sendable {
     /// Stores a new kit's keys beside the current ones, until the server took the change (`promotePending`) or did not
     /// (`discardPending`). The current keys stay in use meanwhile, so a restart leaves a working phone either way.
     func storePending(_ plan: PhoneMovePlan) throws {
-        try write(plan, pendingName(plan.userId))
+        try write(plan, Self.pendingName(plan.userId))
     }
 
     /// Makes the pending keys the account's keys. False when none are pending.
     @discardableResult
     func promotePending(userId: UUID) throws -> Bool {
         try SlotFiles.locked(folder, name(userId)) {
-            guard let pending = try SlotFiles.read(folder.appendingPathComponent(pendingName(userId))) else {
+            guard let pending = try SlotFiles.read(folder.appendingPathComponent(Self.pendingName(userId))) else {
                 return false
             }
             try SlotFiles.write(pending, folder, name(userId), exclusive: false)
-            unlink(folder.appendingPathComponent(pendingName(userId)).path)
+            unlink(folder.appendingPathComponent(Self.pendingName(userId)).path)
             return true
         }
     }
 
-    /// Deletes this phone's keys of the account (RK's file, its seals, the pending and archived ones) after they moved to
-    /// another phone, and the Secure Enclave key that wraps RK, unless another file still needs it: another account's keys, also
-    /// archived ones. (Archived slots do not: they are sealed to the slot key.)
-    func forget(userId: UUID) throws {
-        try lockedWithKey(userId) {
-            unlink(folder.appendingPathComponent(name(userId)).path)
-            unlink(folder.appendingPathComponent(pendingName(userId)).path)
-            for archived in try SlotFiles.names(folder)
-            where archived.hasPrefix("\(name(userId)).") && archived.hasSuffix(SlotFiles.archivedSuffix) {
-                unlink(folder.appendingPathComponent(archived).path)
+    /// Deletes this phone's keys of the account up to `keyEpoch` (RK's file, its seals, the pending and archived ones) once
+    /// the server unpaired it after a handoff was started, and the Secure Enclave key that wraps RK, unless another file still needs it: newer keys,
+    /// another account's, also archived ones or those of a recovery that was set aside. (Archived slots do not: they are
+    /// sealed to the slot key.) Throws when anything could not be deleted.
+    static func forget(userId: UUID, upTo keyEpoch: Int64, in folder: URL) throws {
+        let active = fileName(userId)
+        try lockedWithKey(userId, folder) {
+            for name in [active, pendingName(userId)] + (try SlotFiles.archivedNames(folder, active)) {
+                guard let data = try SlotFiles.read(folder.appendingPathComponent(name)),
+                      try JSONDecoder().decode(PhoneKeyFile.self, from: data).keyEpoch <= keyEpoch
+                else {
+                    continue
+                }
+                try SlotFiles.remove(folder, name)
             }
-            if try !SlotFiles.names(folder).contains(where: Self.needsKey) {
-                unlink(folder.appendingPathComponent(Self.keyFileName).path)
+            if try !SlotFiles.names(folder).contains(where: needsKey) {
+                try SlotFiles.remove(folder, keyFileName)
             }
-            try SlotFiles.syncFolder(folder)
         }
     }
 
     /// Forgets the pending keys: the server never took the change they belong to.
     func discardPending(userId: UUID) throws {
         try SlotFiles.locked(folder, name(userId)) {
-            unlink(folder.appendingPathComponent(pendingName(userId)).path)
+            unlink(folder.appendingPathComponent(Self.pendingName(userId)).path)
         }
     }
 
     // The shared key's lock, then the account's: no account's keys are stored while the key they need is being deleted.
-    private func lockedWithKey<Result>(_ userId: UUID, _ body: () throws -> Result) throws -> Result {
-        try SlotFiles.locked(folder, Self.keyFileName) {
-            try SlotFiles.locked(folder, name(userId), body)
+    private static func lockedWithKey<Result>(_ userId: UUID, _ folder: URL, _ body: () throws -> Result) throws -> Result {
+        try SlotFiles.locked(folder, keyFileName) {
+            try SlotFiles.locked(folder, fileName(userId), body)
         }
     }
 
@@ -131,7 +138,7 @@ struct PhoneRootKeyStore: Sendable {
             sealedRootKey: try sealer.seal(rootKey, context: try Self.context(plan.userId, plan.manifest.keyEpoch)),
             seals: plan.seals,
             ownKeys: try ChaChaPoly.seal(own, using: Self.ownKey(plan.keys.rootKey, plan.userId)).combined)
-        try lockedWithKey(plan.userId) {
+        try Self.lockedWithKey(plan.userId, folder) {
             if let wrappedKey, try SlotFiles.read(folder.appendingPathComponent(Self.keyFileName)) != wrappedKey {
                 throw PhoneManifestSigningError.slotKeyUnavailable
             }
@@ -243,7 +250,7 @@ struct PhoneRootKeyStore: Sendable {
         return SymmetricKey(data: plain)
     }
 
-    private func pendingName(_ userId: UUID) -> String {
+    private static func pendingName(_ userId: UUID) -> String {
         "\(userId.uuidString.lowercased()).pending-keys"
     }
 

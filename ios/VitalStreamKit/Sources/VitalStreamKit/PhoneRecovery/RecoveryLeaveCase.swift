@@ -51,7 +51,7 @@ public enum RecoveryLeaveCase: Equatable, Sendable {
     }
 
     // Whether the slot's confirmed manifest, or one that waited in it, makes `device` the account's phone.
-    private static func names(_ device: UUID, _ slot: PhoneManifestSlot) throws -> Bool {
+    static func names(_ device: UUID, _ slot: PhoneManifestSlot) throws -> Bool {
         if case .confirmed(let pin) = slot.base, pin.phone.phoneId == device {
             return true
         }

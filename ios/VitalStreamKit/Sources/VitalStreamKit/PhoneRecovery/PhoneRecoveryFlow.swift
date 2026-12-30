@@ -140,13 +140,21 @@ public struct PhoneRecoveryFlow: Sendable {
         guard !done else {
             return true
         }
-        // A recovery's change 4, or a move between phones' change 3.
-        guard let waiting, try [.rotationForCause, .rotation].contains(SignedPhoneManifest(parsing: waiting).manifest.change),
-              try await isHead(waiting)
-        else {
+        let archived = try ArchivedChange.all(userId, phoneId: phoneId, in: store)
+        guard waiting != nil || !archived.isEmpty, let head = try await headHash() else {
             return false
         }
-        try PhoneManifestSigner.confirm(waiting, userId: userId, slots: store, now: now)
+        // A recovery's change 4, or a move between phones' change 3.
+        if let waiting, Self.isHead(waiting, head),
+           try [.rotationForCause, .rotation].contains(SignedPhoneManifest(parsing: waiting).manifest.change) {
+            try PhoneManifestSigner.confirm(waiting, userId: userId, slots: store, now: now)
+            return true
+        }
+        // One that was cancelled or replaced here, and that the server carried out after all.
+        guard let taken = archived.first(where: { Self.isHead($0.signed, head) }), try taken.activate(in: store) else {
+            return false
+        }
+        try PhoneManifestSigner.confirm(taken.signed, userId: userId, slots: store, now: now)
         return true
     }
 
@@ -162,16 +170,19 @@ public struct PhoneRecoveryFlow: Sendable {
         }
     }
 
-    /// Whether the server names `signed` as the account's newest manifest for this phone; 403 or 404 while it is not.
-    private func isHead(_ signed: Data) async throws -> Bool {
+    private static func isHead(_ signed: Data, _ head: Data) -> Bool {
+        ConstantTime.equals(head, Data(SHA256.hash(data: signed)))
+    }
+
+    /// The hash of the account's newest manifest, if the server names one for this phone; 403 or 404 while it does not.
+    private func headHash() async throws -> Data? {
         let data: Data
         do {
             data = try await device.send("sync/v1/phone-move/head", method: "GET", body: nil)
         } catch APIError.status(404), APIError.status(403) {
-            return false
+            return nil
         }
-        let head = try JSONDecoder().decode(PhoneManifestReceiptAnswer.self, from: data)
-        return head.hash.map { ConstantTime.equals($0, Data(SHA256.hash(data: signed))) } ?? false
+        return try JSONDecoder().decode(PhoneManifestReceiptAnswer.self, from: data).hash
     }
 
     private func sealAnswer() async throws -> RecoverySealAnswer {

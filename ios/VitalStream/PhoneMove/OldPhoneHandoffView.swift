@@ -9,6 +9,7 @@ struct OldPhoneHandoffView: View {
     let offer: PhoneHandoffOffer
     let sender: PhoneHandoffSender
 
+    @Environment(PairingStore.self) private var pairing
     @Environment(\.dismiss) private var dismiss
     @State private var sent = false
     @State private var moved = false
@@ -41,6 +42,10 @@ struct OldPhoneHandoffView: View {
                         Button("They match: hand over with Face ID") { Task { await send() } }
                             .disabled(isWorking)
                         Button("Not now", role: .cancel) { dismiss() }
+                    } footer: {
+                        if pairing.setAside.contains(where: { $0.accountId == sender.accountId }) {
+                            Text("Once the new iPhone has taken over, this iPhone deletes this account's keys, also those of a recovery you set aside here.")
+                        }
                     }
                 }
                 if let failure {

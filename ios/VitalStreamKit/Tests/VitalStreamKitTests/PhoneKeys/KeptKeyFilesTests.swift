@@ -34,13 +34,13 @@ struct KeptKeyFilesTests {
         try store.store(plan)
         try store.store(try PhoneMovePlan.genesis(userId: b, phoneId: UUID()))
 
-        try store.forget(userId: b)
+        try PhoneRootKeyStore.forget(userId: b, upTo: 1, in: folder.url)
         #expect(!PhoneRootKeyStore.holdsKeys(folder: folder.url, userId: b))
         #expect(hasSharedKey)
         let kept = try store.rootKey(userId: a, opener: opener)
         #expect(kept.withUnsafeBytes { Data($0) } == plan.keys.rootKey.withUnsafeBytes { Data($0) })
 
-        try store.forget(userId: a)
+        try PhoneRootKeyStore.forget(userId: a, upTo: 1, in: folder.url)
         #expect(!hasSharedKey)
     }
 
@@ -51,7 +51,7 @@ struct KeptKeyFilesTests {
         try store.store(try PhoneMovePlan.genesis(userId: user, phoneId: UUID()))
         let other = folder.url.appendingPathComponent(UUID().uuidString.lowercased() + kind)
         try Data([1]).write(to: other)
-        try store.forget(userId: user)
+        try PhoneRootKeyStore.forget(userId: user, upTo: 1, in: folder.url)
         #expect(hasSharedKey)
     }
 
@@ -61,7 +61,7 @@ struct KeptKeyFilesTests {
         try store.store(try PhoneMovePlan.genesis(userId: user, phoneId: UUID()))
         try store.store(try PhoneMovePlan.genesis(userId: user, phoneId: UUID()))
         #expect(try archivedKeys(user).count == 1)
-        try store.forget(userId: user)
+        try PhoneRootKeyStore.forget(userId: user, upTo: 1, in: folder.url)
         #expect(try archivedKeys(user).isEmpty)
         #expect(!hasSharedKey)
     }
@@ -71,7 +71,7 @@ struct KeptKeyFilesTests {
         let (a, b) = (UUID(), UUID())
         let opened = PhoneRootKeyStore(folder: folder.url, sealer: opener, wrappedKey: Data("wrapped".utf8))
         try opened.store(try PhoneMovePlan.genesis(userId: a, phoneId: UUID()))
-        try store.forget(userId: a)
+        try PhoneRootKeyStore.forget(userId: a, upTo: 1, in: folder.url)
         #expect(throws: PhoneManifestSigningError.slotKeyUnavailable) {
             try opened.store(try PhoneMovePlan.genesis(userId: b, phoneId: UUID()))
         }
@@ -83,7 +83,7 @@ struct KeptKeyFilesTests {
         let user = UUID()
         try store.store(try PhoneMovePlan.genesis(userId: user, phoneId: UUID()))
         try Data([1]).write(to: folder.url.appendingPathComponent("\(user.uuidString.lowercased()).slot.1-a.archived"))
-        try store.forget(userId: user)
+        try PhoneRootKeyStore.forget(userId: user, upTo: 1, in: folder.url)
         #expect(!hasSharedKey)
     }
 

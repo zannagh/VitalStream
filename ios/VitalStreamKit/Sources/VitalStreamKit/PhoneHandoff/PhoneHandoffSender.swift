@@ -38,7 +38,7 @@ public struct PhoneHandoffSender: Sendable {
         let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
         let upload = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).uploadKey(pin: pin, opener: opener)
         let handoffId = try await send(offer, upload: upload, now: Date())
-        try PhoneKeyRetirement.markHandedOver(userId, folder: slotFolder)
+        try PhoneKeyRetirement.markHandedOver(userId, keyEpoch: pin.keyEpoch, folder: slotFolder)
         return handoffId
     }
 
@@ -65,15 +65,15 @@ public struct PhoneHandoffSender: Sendable {
     /// and, as it handed its key over itself, its keys are deleted (`PhoneKeyRetirement`). False while it is still paired.
     public func settle(slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
         let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        return try await settle(slots: slots, keyStore: try .secureEnclave(folder: slotFolder), folder: slotFolder)
+        return try await settle(slots: slots)
     }
 
-    func settle(slots: FilePhoneManifestSlots, keyStore: PhoneRootKeyStore, folder: URL) async throws -> Bool {
+    func settle(slots: FilePhoneManifestSlots) async throws -> Bool {
         do {
             _ = try await device.send("sync/v1/phone-move/head", method: "GET", body: nil)
             return false
         } catch DeviceSessionError.unpaired {
-            try PhoneKeyRetirement.retire(userId, slots: slots, keyStore: keyStore, folder: folder)
+            try PhoneKeyRetirement.retire(userId, slots: slots)
             return true
         } catch APIError.status(404) {
             return false

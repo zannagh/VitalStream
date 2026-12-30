@@ -9,13 +9,23 @@ final class InMemoryCredentialStore: CredentialStore {
         var saved: [CredentialSlot] = []
         var failing = false
         var failingSaves = false
+        var refusedDelete: CredentialSlot?
+        var failingAfterSave: CredentialSlot?
     }
 
     private let state = Locked(State())
     let onWipe = Locked<@Sendable () -> Void>({})
+    /// Called before every save and delete.
+    let onChange = Locked<@Sendable () -> Void>({})
 
     var slots: Set<CredentialSlot> { state.withLock { Set($0.values.keys) } }
+    var values: [CredentialSlot: Data] { state.withLock { $0.values } }
     var saves: [CredentialSlot] { state.withLock { $0.saved } }
+
+    /// Puts back what was stored at another moment.
+    func replace(_ values: [CredentialSlot: Data]) {
+        state.withLock { $0.values = values }
+    }
 
     func fail(_ value: Bool) {
         state.withLock { $0.failing = value }
@@ -24,6 +34,15 @@ final class InMemoryCredentialStore: CredentialStore {
     /// Only saves fail: what is stored can still be read.
     func failSaves(_ value: Bool) {
         state.withLock { $0.failingSaves = value }
+    }
+
+    func refuseDelete(of slot: CredentialSlot?) {
+        state.withLock { $0.refusedDelete = slot }
+    }
+
+    /// The next save of `slot` is kept and then reported as failed, once.
+    func failAfterSaving(_ slot: CredentialSlot) {
+        state.withLock { $0.failingAfterSave = slot }
     }
 
     func didWipe() {
@@ -38,6 +57,7 @@ final class InMemoryCredentialStore: CredentialStore {
     }
 
     func save(_ value: Data, in slot: CredentialSlot) throws {
+        onChange.withLock { $0 }()
         try state.withLock { state in
             try Self.refuseIfFailing(state)
             if state.failingSaves {
@@ -45,12 +65,20 @@ final class InMemoryCredentialStore: CredentialStore {
             }
             state.values[slot] = value
             state.saved.append(slot)
+            if state.failingAfterSave == slot {
+                state.failingAfterSave = nil
+                throw CredentialStoreError(status: -25308)
+            }
         }
     }
 
     func delete(_ slot: CredentialSlot) throws {
+        onChange.withLock { $0 }()
         try state.withLock { state in
             try Self.refuseIfFailing(state)
+            if state.refusedDelete == slot {
+                throw CredentialStoreError(status: -25308)
+            }
             state.values[slot] = nil
         }
     }

@@ -68,8 +68,8 @@ final class PhoneHandoffTests {
         try files.create(user, base: .confirmed(prepared.oldPin))
         let oldKeys = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
         try oldKeys.store(held.plan)
-        try PhoneKeyRetirement.markHandedOver(user, folder: folder.url)
-        #expect(try await PhoneHandoffSender(device: server, userId: user).settle(slots: files, keyStore: oldKeys, folder: folder.url))
+        try PhoneKeyRetirement.markHandedOver(user, keyEpoch: held.plan.manifest.keyEpoch, folder: folder.url)
+        #expect(try await PhoneHandoffSender(device: server, userId: user).settle(slots: files))
         #expect(!FileManager.default.fileExists(atPath: files.file(user).path))
         #expect(throws: (any Error).self) { try oldKeys.rootKey(userId: user, opener: .software(P256.KeyAgreement.PrivateKey())) }
         #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("\(user.uuidString.lowercased()).keys").path))
@@ -88,11 +88,10 @@ final class PhoneHandoffTests {
                 minKeyEpoch: 1, minCounter: 1),
             now: FakeSyncServer.now).pin
         try files.create(user, base: .confirmed(try #require(pin)))
-        let keys = PhoneRootKeyStore(folder: folder.url, sealer: .software(P256.KeyAgreement.PrivateKey()))
         let sender = PhoneHandoffSender(device: server, userId: user)
-        #expect(try await !sender.settle(slots: files, keyStore: keys, folder: folder.url))
+        #expect(try await !sender.settle(slots: files))
         server.headMissing.withLock { $0 = true }
-        #expect(try await !sender.settle(slots: files, keyStore: keys, folder: folder.url))
+        #expect(try await !sender.settle(slots: files))
         #expect(FileManager.default.fileExists(atPath: files.file(user).path))
     }
 

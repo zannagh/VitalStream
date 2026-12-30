@@ -12,7 +12,7 @@ import Foundation
 public actor DeviceSession {
     static let nextSecretHeader = "VitalStream-Next-Secret-Hash"
 
-    private let store: any CredentialStore
+    let store: any CredentialStore
     private let session: URLSession
     private var tail: Task<Void, Never>?
 

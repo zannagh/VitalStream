@@ -60,6 +60,11 @@ enum SlotFiles {
 
     static let archivedSuffix = ".archived"
 
+    /// The archived copies of the file `name`.
+    static func archivedNames(_ folder: URL, _ name: String) throws -> [String] {
+        try names(folder).filter { $0.hasPrefix("\(name).") && $0.hasSuffix(archivedSuffix) }.sorted()
+    }
+
     /// Keeps the file `name` as `<name>.<ms>-<id>.archived` too, before a new file is written over it: the old bytes then
     /// have a name at every moment. A missing file is fine. Call it under `name`'s lock.
     static func keepArchived(_ folder: URL, _ name: String, now: Date = Date()) throws {
@@ -70,6 +75,14 @@ enum SlotFiles {
         let nowMs = Int64(now.timeIntervalSince1970 * 1000)
         let archived = folder.appendingPathComponent("\(name).\(nowMs)-\(UUID().uuidString.lowercased())\(archivedSuffix)")
         guard link(current.path, archived.path) == 0 else {
+            throw posixError()
+        }
+        try syncFolder(folder)
+    }
+
+    /// Deletes the file `name` and flushes the folder. A missing file is fine.
+    static func remove(_ folder: URL, _ name: String) throws {
+        guard unlink(folder.appendingPathComponent(name).path) == 0 || errno == ENOENT else {
             throw posixError()
         }
         try syncFolder(folder)

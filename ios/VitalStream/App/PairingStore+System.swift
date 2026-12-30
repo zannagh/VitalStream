@@ -11,6 +11,15 @@ extension PairingStore {
         )
     }
 
+    /// Repairs an interrupted setting aside of a recovery on this iPhone, then reads the pairing.
+    func loadOnThisPhone() {
+        guard let folder = try? PhoneKeysFolder.url() else {
+            load()
+            return
+        }
+        load(slotFolder: folder, protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+    }
+
     /// The hardware model, for example `iPhone18,1`. The person's name for the phone is not sent.
     private static var modelIdentifier: String {
         var info = utsname()
