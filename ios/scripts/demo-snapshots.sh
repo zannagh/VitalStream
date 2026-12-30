@@ -6,6 +6,7 @@
 #   ios/scripts/demo-snapshots.sh build            builds the snapshot app (run it under `ct lock build`)
 #   ios/scripts/demo-snapshots.sh shoot <repo root>  makes the devices, takes the shots, deletes the devices again
 #   ios/scripts/demo-snapshots.sh shoot-store <repo root>  renders the dark iPhone 17 Pro store set only
+#   ios/scripts/demo-snapshots.sh shoot-recovery <folder>  renders the screens of a recovery that is left or set aside
 #
 # Devices it makes are named demo-snap-* and deleted at the end, also when a step fails.
 set -euo pipefail
@@ -31,6 +32,13 @@ patch_sources() {
       -e 's/action: onDemo)$/action: onDemo).id("sample")/' \
       -e 's/^        .sheet(isPresented: \$showsScanner) {$/        .onAppear { if SnapshotEntry.bottom { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { proxy.scrollTo("sample", anchor: .bottom) } } }\n        }\n        .sheet(isPresented: $showsScanner) {/' \
       "$ios/VitalStream/Pairing/ServerEntryView.swift" > "$out/SnapshotEntryView.swift"
+  # The recovery screen asks a server; the copy shows the answer the snapshot app names instead.
+  sed -e 's/struct RecoveryView/struct SnapshotRecoveryView/' \
+      -e 's/\.task { await look() }/.task { stage = SnapshotRecovery.look }/' \
+      -e 's/if scenePhase == \.active, let stage/if false, let stage/' \
+      "$ios/VitalStream/Recovery/RecoveryView.swift" > "$out/SnapshotRecoveryView.swift"
+  grep -q 'stage = SnapshotRecovery.look' "$out/SnapshotRecoveryView.swift"
+  grep -q 'if false, let stage' "$out/SnapshotRecoveryView.swift"
   grep -q 'isTyping = true' "$out/TypedServerChoiceSection.swift"
   grep -q 'health.example.org' "$out/TypedServerChoiceSection.swift"
   grep -q 'SnapshotEntry.choice' "$out/SnapshotEntryView.swift"
@@ -132,9 +140,17 @@ shoot_store() {
   swift "$here/demo-snapshots-flatten.swift" "$out"/*.png
 }
 
+shoot_recovery() {
+  trap cleanup EXIT
+  device recovery "iPhone 17 Pro" "$1" "light dark" \
+    recovery-offline recovery-no-answer recovery-server-error recovery-unknown recovery-leave recovery-set-aside \
+    recovery-start recovery-start-keys recovery-over-keys recovery-delete recovery-settings recovery-handover
+}
+
 case "${1:-}" in
   build) build ;;
   shoot) shoot "${2:?usage: demo-snapshots.sh shoot <repo root>}" ;;
   shoot-store) shoot_store "${2:?usage: demo-snapshots.sh shoot-store <repo root>}" ;;
-  *) echo "usage: $0 build | shoot <repo root> | shoot-store <repo root>" >&2; exit 64 ;;
+  shoot-recovery) shoot_recovery "${2:?usage: demo-snapshots.sh shoot-recovery <folder>}" ;;
+  *) echo "usage: $0 build | shoot <repo root> | shoot-store <repo root> | shoot-recovery <folder>" >&2; exit 64 ;;
 esac

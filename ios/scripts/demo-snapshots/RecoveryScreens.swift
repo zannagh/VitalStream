@@ -1,0 +1,83 @@
+import SwiftUI
+@testable import VitalStreamKit
+
+/// The screens of a recovery that gets no answer, is left, is set aside or continued, on made-up entries.
+@MainActor
+struct SnapshotRecovery: View {
+    static let screens = [
+        "recovery-offline", "recovery-no-answer", "recovery-server-error", "recovery-unknown", "recovery-leave",
+        "recovery-set-aside", "recovery-start", "recovery-start-keys", "recovery-over-keys", "recovery-delete",
+        "recovery-settings", "recovery-handover",
+    ]
+    /// What the patched copy of the recovery screen shows instead of asking a server.
+    static var look = RecoveryLook.waiting
+
+    private static let host = "health.example.org"
+    private static let account = UUID()
+    private static let start = Date(timeIntervalSince1970: 1_798_000_000)
+
+    let name: String
+    private let store = SnapshotState.entryStore()
+    private let recovery = Self.entry(keysOnly: false)
+    private let keys = Self.entry(keysOnly: true)
+
+    init(name: String) {
+        self.name = name
+        if name != "recovery-handover" {
+            store.setAside = name == "recovery-start-keys" ? [recovery, keys] : [recovery]
+        }
+        switch name {
+        case "recovery-offline": Self.look = .obstacle(.offline)
+        case "recovery-server-error": Self.look = .obstacle(.serverError)
+        case "recovery-unknown": Self.look = .obstacle(.unknownDevice(accessMayHaveEnded: true))
+        default: Self.look = .obstacle(.noAnswer)
+        }
+        SnapshotEntry.bottom = name.hasPrefix("recovery-start")
+        store.recoveryMemory.answered(Self.record.deviceId, at: Date().addingTimeInterval(-86_400), refused: false)
+    }
+
+    var body: some View {
+        screen.environment(store)
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        switch name {
+        case "recovery-leave": LeaveRecoveryView(leaveCase: .nothingSent, host: Self.host)
+        case "recovery-set-aside": LeaveRecoveryView(leaveCase: .possiblySent, host: Self.host)
+        case "recovery-over-keys": ContinueOverKeysView(entry: recovery)
+        case "recovery-delete": DeleteSetAsideView(entry: recovery)
+        case "recovery-start", "recovery-start-keys": titled("VitalStream") { SnapshotEntryView {} }
+        case "recovery-settings": titled("Settings") { Form { SetAsideSection(canContinue: false) } }
+        case "recovery-handover": handover
+        default:
+            titled("VitalStream") { SnapshotRecoveryView(record: Self.record) }
+                .onAppear { store.state = .recovering(Self.record) }
+        }
+    }
+
+    private var handover: some View {
+        let session = PhoneHandoffSession(server: "https://\(Self.host)", accountId: Self.account, deviceId: UUID())
+        return OldPhoneHandoffView(
+            offer: session.offer, sender: PhoneHandoffSender(device: store.deviceSession, userId: Self.account))
+    }
+
+    private func titled<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        NavigationStack {
+            content().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private static let record = PairingRecord(
+        server: ServerAddress("https://\(host)")!, deviceId: UUID(), identityKeyFingerprint: Data(),
+        queueSigningKeyFingerprint: Data([7]), pairedAt: start, accountId: account, awaitsRecovery: true)
+
+    private static func entry(keysOnly: Bool) -> SetAsideRecovery {
+        let credentials = ParkedCredentials(
+            pairing: try! JSONEncoder().encode(record), deviceKey: Data(), deviceSecret: Data(), pendingSecret: nil,
+            pendingAcknowledged: nil)
+        return SetAsideRecovery(id: UUID(), ParkedRecovery(
+            parkedAtMs: Int64(start.timeIntervalSince1970 * 1000), generation: 1, accountId: account,
+            credentials: keysOnly ? nil : credentials, slot: nil, keys: nil, server: record.server))
+    }
+}
