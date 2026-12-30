@@ -196,7 +196,7 @@ reported with `POST sync/v1/writes/{id}/ack` and repeated by the next sync if th
 ## TestFlight
 
 By hand, with the two scripts below: both need Xcode 27, the second an App Store Connect API key. In CI, with
-`.github/workflows/testflight.yml`: started by hand on main or a release tag, it uploads only when asked, and the build
+`.github/workflows/testflight.yml`: started by hand on main, it uploads only when asked, and the build
 number must be one more than the highest in App Store Connect, whichever way that one was uploaded.
 
 ```sh

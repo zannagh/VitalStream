@@ -1,10 +1,10 @@
 name: TestFlight
 
 # Builds the iPhone app, signs it for the App Store and, only when asked, uploads it to TestFlight.
-# Starts by hand only, on main or a release tag. The app is built in a job without secrets and signed in a second one,
+# Starts by hand only, on main. The app is built in a job without secrets and signed in a second one,
 # which takes the archive of this run, runs nothing from this repository and holds the secrets: see zannagh/versionizer.
-# All secrets below belong to the environment apple-release, which must allow only main and v* tags. The check of the ref
-# below only saves a run; the environment is what protects them.
+# All secrets below belong to the environment apple-release, which must allow main alone: a tag can be put on any commit,
+# reviewed or not. The check of the ref below only saves a run; the environment is what protects them.
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +26,7 @@ permissions: {}
 jobs:
   testflight:
     name: TestFlight
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       actions: write # deletes the unsigned archive after signing
