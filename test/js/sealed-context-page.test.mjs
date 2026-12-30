@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CONTEXT_MESSAGES, firstDay, start, stepDay } from "../../src/VitalStream.Web/wwwroot/js/sealed/context.page.js";
-import { MESSAGES } from "../../src/VitalStream.Web/wwwroot/js/sealed/data.js";
+import { ApprovalPanel } from "../../src/VitalStream.Web/wwwroot/js/sealed/approval-panel.js";
+import { guard, MESSAGES } from "../../src/VitalStream.Web/wwwroot/js/sealed/data.js";
 import { FakeElement, installDom } from "./fake-dom.mjs";
 
 installDom();
@@ -170,3 +171,39 @@ test("a clear while a day is read: what the read brings afterwards is not shown"
   await reading;
   assert.deepEqual([parts.rows.children.length, parts.slot.children.length, parts.status.textContent], [0, 0, MESSAGES.closed]);
 });
+
+// The page as its script wires it: the approval panel opens it, and the lock broadcast reaches the panel.
+function lockable(r) {
+  const parts = ui();
+  const panelParts = {};
+  const panel = Object.assign(new FakeElement("div"), { querySelector: (selector) => (panelParts[selector] ??= new FakeElement("part")) });
+  parts.root.querySelector = () => panel;
+  const win = Object.assign(new FakeElement("window"), { clearTimeout() {} });
+  const approval = new ApprovalPanel(parts.root, {}, (signal) => start(parts, { start: async () => r }, document, "UTC", signal), { win });
+  parts.approval = approval;
+  let channel;
+  guard(approval, win, class { constructor() { channel = this; } });
+  return { parts, approval, lock: () => channel.onmessage() };
+}
+
+for (const lookup of ["json", "readAll"]) {
+  test(`a session that locks while the ${lookup} lookup is pending: nothing of its answer is shown`, async () => {
+    const r = reader([opened("VitalStreamContextLocation", location)]);
+    const answer = r[lookup].bind(r);
+    let release;
+    let reached;
+    const held = new Promise((resolve) => { release = resolve; });
+    const pending = new Promise((resolve) => { reached = resolve; });
+    r[lookup] = async (...args) => { reached(); await held; return answer(...args); };
+    const { parts, approval, lock } = lockable(r);
+    const opening = approval.open();
+    await pending;
+    lock();
+    release();
+    await opening;
+
+    assert.deepEqual([parts.rows.children.length, parts.slot.children.length, parts.made.length], [0, 0, 0]);
+    assert.deepEqual([parts.events.hidden, parts.form.hidden, r.closed, parts.status.textContent], [true, true, 1, MESSAGES.closed]);
+    if (lookup === "json") assert.deepEqual(r.asked, []);
+  });
+}
