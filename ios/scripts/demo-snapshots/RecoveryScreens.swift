@@ -41,6 +41,10 @@ struct SnapshotRecovery: View {
             store.unansweredSend = Self.record.deviceId
         default: Self.look = .obstacle(.noAnswer)
         }
+        if Self.showsRecovery(name) {
+            // Here and not later: a change of the store while it is shown would build this view, and the store, anew.
+            store.state = .recovering(Self.record)
+        }
         SnapshotEntry.bottom = name.hasPrefix("recovery-start")
         store.recoveryMemory.answered(Self.record.deviceId, at: Date().addingTimeInterval(-86_400), refused: false)
     }
@@ -61,11 +65,33 @@ struct SnapshotRecovery: View {
         case "recovery-handover": handover
         case "recovery-sent-no-answer":
             titled("VitalStream") { SnapshotRecoveryView(record: Self.record) }
-                .defaultScrollAnchor(.bottom)
-                .onAppear { store.state = .recovering(Self.record) }
+                .task {
+                    try? await Task.sleep(for: .seconds(1))
+                    Self.scrollToBottom()
+                }
         default:
             titled("VitalStream") { SnapshotRecoveryView(record: Self.record) }
-                .onAppear { store.state = .recovering(Self.record) }
+        }
+    }
+
+    /// Whether `name` is a state of the recovery screen, not a page of its own.
+    private static func showsRecovery(_ name: String) -> Bool {
+        ["offline", "no-answer", "server-error", "unknown", "this-phone", "sent-no-answer", "restarted-no-answer"]
+            .contains { name == "recovery-\($0)" }
+    }
+
+    // The form scrolls in a UIKit view that SwiftUI does not hand out.
+    private static func scrollToBottom() {
+        func find(_ view: UIView) -> UIScrollView? {
+            (view as? UIScrollView) ?? view.subviews.lazy.compactMap(find).first
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let form = windows.lazy.compactMap(find).first else { return }
+        // Twice: rows below the edge get their real height only when they come into view.
+        for _ in 0..<2 {
+            let bottom = form.contentSize.height + form.adjustedContentInset.bottom - form.bounds.height
+            form.setContentOffset(CGPoint(x: 0, y: max(bottom, -form.adjustedContentInset.top)), animated: false)
+            form.layoutIfNeeded()
         }
     }
 
