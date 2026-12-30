@@ -30,8 +30,7 @@ jobs:
     permissions:
       contents: read
       actions: write # deletes the unsigned archive after signing
-    # TODO before the first run: the full commit SHA of the versionizer release. The zeros make every run fail.
-    uses: zannagh/versionizer/.github/workflows/apple-ios-testflight.yml@0000000000000000000000000000000000000000
+    uses: zannagh/versionizer/.github/workflows/apple-ios-testflight.yml@1e7261fc4af1e839f42182d19b15c36764716e9c # main, 2026-12-30
     with:
       build-runs-on: ${{ toJSON(fromJSON(vars.RUNS_ON || '{}').ios || 'xcode-27') }}
       # No default on purpose: without a release runner the run fails instead of taking the key to another machine.
