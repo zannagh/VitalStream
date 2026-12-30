@@ -1,8 +1,9 @@
-// What the browser keeps between visits, in IndexedDB: its key pair and signing key as CryptoKeys it cannot export, the
+// What the browser keeps between visits, in IndexedDB: its key pair (keptKey.ts), its signing key, which cannot be exported, the
 // request and grant it belongs to, and the identity key it pinned. No group key or plaintext is ever stored. The database
 // also has room for a sealed copy of records (cacheStore.ts), but nothing writes one yet (docs/web-reading.md).
 
 import { equalConstantTime } from "../../../clients/typescript/src/crypto/bytes.js";
+import type { KeptKey } from "./keptKey.js";
 
 interface ReaderPin {
   userId: string;
@@ -11,7 +12,7 @@ interface ReaderPin {
 
 export interface StoredReader extends ReaderPin {
   requestId: string;
-  privateKey: CryptoKey;
+  privateKey: KeptKey;
   publicKey: Uint8Array;
   /** The HMAC key every sealed read is signed with. */
   authKey: CryptoKey;
@@ -28,11 +29,14 @@ export interface ReaderStore {
   save(reader: StoredReader): Promise<void>;
   clear(userId: string): Promise<void>;
   replace(userId: string, expected: StoredReader | null, next: StoredReader | null): Promise<boolean>;
+  /** Writes the key, reads it back and removes it, all in one transaction, so no copy ever stays behind. */
+  trial(key: KeptKey): Promise<KeptKey | null>;
   /** Forgets every account's reader, pin and cache: on an explicit sign-out, or once an account is deleted. */
   clearAll(): Promise<void>;
 }
 
-type Entry = StoredReader | ReaderPin | undefined;
+// null is what WebKit gives for a record with an X25519 CryptoKey, as earlier versions wrote. It counts as no reader.
+type Entry = StoredReader | ReaderPin | null | undefined;
 
 const active = (entry: Entry): StoredReader | null => entry && "requestId" in entry ? entry : null;
 
@@ -66,6 +70,7 @@ export async function forgetGrant(store: ReaderStore, userId: string, grantId: s
 
 export const DATABASE = "vs-reader";
 const STORE = "reader";
+const TRIAL = "trial";
 /** Version 2 adds the sealed cache's stores; every opener asks for this version, so none meets a newer one. */
 const VERSION = 2;
 /** How long clearAll waits for other connections to the database to close. */
@@ -105,6 +110,15 @@ export class IndexedDbReaderStore implements ReaderStore {
 
   clear(userId: string): Promise<void> {
     return this.#run("readwrite", (store) => store.delete(userId)).then(() => undefined);
+  }
+
+  trial(key: KeptKey): Promise<KeptKey | null> {
+    return this.#run("readwrite", (store) => {
+      store.put({ key }, TRIAL);
+      const back = store.get(TRIAL);
+      store.delete(TRIAL);
+      return back;
+    }).then((value) => (value as { key: KeptKey } | null | undefined)?.key ?? null);
   }
 
   /** Atomically changes the matching request or grant and retains the identity pin across approvals. */
@@ -211,6 +225,10 @@ export class MemoryReaderStore implements ReaderStore {
   clear(userId: string): Promise<void> {
     this.#readers.delete(userId);
     return Promise.resolve();
+  }
+
+  trial(key: KeptKey): Promise<KeptKey | null> {
+    return Promise.resolve(key);
   }
 
   async replace(userId: string, expected: StoredReader | null, next: StoredReader | null): Promise<boolean> {

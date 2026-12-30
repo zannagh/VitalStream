@@ -1,8 +1,11 @@
-// The browser's X25519 key: made by WebCrypto so its private half never exists as bytes in JavaScript. WebCrypto has no
-// ChaCha20-Poly1305, so deriveBits gives the Diffie-Hellman result and the TypeScript client's HPKE does the rest.
+// The browser's X25519 key: made by WebCrypto so its private half never exists as bytes in our code; how it is kept is in
+// keptKey.ts. WebCrypto has no ChaCha20-Poly1305, so deriveBits gives the Diffie-Hellman result and the TypeScript
+// client's HPKE does the rest.
 import { aeadOpen, derive } from "../../../clients/typescript/src/crypto/hpke.js";
 import { wipe } from "../../../clients/typescript/src/crypto/bytes.js";
 import { isAcceptableX25519 } from "../../../clients/typescript/src/crypto/publicKeyRules.js";
+
+export const X25519_USES: KeyUsage[] = ["deriveBits"];
 
 export interface ReaderKeyPair {
   privateKey: CryptoKey;
@@ -18,7 +21,7 @@ export class ReaderUnsupportedError extends Error {
 export async function generateReaderKey(subtle: SubtleCrypto): Promise<ReaderKeyPair> {
   let pair: CryptoKeyPair;
   try {
-    pair = (await subtle.generateKey({ name: "X25519" }, false, ["deriveBits"])) as CryptoKeyPair;
+    pair = (await subtle.generateKey({ name: "X25519" }, false, X25519_USES)) as CryptoKeyPair;
   } catch {
     throw new ReaderUnsupportedError("This browser cannot keep an X25519 key in WebCrypto.");
   }

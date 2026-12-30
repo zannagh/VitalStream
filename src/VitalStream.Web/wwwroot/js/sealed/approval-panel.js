@@ -2,6 +2,7 @@ import { paintApprovalCode } from "./approval-qr.js";
 
 const MESSAGES = {
   expired: "This code has ended. Get a new code to try again.",
+  gone: "This browser no longer holds this request. Get a new code to try again.",
   offline: "Connection lost. Waiting to check approval again.",
   stale: "Sign out and sign in again to manage browser approvals.",
   signedOut: "Sign in again to manage browser approvals.",
@@ -18,7 +19,8 @@ export function approvalError(error) {
   if (error?.status === 401) return MESSAGES.signedOut;
   if (error?.status === 403) return MESSAGES.stale;
   if (error?.status === 429) return "Too many requests. Wait a minute before trying again.";
-  if (error?.name === "NotSupportedError") return "This browser does not support secure browser approval.";
+  if (error?.name === "ReaderNotKeptError") return "This browser cannot keep the approval. Use another browser, or a window that is not private.";
+  if (["NotSupportedError", "ReaderUnsupportedError"].includes(error?.name)) return "This browser does not support secure browser approval.";
   if (error?.name === "GrantRejectedError") return "This browser's approval could not be verified. Your data could not be opened.";
   if (error?.name === "TypeError") return "Check your connection and try again.";
   return MESSAGES.failed;
@@ -201,8 +203,8 @@ export class ApprovalPanel {
         await this.open();
         return;
       }
-      if (state === "expired") {
-        this.offer(MESSAGES.expired, true);
+      if (state === "expired" || state === "gone") {
+        this.offer(MESSAGES[state], true);
         return;
       }
       this.#say(waiting);

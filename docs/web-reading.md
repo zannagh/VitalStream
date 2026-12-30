@@ -10,7 +10,7 @@ it. The server only passes sealed records on, as the API does.
 
 ## The flow
 
-1. The browser makes an X25519 key pair it cannot export, and asks the server for a **request id**. It sends its public key,
+1. The browser makes an X25519 key pair of its own, and asks the server for a **request id**. It sends its public key,
    the SHA-256 of a fresh 128-bit secret for the QR, and a second, 256-bit secret its reads will be signed with (below).
 2. The page shows a QR with the request id, the account, the browser's public key and the secret, and the key's eight
    words (fingerprint role `browser-reader`).
@@ -223,7 +223,7 @@ hours as for every reader route, which a live session always is; 404 for a stopp
   grant id and key epoch: another grant or a new epoch starts the cache over. No plaintext, no group key. Location and
   device records are never kept, nor their groups' wraps, so the context switch stays in force. Types and times are
   visible to whoever uses the computer's account; the setting's text must say so.
-- **What a copied profile can do.** The browser's key cannot be exported, but a copy of the whole browser profile
+- **What a copied profile can do.** Whatever form the browser's key is kept in, a copy of the whole browser profile
   carries it along. Without the cache such a copy still needs the server, which refuses a stopped reader. With the cache
   on, it can open the cached ranges offline, until this browser reaches the server again, learns that its approval was
   stopped and forgets everything. The setting's text must say this plainly; it is why the cache is off by default.
@@ -259,12 +259,22 @@ the committed files are exactly what the sources build (`npm run check`). The no
 reuses the TypeScript client's sources.
 
 - **Keys.** WebCrypto makes the X25519 key pair (`extractable: false`) and the HMAC signing key; both are kept as
-  `CryptoKey`s in IndexedDB (`vs-reader`), one entry per account id, which cannot be exported from there either. Two
+  `CryptoKey`s in IndexedDB (`vs-reader`), one entry per account id, which cannot be exported from there either, except
+  that Safari needs another form for the X25519 key (next point). Two
   accounts signed in one after the other in one browser profile never share a reader. For one account the keys
   are forgotten when the server marks a refusal to forget (above) or on "Forget this browser", which also reports when
   the server did not confirm the stop; for every account on an explicit sign-out or an account deletion (below). A
-  browser without X25519 in WebCrypto is refused rather than given a key that could be read out. `deriveBits` gives the Diffie-Hellman result, and
+  browser without X25519 in WebCrypto is refused. `deriveBits` gives the Diffie-Hellman result, and
   the client's HPKE code does the rest.
+- **Where a stored X25519 key does not come back (Safari).** WebKit stores an X25519 `CryptoKey` in IndexedDB without an
+  error and reads the whole record back as `null`; AES and HMAC keys survive. So before the server is asked for a request,
+  the page writes the new key to the store and reads it back, in one transaction that leaves nothing there, and
+  checks that it still opens a message (`web/reader/src/keptKey.ts`; no browser is recognised by name). If it does not, the
+  page makes another key, extractable only inside the function that wraps it at once with `wrapKey` (PKCS #8, AES-256-GCM)
+  under an AES key that cannot be exported, tests that form the same way, and binds it to the account and the request
+  once the server has named one (additional data `canon("VS1", "reader-key-wrap", user_id, request_id)`). The Worker
+  unwraps it into a key that cannot be exported. The raw bytes never reach this code. In a browser that gives neither
+  form back the page says so, before any request or code. A record an earlier version lost this way counts as no reader.
 - **When a session ends by itself**, by idling, by its 12 hours or because it was ended from another browser, only opened
   data goes: the page that comes up signed out sends the `vs-lock` broadcast, and open tabs drop their group keys and what
   they show. The reader's key and its identity pin stay, and read nothing without a new sign-in.
@@ -299,8 +309,14 @@ reuses the TypeScript client's sources.
   in the iPhone app's Settings, and the way out, which is to sign out, sign in and approve the browser again.
 - **What the Worker does not stop.** It keeps opened group keys out of the page's memory. It does not keep a script on
   this origin from using the private key: a `CryptoKey` cannot be exported, but any same-origin script can still ask
-  WebCrypto to use it, open wraps with it, or sign reads. Trusted Types, the CSP and integrity make such a script hard
-  to get in; once one runs, stopping the reader cuts off further reads, and only new group keys from the phone (a new
+  WebCrypto to use it, open wraps with it, or sign reads. **In Safari such a script can also take the private key itself
+  away**, as it can unwrap the kept key into one that can be exported. Elsewhere, with that key it could open, on another
+  computer and at any time, the group keys wrapped for this one grant, and with them records of the granted groups it gets
+  hold of. In any browser it can take those same group keys away by opening the wraps here, so the key adds little. It could
+  not fetch anything from the server with the key: reads also need the session and the signing key, which cannot be
+  exported in Safari either. Nor could it approve a browser, sign a grant or open anything of a group or a grant other than
+  this one. A sign-out or a stop does not take back a key already taken. Trusted Types, the CSP and integrity make such
+  a script hard to get in; once one runs, stopping the reader cuts off further reads, and only new group keys from the phone (a new
   recovery kit makes them) put data stored afterwards out of its reach.
 - **Pages that show values** clear what they rendered when the data closes (the `vs-lock` broadcast, as the chart does
   today) and on `pageshow` with `persisted`, so a page restored from the back-forward cache shows nothing old.
@@ -310,6 +326,13 @@ reuses the TypeScript client's sources.
 - **CSP.** `worker-src 'self'`, `require-trusted-types-for 'script'` and `trusted-types vs-reader`: the one Trusted Types
   policy turns exactly the Worker's URL into a script URL. `script-src` and `connect-src` stay `'self'`. Integrity on a
   same-origin script does not protect from the server itself; it pins what this server build serves.
+
+**The walk in real browsers.** `npm run test:browsers` in `web/reader` opens the data page in headless Chromium and WebKit
+(`playwright-core`, pinned) with the real markup, scripts, bundle, Worker and Content-Security-Policy, a faked server and a
+phone's approval, one of them made by the phone's own code (`vs1/browser-approval-roundtrip.json`). It goes from the code
+through the approval, a reload, a restarted browser and a lock from another tab to the sign-out. It is not part of CI. A
+browser that is not installed is skipped and named; `npx playwright-core install chromium webkit` installs both. WebKit is
+the engine of Safari, not Safari itself.
 
 ## Pages
 

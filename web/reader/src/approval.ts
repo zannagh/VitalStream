@@ -2,7 +2,7 @@
 import { toBase64 } from "../../../clients/typescript/src/crypto/bytes.js";
 import { fingerprintWords } from "../../../clients/typescript/src/crypto/receiverWords.js";
 import { deriveReaderAuthKey, SECRET_SIZE } from "../../../clients/typescript/src/grants/readerAuth.js";
-import { generateReaderKey } from "./readerKey.js";
+import { bindKey, makeKeptKey } from "./keptKey.js";
 import type { ReaderStore } from "./readerStore.js";
 import { ReadFailedError } from "./readFailedError.js";
 
@@ -50,7 +50,7 @@ export async function requestApproval(
   if (current) return { requestId: current.requestId, expiresAtMs: current.expiresAtMs ?? 0 };
 
   const createdAtMs = env.now();
-  const pair = await generateReaderKey(env.subtle);
+  const pair = await makeKeptKey(env.subtle, (key) => env.store.trial(key), userId);
   const qrSecret = env.random(new Uint8Array(16));
   const authSecret = env.random(new Uint8Array(SECRET_SIZE));
   try {
@@ -66,9 +66,10 @@ export async function requestApproval(
     }
     const code = approvalCode(origin, userId, view.requestId, pair.publicKey, qrSecret);
     const authKey = await deriveReaderAuthKey(env.subtle, authSecret, userId, view.requestId);
+    const privateKey = await bindKey(env.subtle, pair.privateKey, userId, view.requestId);
     signal?.throwIfAborted();
     const saved = await env.store.replace(userId, null, { userId, requestId: view.requestId, expiresAtMs: view.expiresAtMs, createdAtMs,
-      privateKey: pair.privateKey, publicKey: pair.publicKey, authKey });
+      privateKey, publicKey: pair.publicKey, authKey });
     if (!saved) throw new Error("The approval request changed.");
     return { requestId: view.requestId, expiresAtMs: view.expiresAtMs, code, words: fingerprintWords("browser-reader", pair.publicKey) };
   } finally {
@@ -89,12 +90,15 @@ export async function cancelApproval(store: ReaderStore, userId: string, request
   return !stored.grantId && await store.replace(userId, stored, null);
 }
 
-/** Checks one request. The grant id is only a locator until the Worker verifies the signed grant. */
+/**
+ * Checks one request. "expired" is the server's word; "gone" means this browser no longer holds the request, as after a
+ * cancel or a sign-out in another tab. The grant id is only a locator until the Worker verifies the signed grant.
+ */
 export async function checkApproval(
   env: ApprovalEnv, userId: string, requestId: string, signal?: AbortSignal,
-): Promise<"pending" | "granted" | "expired"> {
+): Promise<"pending" | "granted" | "expired" | "gone"> {
   const stored = await env.store.load(userId);
-  if (stored?.requestId !== requestId) return "expired";
+  if (stored?.requestId !== requestId) return "gone";
   if (stored.grantId) return "granted";
   const response = await env.fetch("/account/browser-readers/requests/" + encodeURIComponent(requestId), {
     credentials: "same-origin", cache: "no-store", signal: signal ?? null, redirect: "error",
@@ -116,5 +120,5 @@ export async function checkApproval(
   if (view.state !== "granted" || !view.grantId || !UUID.test(view.grantId)) throw new Error("The approval response could not be verified.");
   if (await env.store.replace(userId, stored, { ...stored, grantId: view.grantId })) return "granted";
   const latest = await env.store.load(userId);
-  return latest?.requestId === requestId && latest.grantId === view.grantId ? "granted" : "expired";
+  return latest?.requestId === requestId && latest.grantId === view.grantId ? "granted" : "gone";
 }

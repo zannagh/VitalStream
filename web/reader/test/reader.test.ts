@@ -173,7 +173,7 @@ test("bundle: a sign-out heard late deletes only readers older than it, per acco
   hear("vs-reader-forget", signedOut);
   await settle();
   assert.equal((await store.load(USER))?.requestId, REQUEST);
-  assert.equal((await store.load(USER))?.privateKey.extractable, false);
+  assert.equal(((await store.load(USER))?.privateKey as CryptoKey).extractable, false);
   assert.equal(await store.load(OTHER), null);
 });
 

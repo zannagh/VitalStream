@@ -88,4 +88,6 @@ test("offline and stale sign-in leave the pending request for a retry; expiry, 4
   }
   await cancelApproval(h.env.store, USER, REQUEST);
   assert.equal(await pendingApproval(h.env.store, USER), null);
+  // Only the server says a code expired: a request cancelled here, in this or another tab, is gone.
+  assert.equal(await h.check(), "gone");
 });
