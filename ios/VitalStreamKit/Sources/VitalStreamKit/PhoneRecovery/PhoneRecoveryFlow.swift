@@ -39,7 +39,7 @@ public struct PhoneRecoveryFlow: Sendable {
     /// Signs and sends the change 4 once the owner typed back the asked groups of the new code (numbered 1 to 8): the
     /// account's slot in `slotFolder`, and RK sealed to the Secure Enclave key there. Returns when the server carries it
     /// out. Signing again after a failed send gives the same bytes, and the server answers the same request the same.
-    public func request(
+    func request(
         _ prepared: PhoneRecoveryPrepared, typed: [Int: String], slotFolder: URL, protectedDataAvailable: Bool,
         timeConfirmation: OwnerTimeConfirmation? = nil
     ) async throws -> Date? {
@@ -55,12 +55,22 @@ public struct PhoneRecoveryFlow: Sendable {
         try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
     }
 
-    /// Withdraws this phone's waiting request and sets its change 4 aside, so the next attempt starts again. False when no
-    /// request waited on the server; when that is because it was carried out meanwhile, the change stays and is confirmed.
-    public func cancel(phoneId: UUID, slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
-        let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        let userId = try SignedPhoneManifest(parsing: try await sealAnswer().manifest).manifest.userId
-        return try await cancel(userId, phoneId: phoneId, in: store, now: Date())
+    /// The account the recovery QR named; only a pairing of an earlier version, which kept none, takes the server's word.
+    func account(of record: PairingRecord) async throws -> UUID {
+        if let account = record.accountId {
+            return account
+        }
+        return try await accountId()
+    }
+
+    /// Withdraws this phone's waiting request and drops its change 4, so the next attempt starts again. Only the server's
+    /// word that it withdrew it does that, given for the account this phone recovers.
+    func cancel(_ record: PairingRecord, in store: FilePhoneManifestSlots, now: Date) async throws -> RecoveryCancel {
+        let named = try await accountId()
+        guard (record.accountId ?? named) == named else {
+            throw PhoneRecoveryRefusal.notTheAccountsSeal
+        }
+        return try await cancel(named, phoneId: record.deviceId, in: store, now: now)
     }
 
     /// Where this phone's recovery stands, after a restart too: `done` once the server carried it out (and the slot confirmed
@@ -75,33 +85,19 @@ public struct PhoneRecoveryFlow: Sendable {
         return try store.update(userId) { $0.unconfirmed.isEmpty } ? .enterKit : .waiting
     }
 
-    func cancel(_ userId: UUID, phoneId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> Bool {
-        let withdrawn: Bool
+    func cancel(_ userId: UUID, phoneId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> RecoveryCancel {
         do {
             _ = try await send("DELETE", nil)
-            withdrawn = true
         } catch APIError.status(404) {
-            // Nothing waits: cancelled elsewhere, or carried out just now. Then the change 4 is the account's manifest and
-            // its keys are on this phone only.
-            if try await settle(userId, phoneId: phoneId, in: store, now: now) {
-                return false
-            }
-            withdrawn = false
+            // Cancelled elsewhere, carried out just now, or a server that forgot: its keys may be on this phone only.
+            return try await settle(userId, phoneId: phoneId, in: store, now: now) ? .carriedOut : .notWaiting
         }
         if FileManager.default.fileExists(atPath: store.file(userId).path) {
             try store.update(userId) { slot in
                 slot = PhoneManifestSlot(base: slot.base)
             }
         }
-        return withdrawn
-    }
-
-    /// After the 24 hours: true once the server names this phone's change 4 as the account's manifest for it, and the
-    /// slot confirmed it. False until the server carried it out: while it waits, and when it was cancelled or overtaken
-    /// (the server names another manifest, or none for this phone).
-    public func settle(userId: UUID, phoneId: UUID, slotFolder: URL, protectedDataAvailable: Bool) async throws -> Bool {
-        let store = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-        return try await settle(userId, phoneId: phoneId, in: store, now: Date())
+        return .withdrawn
     }
 
     func request(
@@ -128,6 +124,9 @@ public struct PhoneRecoveryFlow: Sendable {
         return try JSONDecoder().decode(PhoneRecoveryWaiting.self, from: answer).due
     }
 
+    /// After the 24 hours: true once the server names this phone's change 4 as the account's manifest for it, and the
+    /// slot confirmed it. False until the server carried it out: while it waits, and when it was cancelled or overtaken
+    /// (the server names another manifest, or none for this phone).
     func settle(_ userId: UUID, phoneId: UUID, in store: FilePhoneManifestSlots, now: Date) async throws -> Bool {
         guard FileManager.default.fileExists(atPath: store.file(userId).path) else {
             return false
@@ -152,22 +151,14 @@ public struct PhoneRecoveryFlow: Sendable {
         return true
     }
 
-    /// The account's slot for this recovery, based on the opened manifest. A slot an earlier attempt left on another base
-    /// starts again: the server never carried that one out.
+    /// The account's slot for this recovery, based on the opened manifest. A slot an earlier attempt left on another base,
+    /// or with other keys, is archived and a new one takes its place.
     static func startSlot(_ prepared: PhoneRecoveryPrepared, in store: FilePhoneManifestSlots) throws {
         let base = PhoneManifestBase.confirmed(prepared.oldPin)
-        let userId = prepared.plan.userId
-        do {
-            try store.create(userId, base: base)
-            return
-        } catch PhoneManifestSigningError.slotExists {
-            // Handled below.
-        }
-        try store.update(userId) { slot in
-            let identity = prepared.plan.manifest.identityKey
-            let ours = try slot.unconfirmed.allSatisfy { try SignedPhoneManifest(parsing: $0).manifest.identityKey == identity }
-            if slot.base != base || !ours {
-                slot = PhoneManifestSlot(base: base)
+        let identity = prepared.plan.manifest.identityKey
+        try store.start(prepared.plan.userId, base: base) { slot in
+            try slot.base == base && slot.unconfirmed.allSatisfy {
+                try SignedPhoneManifest(parsing: $0).manifest.identityKey == identity
             }
         }
     }

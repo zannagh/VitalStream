@@ -6,10 +6,9 @@ import VitalStreamKit
 /// Its first manifest asks for the date as well.
 struct RecoveryNewKitView: View {
     let prepared: PhoneRecoveryPrepared
-    let flow: PhoneRecoveryFlow
-    let phoneId: UUID
     let onSent: () -> Void
 
+    @Environment(PairingStore.self) private var pairing
     @State private var typed: [Int: String] = [:]
     @State private var question: TimeQuestion?
     @State private var failure: String?
@@ -63,7 +62,7 @@ struct RecoveryNewKitView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            _ = try await flow.request(
+            _ = try await pairing.requestRecovery(
                 prepared, typed: typed, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             onSent()

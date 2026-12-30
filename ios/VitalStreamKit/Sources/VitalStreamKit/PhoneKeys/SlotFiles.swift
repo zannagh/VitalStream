@@ -58,12 +58,47 @@ enum SlotFiles {
         }
     }
 
-    /// Removes temporary files a crash left, each under its owner's lock.
-    static func sweep(_ folder: URL) throws {
+    static let archivedSuffix = ".archived"
+
+    /// Keeps the file `name` as `<name>.<ms>-<id>.archived` too, before a new file is written over it: the old bytes then
+    /// have a name at every moment. A missing file is fine. Call it under `name`'s lock.
+    static func keepArchived(_ folder: URL, _ name: String, now: Date = Date()) throws {
+        let current = folder.appendingPathComponent(name)
+        guard try exists(current) else {
+            return
+        }
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let archived = folder.appendingPathComponent("\(name).\(nowMs)-\(UUID().uuidString.lowercased())\(archivedSuffix)")
+        guard link(current.path, archived.path) == 0 else {
+            throw posixError()
+        }
+        try syncFolder(folder)
+    }
+
+    /// Whether the file is there. Only "no such file" counts as no; anything else that keeps it from being seen throws
+    /// `slotStoreUnavailable`.
+    static func exists(_ url: URL) throws -> Bool {
+        var status = stat()
+        guard lstat(url.path, &status) != 0 else {
+            return true
+        }
+        guard errno == ENOENT else {
+            throw PhoneManifestSigningError.slotStoreUnavailable
+        }
+        return false
+    }
+
+    /// The names of the folder's files.
+    static func names(_ folder: URL) throws -> [String] {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
             throw PhoneManifestSigningError.slotStoreUnavailable
         }
-        for name in names where name.hasPrefix(".") && name.hasSuffix(".tmp") {
+        return names
+    }
+
+    /// Removes temporary files a crash left, each under its owner's lock.
+    static func sweep(_ folder: URL) throws {
+        for name in try names(folder) where name.hasPrefix(".") && name.hasSuffix(".tmp") {
             guard let owner = name.dropFirst().split(separator: "~").first, !owner.isEmpty else {
                 continue
             }

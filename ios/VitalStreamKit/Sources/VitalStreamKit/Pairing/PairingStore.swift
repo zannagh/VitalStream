@@ -21,6 +21,8 @@ public final class PairingStore {
     @ObservationIgnored let now: @Sendable () -> Date
     /// Every use of the device credential goes through it, so a rotation never runs twice at the same time.
     @ObservationIgnored public let deviceSession: DeviceSession
+    /// The one lock around every step of a recovery (`RecoveryTurns`).
+    @ObservationIgnored let recoveryTurns = RecoveryTurns()
     /// The step the person is on.
     @ObservationIgnored var step = UUID()
     /// An enrollment went out, or may have, and how it ended never arrived.

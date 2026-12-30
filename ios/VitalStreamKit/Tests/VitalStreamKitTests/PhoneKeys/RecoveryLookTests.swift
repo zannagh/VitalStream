@@ -112,8 +112,8 @@ struct RecoveryLookTests {
         server.waits.withLock { $0 = false }
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         let cancelled = try await PhoneRecoveryFlow(device: server).cancel(
-            FakeSyncServer.userId, phoneId: record.deviceId, in: try kit.folder.store(), now: FakeSyncServer.now)
-        #expect(!cancelled)
+            record, in: try kit.folder.store(), now: FakeSyncServer.now)
+        #expect(cancelled == .carriedOut)
         #expect(isPaired(await kit.open(server).state))
     }
 

@@ -48,9 +48,15 @@ struct PhoneRootKeyStore: Sendable {
         return PhoneSlotSealer(publicKey: key.publicKey) { try key.sharedSecretFromKeyAgreement(with: $0) }
     }
 
-    /// Stores RK, the move's seals and the phone's own keys for the account; written whole, the old file replaced.
+    /// Stores RK, the move's seals and the phone's own keys for the account; written whole. A file with other keys is
+    /// archived first: they may be the account's only ones. The same keys, stored again for a retry, just replace it.
     func store(_ plan: PhoneMovePlan) throws {
-        try write(plan, name(plan.userId))
+        try write(plan, name(plan.userId)) { current in
+            let stored = try? JSONDecoder().decode(PhoneKeyFile.self, from: current)
+            if stored?.keyEpoch != plan.manifest.keyEpoch || stored?.seals != plan.seals {
+                try SlotFiles.keepArchived(folder, name(plan.userId))
+            }
+        }
     }
 
     /// Stores a new kit's keys beside the current ones, until the server took the change (`promotePending`) or did not
@@ -72,13 +78,16 @@ struct PhoneRootKeyStore: Sendable {
         }
     }
 
-    /// Deletes this phone's keys of the account (RK's file, its seals, the pending ones) and the Secure Enclave key that
-    /// wraps RK: after the keys moved to another phone.
+    /// Deletes this phone's keys of the account (RK's file, its seals, the pending ones) after they moved to another phone,
+    /// and the Secure Enclave key that wraps RK, unless another file still needs it: another account's keys, or archived
+    /// ones. (Archived slots do not: they are sealed to the slot key.)
     func forget(userId: UUID) throws {
         try SlotFiles.locked(folder, name(userId)) {
             unlink(folder.appendingPathComponent(name(userId)).path)
             unlink(folder.appendingPathComponent(pendingName(userId)).path)
-            unlink(folder.appendingPathComponent(Self.keyFileName).path)
+            if try !SlotFiles.names(folder).contains(where: Self.needsKey) {
+                unlink(folder.appendingPathComponent(Self.keyFileName).path)
+            }
             try SlotFiles.syncFolder(folder)
         }
     }
@@ -90,7 +99,13 @@ struct PhoneRootKeyStore: Sendable {
         }
     }
 
-    private func write(_ plan: PhoneMovePlan, _ fileName: String) throws {
+    // Whether the file `name` holds an RK sealed to the shared key: `.keys`, `.pending-keys`, an archived `.keys`, `.parked`.
+    private static func needsKey(_ name: String) -> Bool {
+        [".keys", ".pending-keys", ".parked"].contains { name.hasSuffix($0) }
+            || name.contains(".keys.") && name.hasSuffix(SlotFiles.archivedSuffix)
+    }
+
+    private func write(_ plan: PhoneMovePlan, _ fileName: String, replacing: (Data) throws -> Void = { _ in }) throws {
         // The plain copies made here are wiped when done; CryptoKit's own keys wipe themselves.
         var rootKey = plan.keys.rootKey.withUnsafeBytes { Data($0) }
         var own = plan.keys.sealing.rawRepresentation + plan.keys.upload.rawRepresentation
@@ -104,6 +119,9 @@ struct PhoneRootKeyStore: Sendable {
             seals: plan.seals,
             ownKeys: try ChaChaPoly.seal(own, using: Self.ownKey(plan.keys.rootKey, plan.userId)).combined)
         try SlotFiles.locked(folder, name(plan.userId)) {
+            if let current = try SlotFiles.read(folder.appendingPathComponent(fileName)) {
+                try replacing(current)
+            }
             try SlotFiles.write(try JSONEncoder().encode(file), folder, fileName, exclusive: false)
         }
     }

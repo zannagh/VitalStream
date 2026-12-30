@@ -7,6 +7,7 @@ import VitalStreamKit
 struct NewPhoneHandoffView: View {
     let takeover: PhoneHandoffTakeover
 
+    @Environment(PairingStore.self) private var pairing
     @Environment(\.dismiss) private var dismiss
     @State private var handedOver = false
     @State private var code = ""
@@ -138,8 +139,8 @@ struct NewPhoneHandoffView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            try await takeover.finish(
-                prepared, typed: typed, slotFolder: try PhoneKeysFolder.url(),
+            try await pairing.finishHandoff(
+                takeover, prepared, typed: typed, slotFolder: try PhoneKeysFolder.url(),
                 protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable, timeConfirmation: confirmation)
             isDone = true
         } catch PhoneManifestSigningError.askOwner(let asked) {
