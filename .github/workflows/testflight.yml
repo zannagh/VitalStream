@@ -1,0 +1,61 @@
+name: TestFlight
+
+# Builds the iPhone app, signs it for the App Store and, only when asked, uploads it to TestFlight.
+# Starts by hand on main or a release tag, or when a release tag is pushed; never for a pull request.
+# The app is built in a job without secrets and signed in a second one, which holds the key: see zannagh/versionizer.
+# The secrets ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 belong to the environment apple-release, which must allow only
+# main and v* tags. The check of the ref below only saves a run; the environment is what protects the key.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build-number:
+        description: "Build number: one more than the highest build in App Store Connect"
+        type: string
+        required: true
+      upload:
+        description: "Upload to TestFlight (off: build, sign and check only)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  testflight:
+    name: TestFlight
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      actions: write # deletes the unsigned archive after signing
+    # TODO before the first run: the full commit SHA of the versionizer release. The zeros make every run fail.
+    uses: zannagh/versionizer/.github/workflows/apple-ios-testflight.yml@0000000000000000000000000000000000000000
+    with:
+      build-runs-on: ${{ toJSON(fromJSON(vars.RUNS_ON || '{}').ios || 'xcode-27') }}
+      # No default on purpose: without a release runner the run fails instead of taking the key to another machine.
+      sign-runs-on: ${{ toJSON(fromJSON(vars.RUNS_ON || '{}').release) }}
+      environment: apple-release
+      working-directory: ios
+      project: VitalStream.xcodeproj
+      scheme: VitalStream
+      # Xcode 27.2 or a newer 27.x, as in ios.yml.
+      xcode-version: /Applications/Xcode.app
+      # A pushed tag never uploads, so its number is only a label and uses up none in App Store Connect.
+      build-number: ${{ inputs.build-number || github.run_number }}
+      # A repository variable, so that the team id is not committed (see ios/README.md).
+      team-id: ${{ vars.APPLE_TEAM_ID }}
+      # The only bundle in the archive; a new extension must be named here too.
+      entitlements: |
+        me.zannagh.vitalstream=VitalStream.entitlements
+      upload: ${{ github.event_name == 'workflow_dispatch' && inputs.upload }}
+      # For each of the two jobs; below the runner's own limit, so that the clean-up still runs.
+      timeout-minutes: 25
+    secrets:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
