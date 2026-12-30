@@ -96,6 +96,7 @@ struct RecoveredPhoneKit {
         try await sayingYes { clock in
             _ = try await flow.request(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
         }
+        memory.setAccepted(record.deviceId)
         return try Self.manifest(of: try #require(server.requests.withLock { $0.last }))
     }
 

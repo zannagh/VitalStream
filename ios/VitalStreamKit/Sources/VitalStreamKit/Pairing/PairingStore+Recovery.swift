@@ -67,7 +67,11 @@ extension PairingStore {
             throw PhoneRecoveryRefusal.notRecoveryDevice
         }
         do {
-            let result = try await inRecovery { _ in try await step() }
+            let result = try await inRecovery { _ in
+                recoveryMemory.setAccepted(nil)
+                return try await step()
+            }
+            recoveryMemory.setAccepted(record.deviceId)
             unansweredSend = nil
             return result
         } catch {
@@ -214,7 +218,7 @@ extension PairingStore {
             }
             switch try await flow.stage(account, phoneId: record.deviceId, in: slots, now: now()) {
             case .enterKit: return .enterKit
-            case .waiting: return .waiting
+            case .waiting: return recoveryMemory.isAccepted(record.deviceId) ? .waiting : .sentWithoutAnswer
             case .done: return .tryAgain(PairingTexts.recoveryNotConfirmed)
             }
         } catch is CredentialStoreError, is PhoneManifestSigningError {

@@ -146,7 +146,8 @@ shoot_recovery() {
   trap cleanup EXIT
   device recovery "iPhone 17 Pro" "$1" "light dark" \
     recovery-offline recovery-no-answer recovery-server-error recovery-unknown recovery-this-phone \
-    recovery-sent-no-answer recovery-leave recovery-set-aside \
+    recovery-sent-no-answer recovery-restarted-no-answer \
+    recovery-leave recovery-set-aside \
     recovery-start recovery-start-keys recovery-over-keys recovery-delete recovery-settings recovery-handover
 }
 

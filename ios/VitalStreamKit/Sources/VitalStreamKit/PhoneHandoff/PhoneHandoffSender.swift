@@ -40,22 +40,23 @@ public struct PhoneHandoffSender: Sendable {
         return try await send(offer, upload: upload, keyEpoch: pin.keyEpoch, folder: slotFolder, now: Date())
     }
 
-    /// Notes the handover, then sends. A send that surely did not arrive takes the note back, so keys that were never handed
-    /// over are not deleted; one that may have arrived keeps it and throws `PhoneSendFailure.mayHaveArrived`.
+    /// Sends, and notes the handover only after the server clearly took it: keys that perhaps nobody received are never deleted
+    /// for it. Without a clear answer it throws `PhoneSendFailure.mayHaveArrived`, and when the note cannot be written, also at
+    /// a second try, `PhoneHandoffError.notNoted`; this phone then keeps its keys.
     func send(
-        _ offer: PhoneHandoffOffer, upload: Curve25519.Signing.PrivateKey, keyEpoch: Int64, folder: URL, now: Date
+        _ offer: PhoneHandoffOffer, upload: Curve25519.Signing.PrivateKey, keyEpoch: Int64, folder: URL, now: Date,
+        note: @Sendable (UUID, Int64, URL) throws -> Void = { try PhoneKeyRetirement.markHandedOver($0, keyEpoch: $1, folder: $2) }
     ) async throws -> UUID {
-        let previous = try PhoneKeyRetirement.marker(userId, folder: folder)
-        try PhoneKeyRetirement.markHandedOver(userId, keyEpoch: keyEpoch, folder: folder)
+        let handoffId: UUID
         do {
-            return try await send(offer, upload: upload, now: now)
+            handoffId = try await send(offer, upload: upload, now: now)
         } catch {
-            let failure = PhoneSendFailure.after(error)
-            if !(failure is PhoneSendFailure) {
-                try? PhoneKeyRetirement.restoreMarker(previous, userId, folder: folder)
-            }
-            throw failure
+            throw PhoneSendFailure.after(error)
         }
+        for _ in 0..<2 where (try? note(userId, keyEpoch, folder)) != nil {
+            return handoffId
+        }
+        throw PhoneHandoffError.notNoted
     }
 
     func send(_ offer: PhoneHandoffOffer, upload: Curve25519.Signing.PrivateKey, now: Date) async throws -> UUID {
@@ -94,6 +95,10 @@ public struct PhoneHandoffSender: Sendable {
             } catch {
                 throw PhoneKeyRetirement.isDue(userId, in: slots.folder)
                     ? PhoneHandoffError.keysNotDeleted : PhoneHandoffError.keysKept
+            }
+            // Not noted, or not surely received: nothing was deleted.
+            guard !PhoneRootKeyStore.holdsKeys(folder: slots.folder, userId: userId) else {
+                throw PhoneHandoffError.keysKept
             }
             return true
         } catch APIError.status(404) {

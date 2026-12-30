@@ -52,9 +52,13 @@ struct UnansweredSendTests {
             #expect(store.mayHaveSent)
         }
 
+        // After a restart the server answers, but not whether the change waits there: the app claims no 24 hours.
+        #expect(await kit.open(server).look == .sentWithoutAnswer)
+
         server.downForPosts.withLock { $0 = nil }
         try await send()
         #expect(!store.mayHaveSent)
+        #expect(await kit.open(server).look == .waiting)
     }
 
     @Test func aTakeoverWithoutAnAnswerMayHaveArrived() async throws {
@@ -104,31 +108,5 @@ struct UnansweredSendTests {
         server.down.withLock { $0 = POSIXError(.ENOSPC) }
         #expect(await kit.open(server).look == .obstacle(.thisPhone))
         #expect(kit.restarted().recoveryLastAnswer == nil)
-    }
-
-    // MARK: The old phone's side
-
-    @Test func theHandoverIsNotedBeforeItIsSent_AndTakenBackOnlyWhenItSurelyDidNotArrive() async throws {
-        defer { kit.remove() }
-        let user = FakeSyncServer.userId
-        let folder = kit.folder.url
-        try FilePhoneManifestSlots.prepare(folder)
-        let offer = PhoneHandoffSession(server: "https://vitalstream.test", accountId: user, deviceId: UUID()).offer
-        func send(_ error: (any Error)?, keyEpoch: Int64) async throws {
-            let server = FakeRecoveryServer(answer: Data())
-            // This server knows no handoff: its own answer is a 403.
-            server.down.withLock { $0 = error }
-            _ = try await PhoneHandoffSender(device: server, userId: user).send(
-                offer, upload: Curve25519.Signing.PrivateKey(), keyEpoch: keyEpoch, folder: folder, now: FakeSyncServer.now)
-        }
-        await #expect(throws: APIError.status(403)) { try await send(nil, keyEpoch: 1) }
-        #expect(try PhoneKeyRetirement.marker(user, folder: folder) == nil)
-
-        await #expect(throws: PhoneSendFailure.mayHaveArrived) { try await send(URLError(.timedOut), keyEpoch: 1) }
-        let noted = try #require(try PhoneKeyRetirement.marker(user, folder: folder))
-
-        // An earlier handover stays noted as it was.
-        await #expect(throws: URLError.self) { try await send(URLError(.notConnectedToInternet), keyEpoch: 2) }
-        #expect(try PhoneKeyRetirement.marker(user, folder: folder) == noted)
     }
 }

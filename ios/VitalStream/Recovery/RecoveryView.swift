@@ -83,6 +83,8 @@ struct RecoveryView: View {
             }
         case .waiting?:
             waiting
+        case .sentWithoutAnswer?:
+            sentWithoutAnswer
         case .obstacle(let obstacle)?:
             RecoveryObstacleSection(
                 obstacle: obstacle, host: record.server.host, lastAnswer: pairing.recoveryLastAnswer, isWorking: isWorking
@@ -106,6 +108,21 @@ struct RecoveryView: View {
                 .disabled(isWorking)
         } footer: {
             Text("Keep the new recovery kit you wrote down: once the recovery is carried out, only it opens the keys.")
+        }
+    }
+
+    // The app was closed since: the opened kit is gone, so the same change cannot be sent again.
+    private var sentWithoutAnswer: some View {
+        Section {
+            WarningRow(text: "The new keys may have reached the server. No answer came.")
+            Text("Keep both recovery kits, the old one and the new one.")
+            Text("If they arrived, a recovery is carried out 24 hours after you sent it, a move at once. This iPhone shows it here.")
+            Button("Check now", systemImage: "arrow.clockwise") { Task { await look(onTap: true) } }
+                .disabled(isWorking)
+            Button("Cancel the recovery", role: .destructive) { Task { await cancel() } }
+                .disabled(isWorking)
+        } footer: {
+            Text("If nothing has changed after 24 hours, leave this recovery. You can then start again with a new recovery QR code.")
         }
     }
 

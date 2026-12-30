@@ -772,7 +772,8 @@ account than the QR did changes nothing here.
 
 **A send without an answer** (`PhoneSendFailure`). Only a refusal, or a connection that was never made, proves that a sent
 change of keys did not arrive. After anything else the app says that it may have arrived and that both kits must be kept,
-offers to send the same bytes again, and offers to leave, which then sets the recovery aside.
+offers to send the same bytes again, and offers to leave, which then sets the recovery aside. After a restart it says the same,
+unless the server's yes was noted: no read of the server tells a recovery device whether its recovery waits.
 
 **Setting a recovery aside** (`RecoveryParking`). When something may have been sent, the recovery is set aside instead: its
 keys stay on the phone and the app is free for another server. After Face ID:
@@ -821,7 +822,8 @@ ones after a handoff.
 archived on it included. The signal is the server's "unpaired" after a handoff was started, not a confirmation by the new
 phone: this phone cannot tell the two apart. The marker names the key epoch that was handed over: only keys up to it are deleted, so an abandoned
 handoff never costs keys this phone gets later. (A marker of an earlier version names none and deletes nothing: the keys
-then stay, sealed, until they are handed over again or the app is deleted.) The marker is written before the key is sent, and taken back if the handover surely did not arrive. The signal
+then stay, sealed, until they are handed over again or the app is deleted.) The marker is written only after the server clearly took the handover. Without a clear answer, or when it cannot be
+written, the keys stay, also after a sign-out: keeping keys too long is better than deleting ones nobody received. The signal
 counts whichever request gets it (a sync, a cancel, changing the server), but only a 401 after this phone's secrets were
 refused; a phone that the owner unpairs here deletes nothing. At the signal the marker is renamed to
 `.handed-over-due`, which needs no free storage, and the keys are deleted even if that fails. What could not be deleted

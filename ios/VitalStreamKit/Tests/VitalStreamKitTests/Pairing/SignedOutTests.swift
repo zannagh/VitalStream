@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import VitalStreamKit
@@ -144,5 +145,82 @@ struct SignedOutTests {
         try PhoneKeyRetirement.finishDue(slots: try folder.store())
         #expect(try keys() == (false, false))
         #expect(!PhoneKeyRetirement.isDue(user, in: folder.url))
+    }
+
+    // MARK: The note of a handover
+
+    private struct Asked: DeviceRequesting {
+        let answer: @Sendable () async throws -> Data
+
+        func send(_ path: String, method: String, body: Data?) async throws -> Data {
+            try await answer()
+        }
+    }
+
+    private func send(
+        note: (@Sendable (UUID, Int64, URL) throws -> Void)? = nil, _ answer: @escaping @Sendable () async throws -> Data
+    ) async throws {
+        let offer = PhoneHandoffSession(server: "https://vitalstream.test", accountId: user, deviceId: UUID()).offer
+        let sender = PhoneHandoffSender(device: Asked(answer: answer), userId: user)
+        let upload = Curve25519.Signing.PrivateKey()
+        if let note {
+            _ = try await sender.send(offer, upload: upload, keyEpoch: 1, folder: folder.url, now: PairingFixtures.now, note: note)
+        } else {
+            _ = try await sender.send(offer, upload: upload, keyEpoch: 1, folder: folder.url, now: PairingFixtures.now)
+        }
+    }
+
+    /// The server then answers a sync with 401.
+    private func signOut() async throws {
+        server.answers.withLock { $0["/sync/v1/batches"] = 401 }
+        await #expect(throws: SyncStop.unpaired) { try await sync() }
+    }
+
+    @Test func aHandoverTheServerTookIsNoted_AndTheKeysGoWithTheSignOut() async throws {
+        defer { folder.remove() }
+        try await send { Data() }
+        try await signOut()
+        #expect(try keys() == (false, false))
+    }
+
+    @Test func anAppKilledDuringTheSendHasNotedNothing_SoTheKeysStay() async throws {
+        defer { folder.remove() }
+        let atSend = Locked<KeptState?>(nil)
+        let (url, credentials) = (folder.url, credentials)
+        try await send {
+            let state = try KeptState.read(url, credentials)
+            atSend.withLock { $0 = state }
+            return Data()
+        }
+        // What the phone kept when the request went out.
+        try #require(atSend.withLock { $0 }).restore(url, credentials)
+        try await signOut()
+        #expect(try keys() == (true, true))
+    }
+
+    @Test(arguments: [URLError.Code.timedOut, .networkConnectionLost, .notConnectedToInternet])
+    func aHandoverWithoutAClearYesIsNotNoted_SoTheKeysStay(_ code: URLError.Code) async throws {
+        defer { folder.remove() }
+        await #expect(throws: (any Error).self) { try await send { throw URLError(code) } }
+        try await signOut()
+        #expect(try keys() == (true, true))
+    }
+
+    @Test func aNoteThatCannotBeWrittenIsTriedTwice_ThenTheKeysStayAndTheOwnerHearsIt() async throws {
+        defer { folder.remove() }
+        let tries = Locked(0)
+        await #expect(throws: PhoneHandoffError.notNoted) {
+            try await send(note: { _, _, _ in
+                tries.withLock { $0 += 1 }
+                throw POSIXError(.ENOSPC)
+            }) { Data() }
+        }
+        #expect(tries.withLock { $0 } == 2)
+        try await signOut()
+        #expect(try keys() == (true, true))
+        // "Check" does not claim that they were deleted.
+        let sender = PhoneHandoffSender(device: Asked { throw DeviceSessionError.unpaired }, userId: user)
+        await #expect(throws: PhoneHandoffError.keysKept) { _ = try await sender.settle(slots: try folder.store()) }
+        #expect(try keys() == (true, true))
     }
 }

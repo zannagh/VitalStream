@@ -64,21 +64,6 @@ enum PhoneKeyRetirement {
         (try? due(in: folder).contains { $0.userId == userId }) ?? false
     }
 
-    /// The marker's bytes, to put back when a handoff turns out not to have been sent; nil when there is none.
-    static func marker(_ userId: UUID, folder: URL) throws -> Data? {
-        try SlotFiles.read(folder.appendingPathComponent(name(userId)))
-    }
-
-    /// Undoes `markHandedOver` for a handoff that was not sent.
-    static func restoreMarker(_ previous: Data?, _ userId: UUID, folder: URL) throws {
-        try SlotFiles.locked(folder, name(userId)) {
-            guard let previous else {
-                return try SlotFiles.remove(folder, name(userId))
-            }
-            try SlotFiles.write(previous, folder, name(userId), exclusive: false)
-        }
-    }
-
     static func markDue(_ userId: UUID, _ folder: URL) throws {
         let marker = folder.appendingPathComponent(name(userId))
         guard try SlotFiles.exists(marker) else {

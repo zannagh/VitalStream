@@ -7,7 +7,7 @@ import SwiftUI
 struct SnapshotRecovery: View {
     static let screens = [
         "recovery-offline", "recovery-no-answer", "recovery-server-error", "recovery-unknown",
-        "recovery-this-phone", "recovery-sent-no-answer", "recovery-leave", "recovery-set-aside", "recovery-start", "recovery-start-keys", "recovery-over-keys", "recovery-delete",
+        "recovery-this-phone", "recovery-sent-no-answer", "recovery-restarted-no-answer", "recovery-leave", "recovery-set-aside", "recovery-start", "recovery-start-keys", "recovery-over-keys", "recovery-delete",
         "recovery-settings", "recovery-handover",
     ]
     /// What the patched copy of the recovery screen shows instead of asking a server.
@@ -33,6 +33,7 @@ struct SnapshotRecovery: View {
         case "recovery-offline": Self.look = .obstacle(.offline)
         case "recovery-server-error": Self.look = .obstacle(.serverError)
         case "recovery-unknown": Self.look = .obstacle(.unknownDevice(accessMayHaveEnded: true))
+        case "recovery-restarted-no-answer": Self.look = .sentWithoutAnswer
         case "recovery-this-phone": Self.look = .obstacle(.thisPhone)
         case "recovery-sent-no-answer":
             Self.look = .enterKit
