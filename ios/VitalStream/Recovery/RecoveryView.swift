@@ -14,6 +14,8 @@ struct RecoveryView: View {
     @State private var isWorking = false
     @State private var handoff: PhoneHandoffTakeover?
     @State private var leaving: RecoveryLeaveCase?
+    /// The move's page was closed to leave the recovery.
+    @State private var leavesAfterHandoff = false
 
     var body: some View {
         Form {
@@ -27,15 +29,16 @@ struct RecoveryView: View {
             if let failure {
                 Section { Text(failure).foregroundStyle(.red) }
             }
-            if let stage, stage != .left, prepared == nil {
+            if let stage, stage != .left, prepared == nil || pairing.hasFailedSend {
                 leave
             }
         }
         .privacyCover()
         .task { await look() }
         .onChange(of: scenePhase) {
-            // Not while the owner enters the kit: a failed look would take what they typed.
-            if scenePhase == .active, let stage, stage != .enterKit {
+            // Not while the owner enters the kit: a failed look would take what they typed. After a send without an answer
+            // it looks, and the page stays unless the server carried the recovery out.
+            if scenePhase == .active, let stage, stage != .enterKit || pairing.mayHaveSent {
                 Task { await look() }
             }
         }
@@ -46,10 +49,13 @@ struct RecoveryView: View {
         }
         .sheet(
             isPresented: Binding(get: { handoff != nil }, set: { if !$0 { handoff = nil } }),
-            onDismiss: { Task { await look() } }
+            onDismiss: { Task { await afterHandoff() } }
         ) {
             if let handoff {
-                NewPhoneHandoffView(takeover: handoff)
+                NewPhoneHandoffView(takeover: handoff) {
+                    leavesAfterHandoff = true
+                    self.handoff = nil
+                }
             }
         }
     }
@@ -73,10 +79,12 @@ struct RecoveryView: View {
                 } footer: {
                     Text("The old iPhone scans a code here and hands over; your recovery kit confirms it.")
                 }
-                RecoveryKitEntryView(flow: pairing.phoneRecoveryFlow(), record: record) { prepared = $0 }
+                RecoveryKitEntryView { prepared = $0 }
             }
         case .waiting?:
             waiting
+        case .sentWithoutAnswer?:
+            sentWithoutAnswer
         case .obstacle(let obstacle)?:
             RecoveryObstacleSection(
                 obstacle: obstacle, host: record.server.host, lastAnswer: pairing.recoveryLastAnswer, isWorking: isWorking
@@ -103,6 +111,21 @@ struct RecoveryView: View {
         }
     }
 
+    // The app was closed since: the opened kit is gone, so the same change cannot be sent again.
+    private var sentWithoutAnswer: some View {
+        Section {
+            WarningRow(text: "The new keys may have reached the server. No answer came.")
+            Text("Keep both recovery kits, the old one and the new one.")
+            Text("If they arrived, a recovery is carried out 24 hours after you sent it, a move at once. This iPhone shows it here.")
+            Button("Check now", systemImage: "arrow.clockwise") { Task { await look(onTap: true) } }
+                .disabled(isWorking)
+            Button("Cancel the recovery", role: .destructive) { Task { await cancel() } }
+                .disabled(isWorking)
+        } footer: {
+            Text("If nothing has changed after 24 hours, leave this recovery. You can then start again with a new recovery QR code.")
+        }
+    }
+
     private var leave: some View {
         Section {
             Button("Leave this recovery…") { startLeaving() }
@@ -119,6 +142,16 @@ struct RecoveryView: View {
             handoff = try await pairing.startHandoff()
         } catch {
             failure = "The server could not be asked. Try again in a moment."
+        }
+    }
+
+    private func afterHandoff() async {
+        let leaves = leavesAfterHandoff
+        leavesAfterHandoff = false
+        await look()
+        // The look may have found that this iPhone holds the keys: then there is nothing to leave.
+        if leaves, case .recovering = pairing.state {
+            startLeaving()
         }
     }
 
@@ -143,9 +176,11 @@ struct RecoveryView: View {
         defer { isWorking = false }
         failure = nil
         do {
-            stage = await pairing.lookAtRecovery(
+            let answer = await pairing.lookAtRecovery(
                 slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
                 onTap: onTap)
+            // The page with the new kit and "Send it again" stays while nobody knows whether the send arrived.
+            stage = prepared != nil && pairing.mayHaveSent && answer != .left ? .enterKit : answer
         } catch {
             stage = .tryAgain("This iPhone's key folder cannot be used now. Unlock this iPhone and try again.")
         }

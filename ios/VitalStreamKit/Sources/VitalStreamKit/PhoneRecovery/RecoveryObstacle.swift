@@ -11,6 +11,8 @@ public enum RecoveryObstacle: Equatable, Sendable {
     /// The server answered that it does not know this iPhone (401, 403). `accessMayHaveEnded`: longer ago than a recovery
     /// device may ask, so that alone can be the reason.
     case unknownDevice(accessMayHaveEnded: Bool)
+    /// Something failed on this iPhone, such as a full disk. It says nothing about the server.
+    case thisPhone
 
     /// How long the server lets a recovery device ask.
     static let recoveryDeviceLifetime: TimeInterval = 7 * 86_400
@@ -23,12 +25,15 @@ public enum RecoveryObstacle: Equatable, Sendable {
         case let error as URLError:
             let offline: Set<URLError.Code> = [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff]
             self = offline.contains(error.code) ? .offline : .noAnswer
-        default:
+        case is APIError, is PhoneRecoveryRefusal, is DeviceEndpointRefusal, is PhoneManifestRefusal, is VS1Error, is DecodingError,
+             DeviceSessionError.conflict:
             self = .serverError
+        default:
+            self = .thisPhone
         }
     }
 
     var isAnswer: Bool {
-        self != .offline && self != .noAnswer
+        self != .offline && self != .noAnswer && self != .thisPhone
     }
 }

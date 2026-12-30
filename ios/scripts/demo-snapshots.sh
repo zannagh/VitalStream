@@ -35,10 +35,12 @@ patch_sources() {
   # The recovery screen asks a server; the copy shows the answer the snapshot app names instead.
   sed -e 's/struct RecoveryView/struct SnapshotRecoveryView/' \
       -e 's/\.task { await look() }/.task { stage = SnapshotRecovery.look }/' \
+      -e 's/private var prepared: PhoneRecoveryPrepared?/private var prepared = SnapshotRecovery.prepared/' \
       -e 's/if scenePhase == \.active, let stage/if false, let stage/' \
       "$ios/VitalStream/Recovery/RecoveryView.swift" > "$out/SnapshotRecoveryView.swift"
   grep -q 'stage = SnapshotRecovery.look' "$out/SnapshotRecoveryView.swift"
   grep -q 'if false, let stage' "$out/SnapshotRecoveryView.swift"
+  grep -q 'prepared = SnapshotRecovery.prepared' "$out/SnapshotRecoveryView.swift"
   grep -q 'isTyping = true' "$out/TypedServerChoiceSection.swift"
   grep -q 'health.example.org' "$out/TypedServerChoiceSection.swift"
   grep -q 'SnapshotEntry.choice' "$out/SnapshotEntryView.swift"
@@ -143,7 +145,9 @@ shoot_store() {
 shoot_recovery() {
   trap cleanup EXIT
   device recovery "iPhone 17 Pro" "$1" "light dark" \
-    recovery-offline recovery-no-answer recovery-server-error recovery-unknown recovery-leave recovery-set-aside \
+    recovery-offline recovery-no-answer recovery-server-error recovery-unknown recovery-this-phone \
+    recovery-sent-no-answer recovery-restarted-no-answer \
+    recovery-leave recovery-set-aside \
     recovery-start recovery-start-keys recovery-over-keys recovery-delete recovery-settings recovery-handover
 }
 

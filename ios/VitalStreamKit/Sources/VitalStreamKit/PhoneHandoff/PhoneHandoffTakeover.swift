@@ -82,12 +82,16 @@ public struct PhoneHandoffTakeover: Sendable {
             manifest: coSigned)
         let body = PhoneHandoffChange(
             handoffId: prepared.handoffId, manifest: coSigned, proof: proof, seals: plan.seals, recovery: plan.recovery)
+        let encoded = try JSONEncoder().encode(body)
         do {
-            _ = try await device.send("\(Self.path)/change", method: "POST", body: try JSONEncoder().encode(body))
+            _ = try await device.send("\(Self.path)/change", method: "POST", body: encoded)
+            // The server took it: whatever fails from here on, this phone may hold the only keys.
+            try PhoneManifestSigner.confirm(coSigned, userId: plan.userId, slots: slots, now: clock.now)
         } catch DeviceSessionError.conflict, APIError.status(409) {
             throw PhoneRecoveryRefusal.refused
+        } catch {
+            throw PhoneSendFailure.after(error)
         }
-        try PhoneManifestSigner.confirm(coSigned, userId: plan.userId, slots: slots, now: clock.now)
     }
 
     /// The account's slot for this move, based on the opened manifest; one an earlier attempt left on another base is

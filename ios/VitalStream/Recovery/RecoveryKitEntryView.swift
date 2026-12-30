@@ -4,10 +4,9 @@ import VitalStreamKit
 /// The lost iPhone's recovery kit: the code and the two numbers. Nothing leaves this iPhone here; the code only opens what
 /// the server holds sealed.
 struct RecoveryKitEntryView: View {
-    let flow: PhoneRecoveryFlow
-    let record: PairingRecord
     let onPrepared: (PhoneRecoveryPrepared) -> Void
 
+    @Environment(PairingStore.self) private var pairing
     @State private var code = ""
     @State private var keyEpoch = ""
     @State private var counter = ""
@@ -48,8 +47,7 @@ struct RecoveryKitEntryView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            onPrepared(try await flow.prepare(
-                code: parsed, userId: record.accountId, phoneId: record.deviceId, minKeyEpoch: epoch, minCounter: count))
+            onPrepared(try await pairing.prepareRecovery(code: parsed, minKeyEpoch: epoch, minCounter: count))
             code = ""
         } catch {
             failure = Self.text(for: error)
@@ -64,7 +62,7 @@ struct RecoveryKitEntryView: View {
             "The server offers keys older than your kit. Do not go on; ask the server's operator."
         case PhoneRecoveryRefusal.notTheAccountsSeal, PhoneRecoveryRefusal.keysDoNotFit:
             "What the server holds does not fit this account's keys. Do not go on; ask the server's operator."
-        case PhoneRecoveryRefusal.notRecoveryDevice: "The server does not let this iPhone recover the account."
+        case PhoneRecoveryRefusal.notRecoveryDevice, DeviceSessionError.unpaired: "The server does not let this iPhone recover the account."
         default: "The keys could not be opened. Try again in a moment."
         }
     }

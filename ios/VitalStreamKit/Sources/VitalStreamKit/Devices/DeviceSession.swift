@@ -14,11 +14,17 @@ public actor DeviceSession {
 
     let store: any CredentialStore
     private let session: URLSession
+    /// Runs when the server accepts no secret of this phone any more, before the caller hears `unpaired`.
+    private let onUnpaired: (@Sendable (PairingRecord) async -> Void)?
     private var tail: Task<Void, Never>?
 
-    public init(store: any CredentialStore, session: URLSession = APISession.make()) {
+    public init(
+        store: any CredentialStore, session: URLSession = APISession.make(),
+        onUnpaired: (@Sendable (PairingRecord) async -> Void)? = nil
+    ) {
         self.store = store
         self.session = session
+        self.onUnpaired = onUnpaired
     }
 
     /// Sends one request; requests queue up so rotation steps never interleave.
@@ -116,6 +122,7 @@ public actor DeviceSession {
             try? store.save(next.hash, in: .pendingAcknowledged)
             return data
         } catch APIError.unauthorized {
+            await onUnpaired?(record)
             throw DeviceSessionError.unpaired
         } catch APIError.status(409) {
             throw DeviceSessionError.conflict

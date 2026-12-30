@@ -6,6 +6,8 @@ import VitalStreamKit
 /// one and types two groups back, and this iPhone takes over.
 struct NewPhoneHandoffView: View {
     let takeover: PhoneHandoffTakeover
+    /// The owner leaves the recovery from here, after a move that failed or got no answer.
+    let onLeave: () -> Void
 
     @Environment(PairingStore.self) private var pairing
     @Environment(\.dismiss) private var dismiss
@@ -64,9 +66,17 @@ struct NewPhoneHandoffView: View {
                         .font(.body.monospaced())
                 }
             }
+            if pairing.mayHaveSent {
+                UnansweredSendSection(subject: "move", newKitCounts: "from then on")
+            }
             Section {
-                Button("Take over the keys") { Task { await finish(nil) } }
+                Button(pairing.mayHaveSent ? "Send it again" : "Take over the keys") { Task { await finish(nil) } }
                     .disabled(isWorking || typed.values.filter { !$0.isEmpty }.count < prepared.groupsToTypeBack.count)
+            }
+            if pairing.hasFailedSend {
+                Section {
+                    Button("Leave this recovery…", action: onLeave).disabled(isWorking)
+                }
             }
         } else if handedOver {
             kitEntry
@@ -125,7 +135,7 @@ struct NewPhoneHandoffView: View {
         isWorking = true
         defer { isWorking = false }
         do {
-            prepared = try await takeover.prepare(code: parsed, minKeyEpoch: epoch, minCounter: count)
+            prepared = try await pairing.prepareHandoff(takeover, code: parsed, minKeyEpoch: epoch, minCounter: count)
             code = ""
         } catch {
             failure = RecoveryKitEntryView.text(for: error)
@@ -155,6 +165,8 @@ struct NewPhoneHandoffView: View {
             failure = "These groups do not match the new code. Check what you wrote down."
         } catch PhoneRecoveryRefusal.refused {
             failure = "The server refused the move: the kit is not the current one, the phone keys are frozen, a recovery or a new kit waits, or the old iPhone's handoff ended. Nothing changed."
+        } catch PhoneSendFailure.mayHaveArrived {
+            // The page says so for as long as that is open.
         } catch {
             failure = "The move was not sent. Try again."
         }

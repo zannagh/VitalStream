@@ -29,8 +29,11 @@ struct RecoveryNewKitView: View {
         if let failure {
             Section { Text(failure).foregroundStyle(.red) }
         }
+        if pairing.mayHaveSent {
+            UnansweredSendSection(subject: "recovery", newKitCounts: "after the 24 hours")
+        }
         Section {
-            Button("Start the recovery") { Task { await send(nil) } }
+            Button(pairing.mayHaveSent ? "Send it again" : "Start the recovery") { Task { await send(nil) } }
                 .disabled(isWorking || typed.values.filter { !$0.isEmpty }.count < prepared.groupsToTypeBack.count)
         } footer: {
             Text("The server carries it out after 24 hours. Your old iPhone and the web page are told and can cancel it.")
@@ -72,8 +75,10 @@ struct RecoveryNewKitView: View {
             failure = "These groups do not match the new code. Check what you wrote down."
         } catch PhoneRecoveryRefusal.refused {
             failure = "The server refused the recovery: a recovery may already wait, it was cancelled on your old iPhone in the last seven days, an unpairing of the old iPhone asked on the web waits, or the keys changed. Nothing was carried out."
+        } catch PhoneSendFailure.mayHaveArrived {
+            // The page says so for as long as that is open.
         } catch {
-            failure = "The recovery was not sent. Try again; nothing is sent twice."
+            failure = "The recovery was not sent. Try again."
         }
     }
 

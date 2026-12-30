@@ -770,6 +770,11 @@ One lock (`RecoveryTurns`) covers every look, request, takeover, cancel and leav
 refused while one runs, and a step that waited behind the end of the recovery sends nothing. A server that names another
 account than the QR did changes nothing here.
 
+**A send without an answer** (`PhoneSendFailure`). Only a refusal, or a connection that was never made, proves that a sent
+change of keys did not arrive. After anything else the app says that it may have arrived and that both kits must be kept,
+offers to send the same bytes again, and offers to leave, which then sets the recovery aside. After a restart it says the same,
+unless the server's yes was noted: no read of the server tells a recovery device whether its recovery waits.
+
 **Setting a recovery aside** (`RecoveryParking`). When something may have been sent, the recovery is set aside instead: its
 keys stay on the phone and the app is free for another server. After Face ID:
 
@@ -801,7 +806,8 @@ sealed: the raw files are archived and the pairing is deleted.
 
 **Limits.** The server lets a recovery device ask for 7 days, and a phone that took over for 30 days after its last request.
 A recovery continued later than that needs a new recovery QR code; if it was carried out, only the new kit opens the keys.
-Deleting the app deletes the parked files too. Turning the passcode off probably destroys the Secure Enclave key
+Deleting the app deletes the parked files too. After a noted handover any 401 deletes the handed-over keys here, also one from
+a proxy in front of the server; the new iPhone or the kit still opens the data. Turning the passcode off probably destroys the Secure Enclave key
 that wraps RK, and with it the keys (inferred from the key's protection, not tested).
 
 **A cancelled change that was carried out after all.** The look also checks the changes in archived slots that name this
@@ -817,7 +823,10 @@ ones after a handoff.
 archived on it included. The signal is the server's "unpaired" after a handoff was started, not a confirmation by the new
 phone: this phone cannot tell the two apart. The marker names the key epoch that was handed over: only keys up to it are deleted, so an abandoned
 handoff never costs keys this phone gets later. (A marker of an earlier version names none and deletes nothing: the keys
-then stay, sealed, until they are handed over again or the app is deleted.) At the signal the marker is renamed to
+then stay, sealed, until they are handed over again or the app is deleted.) The marker is written only after the server clearly took the handover. Without a clear answer, or when it cannot be
+written, the keys stay, also after a sign-out: keeping keys too long is better than deleting ones nobody received. The signal
+counts whichever request gets it (a sync, a cancel, changing the server), but only a 401 after this phone's secrets were
+refused; a phone that the owner unpairs here deletes nothing. At the signal the marker is renamed to
 `.handed-over-due`, which needs no free storage, and the keys are deleted even if that fails. What could not be deleted
 stays due, and every launch goes on with it. A damaged key file opens nothing: it is left, and keeps no other from being
 deleted. Once the old phone handed its key to a new phone (the

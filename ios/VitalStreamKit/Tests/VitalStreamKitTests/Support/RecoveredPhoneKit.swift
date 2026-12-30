@@ -83,8 +83,11 @@ struct RecoveredPhoneKit {
         return try await engine.syncKeys(for: record)
     }
 
-    /// Sends the recovery; the signed change 4.
-    func requestRecovery(_ held: Genesis, server: FakeRecoveryServer, record: PairingRecord) async throws -> Data {
+    /// Sends the recovery through `store` (the app after a restart by default); the signed change 4.
+    func requestRecovery(
+        _ held: Genesis, server: FakeRecoveryServer, record: PairingRecord, through store: PairingStore? = nil
+    ) async throws -> Data {
+        let store = store ?? restarted()
         let flow = PhoneRecoveryFlow(device: server)
         let prepared = try await flow.prepare(
             code: held.plan.keys.recoveryCode, phoneId: record.deviceId, minKeyEpoch: held.plan.manifest.keyEpoch,
@@ -94,13 +97,17 @@ struct RecoveredPhoneKit {
         try PhoneRecoveryFlow.startSlot(prepared, in: slots)
         let typed = Self.typed(prepared.recoveryCode, prepared.groupsToTypeBack)
         try await sayingYes { clock in
-            _ = try await flow.request(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
+            _ = try await store.sendingInRecovery {
+                try await flow.request(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
+            }
         }
         return try Self.manifest(of: try #require(server.requests.withLock { $0.last }))
     }
 
     /// The old phone hands over and this one takes over; the signed change 3.
-    func takeOver(_ held: Genesis, server: FakeHandoffServer, record: PairingRecord) async throws -> Data {
+    func takeOver(
+        _ held: Genesis, server: FakeHandoffServer, record: PairingRecord, reportsLostReply: Bool = false
+    ) async throws -> Data {
         let session = PhoneHandoffSession(server: record.server.origin, accountId: FakeSyncServer.userId, deviceId: record.deviceId)
         _ = try await PhoneHandoffSender(device: server, userId: FakeSyncServer.userId).send(
             session.offer, upload: held.plan.keys.upload, now: FakeSyncServer.now)
@@ -116,7 +123,7 @@ struct RecoveredPhoneKit {
             try await sayingYes { clock in
                 try await takeover.finish(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
             }
-        } catch is URLError where server.loseReply.withLock({ $0 }) {
+        } catch PhoneSendFailure.mayHaveArrived where server.loseReply.withLock({ $0 }) && !reportsLostReply {
             // The server took it; this phone does not know.
         }
         return try Self.manifest(of: try #require(server.changes.withLock { $0.last }))

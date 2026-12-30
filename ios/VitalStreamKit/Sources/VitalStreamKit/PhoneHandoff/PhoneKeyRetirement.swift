@@ -18,32 +18,50 @@ enum PhoneKeyRetirement {
         try write(HandedOverMarker(keyEpoch: keyEpoch), userId, folder)
     }
 
-    /// Throws when something could not be deleted; the marker then is due and `finishDue` goes on at the next launch. A marker
-    /// that cannot be made due keeps no key: they are deleted all the same, and if that fails it is tried again after it.
+    /// Archives the account's slot, then `deleteHandedOver`. A slot that could not be archived holds no keys, so that alone
+    /// is reported only when there was nothing to delete.
     static func retire(
         _ userId: UUID, slots: FilePhoneManifestSlots, willChange: @escaping @Sendable () throws -> Void = {},
         markDue: (UUID, URL) throws -> Void = PhoneKeyRetirement.markDue
     ) throws {
         let archived = Result { try slots.archive(userId, nowMs: Int64(Date().timeIntervalSince1970 * 1000)) }
-        let folder = slots.folder
+        let deleted = try deleteHandedOver(userId, folder: slots.folder, markDue: markDue) { slots.parked(willChange: willChange) }
+        if !deleted {
+            try archived.get()
+        }
+    }
+
+    /// Deletes the keys this phone handed over; false when it handed none over. Throws when something could not be deleted:
+    /// the marker then is due and `finishDue` goes on at the next launch. A marker that cannot be made due keeps no key: they
+    /// are deleted all the same, and if that fails it is tried again after it (`isDue` says whether it worked).
+    @discardableResult
+    static func deleteHandedOver(
+        _ userId: UUID, folder: URL, markDue: (UUID, URL) throws -> Void = PhoneKeyRetirement.markDue,
+        parked: () throws -> ParkedRecoveries
+    ) throws -> Bool {
         let found = try [name(userId), dueName(userId)].first { try SlotFiles.exists(folder.appendingPathComponent($0)) }
         guard let found else {
-            return try archived.get()
+            return false
         }
         guard let marker = try read(found, folder) else {
             try removeMarker(userId, folder: folder)
-            return try archived.get()
+            return false
         }
         let isDue = (try? markDue(userId, folder)) != nil
         do {
-            try delete(userId, marker, slots.parked(willChange: willChange))
+            try delete(userId, marker, folder, parked)
         } catch {
             if !isDue {
                 try? markDue(userId, folder)
             }
             throw error
         }
-        // A slot that could not be archived holds no keys: what the owner was promised is done.
+        return true
+    }
+
+    /// Whether the next launch deletes the account's keys here.
+    static func isDue(_ userId: UUID, in folder: URL) -> Bool {
+        (try? due(in: folder).contains { $0.userId == userId }) ?? false
     }
 
     static func markDue(_ userId: UUID, _ folder: URL) throws {
@@ -75,7 +93,27 @@ enum PhoneKeyRetirement {
     /// At launch: goes on with deletions that failed.
     static func finishDue(slots: FilePhoneManifestSlots) throws {
         try SlotFiles.forEach(try due(in: slots.folder)) { userId, marker in
-            try delete(userId, marker, slots.parked())
+            try delete(userId, marker, slots.folder) { slots.parked() }
+        }
+    }
+
+    /// Drops the note of a handover that no sign-out followed. One that is due stays: the server had signed this phone out.
+    static func forgetHandover(_ userId: UUID, folder: URL) throws {
+        try SlotFiles.remove(folder, name(userId))
+    }
+
+    /// Whether a noted handover covers the account's keys here, so that a sign-out deletes them.
+    static func covers(_ userId: UUID, in folder: URL) throws -> Bool {
+        guard let keys = try SlotFiles.read(folder.appendingPathComponent(PhoneRootKeyStore.fileName(userId))),
+              let keyEpoch = PhoneKeyFile.keyEpoch(of: keys)
+        else {
+            return false
+        }
+        return try [name(userId), dueName(userId)].contains { marker in
+            guard try SlotFiles.exists(folder.appendingPathComponent(marker)) else {
+                return false
+            }
+            return try read(marker, folder).map { $0.keyEpoch >= keyEpoch } ?? false
         }
     }
 
@@ -84,12 +122,18 @@ enum PhoneKeyRetirement {
         try SlotFiles.remove(folder, dueName(userId))
     }
 
-    // What fails for the parked files does not keep the others.
-    private static func delete(_ userId: UUID, _ marker: HandedOverMarker, _ parked: ParkedRecoveries) throws {
-        let setAside = Result { try parked.deleteAll(of: userId, upTo: marker.keyEpoch) }
-        try PhoneRootKeyStore.forget(userId: userId, upTo: marker.keyEpoch, in: parked.folder)
+    // What fails for the parked files, also a key store that does not open, does not keep the others.
+    private static func delete(
+        _ userId: UUID, _ marker: HandedOverMarker, _ folder: URL, _ parked: () throws -> ParkedRecoveries
+    ) throws {
+        let setAside = Result { () throws -> Void in
+            if try !ParkedRecoveries.ids(folder).isEmpty {
+                try parked().deleteAll(of: userId, upTo: marker.keyEpoch)
+            }
+        }
+        try PhoneRootKeyStore.forget(userId: userId, upTo: marker.keyEpoch, in: folder)
         try setAside.get()
-        try removeMarker(userId, folder: parked.folder)
+        try removeMarker(userId, folder: folder)
     }
 
     // Nil for one of an earlier version, an empty file; one that cannot be read now throws.
