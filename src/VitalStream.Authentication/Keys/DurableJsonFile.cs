@@ -28,7 +28,14 @@ internal static class DurableJsonFile
     }
 
     /// <exception cref="IOException">The file or its directory could not be written or flushed.</exception>
-    public static void Write<T>(string path, Dictionary<Guid, T> entries)
+    public static void Write<T>(string path, Dictionary<Guid, T> entries) =>
+        Write(path, entries, (temporary, full) => File.Move(temporary, full, overwrite: true));
+
+    /// <summary>Writes the file as durably, but never over an existing one.</summary>
+    /// <exception cref="IOException">The file exists, also when another process made it meanwhile, or could not be written.</exception>
+    public static void Create<T>(string path, Dictionary<Guid, T> entries) => Write(path, entries, MoveToNew);
+
+    private static void Write<T>(string path, Dictionary<Guid, T> entries, Action<string, string> move)
     {
         var full = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(full)!;
@@ -42,7 +49,7 @@ internal static class DurableJsonFile
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporary, full, overwrite: true);
+            move(temporary, full);
         }
         catch
         {
@@ -51,6 +58,19 @@ internal static class DurableJsonFile
         }
 
         FlushDirectory(directory);
+    }
+
+    // On Unix File.Move looks for the target and then renames over it, so a file made in between would be lost; a hard link
+    // is refused when the target exists. File.Move remains for Windows and for file systems without hard links.
+    private static void MoveToNew(string temporary, string full)
+    {
+        if (!OperatingSystem.IsWindows() && link(temporary, full) == 0)
+        {
+            File.Delete(temporary);
+            return;
+        }
+
+        File.Move(temporary, full, overwrite: false);
     }
 
     // A new file nobody else may have opened (CreateNew, unique name), readable and writable by the service user only.
@@ -95,6 +115,9 @@ internal static class DurableJsonFile
 #pragma warning disable SA1300, IDE1006 // The C library's names.
     [DllImport("libc", SetLastError = true)]
     private static extern int open([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int link([MarshalAs(UnmanagedType.LPUTF8Str)] string existing, [MarshalAs(UnmanagedType.LPUTF8Str)] string created);
 
     [DllImport("libc", SetLastError = true)]
     private static extern int fsync(int handle);

@@ -50,7 +50,7 @@ public sealed partial class ManifestAnchors
     {
         var marker = options.Value.AnchorFile + LostMarkerSuffix;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(marker))!);
-        File.WriteAllText(marker, "The manifest anchor file was missing while accounts had manifests. See README (manifest anchor).\n");
+        File.WriteAllText(marker, "The manifest anchor file was missing or held no account. See docs/devices.md#manifest-anchor and docs/hosting.md.\n");
     }
 
     /// <summary>Records a reset request at <paramref name="at"/> as an intent. Call before its transaction commits.</summary>

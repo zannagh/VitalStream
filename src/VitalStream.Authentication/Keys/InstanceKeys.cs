@@ -17,7 +17,7 @@ namespace VitalStream.Authentication.Keys;
 /// </summary>
 public sealed class InstanceKeys : IDisposable
 {
-    private const string Refused = "VitalStream:Keys:File must name a readable file with the lines pepper-id=, pepper= and qsk= (see README).";
+    private const string Refused = "VitalStream:Keys:File must name a readable file with the lines pepper-id=, pepper= and qsk= (see docs/hosting.md#instance-keys).";
 
     private InstanceKeys(Pepper pepper, Key queueSigningKey)
     {

@@ -92,9 +92,10 @@ docker compose up -d
 docker run --rm -v vitalstream_data:/data:ro postgres:17 cat /data/setup-token
 ```
 
-Open `https://<your host name>/signin`, choose **Claim a new server**, enter the token and create a passkey. Do this
-before you restart the server ([why](docs/hosting.md#docker-compose)). If something does not start, see
-[hosting](docs/hosting.md#docker-compose). For Kubernetes there is a [Helm chart](deploy/chart/README.md).
+Open `https://<your host name>/signin`, choose **Claim a new server**, enter the token and create a passkey. With
+version 0.1.26 or older, do this before you restart or upgrade the server ([why](docs/hosting.md#docker-compose)). If
+something does not start, see [hosting](docs/hosting.md#docker-compose). For Kubernetes there is a
+[Helm chart](deploy/chart/README.md).
 
 ### 2. Connect the iPhone
 
@@ -130,9 +131,9 @@ before you restart the server ([why](docs/hosting.md#docker-compose)). If someth
 | Internals | [Phone keys](docs/phone-keys.md), [reading in the browser](docs/web-reading.md), [phones and sync](docs/devices.md) |
 | Development | [Development](docs/development.md), [iPhone app](ios/README.md) |
 
-Log and error messages that say "see README" mean these: [manifest anchor](docs/devices.md#manifest-anchor),
-[instance keys](docs/hosting.md#instance-keys) and [data protection directory](docs/hosting.md#the-data-volume). The
-[full index](docs/README.md) lists everything.
+Log and error messages of version 0.1.26 and older that say "see README" mean these:
+[manifest anchor](docs/devices.md#manifest-anchor), [instance keys](docs/hosting.md#instance-keys) and
+[data protection directory](docs/hosting.md#the-data-volume). The [full index](docs/README.md) lists everything.
 
 ## Building and contributing
 

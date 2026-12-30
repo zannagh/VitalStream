@@ -38,6 +38,44 @@ public sealed class AnchorFileTests
         Directory.Delete(directory, recursive: true);
     }
 
+    [Fact]
+    public void Begin_KeepsAFileAnotherHostWroteMeanwhile()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "vitalstream-anchor-" + Guid.NewGuid().ToString("N"));
+        var options = Options.Create(new InstanceKeyOptions { AnchorFile = Path.Combine(directory, "anchors.json") });
+        var slow = new ManifestAnchors(options, TimeProvider.System);
+        Assert.False(slow.IsUsable());
+        var fast = new ManifestAnchors(options, TimeProvider.System);
+        fast.Begin();
+        Assert.True(fast.IsUsable());
+        Assert.False(fast.HoldsAccounts());
+        Assert.True(fast.RecordPhoneOptIn(Guid.NewGuid(), DateTimeOffset.UtcNow));
+        var written = File.ReadAllText(options.Value.AnchorFile);
+
+        slow.Begin();
+
+        Assert.Equal(written, File.ReadAllText(options.Value.AnchorFile));
+        Assert.True(slow.HoldsAccounts());
+        Assert.Single(Directory.GetFiles(directory));
+        Directory.Delete(directory, recursive: true);
+    }
+
+    [Fact]
+    public async Task WhileTheDatabaseIsUnreachable_TheAnchorStaysDoubtful_AndNothingIsWritten()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "vitalstream-anchor-" + Guid.NewGuid().ToString("N"));
+        await using (var factory = TestHost.Create("Production", ("VitalStream:Keys:AnchorFile", Path.Combine(directory, "anchors.json"))))
+        {
+            factory.StartServer();
+            await Task.Delay(TimeSpan.FromSeconds(2));
+
+            var anchors = factory.Services.GetRequiredService<ManifestAnchors>();
+            Assert.True(anchors.IsLost);
+            Assert.False(anchors.StartCheck.IsCompleted);
+            Assert.False(Directory.Exists(directory));
+        }
+    }
+
     [PostgresFact]
     public async Task MissingFile_WhileAccountsExist_IsLogged_OrRefusesTheStartWhenConfigured()
     {

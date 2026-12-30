@@ -73,7 +73,7 @@ public sealed partial class ManifestAnchors(IOptions<InstanceKeyOptions> options
         DeletedWebhooks = [.. entry?.DeletedWebhooks ?? []],
     };
 
-    // An existing file that cannot be what was written is a lost one, never a fresh one. It was never written empty.
+    // An existing file that cannot be what was written is a lost one, never a fresh one. It is never written empty (Begin).
     private Dictionary<Guid, AnchorEntry> Load()
     {
         if (entries is not null)

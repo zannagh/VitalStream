@@ -26,7 +26,7 @@ public static class DataProtectionSetup
     public const string KeyLabel = "host-keyring";
 
     public const string DirectoryRefused =
-        "VitalStream:Keys:DataProtectionDirectory must name a directory the host can create and write to (see README).";
+        "VitalStream:Keys:DataProtectionDirectory must name a directory the host can create and write to (see docs/hosting.md#the-data-volume).";
 
     public static IServiceCollection AddVitalStreamDataProtection(this IServiceCollection services)
     {

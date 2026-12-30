@@ -53,10 +53,14 @@ database writer putting back an older chain, or a restore of an older database b
 manifest of its own any more; an entry written by an earlier server may still hold the last server manifest it anchored,
 and such an account takes no phone genesis until it is reset. If the whole file is missing while accounts exist (a lost
 or replaced data volume), the host stops (`VitalStream:Keys:RefuseStartWithoutAnchorFile`, on by default). An instance
-counts as fresh only if it has no account row at all and neither the row-tag nor the lost marker exists next to the
-anchor file. It finds out without holding up its start: whenever the file is missing at start, resets, recoveries and
-pairing are refused until the database has answered; with no accounts there (a fresh instance) that ends, otherwise it
-logs an error, writes `<anchor file>.lost` and stops. With the setting `false` it keeps running instead; while the
+without the file counts as fresh only if it has no account row at all and neither the row-tag nor the lost marker exists
+next to the anchor file. A fresh instance writes the file at once, before the row-tag marker, with one empty entry under
+the all-zero id (a file with no entry counts as blanked), so from then on a missing file means a lost one, claimed or
+not. A file that names no account, live or deleted, vouches for none: with account rows in the database it counts as
+lost too (the volume of another server). The host finds out without holding up its start: whenever the file is missing
+or names no account at start, resets, recoveries and pairing are refused until the database has answered; with no
+accounts there that ends, otherwise it logs an error, writes `<anchor file>.lost` and stops.
+With the setting `false` it keeps running instead; while the
 marker exists, resets are not carried out and recoveries and pairing are refused, since nothing outside the database
 says which keys are the accounts'. Delete the marker only after restoring the file, or after checking each account's
 keys, while the host is stopped. **After restoring the database from a backup older than the anchor file**, the affected
