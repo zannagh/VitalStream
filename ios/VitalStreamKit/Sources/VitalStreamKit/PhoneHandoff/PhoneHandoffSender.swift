@@ -73,7 +73,11 @@ public struct PhoneHandoffSender: Sendable {
             _ = try await device.send("sync/v1/phone-move/head", method: "GET", body: nil)
             return false
         } catch DeviceSessionError.unpaired {
-            try PhoneKeyRetirement.retire(userId, slots: slots)
+            do {
+                try PhoneKeyRetirement.retire(userId, slots: slots)
+            } catch {
+                throw PhoneHandoffError.keysNotDeleted
+            }
             return true
         } catch APIError.status(404) {
             return false

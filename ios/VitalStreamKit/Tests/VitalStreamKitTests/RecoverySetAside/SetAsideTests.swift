@@ -136,6 +136,24 @@ struct SetAsideTests {
         #expect(try Data(contentsOf: slotFile) == Data("slot of the second".utf8))
     }
 
+    @Test func continuingAnExpiredRecoveryKeepsItsKeys_AndItCanBeSetAsideAgain() async throws {
+        defer { kit.phone.remove() }
+        let record = try await kit.sentRecovery()
+        let before = try kit.state()
+        let store = kit.launched()
+        #expect(await kit.setAside(store))
+        await kit.resume(try #require(store.setAside.first?.id), store)
+        let server = FakeRecoveryServer(answer: Data())
+        server.down.withLock { $0 = DeviceSessionError.unpaired }
+        let look = await store.lookAtRecovery(flow: PhoneRecoveryFlow(device: server)) { try kit.phone.folder.store() }
+        #expect(look == .obstacle(.unknownDevice(accessMayHaveEnded: false)))
+        #expect(store.state == .recovering(record))
+        let after = try kit.state()
+        #expect(after.credentials == before.credentials && kit.activeFiles(after) == kit.activeFiles(before))
+        #expect(await kit.setAside(store))
+        #expect(store.setAside.count == 1)
+    }
+
     @Test func deletingNeedsTheOwner() async throws {
         defer { kit.phone.remove() }
         try await kit.sentRecovery()
