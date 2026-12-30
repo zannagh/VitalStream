@@ -60,6 +60,11 @@ enum SlotFiles {
 
     static let archivedSuffix = ".archived"
 
+    /// The archived copies of the file `name`.
+    static func archivedNames(_ folder: URL, _ name: String) throws -> [String] {
+        try names(folder).filter { $0.hasPrefix("\(name).") && $0.hasSuffix(archivedSuffix) }.sorted()
+    }
+
     /// Keeps the file `name` as `<name>.<ms>-<id>.archived` too, before a new file is written over it: the old bytes then
     /// have a name at every moment. A missing file is fine. Call it under `name`'s lock.
     static func keepArchived(_ folder: URL, _ name: String, now: Date = Date()) throws {

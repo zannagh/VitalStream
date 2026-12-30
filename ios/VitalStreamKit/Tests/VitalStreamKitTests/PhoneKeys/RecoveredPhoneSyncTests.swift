@@ -57,7 +57,7 @@ struct RecoveredPhoneSyncTests {
         let held = try await kit.lostPhone()
         let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
         let record = try kit.enrolled()
-        let manifest = try await kit.requestRecovery(held, server: server, record: record)
+        _ = try await kit.requestRecovery(held, server: server, record: record)
 
         // The server names another manifest: the old phone signed one meanwhile.
         server.head.withLock { $0 = Data(SHA256.hash(data: held.signed)) }
@@ -65,9 +65,33 @@ struct RecoveredPhoneSyncTests {
 
         _ = try await PhoneRecoveryFlow(device: server).cancel(
             FakeSyncServer.userId, phoneId: record.deviceId, in: try kit.folder.store(), now: FakeSyncServer.now)
-        server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         #expect(try await kit.finish(server) == .recovering(record))
         #expect(kit.restarted().state == .recovering(record))
+    }
+
+    @Test func aCancelledChangeTheServerCarriedOutAfterAllIsTakenBack_AlsoAfterANewerAttempt() async throws {
+        defer { kit.remove() }
+        let held = try await kit.lostPhone()
+        let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
+        let record = try kit.enrolled()
+        let manifest = try await kit.requestRecovery(held, server: server, record: record)
+        _ = try await PhoneRecoveryFlow(device: server).cancel(record, in: try kit.folder.store(), now: FakeSyncServer.now)
+        // The newer attempt has other keys, so the first one's are archived too.
+        let newer = try await kit.requestRecovery(held, server: server, record: record)
+        #expect(newer != manifest)
+
+        server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
+        server.serve(manifest, queueSigning: kit.queueSigning)
+        guard case .paired = try await kit.finish(server) else {
+            Issue.record("still the recovery device")
+            return
+        }
+        let identity = try SignedPhoneManifest(parsing: manifest).manifest.identityKey
+        let keys = try PhoneRootKeyStore(folder: kit.folder.url, sealer: .software(kit.folder.key)).file(FakeSyncServer.userId)
+        #expect(keys.seals.contains { $0.target == KeySealContext.identityTarget && $0.publicKey == identity })
+        // The newer attempt is not lost either.
+        #expect(try kit.folder.store().archived(FakeSyncServer.userId).contains { $0?.unconfirmed == [newer] })
+        _ = try await kit.syncKeys(server)
     }
 
     @Test func aPhoneLeftAsTheRecoveryDeviceByAnEarlierVersionHeals_OnlyWhenTheServerServesItsOwnManifest() async throws {

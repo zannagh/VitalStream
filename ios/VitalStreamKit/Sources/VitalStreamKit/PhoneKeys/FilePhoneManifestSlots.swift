@@ -148,10 +148,14 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
 
     /// The account's archived slots; nil for one that does not open.
     func archived(_ userId: UUID) throws -> [PhoneManifestSlot?] {
+        try archivedByName(userId).map(\.slot)
+    }
+
+    func archivedByName(_ userId: UUID) throws -> [(name: String, slot: PhoneManifestSlot?)] {
         try locked(userId) {
-            try SlotFiles.names(folder)
-                .filter { $0.hasPrefix("\(name(userId)).") && $0.hasSuffix(SlotFiles.archivedSuffix) }
-                .map { try slot(sealed: try SlotFiles.read(folder.appendingPathComponent($0)), userId) }
+            try SlotFiles.archivedNames(folder, name(userId)).map {
+                ($0, try slot(sealed: try SlotFiles.read(folder.appendingPathComponent($0)), userId))
+            }
         }
     }
 

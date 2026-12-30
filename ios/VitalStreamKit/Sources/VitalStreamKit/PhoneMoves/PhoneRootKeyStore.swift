@@ -87,8 +87,7 @@ struct PhoneRootKeyStore: Sendable {
         try lockedWithKey(userId) {
             unlink(folder.appendingPathComponent(name(userId)).path)
             unlink(folder.appendingPathComponent(pendingName(userId)).path)
-            for archived in try SlotFiles.names(folder)
-            where archived.hasPrefix("\(name(userId)).") && archived.hasSuffix(SlotFiles.archivedSuffix) {
+            for archived in try SlotFiles.archivedNames(folder, name(userId)) {
                 unlink(folder.appendingPathComponent(archived).path)
             }
             if try !SlotFiles.names(folder).contains(where: Self.needsKey) {

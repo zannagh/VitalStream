@@ -798,6 +798,10 @@ sealed: the raw files are archived and the pairing is deleted.
 **Limits.** Deleting the app deletes the parked files too. Turning the passcode off probably destroys the Secure Enclave key
 that wraps RK, and with it the keys (inferred from the key's protection, not tested).
 
+**A cancelled change that was carried out after all.** The look also checks the changes in archived slots that name this
+phone. If the server names one of them as the account's head, its key file and its slot become the active ones again (what is
+active then is archived), and the change is confirmed as usual.
+
 **Nothing is written over.** A slot or key file (`.keys`) of an earlier attempt that a new one replaces is first kept as
 `<file>.<ms>-<id>.archived`. The Secure Enclave key that wraps RK (`rk.key`) is shared by all accounts on the phone, so it is
 deleted only with the last key file that needs it, archived ones included. An account's archived keys go with its active
