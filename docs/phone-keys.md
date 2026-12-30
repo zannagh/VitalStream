@@ -770,12 +770,41 @@ One lock (`RecoveryTurns`) covers every look, request, takeover, cancel and leav
 refused while one runs, and a step that waited behind the end of the recovery sends nothing. A server that names another
 account than the QR did changes nothing here.
 
+**Setting a recovery aside** (`RecoveryParking`). When something may have been sent, the recovery is set aside instead: its
+keys stay on the phone and the app is free for another server. After Face ID:
+
+1. The pairing record, the device key, the secret, the pending secret with its acknowledgement, and the raw bytes of the slot
+   and the key file go into one file `<id>.parked` in the slot folder, sealed with the slot key under the context
+   `canon("VS1", "phone-parked", id)`. It is written whole, opened again and compared. This is the commit: whatever fails
+   before it changes nothing.
+2. The pairing is deleted, then the other credentials, but only if they still are the ones in the file.
+3. The active slot and key file are removed if the file holds the same bytes, and archived otherwise.
+
+*Continuing* works from the first screen only, with no pairing and no code's enrolment open. An active slot and key file of
+that account are archived, then the slot, the key file and the credentials come back, the pairing last, and the parked file
+goes. Several recoveries may be set aside, also of one account. Only the owner deletes one, with Face ID.
+
+*Repair.* Before the app reads its pairing at launch, it looks at every parked file:
+
+| The phone is | What happens |
+|---|---|
+| paired as the same device | The active state counts, its secrets above all. A missing file is restored, the parked file goes |
+| not paired | Steps 2 and 3 are finished; credentials go only if the stored device key is the parked one |
+| paired as another device | Nothing |
+
+A parked file that does not open is shown and never deleted by the app. If the slot key is lost for good, nothing can be
+sealed: the raw files are archived and the pairing is deleted.
+
+**Limits.** Deleting the app deletes the parked files too. Turning the passcode off probably destroys the Secure Enclave key
+that wraps RK, and with it the keys (inferred from the key's protection, not tested).
+
 **Nothing is written over.** A slot or key file (`.keys`) of an earlier attempt that a new one replaces is first kept as
 `<file>.<ms>-<id>.archived`. The Secure Enclave key that wraps RK (`rk.key`) is shared by all accounts on the phone, so it is
 deleted only with the last key file that needs it, archived ones included. An account's archived keys go with its active
 ones after a handoff.
 
-**After a handoff, an unpairing deletes the old phone's keys.** Once the old phone handed its key to a new phone (the
+**After a handoff, an unpairing deletes the old phone's keys**, those of this account's recoveries that were set aside or
+archived on it included. The screen says so before the owner hands over. Once the old phone handed its key to a new phone (the
 marker), any "unpaired" answer the app sees deletes its keys, also if the move then failed (the new phone never sent its
 change, or the server refused it) and the phone was unpaired for another reason, on the web say. Then no phone holds the
 keys, and the recovery kit is the backstop: a recovery to any phone, or the new phone finishing the move with the kit's

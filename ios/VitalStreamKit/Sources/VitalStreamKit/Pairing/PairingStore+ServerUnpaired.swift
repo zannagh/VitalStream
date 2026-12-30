@@ -12,6 +12,7 @@ extension PairingStore {
         }
         if let slotFolder {
             retirePhoneKeys(of: record, in: slotFolder, protectedDataAvailable: protectedDataAvailable)
+            listSetAside(folder: slotFolder) { try parking(slotFolder, protectedDataAvailable) }
         }
         guard (try? credentials.wipe()) != nil else {
             notice = PairingTexts.serverUnpairedNotDeleted

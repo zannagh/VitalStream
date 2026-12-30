@@ -81,8 +81,8 @@ struct PhoneRootKeyStore: Sendable {
     }
 
     /// Deletes this phone's keys of the account (RK's file, its seals, the pending and archived ones) after they moved to
-    /// another phone, and the Secure Enclave key that wraps RK, unless another file still needs it: another account's keys, also
-    /// archived ones. (Archived slots do not: they are sealed to the slot key.)
+    /// another phone, and the Secure Enclave key that wraps RK, unless another file still needs it: another account's keys,
+    /// also archived ones or those of a recovery that was set aside. (Archived slots do not: they are sealed to the slot key.)
     func forget(userId: UUID) throws {
         try lockedWithKey(userId) {
             unlink(folder.appendingPathComponent(name(userId)).path)

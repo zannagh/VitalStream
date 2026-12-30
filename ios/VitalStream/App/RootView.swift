@@ -8,7 +8,7 @@ struct RootView: View {
 
     var body: some View {
         content
-        .task { pairing.load() }
+        .task { pairing.loadOnThisPhone() }
         .onChange(of: AppServices.shared.lock.showsCover, initial: true) {
             AppServices.shared.lockPresenter.refresh()
         }
@@ -16,7 +16,7 @@ struct RootView: View {
             AppServices.shared.lock.scenePhaseChanged(scenePhase)
             AppServices.shared.lockPresenter.refresh()
             if scenePhase == .active {
-                pairing.load()
+                pairing.loadOnThisPhone()
                 // Syncs now and every five minutes while the app is open.
                 AppServices.shared.coordinator.startForeground()
             } else if scenePhase == .background {

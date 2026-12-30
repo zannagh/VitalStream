@@ -14,6 +14,9 @@ public final class PairingStore {
     /// The open demo (`enterDemo`), held in memory only; nil otherwise.
     public internal(set) var demo: DemoSession?
 
+    /// The recoveries set aside on this iPhone, for the start page and the settings.
+    public internal(set) var setAside: [SetAsideRecovery] = []
+
     @ObservationIgnored let credentials: any CredentialStore
     @ObservationIgnored let owner: any OwnerAuthenticating
     @ObservationIgnored let session: URLSession

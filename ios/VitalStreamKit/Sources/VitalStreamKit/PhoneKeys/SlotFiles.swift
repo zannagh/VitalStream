@@ -75,6 +75,14 @@ enum SlotFiles {
         try syncFolder(folder)
     }
 
+    /// Deletes the file `name` and flushes the folder. A missing file is fine.
+    static func remove(_ folder: URL, _ name: String) throws {
+        guard unlink(folder.appendingPathComponent(name).path) == 0 || errno == ENOENT else {
+            throw posixError()
+        }
+        try syncFolder(folder)
+    }
+
     /// Whether the file is there. Only "no such file" counts as no; anything else that keeps it from being seen throws
     /// `slotStoreUnavailable`.
     static func exists(_ url: URL) throws -> Bool {

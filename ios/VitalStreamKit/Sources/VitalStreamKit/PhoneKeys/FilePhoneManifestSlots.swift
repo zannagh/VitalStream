@@ -133,6 +133,19 @@ struct FilePhoneManifestSlots: PhoneManifestSlots {
         }
     }
 
+    /// The recoveries set aside in this folder, sealed with the slot key too.
+    func parked(willChange: @escaping @Sendable () throws -> Void = {}) -> ParkedRecoveries {
+        ParkedRecoveries(folder: folder, sealer: sealer, willChange: willChange)
+    }
+
+    /// The account whose slot makes `device` its phone, for a pairing of an earlier version that names none.
+    func account(naming device: UUID) throws -> UUID? {
+        try SlotFiles.names(folder).filter { $0.hasSuffix(".slot") }.compactMap { UUID(uuidString: String($0.dropLast(5))) }
+            .first { userId in
+                (try? update(userId) { try RecoveryLeaveCase.names(device, $0) }) ?? false
+            }
+    }
+
     /// The account's archived slots; nil for one that does not open.
     func archived(_ userId: UUID) throws -> [PhoneManifestSlot?] {
         try locked(userId) {
