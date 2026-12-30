@@ -127,7 +127,9 @@ final class PhoneSetupFlowTests {
         #expect(try await flow.settle(server.userId, in: slots))
         #expect(try keyStore.rootKey(userId: server.userId, opener: .software(deviceKey)) == again.plan.keys.rootKey)
         let archived = try FileManager.default.contentsOfDirectory(atPath: folder.url.path).filter { $0.hasSuffix(".archived") }
-        #expect(archived.count == 1)
+        // The old slot, and the old keys beside it.
+        #expect(archived.filter { $0.contains(".slot.") }.count == 1)
+        #expect(archived.filter { $0.contains(".keys.") }.count == 1 && archived.count == 2)
     }
 
     @Test func afterAResetAServerThatClaimsAManifestSetsNothingAside() async throws {
