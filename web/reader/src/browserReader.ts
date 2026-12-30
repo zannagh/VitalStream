@@ -10,10 +10,11 @@ import { ReadFailedError } from "./readFailedError.js";
 import { forgetGrant, type ReaderStore } from "./readerStore.js";
 import { SealedCache } from "./sealedCache.js";
 import type { SeriesAnswer, SeriesQuery } from "./series.js";
-import { DAY_US, HOUR_US, summaryType } from "./summary.js";
+import { readSeries, type SeriesSource } from "./seriesRead.js";
 import { type SignedFetchEnv, SignedFetcher } from "./signedFetch.js";
 
 export { ReadFailedError } from "./readFailedError.js";
+export { MAX_RANGE_US, MAX_SERIES_ROWS, MAX_SUMMARY_RECORDS, SeriesTooLargeError } from "./seriesRead.js";
 
 export interface WorkerLike {
   postMessage(message: ToWorker): void;
@@ -27,18 +28,6 @@ export interface ReaderEnv extends SignedFetchEnv {
   /** Where a sealed cache is kept; without one this browser never keeps one. */
   cache?: CacheStore;
 }
-
-/** A chart range holds more samples than the browser reads at once; a shorter range is asked for. */
-export class SeriesTooLargeError extends Error {
-  override name = "SeriesTooLargeError";
-}
-
-/** The most samples one chart range reads: about a month of heart rate. */
-export const MAX_SERIES_ROWS = 50_000;
-/** The most summary records one long chart reads: a year of 50 types of one group. */
-export const MAX_SUMMARY_RECORDS = 20_000;
-/** The longest range the server lets one sample read span, and the raw part of a longer chart: 31 days. */
-export const MAX_RANGE_US = 31 * DAY_US;
 
 /** The server could not be told to stop the reader; this browser forgot its key anyway. The devices page can stop it. */
 export class ForgetFailedError extends Error {
@@ -131,47 +120,14 @@ export class BrowserReader {
   async series(query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
     const read = this.#nextRead++;
     try {
-      return await this.#series(read, query, signal);
+      const source: SeriesSource = {
+        json: (path) => this.json(path), ready: () => this.#ready(), call: (message) => this.#call(message),
+      };
+      return await readSeries(source, read, query, signal);
     } finally {
       // Whatever ended the read, its pages leave the Worker; a finished read's are gone already.
       this.#worker?.postMessage({ op: "seriesDrop", read });
     }
-  }
-
-  // Up to 31 days: every sample. Longer, for a quantity type: the newest 31 days of the range as samples (from a whole
-  // hour), and before that the phone's hourly summaries of the type's group, read 31 days at a time.
-  async #series(read: number, query: SeriesQuery, signal?: AbortSignal): Promise<SeriesAnswer> {
-    const json = (path: string) => this.json(path);
-    const cache = await this.#ready();
-    const summaries = summaryType(query.type);
-    const long = query.beforeUs - query.fromUs > MAX_RANGE_US;
-    if (long && summaries === null) throw new RangeError("Only quantity types are summed up past 31 days.");
-    const cut = long ? Math.ceil((query.beforeUs - MAX_RANGE_US) / HOUR_US) * HOUR_US : query.fromUs;
-    let rows = 0;
-    signal?.throwIfAborted();
-    for await (const page of rangePages(json, cache, query.type, cut, query.beforeUs)) {
-      rows += page.records?.length ?? 0;
-      if (rows > MAX_SERIES_ROWS) throw new SeriesTooLargeError("The range holds too many samples.");
-      signal?.throwIfAborted();
-      await this.#call({ op: "seriesPage", read, page });
-      signal?.throwIfAborted();
-    }
-    if (long && summaries !== null) {
-      let summaryRows = 0;
-      for (let from = Math.floor(query.fromUs / DAY_US) * DAY_US; from < cut; from += MAX_RANGE_US) {
-        for await (const page of rangePages(json, cache, summaries, from, Math.min(from + MAX_RANGE_US, cut))) {
-          summaryRows += page.records?.length ?? 0;
-          if (summaryRows > MAX_SUMMARY_RECORDS) throw new SeriesTooLargeError("The range holds too many summaries.");
-          signal?.throwIfAborted();
-          await this.#call({ op: "seriesPage", read, page, summaryOf: query.type });
-        }
-      }
-      signal?.throwIfAborted();
-    }
-    const end = long ? { op: "seriesEnd" as const, read, query, summaryBeforeUs: cut } : { op: "seriesEnd" as const, read, query };
-    const answer = (await this.#call(end)).series;
-    if (!answer) throw new Error("The Worker gave no series.");
-    return answer;
   }
 
   /**
