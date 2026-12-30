@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: read
       actions: write # deletes the unsigned archive after signing
-    uses: zannagh/versionizer/.github/workflows/apple-ios-testflight.yml@1e7261fc4af1e839f42182d19b15c36764716e9c # main, 2026-12-30
+    uses: zannagh/versionizer/.github/workflows/apple-ios-testflight.yml@10d068d67f45668232d8bc495075b5dace2f4f17 # v3.5.0
     with:
       build-runs-on: ${{ toJSON(fromJSON(vars.RUNS_ON || '{}').ios || 'xcode-27') }}
       # No default on purpose: without a release runner the run fails instead of taking the key to another machine.
@@ -41,6 +41,7 @@ jobs:
       scheme: VitalStream
       # Xcode 27.2 or a newer 27.x, as in ios.yml.
       xcode-version: /Applications/Xcode.app
+      xcode-minimum: '27.2'
       build-number: ${{ inputs.build-number }}
       # The only bundle in the archive; a new extension must be named here too.
       entitlements: |
