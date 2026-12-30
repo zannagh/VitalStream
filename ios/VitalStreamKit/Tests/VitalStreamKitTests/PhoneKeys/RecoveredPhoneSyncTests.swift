@@ -103,6 +103,7 @@ struct RecoveredPhoneSyncTests {
         _ = try await PhoneRecoveryFlow(device: server).cancel(record, in: try kit.folder.store(), now: FakeSyncServer.now)
         _ = try await kit.requestRecovery(held, server: server, record: record)
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
+        server.serve(manifest, queueSigning: kit.queueSigning)
         let slots = try kit.folder.store()
         let change = try #require(
             try ArchivedChange.all(FakeSyncServer.userId, phoneId: record.deviceId, in: slots).first { $0.signed == manifest })

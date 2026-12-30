@@ -37,6 +37,7 @@ struct KeyRetirementTests {
         _ = try storeKeys()
         let marker = kit.folder.appendingPathComponent("\(user.uuidString.lowercased()).handed-over")
         try Data().write(to: marker)
+        #expect(try PhoneKeyRetirement.due(in: kit.folder).isEmpty)
         try PhoneKeyRetirement.retire(user, slots: try kit.phone.folder.store())
         #expect(holdsKeys())
         #expect(!FileManager.default.fileExists(atPath: marker.path))

@@ -18,10 +18,10 @@ enum PhoneKeyRetirement {
     /// Throws when something could not be deleted; the marker then stays and `finishDue` goes on at the next launch.
     static func retire(_ userId: UUID, slots: FilePhoneManifestSlots, willChange: @escaping @Sendable () throws -> Void = {}) throws {
         try slots.archive(userId, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
-        guard let data = try SlotFiles.read(slots.folder.appendingPathComponent(name(userId))) else {
+        guard try SlotFiles.exists(slots.folder.appendingPathComponent(name(userId))) else {
             return
         }
-        guard var marker = try? JSONDecoder().decode(HandedOverMarker.self, from: data) else {
+        guard var marker = try read(name(userId), slots.folder) else {
             try removeMarker(userId, folder: slots.folder)
             return
         }
@@ -37,8 +37,7 @@ enum PhoneKeyRetirement {
         }
         return try SlotFiles.names(folder).filter { $0.hasSuffix(suffix) }.compactMap { name in
             guard let userId = UUID(uuidString: String(name.dropLast(suffix.count))),
-                  let data = try SlotFiles.read(folder.appendingPathComponent(name)),
-                  let marker = try? JSONDecoder().decode(HandedOverMarker.self, from: data), marker.isDue
+                  let marker = try read(name, folder), marker.isDue
             else {
                 return nil
             }
@@ -63,6 +62,12 @@ enum PhoneKeyRetirement {
         try PhoneRootKeyStore.forget(userId: userId, upTo: marker.keyEpoch, in: parked.folder)
         try setAside.get()
         try removeMarker(userId, folder: parked.folder)
+    }
+
+    // Nil for one of an earlier version, an empty file; one that cannot be read now throws.
+    private static func read(_ name: String, _ folder: URL) throws -> HandedOverMarker? {
+        let data = try Data(contentsOf: folder.appendingPathComponent(name))
+        return try? JSONDecoder().decode(HandedOverMarker.self, from: data)
     }
 
     private static func write(_ marker: HandedOverMarker, _ userId: UUID, _ folder: URL) throws {
