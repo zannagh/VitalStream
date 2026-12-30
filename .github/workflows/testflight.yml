@@ -1,0 +1,58 @@
+name: TestFlight
+
+# Builds the iPhone app, signs it for the App Store and, only when asked, uploads it to TestFlight.
+# Starts by hand only, on main. The app is built in a job without secrets and signed in a second one,
+# which takes the archive of this run, runs nothing from this repository and holds the secrets: see zannagh/versionizer.
+# All secrets below belong to the environment apple-release, which must allow main alone: a tag can be put on any commit,
+# reviewed or not. The check of the ref below only saves a run; the environment is what protects them.
+on:
+  workflow_dispatch:
+    inputs:
+      build-number:
+        description: "Build number: one more than the highest build in App Store Connect"
+        type: string
+        required: true
+      upload:
+        description: "Upload to TestFlight (off: build, sign and check only)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  testflight:
+    name: TestFlight
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: write # deletes the unsigned archive after signing
+    uses: zannagh/versionizer/.github/workflows/apple-ios-testflight.yml@1e7261fc4af1e839f42182d19b15c36764716e9c # main, 2026-12-30
+    with:
+      build-runs-on: ${{ toJSON(fromJSON(vars.RUNS_ON || '{}').ios || 'xcode-27') }}
+      # No default on purpose: without a release runner the run fails instead of taking the key to another machine.
+      sign-runs-on: ${{ toJSON(fromJSON(vars.RUNS_ON || '{}').release) }}
+      environment: apple-release
+      working-directory: ios
+      project: VitalStream.xcodeproj
+      scheme: VitalStream
+      # Xcode 27.2 or a newer 27.x, as in ios.yml.
+      xcode-version: /Applications/Xcode.app
+      build-number: ${{ inputs.build-number }}
+      # The only bundle in the archive; a new extension must be named here too.
+      entitlements: |
+        me.zannagh.vitalstream=VitalStream.entitlements
+      upload: ${{ inputs.upload }}
+      # For each of the two jobs; below the runner's own limit, so that the clean-up still runs.
+      timeout-minutes: 25
+    secrets:
+      ASC_TEAM_ID: ${{ secrets.ASC_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      DIST_P12: ${{ secrets.DIST_P12 }}
+      DIST_P12_PASSWORD: ${{ secrets.DIST_P12_PASSWORD }}
+      DIST_PROFILES: ${{ secrets.DIST_PROFILES }}

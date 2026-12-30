@@ -195,7 +195,9 @@ reported with `POST sync/v1/writes/{id}/ack` and repeated by the next sync if th
 
 ## TestFlight
 
-Not run by CI. Both scripts need Xcode 27; the second needs an App Store Connect API key.
+By hand, with the two scripts below: both need Xcode 27, the second an App Store Connect API key. In CI, with
+`.github/workflows/testflight.yml`: started by hand on main, it uploads only when asked, and the build
+number must be one more than the highest in App Store Connect, whichever way that one was uploaded.
 
 ```sh
 BUILD_NUMBER=2 ios/scripts/archive.sh      # unsigned archive, then an ad-hoc signature so the entitlements survive
