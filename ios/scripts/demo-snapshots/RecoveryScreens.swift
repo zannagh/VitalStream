@@ -39,6 +39,7 @@ struct SnapshotRecovery: View {
             Self.look = .enterKit
             Self.prepared = try? Self.openedKit()
             store.unansweredSend = Self.record.deviceId
+            store.failedSend = Self.record.deviceId
         default: Self.look = .obstacle(.noAnswer)
         }
         if Self.showsRecovery(name) {
