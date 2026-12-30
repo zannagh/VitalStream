@@ -18,7 +18,7 @@ export function approvalError(error) {
   if (error?.name === "IdentityChangedError") return MESSAGES.changed;
   if (error?.status === 401) return MESSAGES.signedOut;
   if (error?.status === 403) return MESSAGES.stale;
-  if (error?.status === 429) return "Too many requests. Wait a minute before trying again.";
+  if (error?.status === 429) return "Too many requests. Wait up to 15 minutes before trying again.";
   if (error?.name === "ReaderNotKeptError") return "This browser cannot keep the approval. Use another browser, or a window that is not private.";
   if (["NotSupportedError", "ReaderUnsupportedError"].includes(error?.name)) return "This browser does not support secure browser approval.";
   if (error?.name === "GrantRejectedError") return "This browser's approval could not be verified. Your data could not be opened.";

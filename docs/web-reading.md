@@ -272,9 +272,11 @@ reuses the TypeScript client's sources.
   checks that it still opens a message (`web/reader/src/keptKey.ts`; no browser is recognised by name). If it does not, the
   page makes another key, extractable only inside the function that wraps it at once with `wrapKey` (PKCS #8, AES-256-GCM)
   under an AES key that cannot be exported, tests that form the same way, and binds it to the account and the request
-  once the server has named one (additional data `canon("VS1", "reader-key-wrap", user_id, request_id)`). The Worker
-  unwraps it into a key that cannot be exported. The raw bytes never reach this code. In a browser that gives neither
-  form back the page says so, before any request or code. A record an earlier version lost this way counts as no reader.
+  once the server has named one (additional data `canon("VS1", "reader-key-wrap", user_id, request_id)`). For that binding
+  the page unwraps the key once more in a form that can be exported and wraps it again at once, under a new AES key; only
+  the bound form is stored. The Worker unwraps it into a key that cannot be exported. The raw bytes
+  never reach this code. In a browser that gives neither form back the page says so, before any request or code. A record an
+  earlier version lost this way counts as no reader.
 - **When a session ends by itself**, by idling, by its 12 hours or because it was ended from another browser, only opened
   data goes: the page that comes up signed out sends the `vs-lock` broadcast, and open tabs drop their group keys and what
   they show. The reader's key and its identity pin stay, and read nothing without a new sign-in.
