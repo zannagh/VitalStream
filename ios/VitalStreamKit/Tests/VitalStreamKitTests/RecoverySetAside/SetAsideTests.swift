@@ -179,13 +179,16 @@ struct SetAsideTests {
         let other = try kit.pairAnotherDevice(UUID())
         #expect(await kit.setAside(kit.launched()))
         try Data("wrapped".utf8).write(to: kit.folder.appendingPathComponent(PhoneRootKeyStore.keyFileName))
-        let keys = PhoneRootKeyStore(folder: kit.folder, sealer: .software(kit.phone.folder.key))
 
         // Unpaired without a handoff: everything stays.
-        try PhoneKeyRetirement.retire(user, slots: slots, keyStore: keys, folder: kit.folder)
+        try PhoneKeyRetirement.retire(user, slots: slots)
         #expect(kit.launched().setAside.count == 2)
-        try PhoneKeyRetirement.markHandedOver(user, folder: kit.folder)
-        try PhoneKeyRetirement.retire(user, slots: slots, keyStore: keys, folder: kit.folder)
+        // A handoff of older keys, abandoned and forgotten, costs nothing.
+        try PhoneKeyRetirement.markHandedOver(user, keyEpoch: 2, folder: kit.folder)
+        try PhoneKeyRetirement.retire(user, slots: slots)
+        #expect(kit.launched().setAside.count == 2)
+        try PhoneKeyRetirement.markHandedOver(user, keyEpoch: 3, folder: kit.folder)
+        try PhoneKeyRetirement.retire(user, slots: slots)
         #expect(kit.launched().setAside.map(\.accountId) == [other.accountId])
         // The other account's copy still needs the shared key.
         #expect(try kit.state().files[PhoneRootKeyStore.keyFileName] != nil)

@@ -4,6 +4,8 @@ import Foundation
 /// bytes of the account's slot and key file.
 struct ParkedRecovery: Codable, Equatable, Sendable {
     let parkedAtMs: Int64
+    /// Counts the copies of one device, as a clock may be set back: the highest is the newest.
+    let generation: Int
     /// The account the slot and key file belong to; nil when neither the pairing nor a slot says.
     let accountId: UUID?
     let credentials: ParkedCredentials

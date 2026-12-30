@@ -59,6 +59,10 @@ struct SetAsideKit {
         await store.continueRecovery(id, folder: folder) { try parking(store) }
     }
 
+    func list(_ store: PairingStore) {
+        store.listSetAside(folder: folder) { try parking(store) }
+    }
+
     func state() throws -> KeptState {
         try KeptState.read(folder, credentials)
     }

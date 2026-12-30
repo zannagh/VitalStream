@@ -10,6 +10,9 @@ extension PairingStore {
         guard state == .loading || state == .unavailable else {
             return
         }
+        if let due = try? PhoneKeyRetirement.due(in: folder), !due.isEmpty {
+            try? PhoneKeyRetirement.finishDue(slots: parking().slots)
+        }
         // Without a parked file there is nothing to repair, and no key is made for it.
         if let ids = try? ParkedRecoveries.ids(folder), !ids.isEmpty {
             try? parking().repair()
@@ -47,8 +50,9 @@ extension PairingStore {
                 }
                 kept = PairingTexts.setAsideKeyLost
             } catch {
-                notice = Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : PairingTexts.notSetAside
-                return false
+                reload(Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : PairingTexts.notSetAside)
+                listSetAside(folder: folder, parking: parking)
+                return state == .enterServer
             }
             startNewStep()
             show(.enterServer, notice: kept)
@@ -75,7 +79,7 @@ extension PairingStore {
             } catch RecoverySetAsideError.notFree {
                 notice = PairingTexts.enrolmentOpen
             } catch {
-                notice = Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : PairingTexts.notContinued
+                reload(Self.isLockedForNow(error) ? PairingTexts.recoveryStoreLocked : PairingTexts.notContinued)
             }
             listSetAside(folder: folder, parking: parking)
         }
@@ -98,8 +102,20 @@ extension PairingStore {
 
     func listSetAside(folder: URL, parking: () throws -> RecoveryParking) {
         let ids = (try? ParkedRecoveries.ids(folder)) ?? []
-        let parked = ids.isEmpty ? nil : try? parking().parked
-        setAside = ids.map { id in SetAsideRecovery(id: id, try? parked?.open(id)) }
+        guard !ids.isEmpty, let current = try? parking().parked.current() else {
+            setAside = ids.map { SetAsideRecovery(id: $0, nil) }
+            return
+        }
+        setAside = current.map { SetAsideRecovery(id: $0.id, $0.copy) }
+    }
+
+    // After a failure what is stored counts: a store may have kept a change it reported as failed.
+    private func reload(_ problem: String) {
+        state = .loading
+        load()
+        if state != .unavailable {
+            notice = problem
+        }
     }
 
     func parking(_ folder: URL, _ protectedDataAvailable: Bool) throws -> RecoveryParking {

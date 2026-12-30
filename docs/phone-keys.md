@@ -782,7 +782,8 @@ keys stay on the phone and the app is free for another server. After Face ID:
 
 *Continuing* works from the first screen only, with no pairing and no code's enrolment open. An active slot and key file of
 that account are archived, then the slot, the key file and the credentials come back, the pairing last, and the parked file
-goes. Several recoveries may be set aside, also of one account. Only the owner deletes one, with Face ID.
+goes. Several recoveries may be set aside, also of one account; of one device only the newest copy counts, as the server
+takes only its secrets. Only the owner deletes one, with Face ID.
 
 *Repair.* Before the app reads its pairing at launch, it looks at every parked file:
 
@@ -799,7 +800,7 @@ sealed: the raw files are archived and the pairing is deleted.
 that wraps RK, and with it the keys (inferred from the key's protection, not tested).
 
 **A cancelled change that was carried out after all.** The look also checks the changes in archived slots that name this
-phone. If the server names one of them as the account's head, its key file and its slot become the active ones again (what is
+phone and are newer than what the active slot confirmed. If the server names one of them as the account's head, its key file and its slot become the active ones again (what is
 active then is archived), and the change is confirmed as usual.
 
 **Nothing is written over.** A slot or key file (`.keys`) of an earlier attempt that a new one replaces is first kept as
@@ -808,7 +809,10 @@ deleted only with the last key file that needs it, archived ones included. An ac
 ones after a handoff.
 
 **After a handoff, an unpairing deletes the old phone's keys**, those of this account's recoveries that were set aside or
-archived on it included. The screen says so before the owner hands over. Once the old phone handed its key to a new phone (the
+archived on it included. The marker names the key epoch that was handed over: only keys up to it are deleted, so an abandoned
+handoff never costs keys this phone gets later. (A marker of an earlier version names none and deletes nothing: the keys
+then stay, sealed, until they are handed over again or the app is deleted.) What could not be deleted is due, and every
+launch goes on with it. The screen says so before the owner hands over. Once the old phone handed its key to a new phone (the
 marker), any "unpaired" answer the app sees deletes its keys, also if the move then failed (the new phone never sent its
 change, or the server refused it) and the phone was unpaired for another reason, on the web say. Then no phone holds the
 keys, and the recovery kit is the backstop: a recovery to any phone, or the new phone finishing the move with the kit's

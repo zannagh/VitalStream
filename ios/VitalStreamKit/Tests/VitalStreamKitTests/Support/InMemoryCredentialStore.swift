@@ -9,6 +9,8 @@ final class InMemoryCredentialStore: CredentialStore {
         var saved: [CredentialSlot] = []
         var failing = false
         var failingSaves = false
+        var refusedDelete: CredentialSlot?
+        var failingAfterSave: CredentialSlot?
     }
 
     private let state = Locked(State())
@@ -34,6 +36,15 @@ final class InMemoryCredentialStore: CredentialStore {
         state.withLock { $0.failingSaves = value }
     }
 
+    func refuseDelete(of slot: CredentialSlot?) {
+        state.withLock { $0.refusedDelete = slot }
+    }
+
+    /// The next save of `slot` is kept and then reported as failed, once.
+    func failAfterSaving(_ slot: CredentialSlot) {
+        state.withLock { $0.failingAfterSave = slot }
+    }
+
     func didWipe() {
         onWipe.withLock { $0 }()
     }
@@ -54,6 +65,10 @@ final class InMemoryCredentialStore: CredentialStore {
             }
             state.values[slot] = value
             state.saved.append(slot)
+            if state.failingAfterSave == slot {
+                state.failingAfterSave = nil
+                throw CredentialStoreError(status: -25308)
+            }
         }
     }
 
@@ -61,6 +76,9 @@ final class InMemoryCredentialStore: CredentialStore {
         onChange.withLock { $0 }()
         try state.withLock { state in
             try Self.refuseIfFailing(state)
+            if state.refusedDelete == slot {
+                throw CredentialStoreError(status: -25308)
+            }
             state.values[slot] = nil
         }
     }

@@ -64,11 +64,45 @@ struct ParkedRecoveries: Sendable {
         try Self.delete(id, in: folder)
     }
 
-    /// Deletes what was set aside of `account`, as far as it opens: a file that does not may be another account's.
-    func deleteAll(of account: UUID) {
-        for id in (try? Self.ids(folder)) ?? [] where (try? open(id))?.accountId == account {
-            try? delete(id)
+    /// Deletes what was set aside of `account` with keys up to `keyEpoch`. Throws when a file could not be read or deleted;
+    /// one that never opens gives nobody a key and is left.
+    func deleteAll(of account: UUID, upTo keyEpoch: Int64) throws {
+        for id in try Self.ids(folder) {
+            let copy: ParkedRecovery
+            do {
+                copy = try open(id)
+            } catch PhoneManifestSigningError.slotUnreadable {
+                continue
+            }
+            guard copy.accountId == account, let keys = copy.keys,
+                  try JSONDecoder().decode(PhoneKeyFile.self, from: keys).keyEpoch <= keyEpoch
+            else {
+                continue
+            }
+            try delete(id)
         }
+    }
+
+    /// The copies that open, the newest one of each device first.
+    func opened() throws -> [(id: UUID, copy: ParkedRecovery)] {
+        try Self.ids(folder).compactMap { id in (try? open(id)).map { (id, $0) } }.sorted { $0.1.generation > $1.1.generation }
+    }
+
+    /// The copies of the device `copy` belongs to, the newest first. Only that one holds secrets the server still takes.
+    func sameDevice(as copy: ParkedRecovery) throws -> [(id: UUID, copy: ParkedRecovery)] {
+        let device = try copy.record().deviceId
+        return try opened().filter { (try? $0.copy.record().deviceId) == device }
+    }
+
+    /// The files to show: each device's newest copy, and those that do not open.
+    func current() throws -> [(id: UUID, copy: ParkedRecovery?)] {
+        let opened = try opened()
+        var devices = Set<UUID>()
+        let newest = Set(opened.filter { entry in
+            (try? entry.copy.record().deviceId).map { devices.insert($0).inserted } ?? true
+        }.map(\.id))
+        let copies = Dictionary(uniqueKeysWithValues: opened.map { ($0.id, $0.copy) })
+        return try Self.ids(folder).filter { copies[$0] == nil || newest.contains($0) }.map { ($0, copies[$0]) }
     }
 
     private static func name(_ id: UUID) -> String {

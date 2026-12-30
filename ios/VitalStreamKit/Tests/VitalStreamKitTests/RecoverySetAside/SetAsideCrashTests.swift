@@ -102,6 +102,90 @@ struct SetAsideCrashTests {
         #expect(index >= 3)
     }
 
+    @Test func aCrashAtAnyStepOfTheRepair() async throws {
+        defer { kit.phone.remove() }
+        let record = try await kit.sentRecovery()
+        let before = try kit.state()
+        let store = kit.launched()
+        let crashes = try await kit.states { #expect(await kit.setAside(store)) }
+        for (crash, state) in crashes.enumerated() {
+            try kit.restore(state)
+            let repairs = try await kit.states { _ = kit.launched() }
+            for (index, repair) in repairs.enumerated() {
+                try kit.restore(repair)
+                try await expectWhole(before, record, "crash \(crash), then before change \(index) of the repair")
+            }
+        }
+    }
+
+    @Test func aCrashWhileContinuingOverNewerKeysLosesNeither() async throws {
+        defer { kit.phone.remove() }
+        let record = try await kit.sentRecovery()
+        let before = try kit.state()
+        let store = kit.launched()
+        #expect(await kit.setAside(store))
+        let id = try #require(store.setAside.first?.id)
+        let newer = Data("newer keys of the same account".utf8)
+        try newer.write(to: kit.folder.appendingPathComponent(PhoneRootKeyStore.fileName(FakeSyncServer.userId)))
+        let states = try await kit.states { await kit.resume(id, store) }
+        #expect(states.count >= 10)
+        for (index, state) in states.enumerated() {
+            try kit.restore(state)
+            #expect(state.files.values.contains(newer), "crash before change \(index)")
+            try await expectWhole(before, record, "crash before change \(index)")
+            #expect(try kit.state().files.values.contains(newer), "crash before change \(index)")
+        }
+    }
+
+    @Test(arguments: [CredentialSlot.pairing, .pendingSecret, .deviceSecret, .deviceKey])
+    func aKeychainThatRefusesToDelete(_ slot: CredentialSlot) async throws {
+        defer { kit.phone.remove() }
+        let record = try await kit.sentRecovery()
+        let before = try kit.state()
+        let store = kit.launched()
+        kit.credentials.refuseDelete(of: slot)
+        #expect(await kit.setAside(store) == (slot != .pairing))
+        #expect((store.state == .enterServer) == (slot != .pairing))
+        kit.credentials.refuseDelete(of: nil)
+        try await expectWhole(before, record, "refused delete of \(slot)")
+    }
+
+    @Test func aPairingThatIsSavedAndReportedAsFailedIsShownAsStored() async throws {
+        defer { kit.phone.remove() }
+        let record = try await kit.sentRecovery()
+        let before = try kit.state()
+        let store = kit.launched()
+        #expect(await kit.setAside(store))
+        kit.credentials.failAfterSaving(.pairing)
+        await kit.resume(try #require(store.setAside.first?.id), store)
+        #expect(store.state == .recovering(record) && store.setAside.isEmpty)
+        #expect(try kit.state().credentials == before.credentials)
+    }
+
+    @Test func anOlderCopyOfTheSameDeviceNeverReplacesTheNewerOne() async throws {
+        defer { kit.phone.remove() }
+        let record = try await kit.sentRecovery()
+        let store = kit.launched()
+        #expect(await kit.setAside(store))
+        let old = try #require(try kit.state().files.first { $0.key.hasSuffix(".parked") })
+        let oldId = try #require(store.setAside.first?.id)
+        await kit.resume(oldId, store)
+        let rotated = DeviceSecret.random().bytes
+        try kit.credentials.save(rotated, in: .deviceSecret)
+        let newer = try kit.state()
+        // The older copy is back, as if deleting it had failed, until the recovery is set aside again.
+        try old.value.write(to: kit.folder.appendingPathComponent(old.key))
+        #expect(await kit.setAside(store))
+        try old.value.write(to: kit.folder.appendingPathComponent(old.key))
+        kit.list(store)
+        #expect(store.setAside.count == 1 && store.setAside.first?.id != oldId)
+        // Even asked for the older one, the newer comes back.
+        await kit.resume(oldId, store)
+        #expect(store.state == .recovering(record))
+        #expect(try kit.state().credentials == newer.credentials)
+        #expect(kit.launched().setAside.isEmpty)
+    }
+
     @Test func aKeychainThatRefusesToSaveLeavesTheRecoverySetAside() async throws {
         defer { kit.phone.remove() }
         let record = try await kit.sentRecovery()

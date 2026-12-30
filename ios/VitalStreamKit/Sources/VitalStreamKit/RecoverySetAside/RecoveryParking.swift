@@ -17,8 +17,10 @@ struct RecoveryParking: Sendable {
     func setAside(_ record: PairingRecord, now: Date) async throws {
         let account = try record.accountId ?? slots.account(naming: record.deviceId)
         let active = try account.map { try files($0).read() }
+        let older = try parked.opened().filter { (try? $0.copy.record().deviceId) == record.deviceId }
         let copy = ParkedRecovery(
-            parkedAtMs: Int64(now.timeIntervalSince1970 * 1000), accountId: account,
+            parkedAtMs: Int64(now.timeIntervalSince1970 * 1000), generation: (older.first?.copy.generation ?? 0) + 1,
+            accountId: account,
             credentials: try await session.credentialsToPark(), slot: active?.slot, keys: active?.keys)
         let id = try parked.add(copy)
         do {
@@ -34,6 +36,7 @@ struct RecoveryParking: Sendable {
             }
         }
         // What fails here is finished at the next launch.
+        older.forEach { try? parked.delete($0.id) }
         try? account.map { try files($0).remove(heldBy: copy) }
         try? account.map { try files($0).archive() }
     }
@@ -44,7 +47,10 @@ struct RecoveryParking: Sendable {
         guard try credentials.read(.pairing) == nil, try credentials.read(.enrollment) == nil else {
             throw RecoverySetAsideError.notFree
         }
-        let copy = try parked.open(id)
+        let copies = try parked.sameDevice(as: try parked.open(id))
+        guard let copy = copies.first?.copy else {
+            throw PhoneManifestSigningError.noSlot
+        }
         let record = try copy.record()
         do {
             if let account = copy.accountId {
@@ -57,16 +63,22 @@ struct RecoveryParking: Sendable {
             throw error
         }
         // Left behind, it goes at the next launch: the same device is paired.
-        try? parked.delete(id)
+        copies.reversed().forEach { try? parked.delete($0.id) }
         return record
     }
 
     /// At launch, before the pairing is read. A credential store that cannot be read stops it: "not paired" must be certain.
     func repair() throws {
         var unpaired: [ParkedRecovery] = []
-        for id in try ParkedRecoveries.ids(slots.folder) {
-            // One that does not open is left alone, and shown.
-            guard let copy = try? parked.open(id), let record = try? copy.record() else {
+        var devices = Set<UUID>()
+        // One that does not open is left alone, and shown.
+        for (id, copy) in try parked.opened() {
+            guard let record = try? copy.record() else {
+                continue
+            }
+            // Only the newest copy of a device counts; an older one a failed deletion left goes.
+            guard devices.insert(record.deviceId).inserted else {
+                try parked.delete(id)
                 continue
             }
             guard let pairing = try credentials.read(.pairing) else {
