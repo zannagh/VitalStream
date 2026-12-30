@@ -8,6 +8,8 @@ final class FakeRecoveryServer: DeviceRequesting {
     let answer: Locked<Data>
     let requests = Locked([Data]())
     let cancels = Locked(0)
+    /// How many requests came, answered or not.
+    let asked = Locked(0)
     let head = Locked<Data?>(nil)
     /// Thrown for every request while set: no connection, a busy server, a device it no longer knows.
     let down = Locked<(any Error)?>(nil)
@@ -30,6 +32,7 @@ final class FakeRecoveryServer: DeviceRequesting {
     }
 
     func send(_ path: String, method: String, body: Data?) async throws -> Data {
+        asked.withLock { $0 += 1 }
         if let error = down.withLock({ $0 }) {
             throw error
         }

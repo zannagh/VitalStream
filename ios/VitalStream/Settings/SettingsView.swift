@@ -32,6 +32,7 @@ struct SettingsView: View {
                     Label("Sync diagnostics", systemImage: "stethoscope")
                 }
             }
+            SetAsideSection(canContinue: false)
             AboutSection()
             DeleteAccountSection(server: record.server)
             UnpairSection(host: record.server.host)

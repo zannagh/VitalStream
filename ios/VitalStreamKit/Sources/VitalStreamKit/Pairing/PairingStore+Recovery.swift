@@ -77,26 +77,68 @@ extension PairingStore {
             guard case .recovering(let record) = state else {
                 throw PhoneRecoveryRefusal.notRecoveryDevice
             }
-            return try await step(record)
+            do {
+                return try await step(record)
+            } catch DeviceSessionError.unpaired {
+                recoveryMemory.answered(record.deviceId, at: now(), refused: true)
+                throw DeviceSessionError.unpaired
+            }
         }
+    }
+
+    /// When the server last answered this recovery device, whatever it said.
+    public var recoveryLastAnswer: Date? {
+        guard case .recovering(let record) = state else {
+            return nil
+        }
+        return recoveryMemory.lastAnswer(record.deviceId)
+    }
+
+    /// Asks every few seconds whether the old iPhone handed its key over. False once the server refuses this iPhone (401):
+    /// then nothing asks again without a tap. A server that does not answer is asked again.
+    public func waitForHandoff(_ takeover: PhoneHandoffTakeover, pause: @MainActor () async throws -> Void) async throws -> Bool {
+        while case .recovering(let record) = state {
+            do {
+                if try await takeover.isHandedOver() {
+                    return true
+                }
+            } catch DeviceSessionError.unpaired {
+                recoveryMemory.answered(record.deviceId, at: now(), refused: true)
+                return false
+            } catch {
+                // No answer now: asked again after the pause.
+            }
+            try await pause()
+        }
+        return false
     }
 
     /// Where the recovery stands, for the recovery screen; finishes it (`finishRecovery`) when this phone holds the keys.
     /// The slot is asked before the server, so a phone whose takeover is confirmed here is paired without a connection.
-    public func lookAtRecovery(slotFolder: URL, protectedDataAvailable: Bool) async -> RecoveryLook {
-        await lookAtRecovery(flow: phoneRecoveryFlow()) {
+    /// `onTap`: the owner asked for it. After a 401 the server is asked only then.
+    public func lookAtRecovery(slotFolder: URL, protectedDataAvailable: Bool, onTap: Bool) async -> RecoveryLook {
+        await lookAtRecovery(flow: phoneRecoveryFlow(), onTap: onTap) {
             try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
         }
     }
 
-    func lookAtRecovery(flow: PhoneRecoveryFlow, slots: () throws -> FilePhoneManifestSlots) async -> RecoveryLook {
-        await recoveryTurns.run { await look(flow: flow, slots: slots) }
+    func lookAtRecovery(
+        flow: PhoneRecoveryFlow, onTap: Bool = true, slots: () throws -> FilePhoneManifestSlots
+    ) async -> RecoveryLook {
+        await recoveryTurns.run {
+            guard case .recovering(let record) = state else {
+                return .left
+            }
+            guard onTap || !recoveryMemory.isRefused(record.deviceId) else {
+                return .obstacle(RecoveryObstacle(DeviceSessionError.unpaired, record: record, now: now()))
+            }
+            return await look(record, flow: flow, slots: slots)
+        }
     }
 
-    private func look(flow: PhoneRecoveryFlow, slots: () throws -> FilePhoneManifestSlots) async -> RecoveryLook {
-        guard case .recovering(let record) = state else {
-            return .left
-        }
+    private func look(
+        _ record: PairingRecord, flow: PhoneRecoveryFlow, slots: () throws -> FilePhoneManifestSlots
+    ) async -> RecoveryLook {
         do {
             let slots = try slots()
             try await finishRecovery(flow: flow, slots: slots)
@@ -105,6 +147,7 @@ extension PairingStore {
             }
             // Asks the server, so a recovery device it no longer knows is found here.
             let named = try await flow.accountId()
+            recoveryMemory.answered(record.deviceId, at: now(), refused: false)
             // The account the QR named is looked at, whatever the server answers.
             let account = record.accountId ?? named
             guard account == named else {
@@ -115,13 +158,15 @@ extension PairingStore {
             case .waiting: return .waiting
             case .done: return .tryAgain(PairingTexts.recoveryNotConfirmed)
             }
-        } catch DeviceSessionError.unpaired {
-            endRecovery(notice: PairingTexts.recoveryDeviceUnknown)
-            return .left
         } catch is CredentialStoreError, is PhoneManifestSigningError {
             return .tryAgain(PairingTexts.recoveryStoreUnavailable)
         } catch {
-            return .tryAgain(PairingTexts.recoveryServerUnreachable)
+            // Nothing ends here, also not after a 401: this phone may hold the account's only keys.
+            let obstacle = RecoveryObstacle(error, record: record, now: now())
+            if obstacle.isAnswer {
+                recoveryMemory.answered(record.deviceId, at: now(), refused: error as? DeviceSessionError == .unpaired)
+            }
+            return .obstacle(obstacle)
         }
     }
 
@@ -138,14 +183,5 @@ extension PairingStore {
         }
         try credentials.save(try JSONEncoder().encode(paired), in: .pairing)
         show(.paired(paired), notice: PairingTexts.recoveryDone)
-    }
-
-    /// Forgets this recovery device on the phone once the server no longer knows it.
-    private func endRecovery(notice text: String? = nil) {
-        guard case .recovering = state else {
-            return
-        }
-        try? credentials.wipe()
-        show(.enterServer, notice: text)
     }
 }

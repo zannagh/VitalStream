@@ -26,6 +26,7 @@ struct ServerEntryView: View {
             scanSection
             CreateAccountSection(choice: choice)
             recoverySection
+            SetAsideSection(canContinue: true)
             Section {
                 Button("Try with sample data", systemImage: "play.circle", action: onDemo)
             } footer: {

@@ -25,13 +25,21 @@ struct RecoveryLookTests {
         #expect(isPaired(opened.state))
     }
 
-    @Test(arguments: [URLError(.notConnectedToInternet) as any Error, APIError.unvouched, APIError.retryLater(after: 5)])
-    func withoutAnAnswerFromTheServerNothingIsOfferedButTryAgain(_ failure: any Error) async throws {
+    nonisolated private static let failures: [(any Error, RecoveryObstacle)] = [
+        (URLError(.notConnectedToInternet), .offline), (URLError(.timedOut), .noAnswer), (URLError(.cannotFindHost), .noAnswer),
+        (APIError.unvouched, .serverError), (APIError.retryLater(after: 5), .serverError), (APIError.status(404), .serverError),
+        (APIError.status(403), .unknownDevice(accessMayHaveEnded: false)),
+        (DeviceSessionError.unpaired, .unknownDevice(accessMayHaveEnded: false)),
+    ]
+
+    @Test(arguments: failures.indices)
+    func whateverTheServerFailsWithIsSaid_AndEverythingIsKept(_ index: Int) async throws {
+        let (failure, obstacle) = Self.failures[index]
         defer { kit.remove() }
         let held = try await kit.lostPhone()
         let record = try kit.enrolled()
         let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
-        let again = RecoveryLook.tryAgain(PairingTexts.recoveryServerUnreachable)
+        let again = RecoveryLook.obstacle(obstacle)
 
         // Before anything was sent, and while the change waits that the server has carried out already.
         server.down.withLock { $0 = failure }
@@ -42,7 +50,9 @@ struct RecoveryLookTests {
         #expect(await kit.open(server).look == .waiting)
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
         server.down.withLock { $0 = failure }
+        let before = try KeptState.read(kit.folder.url, kit.credentials)
         let offline = await kit.open(server)
+        #expect(try KeptState.read(kit.folder.url, kit.credentials) == before)
         #expect(offline.look == again && offline.state == .recovering(record))
 
         server.down.withLock { $0 = nil }
@@ -76,7 +86,7 @@ struct RecoveryLookTests {
         let manifest = try await kit.takeOver(held, server: handoff, record: record)
         let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
         server.down.withLock { $0 = URLError(.timedOut) }
-        #expect(await kit.open(server).look == .tryAgain(PairingTexts.recoveryServerUnreachable))
+        #expect(await kit.open(server).look == .obstacle(.noAnswer))
 
         server.down.withLock { $0 = nil }
         server.head.withLock { $0 = Data(SHA256.hash(data: manifest)) }
@@ -92,7 +102,7 @@ struct RecoveryLookTests {
         let manifest = try await kit.takeOver(held, server: FakeHandoffServer(answer: try kit.sealAnswer(held)), record: record)
         let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
         server.down.withLock { $0 = URLError(.notConnectedToInternet) }
-        #expect(await kit.open(server).look == .tryAgain(PairingTexts.recoveryServerUnreachable))
+        #expect(await kit.open(server).look == .obstacle(.offline))
 
         server.down.withLock { $0 = nil }
         server.serve(held.signed, queueSigning: kit.queueSigning)
@@ -117,14 +127,61 @@ struct RecoveryLookTests {
         #expect(isPaired(await kit.open(server).state))
     }
 
-    @Test func aRecoveryDeviceTheServerNoLongerKnowsIsForgotten() async throws {
+    @Test func afterA401OnlyATapAsksAgain_AfterARestartToo() async throws {
         defer { kit.remove() }
         let held = try await kit.lostPhone()
-        _ = try kit.enrolled()
+        let record = try kit.enrolled()
         let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
+        _ = try await kit.requestRecovery(held, server: server, record: record)
         server.down.withLock { $0 = DeviceSessionError.unpaired }
-        let opened = await kit.open(server)
-        #expect(opened.look == .left && opened.state == .enterServer)
-        #expect(try kit.credentials.read(.pairing) == nil)
+        let unknown = RecoveryLook.obstacle(.unknownDevice(accessMayHaveEnded: false))
+        #expect(await kit.open(server, onTap: false).look == unknown)
+
+        // The server would answer again, but nobody tapped.
+        server.down.withLock { $0 = nil }
+        let asked = server.asked.withLock { $0 }
+        let automatic = await kit.open(server, onTap: false)
+        #expect(automatic.look == unknown && automatic.state == .recovering(record))
+        #expect(server.asked.withLock { $0 } == asked)
+
+        #expect(await kit.open(server, onTap: true).look == .waiting)
+        #expect(await kit.open(server, onTap: false).look == .waiting)
+    }
+
+    @Test func theWaitForAHandoffStopsAfterA401_AndGoesOnWithoutAnAnswer() async throws {
+        defer { kit.remove() }
+        let held = try await kit.lostPhone()
+        let record = try kit.enrolled()
+        let store = kit.restarted()
+        let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
+        let takeover = PhoneHandoffTakeover(
+            device: server,
+            session: PhoneHandoffSession(server: record.server.origin, accountId: FakeSyncServer.userId, deviceId: record.deviceId))
+        server.down.withLock { $0 = URLError(.timedOut) }
+        let pauses = Locked(0)
+        let handedOver = try await store.waitForHandoff(takeover) {
+            pauses.withLock { $0 += 1 }
+            server.down.withLock { $0 = DeviceSessionError.unpaired }
+        }
+        #expect(!handedOver && pauses.withLock { $0 } == 1)
+        #expect(store.state == .recovering(record) && kit.memory.isRefused(record.deviceId))
+    }
+
+    @Test func theLastAnswerIsKept_AndAnOldPairingSaysItsAccessMayHaveEnded() async throws {
+        defer { kit.remove() }
+        let held = try await kit.lostPhone()
+        let record = try kit.enrolled()
+        let server = FakeRecoveryServer(answer: try kit.sealAnswer(held))
+        #expect(kit.restarted().recoveryLastAnswer == nil)
+        server.down.withLock { $0 = URLError(.timedOut) }
+        _ = await kit.open(server)
+        #expect(kit.restarted().recoveryLastAnswer == nil)
+        server.down.withLock { $0 = nil }
+        _ = await kit.open(server)
+        #expect(kit.restarted().recoveryLastAnswer == FakeSyncServer.now)
+        #expect(kit.memory.lastAnswer(UUID()) == nil)
+
+        let week = record.pairedAt.addingTimeInterval(RecoveryObstacle.recoveryDeviceLifetime)
+        #expect(RecoveryObstacle(DeviceSessionError.unpaired, record: record, now: week) == .unknownDevice(accessMayHaveEnded: true))
     }
 }

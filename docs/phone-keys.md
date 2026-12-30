@@ -754,14 +754,14 @@ way back within those 14 days is only the backup restore (`docs/restore.md`). St
 account (the recovery kit would open it), and re-syncing the history under the new keys, which needs sync with keys on
 the phone.
 
-**Leaving a recovery.** "Stop recovering on this iPhone" deletes the pairing, and only when this phone itself can tell that
+**Leaving a recovery.** "Leave this recovery" deletes the pairing only when this phone itself can tell that
 nothing was sent (`RecoveryLeaveCase`). It is decided when the owner taps, without a server, for the account the QR named:
 
 - **Nothing sent:** there is neither a slot nor a key file, or the slot opens, nothing waits in it and its confirmed manifest
   names another phone. A key file of that manifest's key epoch rules it out: then this iPhone is that phone, enrolled again
   under a new device id. So does an archived slot that names this phone or holds a change that waited. A cancelled recovery
   therefore still counts as possibly sent: the server also confirms a cancel when it cannot rule out a takeover.
-- **Possibly sent:** everything else, also a pairing without an account and a slot that does not open. The pairing stays.
+- **Possibly sent:** everything else, also a pairing without an account and a slot that does not open. It is set aside (below).
   An empty slot alone proves nothing: a handoff is confirmed in the slot before the pairing is saved, so a phone whose save
   failed may be the only holder of the keys.
 - **Neither**, while the key store cannot be used at the moment (a locked phone).
@@ -796,7 +796,9 @@ takes only its secrets. Only the owner deletes one, with Face ID.
 A parked file that does not open is shown and never deleted by the app. If the slot key is lost for good, nothing can be
 sealed: the raw files are archived and the pairing is deleted.
 
-**Limits.** Deleting the app deletes the parked files too. Turning the passcode off probably destroys the Secure Enclave key
+**Limits.** The server lets a recovery device ask for 7 days, and a phone that took over for 30 days after its last request.
+A recovery continued later than that needs a new recovery QR code; if it was carried out, only the new kit opens the keys.
+Deleting the app deletes the parked files too. Turning the passcode off probably destroys the Secure Enclave key
 that wraps RK, and with it the keys (inferred from the key's protection, not tested).
 
 **A cancelled change that was carried out after all.** The look also checks the changes in archived slots that name this
@@ -902,7 +904,9 @@ until it holds the account's keys. The recovery screen asks the server where thi
 enters the code and both numbers, writes down the new kit (code, words, numbers) and types two groups back, confirms
 the date, and the change 4 goes out; the screen then waits, with "Check now" and "Cancel the recovery" (which also archives
 the signed change 4), until the server carries it out. A recovery device the server no longer knows (removed on
-the web, or its week over) is forgotten here. The account is taken from the seal's manifest, which the code opens only
+the web, or its week over) stays one here until the owner leaves the recovery: that answer may also come from a stranger who
+took over the address. After a 401 the app asks that server again only when the owner taps, after a restart too, and stops
+waiting for a handoff. The account is taken from the seal's manifest, which the code opens only
 under that account.
 
 **From the recovery device to an ordinary phone.** On the server the takeover itself does it, for a recovery and a
@@ -912,7 +916,9 @@ phone: the pairing record loses its mark, the app is paired, after a restart too
 the owner allowed Health. The recovery screen asks for it whenever it looks (`PairingStore.lookAtRecovery`: at launch, on
 "Check now" and "Try again", when the app comes back to the foreground, after the handoff screen closes); while a recovery
 waits, and after a cancel, nothing changes. The slot is asked first, so a confirmed takeover needs no connection. When the
-server or the key store cannot be asked, the screen says so and offers only "Try again". A cancel the server answers with
+server or the key store cannot be asked, the screen says why: this iPhone is offline, the server does not answer (with the
+time of its last answer), it answers with an error, or it does not know this iPhone (401, 403). None of these ends the
+recovery; each offers "Try again" and "Leave this recovery". A cancel the server answers with
 "nothing waits" (404) keeps the signed change: that answer proves nothing. Earlier versions left such a phone as the
 recovery device, with neither the account nor the queue-signing key in its record: it takes the account from the seal's
 manifest and pins, once, the queue-signing key the server names, only when the server serves it beside the very manifest

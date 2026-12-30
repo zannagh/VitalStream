@@ -10,10 +10,18 @@ struct RecoveredPhoneKit {
     let folder = SlotFolder()
     let credentials = InMemoryCredentialStore()
     let queueSigning = Curve25519.Signing.PrivateKey()
+    let memory: RecoveryMemory
+    private let suite: String
     private let oldFolder = SlotFolder()
     private let deviceId = UUID()
 
+    init() {
+        suite = "RecoveredPhoneKit.\(UUID().uuidString)"
+        memory = RecoveryMemory(defaults: UserDefaults(suiteName: suite)!)
+    }
+
     func remove() {
+        UserDefaults.standard.removePersistentDomain(forName: suite)
         folder.remove()
         oldFolder.remove()
     }
@@ -48,7 +56,7 @@ struct RecoveredPhoneKit {
     func unloaded() -> PairingStore {
         PairingStore(
             credentials: credentials, owner: StubAuthorizers(), device: DeviceDescription(model: "iPhone18,1", osVersion: "27.0"),
-            now: { FakeSyncServer.now })
+            recoveryMemory: memory, now: { FakeSyncServer.now })
     }
 
     /// The app is opened and looks where the recovery stands.
@@ -59,9 +67,9 @@ struct RecoveredPhoneKit {
     }
 
     /// What the recovery screen shows when the app is opened, and the pairing after it.
-    func open(_ server: FakeRecoveryServer) async -> (look: RecoveryLook, state: PairingState) {
+    func open(_ server: FakeRecoveryServer, onTap: Bool = true) async -> (look: RecoveryLook, state: PairingState) {
         let store = restarted()
-        let look = await store.lookAtRecovery(flow: PhoneRecoveryFlow(device: server)) { try folder.store() }
+        let look = await store.lookAtRecovery(flow: PhoneRecoveryFlow(device: server), onTap: onTap) { try folder.store() }
         return (look, store.state)
     }
 

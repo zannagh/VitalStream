@@ -10,6 +10,8 @@ struct NewPhoneHandoffView: View {
     @Environment(PairingStore.self) private var pairing
     @Environment(\.dismiss) private var dismiss
     @State private var handedOver = false
+    /// The server refused this iPhone: nothing asks again without a tap.
+    @State private var isRefused = false
     @State private var code = ""
     @State private var keyEpoch = ""
     @State private var counter = ""
@@ -72,6 +74,10 @@ struct NewPhoneHandoffView: View {
             Section {
                 QRCodeImage(text: takeover.session.offer.text).frame(maxWidth: 280).frame(maxWidth: .infinity)
                 Text(takeover.session.offer.words.joined(separator: " ")).font(.body.monospaced())
+                if isRefused {
+                    Text("The server says it does not know this iPhone. It is not asked again by itself.")
+                    Button("Try again", systemImage: "arrow.clockwise") { Task { await waitForHandoff() } }
+                }
             } header: {
                 Text("Scan this with your old iPhone")
             } footer: {
@@ -102,12 +108,12 @@ struct NewPhoneHandoffView: View {
     }
 
     private func waitForHandoff() async {
-        while !handedOver && !Task.isCancelled {
-            handedOver = (try? await takeover.isHandedOver()) ?? false
-            if !handedOver {
-                try? await Task.sleep(for: .seconds(3))
-            }
+        isRefused = false
+        guard let answer = try? await pairing.waitForHandoff(takeover, pause: { try await Task.sleep(for: .seconds(3)) }) else {
+            return
         }
+        handedOver = answer
+        isRefused = !answer
     }
 
     private func prepare() async {
