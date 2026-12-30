@@ -1,14 +1,18 @@
 # VitalStream for iOS
 
+For people who build or change the app. To install and connect it, see the
+[quickstart](../README.md#2-connect-the-iphone).
+
 The iPhone app syncs HealthKit to the owner's own VitalStream server, end-to-end encrypted with suite VS1. This folder
 holds two things:
 
-- `VitalStreamKit/`: a Swift package with everything that does not need a screen: suite VS1 (crypto) and sync now, the
-  write queue later. CryptoKit only, no third-party code. It builds for iOS 17 and macOS 14, so its tests run on a Mac
-  without a simulator.
+- `VitalStreamKit/`: a Swift package with everything that does not need a screen: suite VS1 (crypto), sync and the
+  checks of the write queue. CryptoKit only, no third-party code. It builds for iOS 17 and macOS 14, so its tests run on
+  a Mac without a simulator.
 - `VitalStream.xcodeproj` with `VitalStream/`: the SwiftUI app (bundle id `me.zannagh.vitalstream`, iOS 17+), which
   links the kit. It pairs with a server (the screens, the camera scanner and the system adapters for the Keychain,
-  Sign in with Apple, passkeys and Face ID), reads HealthKit and uploads. It does not write to HealthKit yet.
+  Sign in with Apple, passkeys and Face ID), reads HealthKit and uploads. It writes to
+  HealthKit only what the [write queue](#write-queue-phone-side) lets through.
 
 ## Build and test
 

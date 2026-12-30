@@ -17,10 +17,10 @@ migration runs before everything else (`PreSync`): do not create them in the sam
 
 | What | Value | Contents |
 | --- | --- | --- |
-| PostgreSQL 17 | | A database. The migrating role needs `CREATE` on it (`btree_gist`, see the app README, Database) |
+| PostgreSQL 17 | | A database. The migrating role needs `CREATE` on it (`btree_gist`, see [Database](../../docs/hosting.md#database)) |
 | Connection string secret | `database.connectionStringSecret.name`, `.key` | An Npgsql connection string, **not** a `postgresql://` URI (so not CloudNativePG's `uri` key as it is) |
 | Migration secret (optional) | `migration.connectionStringSecret.name`, `.key` | The same, for the schema owner. Without it the app uses one role for both |
-| Instance key secret | `keys.secretName`, `keys.secretKey` | The key file (app README, Instance keys). Keep an offline copy |
+| Instance key secret | `keys.secretName`, `keys.secretKey` | The key file ([instance keys](../../docs/hosting.md#instance-keys)). Keep an offline copy |
 | Files volume | `files.existingClaim` | A `ReadWriteOnce` claim, backed up apart from the database (see [restore](../../docs/restore.md)) |
 | Apple secret, if `apple.enabled` | `apple.secretName` | `APPLE_SIGNIN_PRIVATE_KEY`, `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_TEAM_ID`, `APPLE_SIGNIN_SERVICES_ID` |
 | APNs secret, if `apns.enabled` | `apns.secretName` | `APNS_PRIVATE_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC` |
@@ -28,8 +28,8 @@ migration runs before everything else (`PreSync`): do not create them in the sam
 
 The Apple and APNs secrets are loaded whole (`envFrom`): put nothing else in them.
 
-If you use a separate app role, you must also give it its grants (app README, Database); neither the chart nor the
-migrations do.
+If you use a separate app role, you must also give it its grants ([Database](../../docs/hosting.md#database));
+neither the chart nor the migrations do.
 
 ## Required values
 
@@ -85,10 +85,6 @@ adds no NetworkPolicy: restrict access to both ports in the cluster if other wor
 about this: group read is accepted when the file's group is one of the process's own groups and the file is neither
 readable nor writable by others and not writable by the group. It warns otherwise (a different group, world access,
 group write). Keep `fsGroup` equal to the app's group if you change `podSecurityContext`.
-
-**Data protection keys.** The host keeps its data protection keys (antiforgery tokens) in memory, on purpose: nothing
-protected by them has to survive a restart, so there is no key volume. ASP.NET Core's warning about unpersisted keys is
-expected; a form left open across a restart has to be loaded again.
 
 **Node.** The app locks key memory (at least 4 MiB) and refuses to start
 otherwise. Kubernetes cannot set `ulimit memlock` per pod, so the node's container runtime must allow it. Setting
