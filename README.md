@@ -132,8 +132,8 @@ something does not start, see [hosting](docs/hosting.md#docker-compose). For Kub
 | Development | [Development](docs/development.md), [iPhone app](ios/README.md) |
 
 Log and error messages of version 0.1.26 and older that say "see README" mean these:
-[manifest anchor](docs/devices.md#manifest-anchor), [instance keys](docs/hosting.md#instance-keys) and [data protection directory](docs/hosting.md#the-data-volume). The
-[full index](docs/README.md) lists everything.
+[manifest anchor](docs/devices.md#manifest-anchor), [instance keys](docs/hosting.md#instance-keys) and
+[data protection directory](docs/hosting.md#the-data-volume). The [full index](docs/README.md) lists everything.
 
 ## Building and contributing
 
