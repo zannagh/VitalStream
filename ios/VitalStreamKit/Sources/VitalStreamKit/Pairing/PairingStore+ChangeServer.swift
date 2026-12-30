@@ -2,18 +2,10 @@ import Foundation
 
 extension PairingStore {
     /// Pairing with another server starts from scratch. After the owner authenticates, the phone asks the old server to
-    /// unpair it, archives the old account's phone-key slot in `slotFolder` (kept, never deleted: the keys and the kit
-    /// belong to that account, and recovering it later stays possible), deletes its key, secrets, pins and caches, and
-    /// goes back to the first screen.
-    public func changeServer(slotFolder: URL? = nil, protectedDataAvailable: Bool = false) async {
-        await changeServer { record in
-            guard let slotFolder,
-                  let slots = try? FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-            else {
-                return
-            }
-            archiveSlot(of: record, in: slots)
-        }
+    /// unpair it, archives the old account's phone-key slot (kept, never deleted: the keys and the kit belong to that account,
+    /// and recovering it later stays possible), deletes its key, secrets, pins and caches, and goes back to the first screen.
+    public func changeServer() async {
+        await changeServer { archiveSlot(of: $0) }
     }
 
     func changeServer(archiving archive: (PairingRecord) -> Void) async {
@@ -27,7 +19,9 @@ extension PairingStore {
             return
         }
         let warning: String?
-        switch await unpairFromServer() {
+        leavingDevice = record.deviceId
+        defer { leavingDevice = nil }
+        switch await unpairFromServer(record) {
         case .refused:
             notice = PairingTexts.unpairRefused
             return
@@ -47,6 +41,12 @@ extension PairingStore {
 
     /// Best effort, as when the server unpairs the phone: a missing slot (an account without phone keys) is fine, and
     /// one that cannot be set aside stays where it is, for the same account.
+    func archiveSlot(of record: PairingRecord) {
+        if let slots = try? phoneKeys?.slots() {
+            archiveSlot(of: record, in: slots)
+        }
+    }
+
     func archiveSlot(of record: PairingRecord, in slots: FilePhoneManifestSlots) {
         guard let userId = try? ManifestGate(store: credentials).pinnedUserId(for: record) else {
             return
@@ -63,11 +63,16 @@ extension PairingStore {
         case notTold
     }
 
-    private func unpairFromServer() async -> Unpairing {
+    private func unpairFromServer(_ record: PairingRecord) async -> Unpairing {
         do {
             try await deviceSession.send("sync/v1/device", method: "DELETE")
             return .done
-        } catch DeviceSessionError.unpaired, DeviceSessionError.notPaired {
+        } catch DeviceSessionError.unpaired {
+            // The server had signed this phone out before. Leaving on one's own deletes no keys.
+            leavingDevice = nil
+            serverSignedOut(record)
+            return .done
+        } catch DeviceSessionError.notPaired {
             return .done
         } catch DeviceSessionError.conflict, APIError.status(409) {
             return .refused

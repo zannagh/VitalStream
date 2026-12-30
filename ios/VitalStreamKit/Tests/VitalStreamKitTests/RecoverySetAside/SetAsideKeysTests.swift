@@ -98,6 +98,12 @@ struct SetAsideKeysTests {
         #expect(states.map { $0.files.keys.filter { $0.hasSuffix(".parked") }.count } == [2, 1, 0])
         #expect(store.setAside.isEmpty && kit.launched().setAside.isEmpty)
 
+        // Only the older one is deleted when it was the one asked for.
+        try kit.restore(both)
+        let oldId = try #require(UUID(uuidString: String(old.key.dropLast(".parked".count))))
+        await kit.delete(oldId, store)
+        #expect(store.setAside.map(\.id) == [id] && store.notice == nil)
+
         // The older one cannot be deleted: the entry stays the newest one.
         try kit.restore(both)
         _ = await kit.fail(from: 0) { await kit.delete(id, store) }

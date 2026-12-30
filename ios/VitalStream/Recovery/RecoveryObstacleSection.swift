@@ -29,6 +29,7 @@ struct RecoveryObstacleSection: View {
         case .unknownDevice:
             "\(host) answers, but says it does not know this iPhone. The recovery may have been cancelled on your old iPhone "
                 + "or on the web page."
+        case .thisPhone: "Something failed on this iPhone. Check that it has free storage, then try again. No keys were deleted."
         }
     }
 
@@ -36,6 +37,8 @@ struct RecoveryObstacleSection: View {
         switch obstacle {
         case .offline:
             return "The 24 hours run on the server, also while this iPhone is offline."
+        case .thisPhone:
+            return nil
         case .noAnswer, .serverError:
             return lastAnswer.map { "Last answer: \(Self.text($0))" }
         case .unknownDevice(let accessMayHaveEnded):

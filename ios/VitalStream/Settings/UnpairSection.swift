@@ -19,11 +19,7 @@ struct UnpairSection: View {
             .disabled(pairing.isWorking)
             .confirmationDialog("Unpair this iPhone from \(host)?", isPresented: $isConfirming, titleVisibility: .visible) {
                 Button("Unpair and change server", role: .destructive) {
-                    Task {
-                        await pairing.changeServer(
-                            slotFolder: try? PhoneKeysFolder.url(),
-                            protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
-                    }
+                    Task { await pairing.changeServer() }
                 }
             } message: {
                 Text("If this iPhone holds your account's keys, they and your recovery kit belong to the account on "

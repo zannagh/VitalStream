@@ -130,9 +130,8 @@ final class AppServices {
         notices = NoticeCenter(
             source: NoticeClient(device: pairing.deviceSession), log: SeenNotices(defaults: .standard),
             onUnpaired: {
-                // The phone keys this iPhone held are retired with the pairing: archived, and deleted if it handed them over.
-                AppServices.shared.pairing.serverUnpairedThisPhone(
-                    slotFolder: try? PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable)
+                // The account's slot is archived with the pairing. Keys this iPhone handed over are deleted already.
+                AppServices.shared.pairing.serverUnpairedThisPhone()
             })
     }
 

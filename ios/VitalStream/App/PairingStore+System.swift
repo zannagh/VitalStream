@@ -7,7 +7,10 @@ extension PairingStore {
         PairingStore(
             credentials: credentials,
             owner: SystemOwnerAuthenticator(),
-            device: DeviceDescription(model: modelIdentifier, osVersion: UIDevice.current.systemVersion)
+            device: DeviceDescription(model: modelIdentifier, osVersion: UIDevice.current.systemVersion),
+            phoneKeys: (try? PhoneKeysFolder.url()).map { folder in
+                PhoneKeysPlace(folder: folder, protectedDataAvailable: { UIApplication.shared.isProtectedDataAvailable })
+            }
         )
     }
 

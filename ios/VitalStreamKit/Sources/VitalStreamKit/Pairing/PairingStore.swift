@@ -27,6 +27,11 @@ public final class PairingStore {
     @ObservationIgnored public let deviceSession: DeviceSession
     /// The one lock around every step of a recovery (`RecoveryTurns`).
     @ObservationIgnored let recoveryTurns = RecoveryTurns()
+    @ObservationIgnored let phoneKeys: PhoneKeysPlace?
+    /// The device the owner is unpairing: a 401 to another request meanwhile says nothing new.
+    @ObservationIgnored var leavingDevice: UUID?
+    /// The recovery device whose change of keys may have reached the server, though no answer came (`PhoneSendFailure`).
+    var unansweredSend: UUID?
     /// The step the person is on.
     @ObservationIgnored var step = UUID()
     /// An enrollment went out, or may have, and how it ended never arrived.
@@ -38,6 +43,7 @@ public final class PairingStore {
         device: DeviceDescription,
         session: URLSession = APISession.make(),
         recoveryMemory: RecoveryMemory? = nil,
+        phoneKeys: PhoneKeysPlace? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.credentials = credentials
@@ -46,7 +52,10 @@ public final class PairingStore {
         self.session = session
         self.now = now
         self.recoveryMemory = recoveryMemory ?? RecoveryMemory()
-        deviceSession = DeviceSession(store: credentials, session: session)
+        self.phoneKeys = phoneKeys
+        let listener = UnpairedListener()
+        deviceSession = DeviceSession(store: credentials, session: session) { await listener.unpaired($0) }
+        listener.store = self
     }
 
     /// Reads what is stored; again after `.unavailable`.

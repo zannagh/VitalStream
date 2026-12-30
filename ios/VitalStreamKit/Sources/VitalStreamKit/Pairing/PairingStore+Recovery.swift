@@ -27,12 +27,68 @@ extension PairingStore {
         PhoneRecoveryFlow(device: deviceSession)
     }
 
+    /// Opens the kit for a recovery (`PhoneRecoveryFlow.prepare`).
+    public func prepareRecovery(code: RecoveryCode, minKeyEpoch: Int64, minCounter: Int64) async throws -> PhoneRecoveryPrepared {
+        try await prepareRecovery(code: code, minKeyEpoch: minKeyEpoch, minCounter: minCounter, flow: phoneRecoveryFlow())
+    }
+
+    func prepareRecovery(
+        code: RecoveryCode, minKeyEpoch: Int64, minCounter: Int64, flow: PhoneRecoveryFlow
+    ) async throws -> PhoneRecoveryPrepared {
+        try await inRecovery { record in
+            try await flow.prepare(
+                code: code, userId: record.accountId, phoneId: record.deviceId, minKeyEpoch: minKeyEpoch, minCounter: minCounter,
+                now: now())
+        }
+    }
+
+    /// Opens the kit for a takeover (`PhoneHandoffTakeover.prepare`).
+    public func prepareHandoff(
+        _ takeover: PhoneHandoffTakeover, code: RecoveryCode, minKeyEpoch: Int64, minCounter: Int64
+    ) async throws -> PhoneHandoffPrepared {
+        try await inRecovery { _ in
+            try await takeover.prepare(code: code, minKeyEpoch: minKeyEpoch, minCounter: minCounter, now: now())
+        }
+    }
+
+    /// A change of keys may have reached the server, though no answer came. Both kits must be kept then, and leaving sets the
+    /// recovery aside. It stays so until the server answers a send or a cancel.
+    public var mayHaveSent: Bool {
+        guard case .recovering(let record) = state else {
+            return false
+        }
+        return unansweredSend == record.deviceId
+    }
+
+    /// Runs a step that sends a change of keys. Once one send got no answer, the failure of a later one does not prove that
+    /// nothing arrived: it throws `PhoneSendFailure.mayHaveArrived` too. The questions to the owner before a send pass.
+    func sendingInRecovery<Result>(_ step: @MainActor () async throws -> Result) async throws -> Result {
+        guard case .recovering(let record) = state else {
+            throw PhoneRecoveryRefusal.notRecoveryDevice
+        }
+        do {
+            let result = try await inRecovery { _ in try await step() }
+            unansweredSend = nil
+            return result
+        } catch {
+            switch error {
+            case PhoneManifestSigningError.askOwner, PhoneRecoveryRefusal.newCodeNotConfirmed:
+                throw error
+            case PhoneSendFailure.mayHaveArrived:
+                unansweredSend = record.deviceId
+                throw error
+            default:
+                throw unansweredSend == record.deviceId ? PhoneSendFailure.mayHaveArrived : error
+            }
+        }
+    }
+
     /// Signs and sends the recovery (`PhoneRecoveryFlow.request`).
     public func requestRecovery(
         _ prepared: PhoneRecoveryPrepared, typed: [Int: String], slotFolder: URL, protectedDataAvailable: Bool,
         timeConfirmation: OwnerTimeConfirmation? = nil
     ) async throws -> Date? {
-        try await inRecovery { _ in
+        try await sendingInRecovery {
             try await phoneRecoveryFlow().request(
                 prepared, typed: typed, slotFolder: slotFolder, protectedDataAvailable: protectedDataAvailable,
                 timeConfirmation: timeConfirmation)
@@ -41,12 +97,11 @@ extension PairingStore {
 
     /// The takeover from an old iPhone that still works, for the account this iPhone recovers.
     public func startHandoff() async throws -> PhoneHandoffTakeover {
-        guard case .recovering(let record) = state else {
-            throw PhoneRecoveryRefusal.notRecoveryDevice
+        try await inRecovery { record in
+            let account = try await phoneRecoveryFlow().account(of: record)
+            return phoneHandoffTakeover(
+                session: PhoneHandoffSession(server: record.server.origin, accountId: account, deviceId: record.deviceId))
         }
-        let account = try await phoneRecoveryFlow().account(of: record)
-        return phoneHandoffTakeover(
-            session: PhoneHandoffSession(server: record.server.origin, accountId: account, deviceId: record.deviceId))
     }
 
     /// Signs and sends the takeover (`PhoneHandoffTakeover.finish`).
@@ -54,7 +109,7 @@ extension PairingStore {
         _ takeover: PhoneHandoffTakeover, _ prepared: PhoneHandoffPrepared, typed: [Int: String], slotFolder: URL,
         protectedDataAvailable: Bool, timeConfirmation: OwnerTimeConfirmation? = nil
     ) async throws {
-        try await inRecovery { _ in
+        try await sendingInRecovery {
             try await takeover.finish(
                 prepared, typed: typed, slotFolder: slotFolder, protectedDataAvailable: protectedDataAvailable,
                 timeConfirmation: timeConfirmation)
@@ -65,7 +120,11 @@ extension PairingStore {
     public func cancelRecovery(slotFolder: URL, protectedDataAvailable: Bool) async throws -> RecoveryCancel {
         try await inRecovery { record in
             let slots = try FilePhoneManifestSlots.onThisPhone(folder: slotFolder, protectedDataAvailable: protectedDataAvailable)
-            return try await phoneRecoveryFlow().cancel(record, in: slots, now: now())
+            let cancelled = try await phoneRecoveryFlow().cancel(record, in: slots, now: now())
+            if cancelled == .withdrawn {
+                unansweredSend = nil
+            }
+            return cancelled
         }
     }
 

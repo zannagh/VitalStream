@@ -770,6 +770,10 @@ One lock (`RecoveryTurns`) covers every look, request, takeover, cancel and leav
 refused while one runs, and a step that waited behind the end of the recovery sends nothing. A server that names another
 account than the QR did changes nothing here.
 
+**A send without an answer** (`PhoneSendFailure`). Only a refusal, or a connection that was never made, proves that a sent
+change of keys did not arrive. After anything else the app says that it may have arrived and that both kits must be kept,
+offers to send the same bytes again, and offers to leave, which then sets the recovery aside.
+
 **Setting a recovery aside** (`RecoveryParking`). When something may have been sent, the recovery is set aside instead: its
 keys stay on the phone and the app is free for another server. After Face ID:
 
@@ -817,7 +821,9 @@ ones after a handoff.
 archived on it included. The signal is the server's "unpaired" after a handoff was started, not a confirmation by the new
 phone: this phone cannot tell the two apart. The marker names the key epoch that was handed over: only keys up to it are deleted, so an abandoned
 handoff never costs keys this phone gets later. (A marker of an earlier version names none and deletes nothing: the keys
-then stay, sealed, until they are handed over again or the app is deleted.) At the signal the marker is renamed to
+then stay, sealed, until they are handed over again or the app is deleted.) The marker is written before the key is sent, and taken back if the handover surely did not arrive. The signal
+counts whichever request gets it (a sync, a cancel, changing the server), but only a 401 after this phone's secrets were
+refused; a phone that the owner unpairs here deletes nothing. At the signal the marker is renamed to
 `.handed-over-due`, which needs no free storage, and the keys are deleted even if that fails. What could not be deleted
 stays due, and every launch goes on with it. A damaged key file opens nothing: it is left, and keeps no other from being
 deleted. Once the old phone handed its key to a new phone (the

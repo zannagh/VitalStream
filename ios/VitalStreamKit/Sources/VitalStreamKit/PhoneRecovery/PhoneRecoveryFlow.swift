@@ -119,8 +119,12 @@ public struct PhoneRecoveryFlow: Sendable {
             proof: try RecoveryVerifier.proof(
                 code: code, userId: plan.userId, recoveryId: prepared.recoveryId, manifest: signed),
             seals: plan.seals, recovery: plan.recovery)
-        let answer = try await send("POST", try JSONEncoder().encode(body))
-        return try JSONDecoder().decode(PhoneRecoveryWaiting.self, from: answer).due
+        let encoded = try JSONEncoder().encode(body)
+        do {
+            return try JSONDecoder().decode(PhoneRecoveryWaiting.self, from: try await send("POST", encoded)).due
+        } catch {
+            throw PhoneSendFailure.after(error)
+        }
     }
 
     /// After the 24 hours: true once the server names this phone's change 4 as the account's manifest for it, and the

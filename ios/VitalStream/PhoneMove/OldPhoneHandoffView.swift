@@ -74,6 +74,8 @@ struct OldPhoneHandoffView: View {
             sent = true
         } catch BrowserReaderOfferError.otherAccount {
             failure = "This code is for another account."
+        } catch PhoneSendFailure.mayHaveArrived {
+            failure = "No answer came. The keys may have been handed over: look whether the new iPhone goes on. If not, try again."
         } catch {
             failure = "The keys were not handed over. Is the new iPhone set up to recover this account? Try again."
         }
@@ -91,6 +93,8 @@ struct OldPhoneHandoffView: View {
             }
         } catch PhoneHandoffError.keysNotDeleted {
             failure = "The server signed this iPhone out, but not all keys could be deleted. The app tries again when you open it next time."
+        } catch PhoneHandoffError.keysKept {
+            failure = "The server signed this iPhone out, but not all keys could be deleted. They are still on this iPhone. Free some storage, then tap Check again."
         } catch {
             failure = "The server could not be asked. Try again in a moment."
         }

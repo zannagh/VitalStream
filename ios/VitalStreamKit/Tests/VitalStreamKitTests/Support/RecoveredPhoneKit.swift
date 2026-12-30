@@ -100,7 +100,9 @@ struct RecoveredPhoneKit {
     }
 
     /// The old phone hands over and this one takes over; the signed change 3.
-    func takeOver(_ held: Genesis, server: FakeHandoffServer, record: PairingRecord) async throws -> Data {
+    func takeOver(
+        _ held: Genesis, server: FakeHandoffServer, record: PairingRecord, reportsLostReply: Bool = false
+    ) async throws -> Data {
         let session = PhoneHandoffSession(server: record.server.origin, accountId: FakeSyncServer.userId, deviceId: record.deviceId)
         _ = try await PhoneHandoffSender(device: server, userId: FakeSyncServer.userId).send(
             session.offer, upload: held.plan.keys.upload, now: FakeSyncServer.now)
@@ -116,7 +118,7 @@ struct RecoveredPhoneKit {
             try await sayingYes { clock in
                 try await takeover.finish(prepared, typed: typed, slots: slots, keyStore: keyStore, clock: clock)
             }
-        } catch is URLError where server.loseReply.withLock({ $0 }) {
+        } catch PhoneSendFailure.mayHaveArrived where server.loseReply.withLock({ $0 }) && !reportsLostReply {
             // The server took it; this phone does not know.
         }
         return try Self.manifest(of: try #require(server.changes.withLock { $0.last }))

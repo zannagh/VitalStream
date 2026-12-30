@@ -37,9 +37,25 @@ public struct PhoneHandoffSender: Sendable {
         }
         let opener = try PhoneRootKeyStore.opener(folder: slotFolder, context: owner)
         let upload = try PhoneRootKeyStore.secureEnclave(folder: slotFolder).uploadKey(pin: pin, opener: opener)
-        let handoffId = try await send(offer, upload: upload, now: Date())
-        try PhoneKeyRetirement.markHandedOver(userId, keyEpoch: pin.keyEpoch, folder: slotFolder)
-        return handoffId
+        return try await send(offer, upload: upload, keyEpoch: pin.keyEpoch, folder: slotFolder, now: Date())
+    }
+
+    /// Notes the handover, then sends. A send that surely did not arrive takes the note back, so keys that were never handed
+    /// over are not deleted; one that may have arrived keeps it and throws `PhoneSendFailure.mayHaveArrived`.
+    func send(
+        _ offer: PhoneHandoffOffer, upload: Curve25519.Signing.PrivateKey, keyEpoch: Int64, folder: URL, now: Date
+    ) async throws -> UUID {
+        let previous = try PhoneKeyRetirement.marker(userId, folder: folder)
+        try PhoneKeyRetirement.markHandedOver(userId, keyEpoch: keyEpoch, folder: folder)
+        do {
+            return try await send(offer, upload: upload, now: now)
+        } catch {
+            let failure = PhoneSendFailure.after(error)
+            if !(failure is PhoneSendFailure) {
+                try? PhoneKeyRetirement.restoreMarker(previous, userId, folder: folder)
+            }
+            throw failure
+        }
     }
 
     func send(_ offer: PhoneHandoffOffer, upload: Curve25519.Signing.PrivateKey, now: Date) async throws -> UUID {
@@ -76,7 +92,8 @@ public struct PhoneHandoffSender: Sendable {
             do {
                 try PhoneKeyRetirement.retire(userId, slots: slots)
             } catch {
-                throw PhoneHandoffError.keysNotDeleted
+                throw PhoneKeyRetirement.isDue(userId, in: slots.folder)
+                    ? PhoneHandoffError.keysNotDeleted : PhoneHandoffError.keysKept
             }
             return true
         } catch APIError.status(404) {

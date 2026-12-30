@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 @testable import VitalStreamKit
 
@@ -5,12 +6,14 @@ import SwiftUI
 @MainActor
 struct SnapshotRecovery: View {
     static let screens = [
-        "recovery-offline", "recovery-no-answer", "recovery-server-error", "recovery-unknown", "recovery-leave",
-        "recovery-set-aside", "recovery-start", "recovery-start-keys", "recovery-over-keys", "recovery-delete",
+        "recovery-offline", "recovery-no-answer", "recovery-server-error", "recovery-unknown",
+        "recovery-this-phone", "recovery-sent-no-answer", "recovery-leave", "recovery-set-aside", "recovery-start", "recovery-start-keys", "recovery-over-keys", "recovery-delete",
         "recovery-settings", "recovery-handover",
     ]
     /// What the patched copy of the recovery screen shows instead of asking a server.
     static var look = RecoveryLook.waiting
+    /// The opened kit the copy starts with.
+    static var prepared: PhoneRecoveryPrepared?
 
     private static let host = "health.example.org"
     private static let account = UUID()
@@ -30,6 +33,11 @@ struct SnapshotRecovery: View {
         case "recovery-offline": Self.look = .obstacle(.offline)
         case "recovery-server-error": Self.look = .obstacle(.serverError)
         case "recovery-unknown": Self.look = .obstacle(.unknownDevice(accessMayHaveEnded: true))
+        case "recovery-this-phone": Self.look = .obstacle(.thisPhone)
+        case "recovery-sent-no-answer":
+            Self.look = .enterKit
+            Self.prepared = try? Self.openedKit()
+            store.unansweredSend = Self.record.deviceId
         default: Self.look = .obstacle(.noAnswer)
         }
         SnapshotEntry.bottom = name.hasPrefix("recovery-start")
@@ -50,6 +58,10 @@ struct SnapshotRecovery: View {
         case "recovery-start", "recovery-start-keys": titled("VitalStream") { SnapshotEntryView {} }
         case "recovery-settings": titled("Settings") { Form { SetAsideSection(canContinue: false) } }
         case "recovery-handover": handover
+        case "recovery-sent-no-answer":
+            titled("VitalStream") { SnapshotRecoveryView(record: Self.record) }
+                .defaultScrollAnchor(.bottom)
+                .onAppear { store.state = .recovering(Self.record) }
         default:
             titled("VitalStream") { SnapshotRecoveryView(record: Self.record) }
                 .onAppear { store.state = .recovering(Self.record) }
@@ -66,6 +78,17 @@ struct SnapshotRecovery: View {
         NavigationStack {
             content().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    /// A kit of made-up keys, never sent anywhere.
+    private static func openedKit() throws -> PhoneRecoveryPrepared {
+        let plan = try PhoneMovePlan.genesis(userId: account, phoneId: record.deviceId)
+        let pin = PhoneManifestPin(
+            userId: account, identityKey: Data(), keyEpoch: 1, counter: 1, signedAtMs: 0, manifestHash: Data(),
+            phone: plan.manifest.phones[0], groups: [], listed: [], grants: [], recent: [], notBeforeMs: nil, usedKeys: [])
+        return PhoneRecoveryPrepared(
+            oldSigned: Data(), oldPin: pin, recoveryId: UUID(), plan: plan, keyChange: KeyChangeSigner(key: .init()),
+            code: plan.keys.recoveryCode)
     }
 
     private static let record = PairingRecord(

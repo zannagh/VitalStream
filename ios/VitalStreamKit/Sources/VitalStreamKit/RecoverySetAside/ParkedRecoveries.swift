@@ -65,13 +65,13 @@ struct ParkedRecoveries: Sendable {
     }
 
     /// Deletes the entry `id` with every older copy of its device, the oldest first: when one cannot be deleted, the newer
-    /// ones stay, and with them the entry. A file that does not open is deleted alone.
+    /// ones stay, and with them the entry. A copy newer than `id` stays. A file that does not open is deleted alone.
     func deleteEntry(_ id: UUID) throws {
         guard let copy = try openUnlessDamaged(id), (try? copy.record()) != nil else {
             try delete(id)
             return
         }
-        for older in try sameDevice(as: copy).reversed() {
+        for older in try sameDevice(as: copy).reversed() where older.copy.generation <= copy.generation {
             try delete(older.id)
         }
     }

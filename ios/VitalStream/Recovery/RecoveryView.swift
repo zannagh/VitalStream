@@ -14,6 +14,8 @@ struct RecoveryView: View {
     @State private var isWorking = false
     @State private var handoff: PhoneHandoffTakeover?
     @State private var leaving: RecoveryLeaveCase?
+    /// The move's page was closed to leave the recovery.
+    @State private var leavesAfterHandoff = false
 
     var body: some View {
         Form {
@@ -27,15 +29,16 @@ struct RecoveryView: View {
             if let failure {
                 Section { Text(failure).foregroundStyle(.red) }
             }
-            if let stage, stage != .left, prepared == nil {
+            if let stage, stage != .left, prepared == nil || pairing.mayHaveSent {
                 leave
             }
         }
         .privacyCover()
         .task { await look() }
         .onChange(of: scenePhase) {
-            // Not while the owner enters the kit: a failed look would take what they typed.
-            if scenePhase == .active, let stage, stage != .enterKit {
+            // Not while the owner enters the kit: a failed look would take what they typed. After a send without an answer
+            // it looks, and the page stays unless the server carried the recovery out.
+            if scenePhase == .active, let stage, stage != .enterKit || pairing.mayHaveSent {
                 Task { await look() }
             }
         }
@@ -46,10 +49,13 @@ struct RecoveryView: View {
         }
         .sheet(
             isPresented: Binding(get: { handoff != nil }, set: { if !$0 { handoff = nil } }),
-            onDismiss: { Task { await look() } }
+            onDismiss: { Task { await afterHandoff() } }
         ) {
             if let handoff {
-                NewPhoneHandoffView(takeover: handoff)
+                NewPhoneHandoffView(takeover: handoff) {
+                    leavesAfterHandoff = true
+                    self.handoff = nil
+                }
             }
         }
     }
@@ -73,7 +79,7 @@ struct RecoveryView: View {
                 } footer: {
                     Text("The old iPhone scans a code here and hands over; your recovery kit confirms it.")
                 }
-                RecoveryKitEntryView(flow: pairing.phoneRecoveryFlow(), record: record) { prepared = $0 }
+                RecoveryKitEntryView { prepared = $0 }
             }
         case .waiting?:
             waiting
@@ -122,6 +128,16 @@ struct RecoveryView: View {
         }
     }
 
+    private func afterHandoff() async {
+        let leaves = leavesAfterHandoff
+        leavesAfterHandoff = false
+        await look()
+        // The look may have found that this iPhone holds the keys: then there is nothing to leave.
+        if leaves, case .recovering = pairing.state {
+            startLeaving()
+        }
+    }
+
     // Decided at the tap, on this iPhone alone: which page asks.
     private func startLeaving() {
         failure = nil
@@ -143,9 +159,11 @@ struct RecoveryView: View {
         defer { isWorking = false }
         failure = nil
         do {
-            stage = await pairing.lookAtRecovery(
+            let answer = await pairing.lookAtRecovery(
                 slotFolder: try PhoneKeysFolder.url(), protectedDataAvailable: UIApplication.shared.isProtectedDataAvailable,
                 onTap: onTap)
+            // The page with the new kit and "Send it again" stays while nobody knows whether the send arrived.
+            stage = prepared != nil && pairing.mayHaveSent && answer != .left ? .enterKit : answer
         } catch {
             stage = .tryAgain("This iPhone's key folder cannot be used now. Unlock this iPhone and try again.")
         }
