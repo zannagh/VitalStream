@@ -149,10 +149,12 @@ docker run --rm -v vitalstream_data:/data:ro postgres:17 cat /data/setup-token
 Open `https://<your host name>/signin`, choose **Claim a new server**, enter the token and your name, and create a
 passkey. The token is valid for 24 hours; after that, print the new one.
 
-Claim the server before you restart or upgrade it. A known fault: a server that nobody has claimed takes its second
-start for a lost data volume and stops, with "the manifest anchor file is missing" in its log. If that happens **and
-nobody has claimed it yet**, there is nothing to lose: `docker compose down -v` deletes the empty database and volume,
-and `docker compose up -d` starts afresh. Never do that on a server with accounts.
+**Version 0.1.26 and older:** claim the server before you restart or upgrade it. These versions take the second start of
+a server that nobody has claimed for a lost data volume and stop, with "the manifest anchor file is missing" in the log.
+Version 0.1.27 and later can be restarted before the claim, but cannot repair a server that an older version started:
+it looks the same as one that lost the file. If it stops **and nobody has claimed it yet**, there is nothing to lose:
+`docker compose down -v` deletes the empty database and volume, and `docker compose up -d` starts afresh. Never do that
+on a server with accounts.
 
 **5.** The page now asks for your consent and shows a QR code for the
 [iPhone app](../README.md#2-connect-the-iphone). Others join by [invite](#accounts-on-your-own-server).

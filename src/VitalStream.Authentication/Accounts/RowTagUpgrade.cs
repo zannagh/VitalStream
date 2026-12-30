@@ -23,13 +23,14 @@ namespace VitalStream.Authentication.Accounts;
 /// so a row added to the database later without a tag stays refused. Until it has run, untagged rows sign nobody in (it
 /// runs in the background so a slow database does not hold up the start). Rows present before that first start are
 /// trusted as they are: the upgrade cannot tell them apart, hence the notice. On an instance with accounts whose anchor
-/// file was missing at start or is marked lost (a replaced data volume, where the marker may be gone rather than never
-/// written), it tags nothing unless the operator sets <see cref="InstanceKeyOptions.RetagSignInRows"/>.
+/// file was missing (or held no account) at start or is marked lost (a replaced data volume, where the marker may be
+/// gone rather than never written), it tags nothing unless the operator sets <see cref="InstanceKeyOptions.RetagSignInRows"/>.
 /// </summary>
 public sealed partial class RowTagUpgrade(
     IServiceScopeFactory scopes,
     PasskeyIntegrity passkeys,
     AppleAccountIntegrity apple,
+    ManifestAnchors anchors,
     IOptions<InstanceKeyOptions> options,
     TimeProvider time,
     ILogger<RowTagUpgrade> logger) : BackgroundService
@@ -40,9 +41,9 @@ public sealed partial class RowTagUpgrade(
 
     private readonly SemaphoreSlim gate = new(1, 1);
 
-    // Whether the anchor file existed when the host started: then the data volume (and the marker's absence) is the
-    // one this instance has always had, so a missing marker means the upgrade never ran.
-    private readonly bool anchorFileAtStart = File.Exists(options.Value.AnchorFile) && !File.Exists(options.Value.AnchorFile + ".lost");
+    // Whether the anchor file existed and knew an account when the host started: then the data volume (and the marker's
+    // absence) is the one this instance has always had, so a missing marker means the upgrade never ran.
+    private readonly bool anchorFileAtStart = anchors.FileExists() && !anchors.IsLostMarked && anchors.HoldsAccounts();
 
     /// <summary>Gets the marker file: in the directory of the manifest anchor file.</summary>
     public string MarkerPath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.Value.AnchorFile))!, MarkerName);
@@ -71,6 +72,8 @@ public sealed partial class RowTagUpgrade(
     {
         try
         {
+            // The marker next to a missing anchor file means a lost volume, so it waits until a fresh instance has its file.
+            await anchors.StartCheck.WaitAsync(stoppingToken);
             await RunOnceAsync(stoppingToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
