@@ -809,10 +809,11 @@ deleted only with the last key file that needs it, archived ones included. An ac
 ones after a handoff.
 
 **After a handoff, an unpairing deletes the old phone's keys**, those of this account's recoveries that were set aside or
-archived on it included. The marker names the key epoch that was handed over: only keys up to it are deleted, so an abandoned
+archived on it included. The signal is the server's "unpaired" after a handoff was started, not a confirmation by the new
+phone: this phone cannot tell the two apart. The marker names the key epoch that was handed over: only keys up to it are deleted, so an abandoned
 handoff never costs keys this phone gets later. (A marker of an earlier version names none and deletes nothing: the keys
 then stay, sealed, until they are handed over again or the app is deleted.) What could not be deleted is due, and every
-launch goes on with it. The screen says so before the owner hands over. Once the old phone handed its key to a new phone (the
+launch goes on with it. Once the old phone handed its key to a new phone (the
 marker), any "unpaired" answer the app sees deletes its keys, also if the move then failed (the new phone never sent its
 change, or the server refused it) and the phone was unpaired for another reason, on the web say. Then no phone holds the
 keys, and the recovery kit is the backstop: a recovery to any phone, or the new phone finishing the move with the kit's

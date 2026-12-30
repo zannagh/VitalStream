@@ -84,8 +84,8 @@ struct PhoneRootKeyStore: Sendable {
         }
     }
 
-    /// Deletes this phone's keys of the account up to `keyEpoch` (RK's file, its seals, the pending and archived ones) after
-    /// they moved to another phone, and the Secure Enclave key that wraps RK, unless another file still needs it: newer keys,
+    /// Deletes this phone's keys of the account up to `keyEpoch` (RK's file, its seals, the pending and archived ones) once
+    /// the server unpaired it after a handoff was started, and the Secure Enclave key that wraps RK, unless another file still needs it: newer keys,
     /// another account's, also archived ones or those of a recovery that was set aside. (Archived slots do not: they are
     /// sealed to the slot key.) Throws when anything could not be deleted.
     static func forget(userId: UUID, upTo keyEpoch: Int64, in folder: URL) throws {
